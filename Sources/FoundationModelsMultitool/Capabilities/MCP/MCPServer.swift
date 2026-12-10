@@ -248,13 +248,20 @@ public actor MCPServer {
     ///
     /// - Important: The single-transport-instance `connect(via:)` overloads
     ///   store `{ transport }` here — a factory that always returns that same
-    ///   instance. A reconnect through it retries that exact instance: safe
-    ///   for a transport that re-establishes itself when reused (an HTTP
-    ///   transport that redials on `connect()`), and useless for one that
-    ///   wraps an already-severed connection, above all a stdio transport
-    ///   over a dead subprocess. Pass a factory to `connect(via:)` for a
+    ///   instance. A reconnect through it connects that exact instance again.
+    ///   No transport of swift-sdk connects again after its disconnect, thus
+    ///   that reconnect throws
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)``. Only a
+    ///   transport of the host's own that connects again after its disconnect
+    ///   reconnects this way. Pass a factory to `connect(via:)` for a
     ///   transport that must be freshly constructed on every attempt.
     var transportFactory: TransportFactory?
+
+    /// The one record of the process: each transport instance that connected
+    /// over a server of the process. Thus this server also finds an instance
+    /// that connected over a different server. The wrapper of each attempt
+    /// reads it to find a closed instance — see `ClosedTransportRefusal.swift`.
+    let connectedTransports = ConnectedTransportRecord.shared
 
     /// The number of the connect or the `disconnect()` that owns ``state``: the
     /// last one that started. A connect reads it after each wait, and stops
@@ -316,6 +323,9 @@ public actor MCPServer {
     ///   is `.faulted`, with the last-known tools.
     /// - A coalesced `tools/list_changed` re-list that succeeds — see
     ///   `MCPServer+LiveCatalog.swift`.
+    /// - A `disconnect(refusing:)`, after its teardown — one snapshot whose
+    ///   state is `.disconnected`, with the last-known tools: the user turned
+    ///   the server off, and the surface of the session must lose its verbs.
     ///
     /// Every emission is a complete, self-contained snapshot a consumer can
     /// start from with no prior state — never a delta. No emission occurs
@@ -338,7 +348,7 @@ public actor MCPServer {
 
     /// Incremented by every inbound `tools/list_changed` notification, and
     /// read back by the coalescing re-list to learn whether more arrived
-    /// while it ran — see `coalesceAndRelist()` in
+    /// while it ran — see `coalesceAndRelist(as:)` in
     /// `MCPServer+LiveCatalog.swift`.
     var toolListChangedGeneration = 0
 
@@ -350,18 +360,33 @@ public actor MCPServer {
     /// hook: no product code waits here.
     var toolListChangedGenerationWaiters = TestHookWaiters<ConnectionHookWaitEnd, Int>()
 
-    /// Whether a `coalesceAndRelist()` watcher is running, so a burst of
+    /// Whether a `coalesceAndRelist(as:)` watcher is running, so a burst of
     /// notifications starts one watcher and not one per notification.
     var isCoalescingToolListChanged = false
 
     /// The task `handleToolListChangedNotification()` started to run
-    /// `coalesceAndRelist()`, or `nil` when no watcher is running.
+    /// `coalesceAndRelist(as:)`, or `nil` when no watcher is running.
     ///
-    /// Stored, so that `disconnect()` cancels a watcher still waiting out its
-    /// coalesce window instead of letting it re-list against a client the
-    /// host just disconnected; cleared back to `nil` by the watcher itself
-    /// once it finishes.
+    /// Stored, so that `disconnect()` cancels the watcher instead of letting
+    /// it re-list against a client the host just disconnected, and clears it
+    /// back to `nil`; cleared back to `nil` by the watcher itself once it
+    /// finishes, too. A round trip that was open at the disconnect gets the
+    /// error of the disconnected client, and the cancelled watcher emits
+    /// nothing.
     var coalescingTask: Task<Void, Never>?
+
+    /// The number of the last watcher that
+    /// `handleToolListChangedNotification()` started — read by the watcher
+    /// when it ends, so that it clears only its own state, and not the state
+    /// of a watcher of a newer connection.
+    var coalescingWatcherNumber = 0
+
+    /// The refusal of each call while the server is `.disconnected` because
+    /// the user turned it off — set by `disconnect(refusing:)`, and cleared by
+    /// `disconnect()` and by the start of each connect. `nil` gives the
+    /// in-band answer of a server that is not ready. A call reads it only
+    /// while the state is `.disconnected`.
+    var offRefusal: (any CodedError)?
 
     /// Every `tools/call` in flight, keyed by its request id — see
     /// `MCPServer+Call.swift`. An entry is added when a call starts, and

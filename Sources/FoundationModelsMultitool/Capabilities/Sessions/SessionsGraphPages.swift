@@ -1,132 +1,114 @@
-// The page reads of the `sessions` GraphQL endpoint (D199): the `sessionPage`
-// query, which gives each session that matches a filter in pages, in the
-// order of the session ids.
+// The list of the `sessions` GraphQL endpoint: the `sessions` query, which
+// gives one `SessionPage` of the page standard of Extras (`first` with the
+// default of `ListPaging`, `after`, and the four page fields), card
+// 01M98A8HVE0Z6WPPV6E1FF5WEC.
 //
-// The id order is stable: a session that starts during a read has a newer id
-// than each session before it, thus it comes on a later page, and no session
-// moves from one page to another. The `sessions` query keeps its order, the
-// newest first, and its limit.
+// The list holds each session of the directory: live, recorded and in the
+// Trash. Its `filter` is the one query text of the metadata registry, and
+// `SearchQuery.listPage` parses it, tests each session as a
+// `SearchableSession` of the registry, and puts the filter in the identity of
+// the list. So the default of the registry hides a session in the Trash, and
+// only a filter that names `trashed` (`is:trashed`) shows it.
+//
+// The order is the order of the session ids, the newest first. The cursor is
+// a keyset on the id, so a session that starts during a read comes before the
+// cursor and does not move the next pages.
 
 import Foundation
 import FoundationModelsExtras
-import GraphQL
+import FoundationModelsMetadataRegistry
 import Graphiti
-import ULID
-
-// MARK: - Arguments and the page
-
-/// The arguments of `Query.sessionPage`.
-struct SessionsGraphPageArguments: Codable, Sendable {
-    /// The filter, or `nil` for each live session.
-    let filter: SessionsGraphFilter?
-
-    /// The cursor of the page before: its `nextCursor`, or `nil` for the
-    /// first page.
-    let after: String?
-}
-
-/// The `SessionPage` type: one page of sessions, and the cursor of the next
-/// page.
-struct SessionsGraphPage: Sendable {
-    /// The sessions of the page, in the order of their ids.
-    let sessions: [SessionsGraphSession]
-
-    /// The cursor of the next page, or `nil` when this page is the last.
-    let nextCursor: String?
-}
 
 // MARK: - Resolver
 
 extension SessionsGraphResolver {
-    /// Resolves `Query.sessionPage`: one page of the sessions that match the
-    /// filter and that the viewer can see, in the order of their ids.
-    ///
-    /// A page has no archived session unless the filter asks for the state
-    /// `ARCHIVED`. Thus a filter with `includeRecorded` gives each session
-    /// that is not archived. The limit of the filter is the page size.
+    /// The name of the list in the identity of its cursors: the root field.
+    static let sessionsListName = "sessions"
+
+    /// The order of the list: the session ids, the newest first. A session id
+    /// is a ULID, and the text order of ULIDs is their time order.
+    private static let newestFirst = PageOrder<SearchableSession>(descending: true) { session in
+        .text(session.id)
+    }
+
+    /// Resolves `Query.sessions`: one page of the sessions that match the
+    /// filter, the newest first.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
-    ///   - arguments: The filter and the cursor.
+    ///   - arguments: The filter and the page.
     /// - Returns: The page.
-    /// - Throws: A ``SessionsRefusal`` for a filter or a cursor that the
-    ///   endpoint cannot read, or an error of the directory.
-    func sessionPage(
-        context: SessionsGraphContext, arguments: SessionsGraphPageArguments
-    ) async throws -> SessionsGraphPage {
-        let query = try (arguments.filter ?? SessionsGraphFilter()).query()
-        let cursor = try SessionsGraphInput.cursor(arguments.after)
-        let includesArchived = query.state == .trashed
-        let page = try await context.sessions.page(matching: query, after: cursor, size: query.limit) { summary in
-            includesArchived || summary.state != .trashed
-        }
-        return SessionsGraphPage(
-            sessions: page.summaries.map(SessionsGraphSession.init), nextCursor: page.nextCursor?.ulidString)
-    }
-}
-
-// MARK: - The cursor
-
-/// The readers of the arguments that only the `sessions` endpoint has.
-enum SessionsGraphInput {
-    /// The session id of a page cursor, in any letter case.
-    ///
-    /// - Parameter text: The cursor, or `nil` for the first page.
-    /// - Returns: The id of the last session of the page before, or `nil`
-    ///   for no cursor.
-    /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
-    ///   cursor is not a cursor that the endpoint gave.
-    static func cursor(_ text: String?) throws(SessionsRefusal) -> ULID? {
-        guard let text else {
-            return nil
-        }
-        return try SessionsToolInput.requiredULID(text, kind: .invalidCursor, corrective: SessionsGraphText.notACursor)
-    }
-}
-
-extension SessionsGraphText {
-    /// The corrective of a page cursor that the endpoint did not give.
-    ///
-    /// - Parameter text: The cursor.
-    /// - Returns: The corrective.
-    static func notACursor(_ text: String) -> String {
-        """
-        "\(text)" is not a cursor of sessionPage. Give the nextCursor of the page before, \
-        or no cursor for the first page.
-        """
+    /// - Throws: `INVALID_PAGE_SIZE` for a size below 1, `INVALID_QUERY` for a
+    ///   filter that does not parse, `INVALID_CURSOR` for a cursor of another
+    ///   filter or a text that is not a cursor, or an error of the directory.
+    func sessions(
+        context: SessionsGraphContext, arguments: SessionsGraphSessionsArguments
+    ) async throws -> Page<SessionsGraphSession> {
+        let request = try PageRequest(size: arguments.first, cursor: arguments.after)
+        let items = try await context.sessions.eachSession().map(SearchableSession.init).sorted { $0.id > $1.id }
+        let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
+            of: items, filter: arguments.filter, order: Self.newestFirst, request: request,
+            list: Self.sessionsListName)
+        return page.map { SessionsGraphSession($0.summary) }
     }
 }
 
 // MARK: - Schema
 
 extension SessionsGraphAPI {
-    /// The `Query.sessionPage` field.
+    /// The keys of the agent of a session (`agent`, `agent.id` and
+    /// `agent.name`), as `SearchMetadata.noun(_:id:name:)` of the metadata
+    /// registry makes them. Only the keys are used: the id and the name are
+    /// examples, and a name that is not blank gives the key `agent.name`.
+    private static let agentKeys = SearchMetadata.noun(
+        SearchableSession.agentNoun, id: SearchableSession.agentNoun, name: SearchableSession.agentNoun
+    ).keys.sorted()
+
+    /// The keys of `SearchableSession` of the metadata registry, for the text
+    /// of a filter: each key of its table, except the dates.
+    private static let sessionKeys =
+        [SearchMetadata.Key.name, SearchableSession.Key.title] + agentKeys
+        + [
+            SearchableSession.Key.workingDirectory, SearchMetadata.Key.tags, SearchableSession.Key.kind,
+            SearchableSession.Key.state, SearchableSession.Key.origin, SearchableSession.Key.parentID,
+            SearchableSession.Key.startedBy, SearchMetadata.Key.trashed,
+        ]
+
+    /// The keys of `SearchableSession` whose values are dates.
+    private static let sessionDateKeys = [
+        SearchMetadata.Key.created, SearchMetadata.Key.updated, SearchableSession.Key.pinnedAt,
+        SearchableSession.Key.lastUsedAt,
+    ]
+
+    /// The text of the argument `filter` of `Query.sessions`. It names the
+    /// keys of `SearchableSession`.
+    static let sessionsFilterText =
+        "Optional. Only the sessions that match this query; none gives each session that is not in the "
+        + "Trash, and `is:trashed` gives the Trash. " + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(keys: sessionKeys, dateKeys: sessionDateKeys)
+
+    /// The `Query.sessions` field.
     ///
     /// - Returns: The field.
-    static func sessionPageField() -> SchemaField {
-        Field("sessionPage", at: SessionsGraphResolver.sessionPage) {
-            Argument("filter", at: \.filter)
-                .description(
-                    "The filter. Its limit is the page size. Set includeRecorded to get each session that is not "
-                        + "archived.")
-            Argument("after", at: \.after)
-                .description("The nextCursor of the page before, or no cursor for the first page.")
+    static func sessionsField() -> SchemaField {
+        Field(SessionsGraphResolver.sessionsListName, at: SessionsGraphResolver.sessions) {
+            Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                .description(ListPaging.firstText)
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
+            Argument(PageList.filterArgument, at: \.filter).description(sessionsFilterText)
         }
         .description(
-            "One page of the sessions on this server that match the filter, in the order of their ids. A session "
-                + "that starts during the read comes on a later page, thus each session shows one time. A page has "
-                + "no archived session unless the filter has the state ARCHIVED.")
+            "One page of the sessions on this server, live and recorded, the newest first. A session that starts "
+                + "during the read comes before the cursor, thus the next pages do not move.")
     }
 
-    /// The `SessionPage` type.
+    /// The `SessionPage` type: the page type of Extras for the `Session`
+    /// items, with the four page fields and their texts.
     ///
     /// - Returns: The type.
     static func sessionPageType() -> SchemaType {
-        Type(SessionsGraphPage.self, as: "SessionPage") {
-            Field("sessions", at: \.sessions).description("The sessions of the page, in the order of their ids.")
-            Field("nextCursor", at: \.nextCursor)
-                .description("The cursor of the next page, or null when this page is the last.")
-        }
-        .description("One page of sessions, and the cursor of the next page.")
+        let page: Graphiti.`Type`<SessionsGraphResolver, SessionsGraphContext, Page<SessionsGraphSession>> =
+            GraphQLPage.objectType(of: SessionsGraphSession.self, itemType: SessionsGraphSession.typeName)
+        return page.description("One page of the sessions on this server.")
     }
 }

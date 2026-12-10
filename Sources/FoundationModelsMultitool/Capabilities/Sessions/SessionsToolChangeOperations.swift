@@ -1,16 +1,14 @@
 // The change operations of the `sessions` tool: `add session`,
-// `tag session`, `untag session` and `remove session` (session.md section 8,
-// D68, D72, D90, D204, TestudoApp D250). `archive session` is an alias of
-// `remove session`. The title, the pin and the unarchive are fields of
-// `edit session`.
+// `tag session` and `untag session` (session.md section 8, D68, D72, D90,
+// TestudoApp D250). The title and the pin are fields of `edit session`, and
+// the Trash is in `SessionsToolTrashOperations.swift`.
 //
 // Each operation acts for the caller session: a call with no caller gives a
 // corrective, as section 8.2 says. Each answer is plain text, and each error
 // is a corrective text, never a thrown model error:
 // ``SessionsToolContext/answer(asCallerOf:_:)`` catches each error and gives
 // ``SessionsToolText/corrective(for:)``. A `noLauncher` error of the directory
-// is such a corrective, and so are the archive of a session that is archived
-// already and the unarchive of a session that is not archived.
+// is such a corrective.
 //
 // The work of the start is in the extension of ``SessionsToolContext`` at the
 // end of this file, and the work of each other change is in
@@ -20,8 +18,7 @@
 //
 // TODO(MT-7): declare the risk facts of session.md section 8.3 on each
 // operation (`tag session` and `untag session` change local facts,
-// `add session` delegates work, `remove session` stops all the work of a
-// session and hides it), when MT-1 and MT-7 land.
+// `add session` delegates work), when MT-1 and MT-7 land.
 
 import Foundation
 import FoundationModels
@@ -36,7 +33,7 @@ import ULID
     description: """
         Start a new session of an agent, which does the work of your first message in the background and can change \
         files. Its reply comes to you as a message. The user sees it in the Sessions window; no tab opens.
-        """, facts: [.change, .delegate])
+        """, facts: [.change, .delegate], exposure: .both)
 struct AddSession {
     /// The agent id of the new session.
     @Guide(
@@ -70,7 +67,8 @@ struct AddSession {
 
 extension AddSession {
     /// Starts the session, started by the caller, with the origin `tool`. A
-    /// start by a model opens no tab (D90).
+    /// start by a model opens no tab (D90). The person gets a notice that the
+    /// agent added the session (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The new session, its agent and its folder. A corrective for
@@ -81,7 +79,9 @@ extension AddSession {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let arguments = SessionStartArguments(
                 agent: agent, folder: folder, message: message, tags: tags, title: title)
-            return SessionsToolText.started(try await context.start(with: arguments, by: .session(callerID)))
+            let started = try await context.start(with: arguments, by: .session(callerID))
+            context.sessions.noteChange(of: started, as: .added)
+            return SessionsToolText.started(started)
         }
     }
 }
@@ -143,7 +143,7 @@ struct SessionStartArguments: Codable, Sendable {
     description: """
         Add tags to a session, so that a message to one of these tags can reach it. Gives the tags that the \
         session has after the call.
-        """)
+        """, facts: [.change], exposure: .both)
 struct TagSession {
     /// The session to tag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -171,7 +171,7 @@ extension TagSession {
     description: """
         Remove tags from a session, so that a message to one of these tags does not reach it. Gives the tags that \
         the session has after the call.
-        """)
+        """, facts: [.change], exposure: .both)
 struct UntagSession {
     /// The session to untag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -192,45 +192,7 @@ extension UntagSession {
     }
 }
 
-/// Archives a session (`remove session`, D68, D72, D204, TestudoApp D250).
-/// It deletes nothing. The verb `archive` is its alias, so `archive session`
-/// runs it.
-@Generable
-@Operation(
-    verb: "remove", noun: "session",
-    description: """
-        Archive a session: stop all its work, also its background runs, and hide it from the lists until an \
-        `edit session` with archived false. It deletes nothing: the transcript and the inbox stay.
-        """)
-struct RemoveSession {
-    /// The session to archive: its id, its short id or its slug.
-    @Guide(description: SessionsToolText.archivedSessionReference)
-    var id: String
-}
-
-extension RemoveSession {
-    /// Archives the session `id`, for the caller session.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The answer of ``SessionsToolContext/answerArchive(of:opString:)``.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answerArchive(of: id, opString: Self.opString)
-    }
-}
-
 extension SessionsToolContext {
-    /// Archives the session `id` for the caller session, for `remove session`.
-    ///
-    /// - Parameters:
-    ///   - id: The session reference.
-    ///   - opString: The op string of the operation.
-    /// - Returns: What ``answerChange(of:opString:_:)`` gives.
-    func answerArchive(of id: String, opString: String) async -> String {
-        await answerChange(of: id, opString: opString) { caller in
-            SessionChanges(archive: SessionChanges.Archive(archived: true, actor: caller))
-        }
-    }
-
     /// Starts a new root session, for `add session` and the `addSession` and
     /// `startSession` mutations.
     ///

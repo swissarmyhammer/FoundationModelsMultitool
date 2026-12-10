@@ -7,7 +7,8 @@ import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import GraphQL
 
-/// One page of servers: of the list or of a search.
+/// One page of a search of the servers. The list gives a `Page` of
+/// ``MCPServerMetadata``, because its items can be records of the Trash.
 struct MCPServerPage: Sendable {
     /// The servers of the page.
     let items: [MCPServerEntry]
@@ -18,6 +19,14 @@ struct MCPServerPage: Sendable {
     /// The metadata keys of the query or of the filter that no server has.
     /// A page that is not empty has none.
     var unknownKeys: [String] = []
+
+    /// The count of the servers that match the request (`Page.total`): the
+    /// search counts its matches before the cut.
+    var total: Int?
+
+    /// The row of each server of a search in the unified search, in the order
+    /// of `items`.
+    var rows: [SearchRow] = []
 }
 
 /// The list of the servers: the pages of `list mcp servers` and of
@@ -28,43 +37,73 @@ enum MCPServerList {
     static let name = "mcpServers"
 
     /// The one text of the argument `filter`, in the tool and in the endpoint.
+    /// It names the keys of ``MCPServerMetadata``: `updated` is only on a
+    /// record of the Trash.
     static let filterText =
-        "Optional. Only the MCP servers that match this query; none gives each server. INVALID_QUERY for a filter "
-        + "that does not parse, INVALID_CURSOR for a cursor of another filter. "
-        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary
+        "Optional. Only the MCP servers that match this query; none gives each live server, and `is:trashed` gives "
+        + "the Trash, the newest first. `updated` is the time that a record went to the Trash. "
+        + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(
+            keys: MCPServerMetadata.liveKeys + [SearchMetadata.Key.trashed], dateKeys: [SearchMetadata.Key.updated])
 
-    /// One page of the servers that match `filter`, in their stored order,
-    /// with `SearchQuery.listPage` of the registry.
+    /// One page of the servers that match `filter`, with
+    /// `SearchQuery.listPage` of the registry: the live servers in their
+    /// stored order, then the records of the Trash, the newest first.
     ///
-    /// The filter is a test of each server; it does not rank. The filter is a
-    /// part of the identity of the list, so a cursor of another filter gives
+    /// The filter is a test of each server; it does not rank. The default of
+    /// the registry hides a record of the Trash unless the filter names
+    /// `trashed`, so `is:trashed` shows the Trash. The filter is a part of the
+    /// identity of the list, so a cursor of another filter gives
     /// `INVALID_CURSOR`. A filter that is `nil` or blank is no filter.
     ///
     /// - Parameters:
-    ///   - servers: The servers, in their stored order.
+    ///   - servers: The live servers, in their stored order.
+    ///   - trashed: The records of the Trash, the newest first.
     ///   - filter: The query that each server must match, or `nil` for each
-    ///     server.
+    ///     live server.
     ///   - limit: The most servers of the page, or `nil` for the size of
     ///     `ListPaging`.
     ///   - cursor: The cursor of the page before, or `nil` for the first page.
-    /// - Returns: The page.
+    /// - Returns: The page: each item is a live server or a record of the
+    ///   Trash.
     /// - Throws: `PageError` for a limit below 1 and for a cursor of another
     ///   list; `SearchQueryError` (`INVALID_QUERY`) for a filter that does not
     ///   parse.
     static func page(
-        of servers: [MCPServerEntry], filter: String?, limit: Int?, cursor: String?
-    ) throws -> MCPServerPage {
-        let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
-            of: servers.map(MCPServerMetadata.init), filter: filter, order: nil,
-            request: try PageRequest(size: limit, cursor: cursor), list: name)
-        return MCPServerPage(
-            items: page.items.map(\.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys)
+        of servers: [MCPServerEntry], trashed: [TrashedItem<MCPServerEntry>], filter: String?, limit: Int?,
+        cursor: String?
+    ) throws -> Page<MCPServerMetadata> {
+        try FoundationModelsMetadataRegistry.SearchQuery.listPage(
+            of: servers.map(MCPServerMetadata.init) + trashed.map(MCPServerMetadata.init), filter: filter,
+            order: nil, request: try PageRequest(size: limit, cursor: cursor), list: name)
     }
 }
 
-/// The metadata of one server for the search of the metadata registry.
+/// The metadata of one server for the search of the metadata registry: a
+/// live server, or a record of the Trash for the list.
 struct MCPServerMetadata: SearchableMetadata, Hashable {
-    /// The id: the name of the server.
+    /// The key of the transport of a server: `stdio` or `http`.
+    static let transportKey = "transport"
+
+    /// The key of the switch of a server.
+    static let enabledKey = "enabled"
+
+    /// The key of the command and the arguments of a `stdio` server.
+    static let commandKey = "command"
+
+    /// The key of the URL of an `http` server.
+    static let urlKey = "url"
+
+    /// The keys that a live server can have, for the text of a filter. A
+    /// server has `command` or `url`, by its transport.
+    static let liveKeys = [
+        SearchMetadata.Key.name, transportKey, enabledKey, commandKey, urlKey, SearchMetadata.Key.tags,
+    ]
+
+    /// The key of the item in a page: the name of a live server, or the trash
+    /// id of a record of the Trash. A record can have the name of a live
+    /// server, and one name can be in the Trash more than one time, so a page
+    /// keys a record by its trash id.
     let id: String
 
     /// The metadata of the server.
@@ -73,24 +112,50 @@ struct MCPServerMetadata: SearchableMetadata, Hashable {
     /// The server.
     let entry: MCPServerEntry
 
-    /// Makes the metadata of a server: its name, its transport, what runs,
-    /// its switch and its tags. A server has no description.
+    /// The record of the Trash, or `nil` for a live server.
+    let trash: TrashedItem<MCPServerEntry>?
+
+    /// Makes the metadata of a live server.
     ///
     /// - Parameter entry: The server.
     init(_ entry: MCPServerEntry) {
+        self.init(entry, trash: nil)
+    }
+
+    /// Makes the metadata of a record of the Trash. Its `updated` is the time
+    /// of the trash (`Trash`, answer 9).
+    ///
+    /// - Parameter record: The record.
+    init(_ record: TrashedItem<MCPServerEntry>) {
+        self.init(record.item, trash: record)
+    }
+
+    /// Makes the metadata of a server: its name, its transport, what runs,
+    /// its switch, its tags, and whether it is in the Trash. A server has no
+    /// description.
+    ///
+    /// - Parameters:
+    ///   - entry: The server.
+    ///   - trash: The record of the Trash, or `nil` for a live server.
+    private init(_ entry: MCPServerEntry, trash: TrashedItem<MCPServerEntry>?) {
         self.entry = entry
-        id = entry.name
+        self.trash = trash
+        id = trash?.trashID ?? entry.name
         var facts: [String: MetadataValue] = [
+            SearchMetadata.Key.trashed: .bool(trash != nil),
             SearchMetadata.Key.name: .text(entry.name),
-            "transport": .text(entry.transport.kind),
-            "enabled": .bool(entry.enabled),
+            Self.transportKey: .text(entry.transport.kind),
+            Self.enabledKey: .bool(entry.enabled),
             SearchMetadata.Key.tags: .list(entry.tags.map(MetadataValue.text)),
         ]
         switch entry.transport {
         case .stdio(let command, let args, _):
-            facts["command"] = .text(([command] + args).joined(separator: " "))
+            facts[Self.commandKey] = .text(([command] + args).joined(separator: " "))
         case .http(let url, _):
-            facts["url"] = .text(url)
+            facts[Self.urlKey] = .text(url)
+        }
+        if let trash {
+            facts[SearchMetadata.Key.updated] = .date(trash.trashed)
         }
         searchMetadata = SearchMetadata(facts)
     }
@@ -103,35 +168,51 @@ struct MCPServerMetadata: SearchableMetadata, Hashable {
     }
 }
 
-/// The search of the servers.
+/// The search of the servers: the standard `search` of the group, through
+/// `searchPage` of the metadata registry.
 enum MCPServerSearch {
-    /// One page of the servers that match `query`, the best match first.
+    /// The name of the search in the identity of its cursors: the root field.
+    static let name = "searchMCPServers"
+
+    /// The noun of a row of the unified search: the singular noun of the tool table.
+    static let noun = "mcp server"
+
+    /// The one text of the argument `filter` of the search, in the tool and in
+    /// the endpoint.
+    static let filterText =
+        "Optional. A query that only tests: a server that does not match it is not in the result, and its "
+        + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
+        + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
+        + "or filter. " + CatalogListFilter.syntaxText(keys: MCPServerMetadata.liveKeys)
+
+    /// One page of the servers that match `query` and `filter`, the best match
+    /// first, with the one searcher of `registry`
+    /// (``MCPServerRegistry/searchPage(query:filter:first:after:)``).
     ///
     /// - Parameters:
-    ///   - servers: The servers.
+    ///   - registry: The registry of the servers, which keeps the searcher.
     ///   - query: The query, in the syntax of the metadata registry.
+    ///   - filter: A query that only tests, or `nil` or a blank text for none.
     ///   - limit: The most items, or `nil` for the size of `ListPaging`.
     ///   - cursor: The cursor of the page before, or `nil`.
-    /// - Returns: The page.
-    /// - Throws: `SearchQueryError` for a query that does not parse, and
-    ///   `PageError` for a cursor of another query and for a limit below 1.
+    /// - Returns: The page, with `total` and one row of the unified search for
+    ///   each server.
+    /// - Throws: `SearchQueryError` (`INVALID_QUERY`) for a query or a filter that
+    ///   does not parse or that asks for the Trash (with the Trash corrective),
+    ///   `PageError` (`INVALID_CURSOR`) for a cursor of another
+    ///   query, filter or list and (`INVALID_PAGE_SIZE`) for a size below 1, and
+    ///   an error of the storage.
     static func page(
-        of servers: [MCPServerEntry], query: String, limit: Int?, cursor: String?
+        in registry: MCPServerRegistry, query: String, filter: String?, limit: Int?, cursor: String?
     ) async throws -> MCPServerPage {
         let parsed = try FoundationModelsMetadataRegistry.SearchQuery(parsing: query, timeZone: .current)
-        let count = try PageRequest(size: limit, cursor: nil).size
-        let place = cursor.map(SearchCursor.init)
-        if case .some(.none) = place {
-            throw PageError.invalidCursor
+        let filterQuery = try CatalogListFilter.text(of: filter).map {
+            try FoundationModelsMetadataRegistry.SearchQuery(parsing: $0, timeZone: .current)
         }
-        let searcher = MetadataSearcher(items: servers.map(MCPServerMetadata.init), mode: .retrieval, embedder: nil)
-        do {
-            let page = try await searcher.search(query: parsed, limit: count, snippetLength: nil, cursor: place ?? nil)
-            return MCPServerPage(
-                items: page.hits.map(\.item.entry), nextCursor: page.next?.description, unknownKeys: page.unknownKeys)
-        } catch is SearchCursorMismatch {
-            throw PageError.invalidCursor
-        }
+        let page = try await registry.searchPage(query: parsed, filter: filterQuery, first: limit, after: cursor)
+        return MCPServerPage(
+            items: page.items.map(\.item.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
+            total: page.total, rows: page.items.map { $0.row(noun: noun) })
     }
 }
 

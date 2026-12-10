@@ -80,10 +80,27 @@ private let codeContextDependencyName = "FoundationModelsCodeContext"
 /// library target and the unit test target below both link the product.
 private let hooksDependencyName = "FoundationModelsHooks"
 
+/// The name of the FolderWatch dependency package.
+///
+/// It is wired as a remote dependency (`main` branch) the same way
+/// `routerDependencyName` is. It is the one watcher of folder trees of the
+/// package family: one FSEvents stream for all the folders of a watcher, a
+/// marker that proves the stream, and the state "not watched" with its
+/// reason. The change feed
+/// of the `files` GraphQL endpoint reads its batches. It depends only on
+/// swift-log, which `telemetryProducts` already links. The library target
+/// links its `FolderWatch` product, and the unit test target links its
+/// `FolderWatchTestSupport` product, which gives events with no stream of
+/// the system. The `multitoolTestSupportTargetName` target links the
+/// `FolderWatch` product for `TestFolderWatcher`, the one watcher of a test
+/// process.
+private let folderWatchDependencyName = "FolderWatch"
+
 /// Base URL for packages published under the swissarmyhammer GitHub
 /// organization — `routerDependencyName`, `metadataRegistryDependencyName`,
-/// `extrasDependencyName`, `codeContextDependencyName` and
-/// `hooksDependencyName` are fetched from here.
+/// `extrasDependencyName`, `codeContextDependencyName`,
+/// `hooksDependencyName` and `folderWatchDependencyName` are fetched from
+/// here.
 private let swissArmyHammerPackageOrgURL = "git@github.com:swissarmyhammer/"
 
 /// Builds a `.package(url:branch:)` dependency for a package hosted under
@@ -91,7 +108,8 @@ private let swissArmyHammerPackageOrgURL = "git@github.com:swissarmyhammer/"
 ///
 /// This is used for `routerDependencyName`,
 /// `metadataRegistryDependencyName`, `extrasDependencyName`,
-/// `codeContextDependencyName` and `hooksDependencyName`.
+/// `codeContextDependencyName`, `hooksDependencyName` and
+/// `folderWatchDependencyName`.
 private func swissArmyHammerPackage(name: String) -> Package.Dependency {
     .package(url: "\(swissArmyHammerPackageOrgURL)\(name).git", branch: mainBranch)
 }
@@ -127,7 +145,8 @@ private let shellProducts: [Target.Dependency] = [
 /// Upstream writes the module and each type above. The fork adds no module and
 /// changes no name, thus each ported file stays the same.
 ///
-/// The fork exists for corrections that upstream does not carry. Two examples:
+/// The fork exists for corrections that upstream does not carry. Three
+/// examples:
 ///
 /// - Card `^qba8j6x`: the upstream `HTTPClientTransport` keeps one
 ///   `lastEventID` for all of its SSE streams together. Thus a stream that
@@ -139,6 +158,14 @@ private let shellProducts: [Target.Dependency] = [
 ///   fail with that transport:
 ///   `LoopbackHTTPServerTests.aMessageBeforeTheEventStreamReachesTheClient`
 ///   and `MCPElicitationTests.aQuestionBeforeTheEventStreamReachesTheClient`.
+/// - Card `^t939ret` (fork commit 7a21046): in upstream, a `disconnect()` of an
+///   `HTTPClientTransport` during a send stops the process with an exception
+///   of Foundation. The fork closes the session only after the last send, and
+///   `HTTPClientTransport`, `StdioTransport` and `InMemoryTransport` refuse a
+///   `connect()` after their `disconnect()` with `MCPError.connectionClosed`.
+///   `MCPServer` gives that refusal to a host as
+///   `MCPServerError.transportClosed`. The tests of `SecondConnectTests` fail
+///   with upstream.
 ///
 /// The log of the fork is the full list. Before the dependency goes back to
 /// `modelcontextprotocol`, compare the fork with upstream: run
@@ -442,7 +469,9 @@ private let scenarioGradingTargetName = "ScenarioGrading"
 /// target links Router and no target of this package. The helpers here name
 /// the `internal` web verbs, thus this target links the library target and
 /// reads it with `@testable import`. It also links `gitProducts`, because
-/// `TemporaryGitRepository` calls the libgit2 C API to build its repository.
+/// `TemporaryGitRepository` calls the libgit2 C API to build its repository,
+/// and the `folderWatchDependencyName` product, because `TestFolderWatcher`
+/// is the one folder watcher of a test process.
 /// Each consumer reads this target with `@testable import` too, because a
 /// helper whose signature names an `internal` type of the library cannot be
 /// `public`. SwiftPM builds each target with testability in a debug build,
@@ -472,6 +501,24 @@ private let testServerExecutableName = "mcp-test-server"
 /// for the same reason as the unit test target.
 private let gitNoProgramProbeExecutableName = "GitNoProgramProbe"
 
+/// The name of the executable that starts shell commands while its own
+/// process exits.
+///
+/// **Test support, and not a product.** `ShellExitRaceTests` starts this
+/// binary as a child process, because only a process that exits can show
+/// what a spawn does during the exit, and the test process must not exit.
+/// In one mode the probe runs a command on each path of a run and counts its
+/// open descriptors, and then starts one more command from an `atexit`
+/// handler that runs after the exit handlers of swift-subprocess. In the
+/// other mode it holds an admitted run before its spawn, and lets it go on at
+/// the start of the exit. The test finds the binary beside the test bundle,
+/// as it finds `testServerExecutableName`. No other package starts it, thus
+/// no product exports it. It links the library target and
+/// `multitoolTestSupportTargetName`, and reads both with `@testable import`,
+/// for the same reason as the unit test target, and the
+/// `extrasDependencyName` product for `ToolContext`.
+private let shellExitProbeExecutableName = "ShellExitProbe"
+
 /// The `Sources/` subdirectory prefix used by every source target's `path`
 /// below.
 private let sourcesPath = "Sources/"
@@ -480,11 +527,11 @@ private let sourcesPath = "Sources/"
 /// below.
 private let testsPath = "Tests/"
 
-/// The `Tests/Support/` subdirectory prefix used by the six test-support
+/// The `Tests/Support/` subdirectory prefix used by the seven test-support
 /// targets (`testServerTargetName`, `testConcurrencyTargetName`,
 /// `scenarioGradingTargetName`, `multitoolTestSupportTargetName`,
-/// `testServerExecutableName`, `gitNoProgramProbeExecutableName`) below. A
-/// target of
+/// `testServerExecutableName`, `gitNoProgramProbeExecutableName`,
+/// `shellExitProbeExecutableName`) below. A target of
 /// test support is not a test target, so it cannot stand under
 /// `Tests/<Name>Tests`, and it is not shipped, so it does not stand under
 /// `Sources/`.
@@ -558,6 +605,7 @@ let package = Package(
         swissArmyHammerPackage(name: extrasDependencyName),
         swissArmyHammerPackage(name: codeContextDependencyName),
         swissArmyHammerPackage(name: hooksDependencyName),
+        swissArmyHammerPackage(name: folderWatchDependencyName),
         // The package of `shellProducts`. It stands under an organization of
         // its own, so the helper above does not fit it.
         //
@@ -648,6 +696,7 @@ let package = Package(
                 .product(name: extrasDependencyName, package: extrasDependencyName),
                 .product(name: "Operations", package: extrasDependencyName),
                 .product(name: hooksDependencyName, package: hooksDependencyName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
             ] + shellProducts + mcpProducts + webProducts + ulidProducts + telemetryProducts + gitProducts
                 + codeContextProducts + dataFormatProducts + graphQLProducts,
             path: "\(sourcesPath)\(packageName)",
@@ -704,12 +753,15 @@ let package = Package(
             path: "\(testSupportPath)\(scenarioGradingTargetName)"
         ),
         // The helpers that the unit tests and the live web suites share — see
-        // `multitoolTestSupportTargetName`. It links the library target, and
-        // `gitProducts` for the libgit2 calls of `TemporaryGitRepository`.
+        // `multitoolTestSupportTargetName`. It links the library target,
+        // `gitProducts` for the libgit2 calls of `TemporaryGitRepository`, and
+        // the `folderWatchDependencyName` product for `TestFolderWatcher`,
+        // the one folder watcher of a test process.
         .target(
             name: multitoolTestSupportTargetName,
             dependencies: [
-                .target(name: packageName)
+                .target(name: packageName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
             ] + gitProducts,
             path: "\(testSupportPath)\(multitoolTestSupportTargetName)"
         ),
@@ -735,6 +787,20 @@ let package = Package(
             ],
             path: "\(testSupportPath)\(gitNoProgramProbeExecutableName)"
         ),
+        // The probe that `ShellExitRaceTests` starts — see
+        // `shellExitProbeExecutableName`. It links the library target,
+        // `multitoolTestSupportTargetName` for the names that it shares with
+        // the test, and the `extrasDependencyName` product for `ToolContext`,
+        // which makes the completion token of each run.
+        .executableTarget(
+            name: shellExitProbeExecutableName,
+            dependencies: [
+                .target(name: packageName),
+                .target(name: multitoolTestSupportTargetName),
+                .product(name: extrasDependencyName, package: extrasDependencyName),
+            ],
+            path: "\(testSupportPath)\(shellExitProbeExecutableName)"
+        ),
         // `shellProducts` and `mcpProducts` again: `DependencyReachTests`
         // imports `Subprocess` and `MCP` directly, and this target declares
         // each product it imports, as it does for the two products above.
@@ -759,6 +825,8 @@ let package = Package(
                 .product(name: metadataRegistryDependencyName, package: metadataRegistryDependencyName),
                 .product(name: extrasDependencyName, package: extrasDependencyName),
                 .product(name: hooksDependencyName, package: hooksDependencyName),
+                .product(name: folderWatchDependencyName, package: folderWatchDependencyName),
+                .product(name: "FolderWatchTestSupport", package: folderWatchDependencyName),
             ] + shellProducts + mcpProducts + telemetryTestProducts + codeContextProducts,
             path: "\(testsPath)\(packageName)Tests",
             resources: [

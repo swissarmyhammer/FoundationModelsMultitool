@@ -271,6 +271,29 @@ enum TestSupport {
         return tagged[(lines.lowerBound - 1)...(lines.upperBound - 1)].joined(separator: "\n")
     }
 
+    /// The count of attempts of one sample snippet that a suite gives as the
+    /// host: the library has no default count.
+    ///
+    /// The source is the count that the library had before
+    /// (`SampleSnippetConfig.defaultAttemptLimit`, commit e0d7f78c): the
+    /// scripts and texts of these suites were written with it.
+    static let sampleAttemptLimit = 3
+
+    /// The number of lines on each side of a diff that is too large to align
+    /// line by line: its square, 1 002 001 pairs, is past the one million
+    /// cells of the table of `LineDiff`.
+    static let coarseDiffLineCount = 1001
+
+    /// Two sides of a diff with ``coarseDiffLineCount`` lines each and no
+    /// line in common, thus `LineDiff` shows the region as a whole
+    /// replacement.
+    ///
+    /// The line suite, the patch suite and the edit-engine suite each need
+    /// that shape, thus one implementation builds it.
+    static let coarseDiffSides: (old: [String], new: [String]) = (
+        (1...coarseDiffLineCount).map { "old line \($0)" }, (1...coarseDiffLineCount).map { "new line \($0)" }
+    )
+
     /// The property names of `content`, in the order `content` holds them,
     /// or `nil` when `content` is not a structure.
     ///

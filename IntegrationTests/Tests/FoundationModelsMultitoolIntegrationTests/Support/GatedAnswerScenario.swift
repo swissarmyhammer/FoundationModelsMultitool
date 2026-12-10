@@ -1,5 +1,7 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
+import MultitoolTestSupport
 import ScenarioGrading
 
 @testable import FoundationModelsMultitool
@@ -49,7 +51,10 @@ func runGatedAnswerScenario(
     try await withLiveRouterFixture(name: name) { fixture in
         let session = fixture.profile.standard.makeSession(
             tools: try makeTools(fixture),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // The session is closed on each path before this body returns: on a
@@ -77,7 +82,7 @@ func runGatedAnswerScenario(
 /// Makes the session tools of `registry` with the discovery seams of
 /// `fixture`: the same call that a Router host makes.
 ///
-/// No `sampleModel:` value comes from this harness. The seams carry none,
+/// No `sample:` value comes from this harness. The seams carry none,
 /// thus the product ships without one and this harness must also.
 ///
 /// - Parameters:
@@ -86,12 +91,12 @@ func runGatedAnswerScenario(
 ///     selection tier.
 /// - Returns: The tools to register with the session.
 /// - Throws: What
-///   `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`
+///   `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`
 ///   throws.
 func makeSessionTools(of registry: MultiTool.Registry, on fixture: LiveRouterFixture) throws -> [any Tool] {
     let seams = fixture.discoverySeams
     return try registry.makeSessionTools(
-        selection: seams.selection, embedder: seams.embedder, sampleModel: seams.sampleModel)
+        selection: seams.selection, embedder: seams.embedder, sample: seams.sample)
 }
 
 /// The condition that the `runCode` snippets of an answer called each verb of

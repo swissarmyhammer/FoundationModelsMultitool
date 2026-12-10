@@ -5,6 +5,8 @@ import FoundationModels
 import ScenarioGrading
 @testable import FoundationModelsMultitool
 import FoundationModelsRouter
+import MultitoolTestSupport
+import FoundationModelsExtras
 
 /// How a run's seeding state reads on the RESULT line.
 ///
@@ -172,7 +174,10 @@ func runNativeIntegrationScenario(
         // unprimed for as long as they bypassed Router.
         let session = fixture.profile.standard.makeSession(
             tools: surface.tools,
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         let start = Date()
@@ -552,7 +557,7 @@ func streamAnswer(of session: any RoutedSession, prompt: String) async throws ->
             .elicitationRequested, .elicitationCompleted, .elicitationEnded, .runMessage, .runProgress,
             .runSettled, .generationCall, .submissionStarted, .submissionEnded, .answered,
             .answerFailed, .mailDeliveryPaused, .toolDisplay, .mailDelivered, .cancelled, .signalDone, .lost,
-            .workStarted, .workEnded, .ruleDenied:
+            .workStarted, .workEnded, .ruleDenied, .toolsChanged:
             // `.toolStatus` here is the residue of the three status cases
             // handled above. `.toolInvocation` carries the open/close record
             // of each call, and `.entryRecorded` announces a transcript entry;
@@ -587,6 +592,8 @@ func streamAnswer(of session: any RoutedSession, prompt: String) async throws ->
             // runner grades no session state. `.ruleDenied` tells that a rule
             // stopped an action; the tool gives the denial as the result of its
             // call, and `.toolStatus` above already records that result.
+            // `.toolsChanged` tells that the session applied a changed tool
+            // list, and no scenario here changes the tools of its session.
             break
         }
     }
@@ -709,7 +716,7 @@ struct ScenarioSurface {
 }
 
 /// Builds the model-facing tool surface every scenario drives, by asking the
-/// registry for it — `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// registry for it — `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// with the seams of `LiveRouterFixture.discoverySeams`: the same call a
 /// Router host makes, with the selection tier on the resolved `.flash` slot
 /// (the "librarian on flash" split).
@@ -720,7 +727,7 @@ struct ScenarioSurface {
 /// would let the suite measure an order the product does not recommend.
 ///
 /// **No sample-snippet generator, because the product ships without one.**
-/// `makeSessionTools`'s `sampleModel:` defaults to `nil`, and
+/// `makeSessionTools`'s `sample:` defaults to `nil`, and
 /// `LiveRouterFixture.discoverySeams` carries none, so an arm that wires one
 /// measures a configuration no host runs.
 ///
@@ -750,7 +757,7 @@ struct ScenarioSurface {
 /// - Returns: the tools to register with the session, and the catalog paths
 ///   behind them.
 /// - Throws: whatever `MultiTool.Builder.buildRegistry()` or
-///   `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`
+///   `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`
 ///   throws.
 func makeScenarioSurface(
     over tools: [any Tool],
@@ -763,7 +770,7 @@ func makeScenarioSurface(
     }
     return ScenarioSurface(
         // The selection and embedder seams, exactly as a Router host
-        // mounts them. No `sampleModel:` — the seams carry none, so the
+        // mounts them. No `sample:` — the seams carry none, so the
         // product ships without one and this harness must too.
         tools: try makeSessionTools(of: registry, on: fixture),
         // Unioned with the sibling paths the sandbox binds itself, so a
@@ -919,7 +926,10 @@ func runInBandCollectionCanaryScenario(
         // mounting the tools is the whole product surface.
         let session = fixture.profile.standard.makeSession(
             tools: try makeScenarioSurface(over: makeTools(log, firstAnswerEnded), on: fixture, direct: true).tools,
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // Read on this task, before the message goes in. A read that started
@@ -1082,7 +1092,7 @@ private let nestedGenerationReplyPreviewCharacters = 200
 ///
 /// **`searchTools` is deliberately absent.** The tool list is
 /// `[IntegrationNestedGenerationTool]` and not what
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)` vends, so no discovery
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)` vends, so no discovery
 /// call, no selection tier and no `MetadataSearcher` is in the picture — every
 /// one of them generates under a grammar on a slot of its own, and none of
 /// them is the question.
@@ -1114,7 +1124,10 @@ func runNestedGenerationProbe(name: String, prompt: String) async throws {
         // No instructions either, matching every other runner in this file: the
         // tool's own description is the whole surface a host gives a model.
         let session = slot.makeSession(
-            tools: [IntegrationNestedGenerationTool(slot: slot, log: log, outcomes: outcomes)])
+            tools: [IntegrationNestedGenerationTool(slot: slot, log: log, outcomes: outcomes)],
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink())
 
         let start = Date()
         let answer: StreamedAnswer

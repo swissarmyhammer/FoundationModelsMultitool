@@ -92,12 +92,27 @@ extension GitContext {
     func repositoryPath(of path: String, in location: GitRepositoryLocation) -> Result<String, CorrectiveRejection> {
         pathGuard.validatePath(path, absentFolders: .accepted)
             .mapError { violation in CorrectiveRejection(correctiveMessage: violation.correctiveMessage) }
-            .flatMap { url in
-                guard let repositoryPath = location.repositoryPath(ofFile: url) else {
-                    return .failure(Self.pathRejection(Self.outsideWorkFolderDescription, path: path))
-                }
-                return .success(repositoryPath)
-            }
+            .flatMap { url in Self.repositoryPath(ofGuarded: url, in: location, requestedPath: path) }
+    }
+
+    /// Changes the URL that the path guard gave into a repository path.
+    ///
+    /// The `git` endpoint calls it after its own guard pass, which keeps the
+    /// kind of a refusal (`PATH_DENIED`).
+    ///
+    /// - Parameters:
+    ///   - url: The URL that the guard gave.
+    ///   - location: The repository of the root.
+    ///   - path: The path argument, for the text of a correction.
+    /// - Returns: The path relative to the work folder, or the correction for
+    ///   a path that is not in the work folder.
+    static func repositoryPath(
+        ofGuarded url: URL, in location: GitRepositoryLocation, requestedPath path: String
+    ) -> Result<String, CorrectiveRejection> {
+        guard let repositoryPath = location.repositoryPath(ofFile: url) else {
+            return .failure(pathRejection(outsideWorkFolderDescription, path: path))
+        }
+        return .success(repositoryPath)
     }
 
     /// The correction for a ref that names no commit.

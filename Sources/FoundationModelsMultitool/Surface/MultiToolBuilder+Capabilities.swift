@@ -119,6 +119,20 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
+    ///   - deniedPaths: the paths that the capability refuses, with each
+    ///     path below a denied folder, whatever path of a call leads to them
+    ///     (``FilesDeniedPaths``). The verbs, the `files` GraphQL endpoint
+    ///     (code `PATH_DENIED`) and its change feed refuse them, and
+    ///     `tools.files.glob` and `tools.files.grep` skip them and say so. No
+    ///     default: a host that denies nothing gives `.none`.
+    ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
+    ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
+    ///     of the host process: each watcher has its own FSEvents stream, and
+    ///     the system can refuse a stream when there are too many. Give
+    ///     `.none` for no watch of the disk: the feed then starts no FSEvents
+    ///     stream, and it gives only the changes that the verbs and the
+    ///     mutations of the session make. No default: the package makes no
+    ///     watcher.
     @discardableResult
     public func withFiles(
         root: URL,
@@ -126,7 +140,9 @@ extension MultiTool.Builder {
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        deniedPaths: FilesDeniedPaths,
+        folderWatch: FilesFolderWatch
     ) -> Self {
         withCapability(
             FilesCapability(
@@ -135,7 +151,9 @@ extension MultiTool.Builder {
                 readOnly: readOnly,
                 allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
-                excludePatterns: excludePatterns
+                excludePatterns: excludePatterns,
+                deniedPaths: deniedPaths,
+                folderWatch: folderWatch
             )
         )
     }
@@ -158,12 +176,20 @@ extension MultiTool.Builder {
     /// path. Thus the failure is `.duplicateName`, and it names the first
     /// verb.
     ///
-    /// - Parameter root: the session working directory: the boundary every
-    ///   path is confined to, and the base a relative path resolves against.
-    ///   It can be a subfolder of the repository.
+    /// - Parameters:
+    ///   - root: the session working directory: the boundary every path is
+    ///     confined to, and the base a relative path resolves against. It can
+    ///     be a subfolder of the repository.
+    ///   - deniedPaths: the paths whose content no verb gives, with each path
+    ///     below a denied folder, whatever path of a call leads to them
+    ///     (``FilesDeniedPaths``). A path argument in one gets the refusal of
+    ///     the host, each list leaves it out, and each patch leaves out its
+    ///     section; the `git` GraphQL endpoint gives `PATH_DENIED`. The
+    ///     capability has no verb that writes. No default: a host that denies
+    ///     nothing gives `.none`.
     @discardableResult
-    public func withGit(root: URL) -> Self {
-        withCapability(GitCapability(root: root))
+    public func withGit(root: URL, deniedPaths: FilesDeniedPaths) -> Self {
+        withCapability(GitCapability(root: root, deniedPaths: deniedPaths))
     }
 
     /// Queues the environment capability under the noun `environment`,
@@ -173,12 +199,12 @@ extension MultiTool.Builder {
     /// **Environment is OFF by default.** A builder that never calls this
     /// renders no `tools.environment` namespace at all.
     ///
-    /// Like `withGit(root:)`, this method does not throw. The capability
+    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The capability
     /// gets no resource at construction: each verb reads the process at the
     /// time of each call.
     ///
     /// A second call is a second claim on the noun `environment`, and
-    /// `buildRegistry()` fails, the same as for a second `withGit(root:)`:
+    /// `buildRegistry()` fails, the same as for a second `withGit(root:deniedPaths:)`:
     /// the verbs collide path by path first, thus the failure is
     /// `.duplicateName`, and it names the first verb.
     @discardableResult
@@ -273,7 +299,7 @@ extension MultiTool.Builder {
     /// `MCPServer.waitUntilReady()` and reads its catalog.
     ///
     /// A server whose name is a noun another registration owns — a server
-    /// named `files` beside `withFiles(root:)` — makes `buildRegistry()`
+    /// named `files` beside `withFiles(root:deniedPaths:folderWatch:)` — makes `buildRegistry()`
     /// fail, as for any other capability. When a tool of the server has the
     /// name of a verb under that noun, the two paths collide first, and the
     /// failure is `.duplicateName`. Otherwise the failure is
@@ -309,8 +335,9 @@ extension MultiTool.Builder {
     ///
     /// Only the model view of `tool` (`modelOperationDescriptors`) becomes
     /// verbs. An operation that states `.graphQL` is in the GraphQL group of
-    /// the noun only, so it is not a verb and not in the searchTools index. An
-    /// operation that states no exposure is `.both`, so it is a verb.
+    /// the noun only, so it is not a verb and not in the searchTools index. A
+    /// hand-written `OperationDescriptor` that states no exposure is `.both`,
+    /// so it is a verb. An `@Operation` always states its exposure.
     ///
     /// Multitool does not know the type of `tool`. The host keeps its own
     /// type; for example ACPAgent gives its `settings` tool under the noun
@@ -340,8 +367,8 @@ extension MultiTool.Builder {
     }
 
     /// Queues the `sessions` tool of the session under the noun `sessions`:
-    /// each operation of `tool` becomes one verb, `tools.sessions.listSessions`,
-    /// `tools.sessions.showSession` and `tools.sessions.readInbox`.
+    /// each operation of `tool` becomes one verb, `tools.sessions.list`,
+    /// `tools.sessions.show` and `tools.sessions.readInbox`.
     ///
     /// **Sessions is OFF by default.** A builder that never calls this
     /// renders no `tools.sessions` namespace.

@@ -80,7 +80,8 @@ struct WebCapabilityTests {
     ///   default is `.keyless`, which reads no environment.
     /// - Returns: The capability.
     private func makeCapability(configuration: WebConfiguration = .keyless) -> WebCapability {
-        WebCapability(configuration: configuration, sessionConfiguration: stub.sessionConfiguration)
+        WebCapability(
+            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// A configuration with one keyless provider and a fetch policy with the
@@ -97,7 +98,7 @@ struct WebCapabilityTests {
     /// - Returns: The builder.
     private func makeWebBuilder() -> MultiTool.Builder {
         MultiTool.Builder(mode: .open)
-            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
+            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// The one verb of `capability` that is a `Verb`.
@@ -151,7 +152,7 @@ struct WebCapabilityTests {
     }
 
     /// The two verbs hold the one context that the capability made, thus
-    /// they share one session and one page cache.
+    /// they share one session and the page files of the session.
     @Test("the two verbs hold one shared context")
     func theTwoVerbsHoldOneSharedContext() throws {
         let capability = makeCapability()
@@ -237,10 +238,10 @@ struct WebCapabilityTests {
     func aSecondWithWebReplacesTheFirst() throws {
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: Self.webConfiguration(maxBytes: Self.replacedByteLimit),
+                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.replacedByteLimit)),
                 sessionConfiguration: stub.sessionConfiguration)
             .withWeb(
-                configuration: Self.webConfiguration(maxBytes: Self.distinctByteLimit),
+                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.distinctByteLimit)),
                 sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
 
@@ -257,7 +258,7 @@ struct WebCapabilityTests {
     func aSecondWithWebKeepsThePositionOfTheFirst() throws {
         let surface = try makeWebBuilder()
             .addTool(WeatherTool())
-            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
+            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
             .build()
 
         #expect(surface.entries.map(\.path) == Self.webPaths + [Self.unrelatedToolPath])

@@ -14,7 +14,7 @@
 // separator. A name that is an alias of two parameters that a call does not
 // give stops the call with a corrective that names the two parameters. And
 // a name of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer
-// the `path` of `sessions.exportSession`: a folder is not the file of an
+// the `path` of `sessions.export`: a folder is not the file of an
 // export (``changedPairs``).
 
 import Foundation
@@ -26,7 +26,7 @@ import Testing
 @testable import MultitoolTestSupport
 
 /// A tool whose table gives `dir` to two of its parameters.
-private struct TwoFolderTool: NounAliasedTool {
+struct TwoFolderTool: NounAliasedTool {
     /// The arguments of the tool.
     @Generable
     struct Arguments {
@@ -133,23 +133,60 @@ struct SharedArgumentAliasTests {
         var testDescription: String { "\(verb): \(alias) → \(parameter)" }
     }
 
+    /// One group of verbs of this package: the name of the group, and the
+    /// function that makes its verbs over a root folder.
+    struct VerbGroup: Sendable {
+        /// The name of the group, the first part of the path of each verb.
+        let name: String
+
+        /// Makes the verbs of the group over a root folder.
+        let make: @Sendable (URL) throws -> [any Tool]
+    }
+
+    /// The groups of verbs of this package.
+    static let verbGroups = [
+        VerbGroup(name: "files") { FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools },
+        VerbGroup(name: "shell") { try ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools },
+        VerbGroup(name: "git") { GitCapability(root: $0, deniedPaths: .none).tools },
+        VerbGroup(name: SessionsTool.toolName) { _ in
+            try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))
+        },
+        VerbGroup(name: MCPServersTool.toolName) { _ in try codeModeVerbs(of: try serversTool()) },
+    ]
+
     /// The verbs of this package, by the path of each one.
     ///
-    /// - Returns: Each verb of `tools.files`, `tools.shell` and `tools.git`.
+    /// - Returns: Each verb of `tools.files`, `tools.shell` and `tools.git`,
+    ///   and each verb of code mode of `tools.sessions` and
+    ///   `tools.mcpServers`.
     /// - Throws: What the shell capability throws for its store.
     static func verbs() throws -> [String: any Tool] {
+        try verbs(of: verbGroups)
+    }
+
+    /// One verb of this package. The function makes only the group of the
+    /// verb: a case that reads one verb does not make the verbs of each
+    /// other group.
+    ///
+    /// - Parameter path: The path of the verb, for example `files.read`.
+    /// - Returns: The verb, or `nil` when its group has no verb with the path.
+    /// - Throws: What the shell capability throws for its store.
+    static func verb(_ path: String) throws -> (any Tool)? {
+        let group = path.prefix { $0 != "." }
+        return try verbs(of: verbGroups.filter { $0.name == group })[path]
+    }
+
+    /// The verbs of some groups, by the path of each one.
+    ///
+    /// - Parameter groups: The groups.
+    /// - Returns: The verbs of the groups.
+    /// - Throws: What the shell capability throws for its store.
+    private static func verbs(of groups: [VerbGroup]) throws -> [String: any Tool] {
         let root = TestSupport.makeTemporaryDirectory(named: "shared-argument-aliases")
-        let groups: [(String, [any Tool])] = [
-            ("files", FilesCapability(root: root).tools),
-            ("shell", try ShellCapability(storeDirectory: root.appendingPathComponent(".shell")).tools),
-            ("git", GitCapability(root: root).tools),
-            (SessionsTool.toolName, try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))),
-            (MCPServersTool.toolName, try codeModeVerbs(of: try serversTool())),
-        ]
         var verbs: [String: any Tool] = [:]
-        for (group, tools) in groups {
-            for tool in tools {
-                verbs["\(group).\(tool.name)"] = tool
+        for group in groups {
+            for tool in try group.make(root) {
+                verbs["\(group.name).\(tool.name)"] = tool
             }
         }
         return verbs
@@ -201,12 +238,12 @@ struct SharedArgumentAliasTests {
     /// The old pairs that change on purpose: a name of a folder is not the
     /// file of an export.
     static let changedPairs = FileNames.folderNameAliases.map { alias in
-        OldArgumentAlias(verb: "sessions.exportSession", alias: alias.lowercased(), parameter: "path")
+        OldArgumentAlias(verb: "sessions.export", alias: alias.lowercased(), parameter: "path")
     }
 
     @Test("a name of a folder is not the path of the export of a session", arguments: changedPairs)
     func eachChangedPairDoesNotRename(_ pair: OldArgumentAlias) throws {
-        let tool = try #require(try Self.verbs()[pair.verb])
+        let tool = try #require(try Self.verb(pair.verb))
 
         let renamed = try ToolInvoker.renamingArguments(Self.arguments([pair.alias: "x"]), for: tool)
 
@@ -248,7 +285,7 @@ struct SharedArgumentAliasTests {
 
     @Test("each old alias renames to the same parameter", arguments: oldPairs)
     func eachOldAliasRenames(_ pair: OldArgumentAlias) throws {
-        let tool = try #require(try Self.verbs()[pair.verb])
+        let tool = try #require(try Self.verb(pair.verb))
         let content = GeneratedContent(
             kind: .structure(properties: [pair.alias: GeneratedContent(kind: .string("x"))], orderedKeys: [pair.alias]))
 
@@ -329,7 +366,7 @@ struct SharedArgumentAliasTests {
 
     @Test("a call that gives find in another case keeps text out of the content of an edit")
     func findInAnotherCaseKeepsTextOutOfTheContent() throws {
-        let edit = try #require(try Self.verbs()["files.edit"])
+        let edit = try #require(try Self.verb("files.edit"))
         let call = Self.arguments(["path": "a.txt", "Find": "a", "replace": "b", "text": "c"])
 
         let renamed = try ToolInvoker.renamingArguments(call, for: edit)
@@ -343,9 +380,9 @@ struct SharedArgumentAliasTests {
 
     @Test(
         "a call with file and filePath uses file in each verb with a path",
-        arguments: ["files.read", "git.show", "sessions.exportSession"])
+        arguments: ["files.read", "git.show", "sessions.export"])
     func fileComesBeforeFilePath(_ path: String) throws {
-        let verb = try #require(try Self.verbs()[path])
+        let verb = try #require(try Self.verb(path))
         let call = Self.arguments(["file": "first.txt", "filePath": "second.txt"])
 
         let renamed = try ToolInvoker.renamingArguments(call, for: verb)
@@ -365,7 +402,8 @@ struct SharedArgumentAliasTests {
     func existsTakesFileBeforeFilePath() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "shared-path-order"))
         try Data("x".utf8).write(to: root.appendingPathComponent("first.txt"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .buildRegistry()
 
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(
@@ -376,7 +414,7 @@ struct SharedArgumentAliasTests {
 
     @Test("a call that gives find by an alias keeps text out of the content of an edit")
     func findByAnAliasKeepsTextOutOfTheContent() throws {
-        let edit = try #require(try Self.verbs()["files.edit"])
+        let edit = try #require(try Self.verb("files.edit"))
         let call = Self.arguments(["path": "a.txt", "oldText": "a", "newText": "b", "text": "c"])
 
         let renamed = try ToolInvoker.renamingArguments(call, for: edit)

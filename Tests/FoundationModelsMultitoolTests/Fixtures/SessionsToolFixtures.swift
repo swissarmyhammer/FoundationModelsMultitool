@@ -22,6 +22,13 @@ enum SessionsToolFixtures {
     /// The agent id of each registered session.
     static let agentID = "coder"
 
+    /// The flat filters of `list sessions`. `Query.sessions` has none of
+    /// them: its `filter` is the one query text (^5aq3yh1 removes them from
+    /// the tool).
+    static let listFlatFilters: Set = [
+        "cwd", "agent", "tag", "kind", "state", "parent", "startedBy", "includeRecorded",
+    ]
+
     /// The display name of the agent of each registered session.
     static let agentName = "Coder"
 
@@ -138,6 +145,23 @@ enum SessionsToolFixtures {
             ids.append(try #require(receipts.first?.messageID))
         }
         return ids
+    }
+
+    /// Registers a session and sends `count` messages from the user
+    /// ``userClientID`` to it.
+    ///
+    /// - Parameters:
+    ///   - count: The number of the messages.
+    ///   - directory: The directory.
+    /// - Returns: The session and the ids of the messages, in the order of
+    ///   delivery.
+    /// - Throws: What the directory throws.
+    static func sessionWithUserMessages(
+        _ count: Int, in directory: InMemorySessionDirectory
+    ) async throws -> (session: ULID, sent: [MailID]) {
+        let target = summary()
+        directory.register(target)
+        return (target.id, try await sendUserMessages(count, to: target.id, in: directory))
     }
 
     /// The ids of the unread messages to `id`. The read does not mark them

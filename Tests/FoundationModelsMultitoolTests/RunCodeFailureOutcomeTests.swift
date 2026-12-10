@@ -28,11 +28,11 @@ struct RunCodeFailureOutcomeTests {
     /// closer is missing at the end.
     private static let repairableSnippet = "return (1 + 2"
 
-    /// A snippet that runs a nested snippet which does not parse, and
-    /// catches the failure of the nested run.
-    private static let nestedCatchingSnippet = """
+    /// A snippet that reads a text which does not parse, and catches the
+    /// failure.
+    private static let catchingSnippet = """
         try {
-          await tools.runCode("return )(;");
+          JSON.parse(")(");
         } catch (error) {
           return "caught";
         }
@@ -132,18 +132,18 @@ struct RunCodeFailureOutcomeTests {
         #expect(terminal.value == nil)
     }
 
-    // MARK: - A nested run
+    // MARK: - A caught failure
 
-    @Test("a nested snippet that fails and is caught leaves the outer run succeeded")
-    func caughtNestedFailureLeavesTheOuterRunSucceeded() async throws {
-        let terminal = try await Self.terminal(running: Self.nestedCatchingSnippet)
+    @Test("a failure that the snippet catches leaves the run succeeded")
+    func caughtFailureLeavesTheRunSucceeded() async throws {
+        let terminal = try await Self.terminal(running: Self.catchingSnippet)
 
         #expect(terminal.outcome == .succeeded)
     }
 
-    @Test("a nested snippet that fails and is caught gives the outer run no value")
-    func caughtNestedFailureGivesTheOuterRunNoValue() async throws {
-        let terminal = try await Self.terminal(running: Self.nestedCatchingSnippet)
+    @Test("a failure that the snippet catches gives the run no value")
+    func caughtFailureGivesTheRunNoValue() async throws {
+        let terminal = try await Self.terminal(running: Self.catchingSnippet)
 
         #expect(terminal.value == nil)
     }

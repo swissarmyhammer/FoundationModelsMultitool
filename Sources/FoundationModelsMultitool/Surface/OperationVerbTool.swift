@@ -17,6 +17,11 @@
 // the parameters and their choices come from the descriptor and not from how
 // the schema encodes.
 //
+// It is a `SingleOperationTool` of Extras: a rule gate, the witness of an
+// inner call and `OperationLookup` read its one operation for a call, which
+// names no `op`. It is not `OperationDescribing`: the registry expands each
+// `OperationDescribing` tool into its verbs, and a verb is not such a tool.
+//
 // **The type is internal**, the way `MCPTool` is: the capability that
 // registers the verbs of an `OperationDescribing` tool is the production
 // caller, and the tests reach the type with `@testable import`.
@@ -54,7 +59,8 @@ struct OperationVerbTool: Tool, Sendable {
     /// The one operation of ``parent`` this verb presents.
     let descriptor: OperationDescriptor
 
-    /// The op string of ``descriptor`` as a camelCase identifier — see ``verbName(for:)``.
+    /// The model name of ``descriptor`` in ``parent``, as a `runCode` snippet
+    /// calls it — see ``modelName(of:in:)``.
     let name: String
 
     /// The schema of the parameters of ``descriptor``, with no `op` property.
@@ -71,19 +77,112 @@ struct OperationVerbTool: Tool, Sendable {
 
     /// Creates the verb for one operation of `parent`.
     ///
+    /// This init builds the short-name table of `parent` for each call
+    /// (``modelName(of:in:)``). The registry builds the table one time for
+    /// each tool and gives the name to ``init(parent:descriptor:name:)``.
+    /// The tests make one verb at a time with this init, thus no source
+    /// calls it; periphery sees no caller.
+    ///
     /// - Parameters:
     ///   - parent: The tool every call goes to.
     ///   - descriptor: The operation of `parent` this verb presents.
     /// - Throws: What `GenerationSchema.init(root:dependencies:)` throws when
     ///   the parameters of `descriptor` do not make a valid schema.
+    // periphery:ignore
     init(parent: any OperationDescribing, descriptor: OperationDescriptor) throws {
+        try self.init(parent: parent, descriptor: descriptor, name: Self.modelName(of: descriptor, in: parent).snippet)
+    }
+
+    /// Creates the verb for one operation of `parent`, with a model name that
+    /// the caller found.
+    ///
+    /// `MultiTool.RegistrySource.verbs(of:)` uses this init: it builds the
+    /// short-name table of `parent` one time for all the verbs of `parent`,
+    /// and does not build it again for each verb.
+    ///
+    /// - Parameters:
+    ///   - parent: The tool every call goes to.
+    ///   - descriptor: The operation of `parent` this verb presents.
+    ///   - name: The model name of `descriptor` in `parent`, as
+    ///     ``modelName(of:in:)`` gives its snippet.
+    /// - Throws: What `GenerationSchema.init(root:dependencies:)` throws when
+    ///   the parameters of `descriptor` do not make a valid schema.
+    init(parent: any OperationDescribing, descriptor: OperationDescriptor, name: String) throws {
         self.parent = parent
         self.descriptor = descriptor
-        self.name = Self.verbName(for: descriptor.opString)
+        self.name = name
         self.parameters = try Self.schema(for: descriptor, named: name)
     }
 
     // MARK: - The verb name
+
+    /// The model name of one operation in its tool: the `op` choice of the
+    /// tool and the name of the verb in `tools.<noun>`.
+    ///
+    /// The names come from `ModelOperationName.of(descriptors:inTool:)` of
+    /// Extras over the model view of `parent`
+    /// (`modelOperationDescriptors`), the same view that gives the `op`
+    /// choices of the tool. Thus `search sessions` in the tool `sessions` is
+    /// `search`, `read inbox` stays `readInbox`, and two operations with one
+    /// short name each keep the long form. A descriptor that is not in the
+    /// model view gets `OperationDescriptor.modelName(inTool:)`, which checks
+    /// no other operation.
+    ///
+    /// This function reads the model view of `parent` and builds its
+    /// short-name table for each call. `MultiTool.RegistrySource.verbs(of:)`
+    /// builds the table one time for each tool with ``modelNames(of:in:)``,
+    /// and gives each name to ``init(parent:descriptor:name:)``. The only
+    /// caller in the sources is ``init(parent:descriptor:)``, and only the
+    /// tests call that init; periphery sees no caller that the sources use.
+    ///
+    /// - Parameters:
+    ///   - descriptor: The operation.
+    ///   - parent: The tool of the operation, whose name is the noun of the tool.
+    /// - Returns: The model name, for example `search` and `readInbox`.
+    // periphery:ignore
+    static func modelName(
+        of descriptor: OperationDescriptor, in parent: any OperationDescribing
+    ) -> ModelOperationName {
+        let names = modelNames(of: parent.modelOperationDescriptors, in: parent)
+        return modelName(of: descriptor, in: parent, names: names)
+    }
+
+    /// The short-name table of `parent`: the model name of each operation of
+    /// `view`, by its op string.
+    ///
+    /// The names come from `ModelOperationName.of(descriptors:inTool:)` of
+    /// Extras over all of `view`. When two operations have one op string, the
+    /// first in `view` gives the name.
+    ///
+    /// - Parameters:
+    ///   - view: The model view of `parent` (`modelOperationDescriptors`).
+    ///   - parent: The tool, whose name is the noun of the tool.
+    /// - Returns: The model names, by op string.
+    static func modelNames(
+        of view: [OperationDescriptor], in parent: any OperationDescribing
+    ) -> [String: ModelOperationName] {
+        let names = ModelOperationName.of(descriptors: view, inTool: parent.name)
+        return Dictionary(zip(view.map(\.opString), names)) { first, _ in first }
+    }
+
+    /// The model name of one operation, from the short-name table of its
+    /// tool.
+    ///
+    /// A descriptor that is not in the table gets
+    /// `OperationDescriptor.modelName(inTool:)`, which checks no other
+    /// operation.
+    ///
+    /// - Parameters:
+    ///   - descriptor: The operation.
+    ///   - parent: The tool of the operation, whose name is the noun of the tool.
+    ///   - names: The short-name table of `parent`, from ``modelNames(of:in:)``.
+    /// - Returns: The model name.
+    static func modelName(
+        of descriptor: OperationDescriptor, in parent: any OperationDescribing,
+        names: [String: ModelOperationName]
+    ) -> ModelOperationName {
+        names[descriptor.opString] ?? descriptor.modelName(inTool: parent.name)
+    }
 
     /// The camelCase identifier of an op string.
     ///
@@ -285,6 +384,13 @@ struct OperationVerbTool: Tool, Sendable {
     private static func isJSONContainer(_ text: String) -> Bool {
         (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
     }
+}
+
+// MARK: - The one operation
+
+extension OperationVerbTool: SingleOperationTool {
+    /// The one operation of the verb: ``descriptor``. Each call runs it.
+    var operation: OperationDescriptor { descriptor }
 }
 
 // MARK: - The aliases of the arguments

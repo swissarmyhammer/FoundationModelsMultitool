@@ -39,7 +39,7 @@ extension MultiTool {
 
         /// The embedder both searchers of the bundle rank with, or `nil` for
         /// keyword-only ranking. The host's resolved profile carries one, and
-        /// `makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+        /// `makeSessionToolsAndStaging(selection:embedder:sample:)`
         /// is where the host hands it over.
         let embedder: (any PooledEmbedding)?
     }
@@ -83,6 +83,18 @@ extension MultiTool {
         /// same holder is built the same way.
         let shape: RegistryBundleShape
 
+        /// What the model tool `graphql` and `tools.graphql` read: the
+        /// generated description and the composed endpoint of the groups of
+        /// ``registry``. Built here, so it is made again only when the
+        /// registry changes.
+        let graphQL: GraphQLSurface
+
+        /// The description of `runCode` over ``registry``
+        /// (``MultiTool/runCodeDescription(for:)``). Built here, so it is made
+        /// again only when the registry changes, and never at each turn: each
+        /// changed description costs one full prefill of the history.
+        let runCodeDescription: String
+
         /// Builds every value a run needs from `registry`, in `shape`.
         ///
         /// The registry keeps the built index, and the vectors of an embedder
@@ -102,6 +114,8 @@ extension MultiTool {
             self.shape = shape
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
+            self.graphQL = GraphQLSurface(registry: registry)
+            self.runCodeDescription = MultiTool.runCodeDescription(for: registry)
             let entries = registry.surface.entries
             let embedder = shape.embedder.map(BundleEmbedding.init)
             self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: embedder)

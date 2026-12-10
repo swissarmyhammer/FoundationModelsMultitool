@@ -23,7 +23,7 @@ import ULID
 @Operation(
     verb: "list", noun: "sessions",
     description: "List the sessions on this server, the newest first. Each filter that you give must match.",
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ListSessions {
     /// The working folder of the sessions.
     @Guide(description: "Optional. The absolute path of the working folder of the sessions. ~ expands.")
@@ -43,8 +43,8 @@ struct ListSessions {
     var kind: String?
 
     /// The work state of the sessions.
-    @Guide(description: "Optional. The work state of the sessions: working, needsInput, idle or archived.")
-    @OperationParam(allowedValues: ["working", "needsInput", "idle", "archived"])
+    @Guide(description: "Optional. The work state of the sessions: working, needsInput, idle or trashed.")
+    @OperationParam(allowedValues: ["working", "needsInput", "idle", "trashed"])
     var state: String?
 
     /// The parent or the original session of the sessions.
@@ -74,9 +74,9 @@ extension ListSessions {
     /// of the session ids, so that the cursor of the next page has a place in
     /// it.
     ///
-    /// A `state` of `archived` also finds the sessions that are not live,
-    /// because an archived session is never live. A `limit` under 1 is 1. With
-    /// no `limit`, the page has ``SessionsToolInput/defaultPageSize``
+    /// A `state` of `trashed` also finds the sessions that are not live,
+    /// because a session in the Trash is never live. A `limit` under 1 is 1.
+    /// With no `limit`, the page has ``SessionsToolInput/defaultPageSize``
     /// sessions. A page that does not fit in the room of the call gives its
     /// first sessions that fit.
     ///
@@ -92,8 +92,8 @@ extension ListSessions {
                 try SessionListCursor(text)
             }
             let (summaries, nextID) = try await context.sessions.page(
-                matching: query, after: after?.lastID, size: query.limit, newestFirst: true
-            ) { _ in true }
+                matching: query, after: after?.lastID,
+                size: SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
             let page = { (count: Int) in
                 let lastID = count < summaries.count ? summaries[count - 1].id : nextID
                 return SessionsToolText.listing(
@@ -120,8 +120,7 @@ extension ListSessions {
             state: try SessionsToolInput.state(state),
             parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
             startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(
-            filter, includeRecorded: includeRecorded, limit: limit ?? SessionsToolInput.defaultPageSize)
+        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded)
     }
 }
 
@@ -133,7 +132,7 @@ extension ListSessions {
         Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
         With no id, it gives the list of the sessions, as `list sessions` does.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.
@@ -148,7 +147,7 @@ extension ShowSession {
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The facts. A corrective that starts with `NOT_FOUND` and
-    ///   names `listSessions` for an id that names no session, the corrective
+    ///   names `list` for an id that names no session, the corrective
     ///   with each match for an id that names more than one session, or a
     ///   corrective for another error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
@@ -196,7 +195,7 @@ extension ShowSession {
 @Operation(
     verb: "read", noun: "inbox",
     description: "Read the unread messages to your session and mark them read, after which they never start a turn.",
-    facts: [.change])
+    facts: [.change], exposure: .both)
 struct ReadInbox {}
 
 extension ReadInbox {
@@ -227,13 +226,30 @@ extension ReadInbox {
     /// - Returns: The summary of each sending session that the directory
     ///   knows, by its id.
     /// - Throws: The error of `summary(of:)`.
-    private static func senderSummaries(
+    static func senderSummaries(
         of messages: [SessionMessage], in directory: any SessionDirectory
+    ) async throws -> [ULID: SessionSummary] {
+        try await senderSummaries(of: messages) { sender in try await directory.summary(of: sender) }
+    }
+
+    /// The summary of each session that sent one of `messages`, from a
+    /// lookup that can see only some sessions, for example the sessions that
+    /// the viewer of an endpoint call can see.
+    ///
+    /// - Parameters:
+    ///   - messages: The messages.
+    ///   - summary: Gives the summary of a session, or `nil` for a session
+    ///     that the lookup does not give.
+    /// - Returns: The summary of each sending session that the lookup gives,
+    ///   by its id.
+    /// - Throws: The error of `summary`.
+    static func senderSummaries(
+        of messages: [SessionMessage], lookingUp summary: (ULID) async throws -> SessionSummary?
     ) async throws -> [ULID: SessionSummary] {
         var summaries: [ULID: SessionSummary] = [:]
         // A loop and not a `map`: each lookup awaits the directory.
         for case .session(let sender) in messages.map(\.from) where summaries[sender] == nil {
-            summaries[sender] = try await directory.summary(of: sender)
+            summaries[sender] = try await summary(sender)
         }
         return summaries
     }

@@ -3,10 +3,20 @@
 // change log of each endpoint, which the events of the directory feed.
 //
 // Each event of the directory names one session. The feed records it as one
-// change of that session, `added` for a start and `changed` for each other
-// event, an archive and an unarchive included. Each subscription gets each
+// change of that session: `added` for a start, `removed` for a delete of an
+// empty of the Trash, and `changed` for each other event, a trash and a
+// restore included. Each subscription gets each
 // change: there is one kind of connection, and a client with a valid token
 // has full access.
+//
+// The log is Extras `KeyedChangeLog`, keyed by session: it keeps the newest
+// change of each session, and no count (card ^442p8ys). The source is the feed
+// contract: a change means "read the session again", so only the newest change
+// of a session carries information. A client far behind gets the newest change
+// of each session, and no `RESYNC_REQUIRED`. A delete is the newest change of
+// its session, so a client that is behind still gets it; each client sees each
+// session, so the feed never drops the change of a session. Thus the log keeps
+// one change for each session that it saw, until the endpoint goes away.
 //
 // A message changes the inbox of its target two times. When the target
 // cannot take the message at the send, the message waits in the queue of a
@@ -34,11 +44,15 @@ struct SessionsGraphChangeEvent: Sendable {
         /// (session.md section 11.5).
         case added
 
-        /// The facts, the work state or the inbox of the session changed, or
-        /// the session was archived or unarchived. An archived session stays
-        /// in the directory, so an archive is a change and not a removal, and
-        /// an unarchive is a change and not an addition.
+        /// The facts, the work state or the inbox of the session changed, the
+        /// session went to the Trash or out of it, or an item of its
+        /// elicitation list opened, changed its state, or closed. A session in
+        /// the Trash stays in the directory, so a trash is a change and not a
+        /// removal, and a restore is a change and not an addition.
         case changed
+
+        /// The session left the server: an empty of the Trash deleted it.
+        case removed
     }
 
     /// The session that changed.
@@ -54,11 +68,13 @@ extension SessionDirectoryEvent {
     ///
     /// A message changes its target: its inbox. A message that waits in the
     /// queue or in the inbox of its target changes the target at the send,
-    /// and the target changes again when it takes the message. An archive
-    /// (`trashed`) and an unarchive (`putBack`) each change their session. A
-    /// delete (`deleted`, Empty Trash of the directory) is a change too: the
-    /// endpoint has no removal, and a read of the session then gives
-    /// `NOT_FOUND`.
+    /// and the target changes again when it takes the message. A trash
+    /// (`trashed`) and a restore (`putBack`) each change their session. A
+    /// delete (`deleted`, an empty of the Trash) removes the session: it left
+    /// the server, and a read of the session then gives `NOT_FOUND`. An
+    /// elicitation event (an item of the elicitation list opened, changed its
+    /// state, or closed) changes the session of the item, which the event
+    /// names, so that a client reads the session again.
     var sessionChange: (sessionID: ULID, kind: SessionsGraphChangeEvent.Kind) {
         switch self {
         case .started(let summary, _): (summary.id, .added)
@@ -68,7 +84,10 @@ extension SessionDirectoryEvent {
         case .messageDelivered(let message): (message.to, .changed)
         case .trashed(let id): (id, .changed)
         case .putBack(let id): (id, .changed)
-        case .deleted(let id): (id, .changed)
+        case .deleted(let id): (id, .removed)
+        case .elicitationOpened(let item): (item.sessionId, .changed)
+        case .elicitationStateChanged(_, let sessionID, _): (sessionID, .changed)
+        case .elicitationClosed(_, let sessionID, _, _): (sessionID, .changed)
         }
     }
 }
@@ -81,8 +100,9 @@ extension SessionDirectoryEvent {
 /// sends, and each share change that a share operation or a share mutation
 /// makes.
 struct SessionsGraphChangeRecorder: Sendable {
-    /// The change log: the cursor and the changes of the endpoint.
-    let log: ChangeLog<SessionsGraphChangeEvent>
+    /// The change log: the cursor and the changes of the endpoint. Its key is
+    /// the session of a change.
+    let log: KeyedChangeLog<SessionsGraphChangeEvent, ULID>
 
     /// Records one change of a session as one entry of the log.
     ///
@@ -90,7 +110,7 @@ struct SessionsGraphChangeRecorder: Sendable {
     ///   - kind: How the change touched the session.
     ///   - sessionID: The session that changed.
     func record(_ kind: SessionsGraphChangeEvent.Kind, of sessionID: ULID) async {
-        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind))
+        await log.append(SessionsGraphChangeEvent(sessionID: sessionID, kind: kind), key: sessionID)
     }
 
     /// Records each id of a stream as one `changed` entry, until the stream
@@ -110,9 +130,9 @@ struct SessionsGraphChangeRecorder: Sendable {
 ///
 /// The feed reads each event that the directory sends after the feed is
 /// made: it asks the directory for its events before it returns. Each event
-/// is one change in the log, in the order of the events. The log has a random
-/// epoch, so a cursor of another feed, for example of an earlier run, gives
-/// `RESYNC_REQUIRED`.
+/// is one change in the log, in the order of the events, and the log keeps
+/// the newest change of each session. The log has a random epoch, so a cursor
+/// of another feed, for example of an earlier run, gives `RESYNC_REQUIRED`.
 ///
 /// The endpoint holds its feed, and the context of each call holds it too, so
 /// a running subscription keeps its feed. Each task holds the recorder, which
@@ -131,13 +151,9 @@ final class SessionsGraphChangeFeed: Sendable {
 
     /// Makes the feed of a directory, and starts to read its events.
     ///
-    /// - Parameters:
-    ///   - directory: The session directory.
-    ///   - capacity: The number of the newest changes that the log holds,
-    ///     so that a subscription resumes after a cursor at most this many
-    ///     changes old.
-    init(directory: any SessionDirectory, capacity: Int) {
-        let recorder = SessionsGraphChangeRecorder(log: ChangeLog<SessionsGraphChangeEvent>(capacity: capacity))
+    /// - Parameter directory: The session directory.
+    init(directory: any SessionDirectory) {
+        let recorder = SessionsGraphChangeRecorder(log: KeyedChangeLog<SessionsGraphChangeEvent, ULID>())
         let events = directory.events()
         self.recorder = recorder
         task = Task { await Self.record(events, with: recorder) }
@@ -150,7 +166,7 @@ final class SessionsGraphChangeFeed: Sendable {
     }
 
     /// The change log: the cursor and the changes of the endpoint.
-    var log: ChangeLog<SessionsGraphChangeEvent> {
+    var log: KeyedChangeLog<SessionsGraphChangeEvent, ULID> {
         recorder.log
     }
 
@@ -190,18 +206,19 @@ final class SessionsGraphChangeFeed: Sendable {
 
 extension IDChange {
     /// Makes the change of one entry of the change log of the sessions. One
-    /// change names one session, in `added` or in `changed`. The directory
-    /// removes no session: an archived session stays, and its archive is a
-    /// change.
+    /// change names one session, in `added`, in `changed` or in `removed`. A
+    /// session in the Trash stays, and its trash is a change; only an empty
+    /// of the Trash removes a session.
     ///
     /// - Parameter entry: The entry, which gives the cursor, the time and the
     ///   session.
-    init(_ entry: ChangeLogEntry<SessionsGraphChangeEvent>) {
+    init(_ entry: KeyedChangeLogEntry<SessionsGraphChangeEvent, ULID>) {
         let session = [entry.event.sessionID.ulidString]
         let ids =
             switch entry.event.kind {
             case .added: ChangedIDs(added: session)
             case .changed: ChangedIDs(changed: session)
+            case .removed: ChangedIDs(removed: session)
             }
         self.init(cursor: entry.cursor, at: entry.at, ids: ids)
     }
@@ -222,8 +239,9 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async -> String {
-        await context.changes.log.cursor
+    /// - Throws: The error of the cursor of the log.
+    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async throws -> String {
+        try await context.changes.log.cursor(for: .trusted)
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
@@ -233,11 +251,11 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: The cursor to resume after.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
-    ///   when the log cannot give each change after the cursor.
+    ///   when the log cannot resume after the cursor.
     func changes(
         context: SessionsGraphContext, arguments: SessionsGraphChangesArguments
-    ) async -> ChangeLog<SessionsGraphChangeEvent>.Changes {
-        await context.changes.log.changes(after: arguments.after)
+    ) async -> KeyedChangeLog<SessionsGraphChangeEvent, ULID>.Changes {
+        await context.changes.log.changes(after: arguments.after, for: .trusted)
     }
 }
 
@@ -253,9 +271,10 @@ extension SessionsGraphAPI {
             Field("at", at: \.at).description("The time of the change.")
             Field("added", at: \.added).description("The session that started: new, restored or forked.")
             Field("changed", at: \.changed)
-                .description("The session whose facts, state or inbox changed, or that was archived.")
+                .description(
+                    "The session whose facts, state or inbox changed, or that went to the Trash or out of it.")
             Field("removed", at: \.removed)
-                .description("The sessions that left the server: none, because an archived session stays.")
+                .description("The session that emptyTrash deleted: it left the server.")
         }
         .description("One change of one session.")
     }
@@ -274,7 +293,7 @@ extension SessionsGraphAPI {
     static func changesField() -> SchemaField {
         SubscriptionField(
             "changes",
-            at: { (entry: ChangeLogEntry<SessionsGraphChangeEvent>) in
+            at: { (entry: KeyedChangeLogEntry<SessionsGraphChangeEvent, ULID>) in
                 { (_: SessionsGraphContext, _: SessionsGraphChangesArguments) async throws -> IDChange in
                     IDChange(entry)
                 }
@@ -287,7 +306,9 @@ extension SessionsGraphAPI {
         }
         .description(
             "The changes of the sessions, after a cursor. You can get a change that your state "
-                + "already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the "
-                + "cursor is lost: forget your cursor and your state. \(GraphQLChangeFeedText.order)")
+                + "already has: read the session of each change again. After a long time you get only the newest "
+                + "change of each session. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, "
+                + "for example a cursor of an earlier run: forget your cursor and your state. "
+                + "\(GraphQLChangeFeedText.order)")
     }
 }

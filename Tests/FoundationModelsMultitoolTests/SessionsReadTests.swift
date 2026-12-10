@@ -610,12 +610,13 @@ struct SessionsReadTests {
         #expect((message["at"] as? String)?.hasPrefix("2027-01-15T08:00:00") == true)
     }
 
-    @Test("the endpoint takes the other names of messages", arguments: ["transcript", "read", "readSession"])
-    func theEndpointTakesTheAliases(_ alias: String) async throws {
-        let reply = try await Setup(source: Source()).query("\(alias)(limit: 2, includeThoughts: true)")
+    @Test(
+        "the endpoint refuses the other names of messages with a correction that names messages",
+        arguments: ["transcript", "read", "readSession"])
+    func theEndpointRefusesTheOtherNames(_ oldName: String) async throws {
+        let reply = try await Setup(source: Source()).query("\(oldName)(limit: 2)")
 
-        #expect(try Self.numbers(in: reply) == [1, 2])
-        #expect(reply.rewrote(alias, to: "messages"), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: "messages"), "errors: \(reply.messages)")
     }
 
     // MARK: - The refusals

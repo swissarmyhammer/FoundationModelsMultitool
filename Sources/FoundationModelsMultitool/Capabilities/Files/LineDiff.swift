@@ -20,7 +20,8 @@
 // only the region that differs. A differing region too large to align (see
 // `maximumTableCells`) degrades to "everything removed, everything added",
 // which is a correct — if coarse — diff rather than a pathological
-// allocation.
+// allocation. A caller takes `alignment`, which tells it so, and tells its
+// reader with `wholeReplacementNote`: the coarse diff is never silent.
 
 import Foundation
 
@@ -46,12 +47,36 @@ enum LineDiff {
 
     /// The largest dynamic-programming table the alignment will build, in cells.
     ///
-    /// A cell per differing-line pair, thus the bound is on the *product* of
-    /// the two differing regions. A region pair past this bound is a wholesale
-    /// rewrite whose line-by-line alignment would be unreadable anyway, thus
-    /// it degrades to a whole-region replacement instead of an allocation
-    /// quadratic in the file size.
+    /// The reason is the size of the table of this diff.
+    /// ``longestCommonSubsequenceTable(_:_:)`` makes one `Int` cell for each
+    /// pair of differing lines, thus the table grows with the *product* of
+    /// the two differing regions: quadratic in the file size. One `Int` is
+    /// 8 bytes on a 64-bit Mac, thus this bound keeps one table at about
+    /// 8 MB and its fill at one million compares of two lines. A region pair
+    /// past this bound is a wholesale rewrite whose line-by-line alignment
+    /// would be unreadable anyway, thus it degrades to a whole-region
+    /// replacement instead of that allocation.
     private static let maximumTableCells = 1_000_000
+
+    /// The note of a diff that shows a region as a whole replacement.
+    ///
+    /// A region past ``maximumTableCells`` is "everything removed, everything
+    /// added". That diff is correct, but it does not show which lines stayed,
+    /// so the result says so: a cut is never silent (card ^442p8ys).
+    static let wholeReplacementNote =
+        "Note: a region is too large to align line by line, so the diff shows it as a whole replacement."
+
+    /// One alignment of two line arrays: the changes, and whether the
+    /// differing region is a whole replacement.
+    struct Alignment<Element: Equatable>: Equatable {
+        /// The aligned changes, in order.
+        let changes: [Change<Element>]
+
+        /// `true` when the differing region is past ``maximumTableCells``, so
+        /// ``changes`` show it as "everything removed, everything added". The
+        /// caller then tells its reader with ``wholeReplacementNote``.
+        let isWholeReplacement: Bool
+    }
 
     /// Align `old` against `new`, and report each line as unchanged, removed, or added.
     ///
@@ -80,13 +105,63 @@ enum LineDiff {
         to new: [Element],
         trimmingCommonSuffix: Bool = false
     ) -> [Change<Element>] {
+        alignment(from: old, to: new, trimmingCommonSuffix: trimmingCommonSuffix).changes
+    }
+
+    /// Align `old` against `new` as ``changes(from:to:trimmingCommonSuffix:)``
+    /// does, and also tell if the differing region is a whole replacement.
+    ///
+    /// A caller that shows the diff to a reader takes this form, so the
+    /// changes and the flag come from one alignment and cannot disagree.
+    ///
+    /// - Parameters:
+    ///   - old: the first (left) line array.
+    ///   - new: the second (right) line array.
+    ///   - trimmingCommonSuffix: whether to anchor the shared trailing lines
+    ///     before the alignment; defaults to `false`.
+    /// - Returns: the alignment.
+    static func alignment<Element: Equatable>(
+        from old: [Element],
+        to new: [Element],
+        trimmingCommonSuffix: Bool = false
+    ) -> Alignment<Element> {
+        let regions = differingRegions(old, new, trimmingCommonSuffix: trimmingCommonSuffix)
+        let fits = fitsTheTable(regions.old.count, regions.new.count)
+        let middle =
+            fits
+            ? alignedMiddle(Array(regions.old), Array(regions.new))
+            : regions.old.map { Change.removed($0) } + regions.new.map { Change.added($0) }
+        return Alignment(
+            changes: old[..<regions.prefix].map { Change.unchanged($0) } + middle
+                + old[(old.count - regions.suffix)...].map { Change.unchanged($0) },
+            isWholeReplacement: !fits)
+    }
+
+    /// The regions of `old` and `new` between their common prefix and, when
+    /// the caller opts in, their common suffix.
+    ///
+    /// - Parameters:
+    ///   - old: the first line array.
+    ///   - new: the second line array.
+    ///   - trimmingCommonSuffix: whether to take the shared trailing lines away.
+    /// - Returns: the length of the common prefix and of the common suffix,
+    ///   and the differing region of each side.
+    private static func differingRegions<Element: Equatable>(
+        _ old: [Element], _ new: [Element], trimmingCommonSuffix: Bool
+    ) -> (prefix: Int, suffix: Int, old: ArraySlice<Element>, new: ArraySlice<Element>) {
         let prefix = commonPrefixLength(old, new)
         let suffix = trimmingCommonSuffix ? commonSuffixLength(old, new, beyond: prefix) : 0
-        let oldMiddle = Array(old[prefix..<(old.count - suffix)])
-        let newMiddle = Array(new[prefix..<(new.count - suffix)])
-        return old[..<prefix].map { Change.unchanged($0) }
-            + alignedMiddle(oldMiddle, newMiddle)
-            + old[(old.count - suffix)...].map { Change.unchanged($0) }
+        return (prefix, suffix, old[prefix..<(old.count - suffix)], new[prefix..<(new.count - suffix)])
+    }
+
+    /// Tells if the table of two regions stays in ``maximumTableCells``.
+    ///
+    /// - Parameters:
+    ///   - oldCount: the line count of the first region.
+    ///   - newCount: the line count of the second region.
+    /// - Returns: `true` when the alignment builds the table.
+    private static func fitsTheTable(_ oldCount: Int, _ newCount: Int) -> Bool {
+        oldCount * newCount <= maximumTableCells
     }
 
     /// The number of leading elements `old` and `new` share.
@@ -125,7 +200,7 @@ enum LineDiff {
         return length
     }
 
-    /// Align the differing middle regions; degrade to a whole-region replacement past the table bound.
+    /// Align the differing middle regions, which fit the table bound.
     ///
     /// - Parameters:
     ///   - old: the first region's lines.
@@ -134,9 +209,6 @@ enum LineDiff {
     private static func alignedMiddle<Element: Equatable>(_ old: [Element], _ new: [Element])
         -> [Change<Element>]
     {
-        guard old.count * new.count <= maximumTableCells else {
-            return old.map { Change.removed($0) } + new.map { Change.added($0) }
-        }
         let table = longestCommonSubsequenceTable(old, new)
         var result: [Change<Element>] = []
         var oldIndex = 0

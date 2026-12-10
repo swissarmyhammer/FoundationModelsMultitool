@@ -29,13 +29,9 @@ import Testing
 @Suite(.ownsTemporaryDirectories) struct FilesReadTests {
     // MARK: Test scaffolding
 
-    /// The largest accepted `offset`, as the verb's bound and its corrective
-    /// message name it.
-    private static let maximumOffset = 1_000_000
-
-    /// The largest accepted `limit`, as the verb's bound and its corrective
-    /// message name it.
-    private static let maximumLimit = 100_000
+    /// A number of lines far past each file of this suite. The verb has no
+    /// upper bound on `offset` or `limit`, thus it reads this value.
+    private static let farPastTheFile = 2_000_000
 
     /// Write `data` to a file named `name` inside a fresh temporary directory.
     ///
@@ -51,7 +47,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let fileURL = root.appendingPathComponent(name, isDirectory: false)
         try data.write(to: fileURL)
-        return (FileContext(root: root), fileURL.path)
+        return (FileContext(root: root, deniedPaths: .none), fileURL.path)
     }
 
     /// Write `text` (UTF-8) to a file named `name` inside a fresh temporary directory.
@@ -237,68 +233,67 @@ import Testing
 
     // MARK: Bound violations
 
-    /// An `offset` past the bound comes back as a correction naming the bound.
-    @Test func offsetBeyondBoundIsCorrective() async throws {
+    /// An `offset` far past the file is not refused: the read gives the note
+    /// of a window past the end of the file.
+    @Test func offsetFarPastTheFileIsNotRefused() async throws {
         let (context, path) = try Self.makeContext(writing: "one\n")
 
-        let result = try await Self.read(path: path, in: context, offset: Self.maximumOffset + 1)
-        let message = try #require(result.correction)
+        let result = try await Self.read(path: path, in: context, offset: Self.farPastTheFile)
 
-        #expect(message.contains("\(Self.maximumOffset)"))
+        #expect(result.correction == nil)
     }
 
-    /// An `offset` of zero comes back as a correction naming the bound.
+    /// An `offset` of zero comes back as a correction that names the minimum.
     @Test func offsetOfZeroIsCorrective() async throws {
         let (context, path) = try Self.makeContext(writing: "one\n")
 
         let result = try await Self.read(path: path, in: context, offset: 0)
-        let message = try #require(result.correction)
 
-        #expect(message.contains("\(Self.maximumOffset)"))
+        #expect(
+            result.correction
+                == "The `offset` parameter must be a 1-based line number of \(ReadArguments.minimumOffset) or more.")
     }
 
-    /// A `limit` of zero comes back as a correction naming the bound.
+    /// A `limit` of zero comes back as a correction that names the minimum.
     @Test func limitOfZeroIsCorrective() async throws {
         let (context, path) = try Self.makeContext(writing: "one\n")
 
         let result = try await Self.read(path: path, in: context, limit: 0)
-        let message = try #require(result.correction)
 
-        #expect(message.contains("\(Self.maximumLimit)"))
+        #expect(result.correction == "The `limit` parameter must be a line count of \(ReadArguments.minimumLimit) or more.")
     }
 
-    /// A `limit` past the bound comes back as a correction naming the bound.
-    @Test func limitBeyondBoundIsCorrective() async throws {
+    /// A `limit` far past the file is not refused: the read gives each line
+    /// from the offset to the end.
+    @Test func limitFarPastTheFileIsNotRefused() async throws {
         let (context, path) = try Self.makeContext(writing: "one\n")
 
-        let result = try await Self.read(path: path, in: context, limit: Self.maximumLimit + 1)
-        let message = try #require(result.correction)
+        let result = try await Self.read(path: path, in: context, limit: Self.farPastTheFile)
 
-        #expect(message.contains("\(Self.maximumLimit)"))
+        #expect(result.correction == nil)
     }
 
     // MARK: Bounds in the generation schema
 
-    /// The generation schema bounds `offset` to the range the verb accepts.
+    /// The generation schema gives `offset` and `limit` each a minimum of 1,
+    /// and no other bound.
     ///
-    /// A guided generator reads the bound from the schema, thus it cannot
-    /// write an `offset` that the verb always refuses.
-    @Test func generationSchemaBoundsOffset() throws {
-        let doc = try Self.renderedDoc()
-
-        #expect(doc.contains("(range 1…\(Self.maximumOffset))"), "doc was: \(doc)")
-    }
-
-    /// The generation schema bounds `limit` to the range the verb accepts.
-    ///
-    /// A guided generator reads the bound from the schema, thus it cannot
+    /// A guided generator reads the minimum from the schema, thus it cannot
     /// write `limit: 0`. On 2026-10-01 the on-device model wrote `limit: 0`
     /// in a live run of `FilesBareSessionTests`, read the correction, and
     /// answered that the file held no lines.
-    @Test func generationSchemaBoundsLimit() throws {
+    @Test func generationSchemaGivesTheMinimums() throws {
         let doc = try Self.renderedDoc()
 
-        #expect(doc.contains("(range 1…\(Self.maximumLimit))"), "doc was: \(doc)")
+        #expect(doc.components(separatedBy: "(minimum 1)").count - 1 == 2, "doc was: \(doc)")
+    }
+
+    /// The generation schema gives no range with an upper end to `offset` or
+    /// `limit`.
+    @Test func generationSchemaGivesNoUpperBound() throws {
+        let doc = try Self.renderedDoc()
+
+        #expect(!doc.contains("(range "), "doc was: \(doc)")
     }
 
     /// An unknown `format` comes back as the correction that names the
@@ -400,7 +395,7 @@ import Testing
     @Test func missingPathIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let missing = root.appendingPathComponent("does-not-exist.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.read(path: missing.path, in: context)
         let message = try #require(result.correction)
@@ -413,7 +408,7 @@ import Testing
     @Test func pathOutsideTheRootIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let (_, outsidePath) = try Self.makeContext(writing: "secret\n")
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.read(path: outsidePath, in: context)
         let message = try #require(result.correction)

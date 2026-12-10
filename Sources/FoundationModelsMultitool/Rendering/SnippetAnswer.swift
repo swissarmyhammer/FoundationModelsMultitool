@@ -2,10 +2,8 @@ import FoundationModelsExtras
 
 /// The answer of one `runCode` run, before a reader gets it.
 ///
-/// The two readers of a run get different forms. The model reads a text that
-/// fits in the budget of the host (``text(in:keepingFullTextsIn:)``). A snippet
-/// that called `tools.runCode` reads the value itself (``bareValue``): a value
-/// in a snippet uses no tokens of the model, thus no limit applies to it.
+/// The model reads a text that fits in the budget of the host
+/// (``text(in:keepingFullTextsIn:)``).
 struct SnippetAnswer {
     /// What the run gave.
     enum Content {
@@ -62,13 +60,6 @@ struct SnippetAnswer {
     /// - Returns: The answer with the note.
     func adding(note: String) -> SnippetAnswer {
         SnippetAnswer(content, notes: notes + [note])
-    }
-
-    /// The full value that the snippet returned, or `nil` when the answer is
-    /// not a value alone: the run failed, or the snippet wrote console output.
-    var bareValue: InterpreterValue? {
-        guard case .result(let result, _) = content, result.consoleLines.isEmpty else { return nil }
-        return result.returnValue
     }
 
     /// Whether the snippet failed.

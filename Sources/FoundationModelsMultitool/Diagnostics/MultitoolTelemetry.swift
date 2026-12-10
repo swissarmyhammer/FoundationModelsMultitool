@@ -126,9 +126,6 @@ enum MultitoolTelemetry {
         /// The completion token of the ambient tool call.
         case completionToken = "FoundationModelsMultitool.tool.completion_token"
 
-        /// The nesting depth of a `runCode` call.
-        case depth = "FoundationModelsMultitool.run_code.depth"
-
         /// The largest count of matches that a search can give.
         case searchLimit = "FoundationModelsMultitool.search.limit"
 
@@ -423,6 +420,21 @@ enum MultitoolTelemetry {
         /// during the read gives no record. Level: `error`.
         case fileAttributesReadFailed = "file attributes read failed"
 
+        /// The shared folder watcher could not start the watch of the session
+        /// folder of the `files` GraphQL endpoint. The feed then gives no
+        /// change of the disk, and each `changes` subscription ends with
+        /// `WATCH_NOT_STARTED`. Level: `error`. The record has the type and the code
+        /// of the error.
+        case filesWatchNotStarted = "files watch not started"
+
+        /// The system refused the marker of the session folder of the `files`
+        /// GraphQL endpoint, so no proof of the stream can come: the folder is
+        /// "not watched". Its events still come, and the feed still reads the
+        /// tree at each of them. Level: `warning`, one time for each feed. The
+        /// record has the POSIX code of the refusal under
+        /// ``LogMetadataKey/posixCode``.
+        case filesFolderNotWatched = "files folder not watched"
+
         /// A temporary file of a write could not be removed. It stays in the
         /// folder of the written file, and the caller of the write gets its
         /// path. Level: `error`.
@@ -483,6 +495,10 @@ enum MultitoolTelemetry {
 
         /// A host reconnect of an MCP server succeeded. Level: `info`.
         case mcpReconnected = "mcp server reconnected"
+
+        /// A new connect of an MCP server after an enable failed, and the
+        /// server stays off or faulted. Level: `warning`.
+        case mcpReconnectAfterEnableFailed = "mcp server reconnect after enable failed"
 
         /// The `initialize` handshake and the tool discovery of a connect
         /// succeeded. Level: `debug`.

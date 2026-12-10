@@ -68,8 +68,7 @@
                     "start": 6,
                     "end": 10
                 },
-                "rung": "exact",
-                "confidence": 1
+                "rung": "exact"
             }
         },
         {
@@ -83,8 +82,7 @@
                     "start": 12,
                     "end": 23
                 },
-                "rung": "exact",
-                "confidence": 1
+                "rung": "exact"
             }
         },
         {
@@ -98,8 +96,7 @@
                     "start": 7,
                     "end": 11
                 },
-                "rung": "exact",
-                "confidence": 1
+                "rung": "exact"
             }
         },
         {
@@ -113,8 +110,7 @@
                     "start": 6,
                     "end": 10
                 },
-                "rung": "exact",
-                "confidence": 1
+                "rung": "exact"
             }
         },
         {
@@ -128,8 +124,7 @@
                     "start": 13,
                     "end": 35
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         },
         {
@@ -143,8 +138,7 @@
                     "start": 7,
                     "end": 34
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         },
         {
@@ -158,8 +152,7 @@
                     "start": 6,
                     "end": 25
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         },
         {
@@ -173,8 +166,7 @@
                     "start": 0,
                     "end": 22
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         },
         {
@@ -188,43 +180,97 @@
                     "start": 0,
                     "end": 8
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         },
         {
-            "group": "anchor",
-            "name": "anchor_tolerates_interior_drift",
+            "group": "nearMiss",
+            "name": "matching_first_and_last_lines_is_no_match",
             "content": "fn f() {\n    let a = 1;\n    let b = 2;\n    let c = 3;\n}\n",
             "find": "fn f() {\n    DIFFERENT INTERIOR\n}",
             "outcome": {
-                "kind": "unique",
-                "range": {
-                    "start": 0,
-                    "end": 55
-                },
-                "rung": "anchor",
-                "confidence": 1
+                "kind": "noMatch",
+                "near": [
+                    {
+                        "range": {
+                            "start": 0,
+                            "end": 8
+                        },
+                        "startLine": 1,
+                        "endLine": 1,
+                        "text": "fn f() {"
+                    },
+                    {
+                        "range": {
+                            "start": 9,
+                            "end": 23
+                        },
+                        "startLine": 2,
+                        "endLine": 2,
+                        "text": "    let a = 1;"
+                    },
+                    {
+                        "range": {
+                            "start": 24,
+                            "end": 38
+                        },
+                        "startLine": 3,
+                        "endLine": 3,
+                        "text": "    let b = 2;"
+                    },
+                    {
+                        "range": {
+                            "start": 39,
+                            "end": 53
+                        },
+                        "startLine": 4,
+                        "endLine": 4,
+                        "text": "    let c = 3;"
+                    },
+                    {
+                        "range": {
+                            "start": 54,
+                            "end": 55
+                        },
+                        "startLine": 5,
+                        "endLine": 5,
+                        "text": "}"
+                    }
+                ]
             }
         },
         {
-            "group": "fuzzy",
-            "name": "fuzzy_single_close_candidate",
-            "content": "the quick brown fox\ncompletely unrelated text here\n",
+            "group": "nearMiss",
+            "name": "near_identical_line_is_no_match_ranked_first",
+            "content": "completely unrelated text here\nthe quick brown fox\n",
             "find": "the quick brown fax",
             "outcome": {
-                "kind": "unique",
-                "range": {
-                    "start": 0,
-                    "end": 19
-                },
-                "rung": "fuzzy",
-                "confidence": 0.94736844
+                "kind": "noMatch",
+                "near": [
+                    {
+                        "range": {
+                            "start": 31,
+                            "end": 50
+                        },
+                        "startLine": 2,
+                        "endLine": 2,
+                        "text": "the quick brown fox"
+                    },
+                    {
+                        "range": {
+                            "start": 0,
+                            "end": 30
+                        },
+                        "startLine": 1,
+                        "endLine": 1,
+                        "text": "completely unrelated text here"
+                    }
+                ]
             }
         },
         {
-            "group": "fuzzy",
-            "name": "fuzzy_below_threshold_no_match",
+            "group": "nearMiss",
+            "name": "close_line_is_no_match",
             "content": "bbbbaaaaaaaaaaaaaaaa\n",
             "find": "aaaaaaaaaaaaaaaaaaaa",
             "outcome": {
@@ -243,28 +289,13 @@
             }
         },
         {
-            "group": "fuzzy",
-            "name": "fuzzy_at_threshold_unique",
+            "group": "nearMiss",
+            "name": "line_with_three_edits_is_no_match",
             "content": "bbbaaaaaaaaaaaaaaaaa\nzzzzzzzzzzzzzzzzzzzz\n",
             "find": "aaaaaaaaaaaaaaaaaaaa",
             "outcome": {
-                "kind": "unique",
-                "range": {
-                    "start": 0,
-                    "end": 20
-                },
-                "rung": "fuzzy",
-                "confidence": 0.85
-            }
-        },
-        {
-            "group": "fuzzy",
-            "name": "fuzzy_within_margin_ambiguous",
-            "content": "baaaaaaaaaaaaaaaaaaa\nbbaaaaaaaaaaaaaaaaaa\n",
-            "find": "aaaaaaaaaaaaaaaaaaaa",
-            "outcome": {
-                "kind": "ambiguous",
-                "candidates": [
+                "kind": "noMatch",
+                "near": [
                     {
                         "range": {
                             "start": 0,
@@ -272,8 +303,19 @@
                         },
                         "startLine": 1,
                         "endLine": 1,
-                        "text": "baaaaaaaaaaaaaaaaaaa"
-                    },
+                        "text": "bbbaaaaaaaaaaaaaaaaa"
+                    }
+                ]
+            }
+        },
+        {
+            "group": "nearMiss",
+            "name": "more_similar_later_line_is_ranked_first",
+            "content": "bbaaaaaaaaaaaaaaaaaa\nbaaaaaaaaaaaaaaaaaaa\n",
+            "find": "aaaaaaaaaaaaaaaaaaaa",
+            "outcome": {
+                "kind": "noMatch",
+                "near": [
                     {
                         "range": {
                             "start": 21,
@@ -281,24 +323,56 @@
                         },
                         "startLine": 2,
                         "endLine": 2,
+                        "text": "baaaaaaaaaaaaaaaaaaa"
+                    },
+                    {
+                        "range": {
+                            "start": 0,
+                            "end": 20
+                        },
+                        "startLine": 1,
+                        "endLine": 1,
                         "text": "bbaaaaaaaaaaaaaaaaaa"
                     }
                 ]
             }
         },
         {
-            "group": "fuzzy",
-            "name": "fuzzy_beyond_margin_unique",
-            "content": "baaaaaaaaaaaaaaaaaaa\nbbbaaaaaaaaaaaaaaaaa\n",
+            "group": "nearMiss",
+            "name": "equal_similarity_keeps_line_order",
+            "content": "bbbaaaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaab\nbaaaaaaaaaaaaaaaaaaa\n",
             "find": "aaaaaaaaaaaaaaaaaaaa",
             "outcome": {
-                "kind": "unique",
-                "range": {
-                    "start": 0,
-                    "end": 20
-                },
-                "rung": "fuzzy",
-                "confidence": 0.95
+                "kind": "noMatch",
+                "near": [
+                    {
+                        "range": {
+                            "start": 21,
+                            "end": 41
+                        },
+                        "startLine": 2,
+                        "endLine": 2,
+                        "text": "aaaaaaaaaaaaaaaaaaab"
+                    },
+                    {
+                        "range": {
+                            "start": 42,
+                            "end": 62
+                        },
+                        "startLine": 3,
+                        "endLine": 3,
+                        "text": "baaaaaaaaaaaaaaaaaaa"
+                    },
+                    {
+                        "range": {
+                            "start": 0,
+                            "end": 20
+                        },
+                        "startLine": 1,
+                        "endLine": 1,
+                        "text": "bbbaaaaaaaaaaaaaaaaa"
+                    }
+                ]
             }
         },
         {
@@ -400,7 +474,7 @@
         },
         {
             "group": "noMatch",
-            "name": "anchor_non_unique_first_line",
+            "name": "repeated_first_and_last_lines_is_no_match",
             "content": "open {\n    alpha;\nclose }\nopen {\n    beta;\nclose }\n",
             "find": "open {\n    DRIFTED INTERIOR\nclose }",
             "outcome": {
@@ -432,13 +506,40 @@
                         "startLine": 1,
                         "endLine": 1,
                         "text": "open {"
+                    },
+                    {
+                        "range": {
+                            "start": 26,
+                            "end": 32
+                        },
+                        "startLine": 4,
+                        "endLine": 4,
+                        "text": "open {"
+                    },
+                    {
+                        "range": {
+                            "start": 7,
+                            "end": 17
+                        },
+                        "startLine": 2,
+                        "endLine": 2,
+                        "text": "    alpha;"
+                    },
+                    {
+                        "range": {
+                            "start": 33,
+                            "end": 42
+                        },
+                        "startLine": 5,
+                        "endLine": 5,
+                        "text": "    beta;"
                     }
                 ]
             }
         },
         {
             "group": "noMatch",
-            "name": "anchor_inverted_last_before_first",
+            "name": "last_line_before_first_line_is_no_match",
             "content": "THE_END marker\nsome middle text\nTHE_START marker\n",
             "find": "THE_START marker\ndrifted\nTHE_END marker",
             "outcome": {
@@ -476,7 +577,7 @@
         },
         {
             "group": "noMatch",
-            "name": "anchor_empty_first_line",
+            "name": "blank_first_line_is_no_match",
             "content": "alpha\nbeta\ngamma\n",
             "find": "\nzeta-unmatched",
             "outcome": {
@@ -534,12 +635,12 @@
         },
         {
             "group": "empty",
-            "name": "empty_find_blank_lines_ambiguous",
+            "name": "empty_find_blank_lines_no_match",
             "content": "a\n\n\nb\n",
             "find": "",
             "outcome": {
-                "kind": "ambiguous",
-                "candidates": [
+                "kind": "noMatch",
+                "near": [
                     {
                         "range": {
                             "start": 2,
@@ -582,8 +683,7 @@
                     "start": 11,
                     "end": 46
                 },
-                "rung": "normalized",
-                "confidence": 1
+                "rung": "normalized"
             }
         }
     ]

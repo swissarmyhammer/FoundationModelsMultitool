@@ -163,13 +163,13 @@ enum NoProgramProbe {
         correction.map { "correction: \($0)" }
     }
 
-    /// Runs each verb of `GitCapability(root:)` over the work folder of
+    /// Runs each verb of `GitCapability(root: , deniedPaths: .none)` over the work folder of
     /// `repository`.
     ///
     /// - Parameter repository: The repository.
     /// - Returns: One result for each verb, in render order.
     private static func gitChecks(in repository: TemporaryGitRepository) async -> [ProbeCheck] {
-        let context = GitCapability(root: repository.workDirectory).context
+        let context = GitCapability(root: repository.workDirectory, deniedPaths: .none).context
         let swiftFile = ProbeRepository.swiftFile
         return [
             await check("git.blame") {
@@ -224,7 +224,7 @@ enum NoProgramProbe {
     /// - Parameter repository: The repository.
     /// - Returns: The result of the glob, then of the grep.
     private static func fileChecks(in repository: TemporaryGitRepository) async -> [ProbeCheck] {
-        let context = FileContext(root: repository.workDirectory)
+        let context = FileContext(root: repository.workDirectory, deniedPaths: .none)
         let root = repository.workDirectory.path
         return [
             await check("files.glob") {

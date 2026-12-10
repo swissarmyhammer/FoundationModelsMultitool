@@ -8,6 +8,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import Operations
 import ULID
 
 /// The text of the `sessions` tool.
@@ -16,8 +17,8 @@ enum SessionsToolText {
     static let toolDescription = """
         Find the other sessions on this server, check their state, and read the messages that other sessions \
         sent to your session. Send a message to a session, an agent or a tag, and reply to a message. \
-        Start a new session of an agent, edit a session (its title, tags, pin and archive state), tag, untag and \
-        rename a session, and archive and unarchive a session. \
+        Start a new session of an agent, edit a session (its title, tags and pin), tag, untag and rename a session, \
+        move a session to the Trash, restore it, and empty the Trash. \
         `\(ForkSession.opString)` forks a session from here: the fork has the history up to this call and then works \
         alone. Read the transcript of a session message by message, export a session as a Markdown file in its \
         folder, and search the transcripts of the sessions by their words or by their meaning. Share a \
@@ -35,9 +36,6 @@ enum SessionsToolText {
     /// the `id` is absent.
     static let optionalSessionReference = "Optional. " + sessionReference + " The default is your session."
 
-    /// The `id` guide of `edit session`: a change of the archive state needs
-    /// the `id`, as `remove session` does.
-    static let editedSessionReference = optionalSessionReference + " A change of archived needs the id."
 
     /// The `id` guide of `show session`.
     static let shownSessionReference = """
@@ -50,8 +48,20 @@ enum SessionsToolText {
         the session is forked at its last completed turn.
         """
 
-    /// The `id` guide of `remove session`.
-    static let archivedSessionReference = sessionReference + " You can archive any session that you can see."
+    /// The `id` guide of `trash session`.
+    static let trashedSessionReference = sessionReference + " You can move any session that you can see to the Trash."
+
+    /// The `id` guide of `restore session` (D204 (c)).
+    static let restoredSessionReference = """
+        The session in the Trash: its id or short id, with or without @, or @ and its slug. A short id and a slug \
+        look only at the sessions in the Trash.
+        """
+
+    /// The `ids` guide of `empty trash`.
+    static let trashedSessionReferences = """
+        Optional. The sessions in the Trash to delete: for each one, its id or short id, with or without @, or @ \
+        and its slug. With no ids, each session in the Trash.
+        """
 
     /// The name of the `cwd` argument of `list sessions`.
     static let cwdParameter = "cwd"
@@ -102,9 +112,23 @@ enum SessionsToolText {
     private static let noneText: SessionsToolLine = "none"
 
     /// The code-mode verb of `list sessions`, which each corrective about a
-    /// session id names.
+    /// session id names: its model name in the tool, `list`
+    /// (`ModelOperationName` of Extras). The long form `listSessions` is no
+    /// name of the verb.
     static var listSessionsVerb: String {
-        OperationVerbTool.verbName(for: ListSessions.opString)
+        codeModeVerb(of: ListSessions.self)
+    }
+
+    /// The code-mode verb of an operation of the tool: its model name in the
+    /// tool (`ModelOperationName` of Extras), for example `edit` for
+    /// `edit session` and `readInbox` for `read inbox`. A corrective names
+    /// this verb, and never the long form of an operation on the noun of the
+    /// tool, which is no name of the verb.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The name of the verb in `tools.sessions`.
+    static func codeModeVerb(of operation: any Operations.OperationDefinition.Type) -> String {
+        ModelOperationName.of(verb: operation.verb, noun: operation.noun, toolNoun: SessionsTool.toolName).snippet
     }
 
     /// The sentence that tells how to find a session id.
@@ -155,7 +179,7 @@ enum SessionsToolText {
     /// - Returns: The line.
     private static func line(for summary: SessionSummary, callerID: ULID?) -> String {
         let facts: [SessionsToolLine?] = [
-            "\(word: summary.kind.rawValue)", "\(word: SessionsToolInput.stateName(of: summary.state))",
+            "\(word: summary.kind.rawValue)", "\(word: summary.state.rawValue)",
             "short id \(word: summary.shortID)",
             "slug \(word: summary.slug)",
             summary.isPinned ? "pinned" : nil,
@@ -187,7 +211,7 @@ enum SessionsToolText {
             singleLine(
                 """
                 Session \(heading(of: summary, callerID: callerID)): \(word: summary.kind.rawValue), \
-                \(word: SessionsToolInput.stateName(of: summary.state))
+                \(word: summary.state.rawValue)
                 """),
             singleLine("Agent: \(agent(of: summary))"),
             singleLine("Folder: \(word: summary.workingDirectory.path)"),
@@ -370,9 +394,9 @@ enum SessionsToolText {
                 \(findSessionSentence)
                 """
         case .trashedSession(let id):
-            return "The session \(id.ulidString) is archived, so this call cannot use it. Unarchive it first."
+            return "The session \(id.ulidString) is in the Trash, so this call cannot use it. Restore it first."
         case .notInTrash(let id):
-            return "The session \(id.ulidString) is not archived, so this call cannot delete it. Nothing changed."
+            return "The session \(id.ulidString) is not in the Trash, so this call cannot delete it. Nothing changed."
         case .liveSession(let id):
             return "The session \(id.ulidString) is live, so this call cannot delete it. Nothing changed."
         case .forkCutOutOfRange:
@@ -424,29 +448,29 @@ enum SessionsToolText {
     ///
     /// - Parameter text: The `id` as written.
     /// - Returns: The corrective, which names each form of a reference and
-    ///   `listSessions`.
+    ///   `list`.
     static func notASessionID(_ text: String) -> String {
         singleLine(
             """
             \(text) names no session that you can see. Give the id or the short id of a session, with or without @, \
-            or @ and its slug. An archived session has only its id, except in an unarchive. \
+            or @ and its slug. A session in the Trash has only its id, except in a restore and an empty of the Trash. \
             \(own: findSessionSentence)
             """)
     }
 
-    /// The corrective of the `id` of an unarchive that names no
-    /// archived session that the caller can see (D204 (c)). The operation
-    /// changes nothing.
+    /// The corrective of the `id` of a restore or of an empty of the Trash
+    /// that names no session in the Trash that the caller can see
+    /// (D204 (c)). The operation changes nothing.
     ///
     /// - Parameter text: The `id` as written.
     /// - Returns: The corrective, which names each form of a reference and
-    ///   `listSessions`.
-    static func notAnArchivedSession(_ text: String) -> String {
+    ///   `list`.
+    static func notATrashedSession(_ text: String) -> String {
         singleLine(
             """
-            \(text) names no archived session that you can see. Give the id or the short id of an archived session, \
-            with or without @, or @ and its slug. Call \(own: listSessionsVerb) (op `\(own: ListSessions.opString)`) \
-            with the state archived to find one.
+            \(text) names no session in the Trash that you can see. Give the id or the short id of a session in the \
+            Trash, with or without @, or @ and its slug. Call \(own: listSessionsVerb) \
+            (op `\(own: ListSessions.opString)`) with the state trashed to find one.
             """)
     }
 
@@ -457,7 +481,7 @@ enum SessionsToolText {
     /// - Parameters:
     ///   - text: The text.
     ///   - parameter: The name of the argument.
-    /// - Returns: The corrective, which names the argument and `listSessions`.
+    /// - Returns: The corrective, which names the argument and `list`.
     static func notAFullSessionID(_ text: String, parameter: String) -> String {
         singleLine(
             """

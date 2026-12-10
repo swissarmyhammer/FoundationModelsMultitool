@@ -12,10 +12,11 @@
 // Before a note or the correction goes out, the chain replaces each key value
 // of the call with `<redacted>`.
 //
-// A provider that sends HTTP 429 gets a cooldown (`ProviderCooldowns`). Until
-// the cooldown ends, each run of the chain, the relaxed run too, skips that
-// provider with no request and adds one note for it. The cooldown store lives
-// as long as the chain, thus the cooldown stays from one call to the next.
+// A provider that sends HTTP 429 or 503 with a `Retry-After` time gets a
+// cooldown (`ProviderCooldowns`). Until the cooldown ends, each run of the
+// chain, the relaxed run too, skips that provider with no request and adds one
+// note for it. The cooldown store lives as long as the chain, thus the cooldown
+// stays from one call to the next.
 
 import Foundation
 
@@ -96,8 +97,8 @@ struct WebSearchChain: Sendable {
     /// time of a call.
     private let environment: [String: String]
 
-    /// The cooldown of each provider that sent HTTP 429. Each copy of the
-    /// chain shares this one store.
+    /// The cooldown of each provider that sent HTTP 429 or 503 with a
+    /// `Retry-After` time. Each copy of the chain shares this one store.
     private let cooldowns: ProviderCooldowns
 
     /// Makes a chain.
@@ -114,16 +115,19 @@ struct WebSearchChain: Sendable {
     ///   - clock: The clock of the cooldowns. The default is
     ///     `ContinuousClock`. A test gives a clock that it moves itself, thus
     ///     it does not wait in real time.
+    ///   - date: The date now, which a `Retry-After` HTTP date is compared
+    ///     to. The default is the system date. A test gives a fixed date.
     init(
         providers: [(WebSearchProvider, any SearchProviderAdapter)],
         fetcher: WebFetcher,
         environment: [String: String],
-        clock: any Clock<Duration> = ContinuousClock()
+        clock: any Clock<Duration> = ContinuousClock(),
+        date: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.providers = providers
         self.fetcher = fetcher
         self.environment = environment
-        cooldowns = ProviderCooldowns(clock: clock)
+        cooldowns = ProviderCooldowns(clock: clock, date: date)
     }
 
     /// Searches with each provider in order, until one gives hits.
@@ -220,7 +224,14 @@ struct WebSearchChain: Sendable {
         guard skipped.contains(where: \.gaveNoResults) else { return nil }
         let relaxed = Self.relaxedText(of: query.text)
         guard !relaxed.isEmpty, relaxed != query.text else { return nil }
-        guard case .hits(let provider, let hits, let notes) = await run(query.replacingText(with: relaxed)) else {
+        // A provider that asked for a wait in the exact run gets no request in
+        // this run of the same search. This is the "one search" of the rule
+        // "no time, no cooldown" in `ProviderCooldowns.swift`.
+        let waiting = skipped.filter(\.askedForAWait)
+        guard
+            case .hits(let provider, let hits, let notes) = await run(
+                query.replacingText(with: relaxed), skipping: waiting)
+        else {
             return nil
         }
         return Self.hitsOutcome(
@@ -229,14 +240,21 @@ struct WebSearchChain: Sendable {
 
     /// Tries each provider in order with one query, until one gives hits.
     ///
-    /// - Parameter query: The query.
+    /// - Parameters:
+    ///   - query: The query.
+    ///   - waiting: The providers that asked for a wait earlier in the same
+    ///     search. Each of them gets no request, and keeps its skip.
     /// - Returns: The hits of the first provider that gives hits, with one
     ///   note for each skipped provider, then one note for each ignored
     ///   field, then the note of ``countNotes(of:adapter:hitCount:)``; else
     ///   each skipped provider, in order. The notes are not redacted.
-    private func run(_ query: WebSearchQuery) async -> ChainRun {
+    private func run(_ query: WebSearchQuery, skipping waiting: [SkippedProvider] = []) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
+            if let earlier = waiting.first(where: { $0.name == adapter.name }) {
+                skipped.append(earlier)
+                continue
+            }
             switch await attempt(query, provider: provider, adapter: adapter) {
             case .success(let hits):
                 let notes =
@@ -266,8 +284,8 @@ struct WebSearchChain: Sendable {
 
     /// Sends the request of one provider and reads its hits.
     ///
-    /// A provider in its cooldown gets no request. A response with HTTP 429
-    /// starts the cooldown of the provider.
+    /// A provider in its cooldown gets no request. A response with HTTP 429 or
+    /// 503 and a `Retry-After` time starts the cooldown of the provider.
     ///
     /// - Parameters:
     ///   - query: The query.
@@ -291,7 +309,7 @@ struct WebSearchChain: Sendable {
             return .failure(.fetch(failure))
         case .success(let body):
             let hits = Self.hits(in: body, adapter: adapter, limit: query.count)
-            if case .failure(.rateLimited) = hits {
+            if case .failure(let failure) = hits, failure.asksForAWait {
                 cooldowns.startCooldown(of: adapter.name, retryAfter: body.retryAfter)
             }
             return hits.mapError(ProviderSkip.provider)
@@ -444,6 +462,16 @@ private struct SkippedProvider {
         return true
     }
 
+    /// `true` when the provider asked for a wait: HTTP 429, HTTP 503, or a
+    /// skip in its cooldown.
+    var askedForAWait: Bool {
+        switch skip {
+        case .provider(let failure): failure.asksForAWait
+        case .coolingDown: true
+        case .keyNotSet, .queryTooLong, .requestFailed, .fetch: false
+        }
+    }
+
     /// `true` when the query is over the documented maximum of the service, or
     /// when the service itself refused its length.
     var refusedQueryLength: Bool {
@@ -483,7 +511,8 @@ private enum ProviderSkip: Error {
     /// The provider answered with no hits.
     case provider(ProviderFailure)
 
-    /// The provider is in its cooldown after HTTP 429, with this time left.
+    /// The provider is in its cooldown after HTTP 429 or 503, with this time
+    /// left.
     /// The chain sent no request to it.
     case coolingDown(remaining: Duration)
 
@@ -501,8 +530,8 @@ private enum ProviderSkip: Error {
     }
 
     /// The reason of a skip in the cooldown, for example
-    /// `rate limited for 42 more seconds`. A part of a second counts as one
-    /// more second, thus the text never says 0 seconds.
+    /// `the service asked for a wait of 42 more seconds`. A part of a second
+    /// counts as one more second, thus the text never says 0 seconds.
     ///
     /// - Parameter remaining: The time that is left in the cooldown.
     /// - Returns: The reason, with no end period.
@@ -510,7 +539,7 @@ private enum ProviderSkip: Error {
         let (seconds, attoseconds) = remaining.components
         let wholeSeconds = attoseconds > 0 ? seconds + 1 : seconds
         let unit = wholeSeconds == 1 ? "second" : "seconds"
-        return "rate limited for \(wholeSeconds) more \(unit)"
+        return "the service asked for a wait of \(wholeSeconds) more \(unit)"
     }
 }
 

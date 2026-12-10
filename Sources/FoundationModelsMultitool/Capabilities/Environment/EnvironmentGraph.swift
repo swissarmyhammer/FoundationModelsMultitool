@@ -10,10 +10,10 @@
 // `Variables`) over one `EnvironmentContext`. Thus the endpoint and the verbs
 // give the same values, with the same filter and the same secret handling.
 //
-// **Nothing attaches the endpoint yet.** `EnvironmentCapability` does not give
-// it in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves
-// no new endpoint. A later step (the unified namespace, step 3) gives it as a
-// `GraphQLCatalogGroup`.
+// **The endpoint is a group only.** `EnvironmentCapability` does not give it
+// in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves no
+// new endpoint. It gives it as the group `environment` of the unified
+// namespace (``EnvironmentGraph/catalogGroup``, step 3).
 
 import Foundation
 import FoundationModelsExtras
@@ -63,6 +63,21 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// The scope of the endpoint: the server.
     public let scope = GraphQLEndpointScope.server
 
+    /// The name hints of the group `environment` and of this endpoint alone: the
+    /// long names of the read of each field (``GroupNameHints``). The
+    /// initializer makes them one time.
+    private(set) var groupNameHints: GroupNameHints
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``EnvironmentGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: EnvironmentGraphAPI.builtSchema)
+
     /// The root resolver over the context.
     private let resolver: EnvironmentGraphResolver
 
@@ -79,6 +94,24 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// - Parameter context: The inputs that each query reads.
     init(context: EnvironmentContext) {
         resolver = EnvironmentGraphResolver(environment: context)
+        groupNameHints = .none
+        groupNameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+    }
+
+    /// The root query fields of the endpoint. Each one is a field of the group
+    /// `environment` with the same name.
+    static let queryFields = ["now", "os", "variables"]
+
+    /// The marks of the fields: a mark with no operation on each root field
+    /// (``queryFields``). Each one reads, and no tool has an operation of the
+    /// environment. The group gives the same.
+    public let fieldMarks = GraphQLFieldMarks(
+        GraphQLToolFieldMarks.queryReadMarks(of: queryFields))
+
+    /// The group `environment` of the namespace: a graph with no changes,
+    /// because the endpoint keeps no state and has no change feed.
+    public var catalogGroup: GraphQLCatalogGroup {
+        groupNameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -95,6 +128,12 @@ public struct EnvironmentGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a document that does not parse, does not validate or cannot run never
+    /// reaches the engine. A wrong name gets its correction with the real
+    /// name of a name hint of the endpoint (``nameHints``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -106,29 +145,47 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: nameRules,
-            formattedWith: .sortedKeys, context: EnvironmentGraphContext())
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: EnvironmentGraphContext())
+        }
     }
 
     /// Starts one GraphQL subscription. The schema has no subscription (see
     /// ``EnvironmentGraph``), thus the stream gives one response with the
     /// error of the document, and then ends.
     ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
+    ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: nameRules,
-            formattedWith: .sortedKeys, context: EnvironmentGraphContext())
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: EnvironmentGraphContext())
+        }
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

@@ -16,6 +16,7 @@ import FoundationModelsHooks
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 @Suite("ToolModeBuilder", .ownsTemporaryDirectories)
 struct ToolModeBuilderTests {
@@ -45,8 +46,8 @@ struct ToolModeBuilderTests {
         let root = TestSupport.makeTemporaryDirectory(named: directoryName)
         let snapshots = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: directoryName))
         return MultiTool.Builder(mode: .sandboxed, sandboxProbe: sandboxedProcess)
-            .withFiles(root: root)
-            .withGit(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withGit(root: root, deniedPaths: .none)
             .withEnvironment()
             .withWeb(configuration: .keyless)
             .withCapability(SnapshotsCapability(store: snapshots))

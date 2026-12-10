@@ -86,7 +86,8 @@ struct FileChangeDisplayTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = FilesCapability(root: root, readOnly: readOnly, recordsChanges: recordsChanges)
+        let capability = FilesCapability(
+            root: root, readOnly: readOnly, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .testProcessWatcher)
         try await withStubRun { run in
             try await body(
                 Ground(run: run, capability: capability, root: root, sink: RecordingEventSink()))
@@ -285,7 +286,9 @@ struct FileChangeDisplayTests {
     func writeInARunCodeSnippetPostsTheDiffUnderTheRun() async throws {
         try await Self.withGround { ground in
             let path = ground.path("snippet.txt")
-            let registry = try MultiTool.Builder(mode: .open).withFiles(root: ground.root).buildRegistry()
+            let registry = try MultiTool.Builder(mode: .open).withFiles(
+                root: ground.root, deniedPaths: .none, folderWatch: .testProcessWatcher
+            ).buildRegistry()
             let multiTool = MultiTool(registry: registry)
             let mounted = ground.run.context.mount(multiTool, as: .synchronous, postingTo: ground.sink)
             _ = try await mounted.call(

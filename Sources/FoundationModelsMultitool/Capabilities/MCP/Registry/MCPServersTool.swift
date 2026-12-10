@@ -1,6 +1,6 @@
 // `MCPServersTool` — the `mcpServers` tool: the model lists, shows, adds,
-// edits, removes, and turns on or off one MCP server of the host at a time
-// (D100: the agent can do what the UI can). It is an operation tool over the
+// edits, trashes, restores, and turns on or off one MCP server of the host at
+// a time (D100: the agent can do what the UI can). It is an operation tool over the
 // same `MCPServerRegistry` as the `mcpServers` GraphQL endpoint, and it gives
 // that endpoint in its `graphQLEndpoints` and its group in `graphQLGroups`.
 //
@@ -40,11 +40,12 @@ public struct MCPServersTool: Tool, OperationDescribing {
 
     /// The description that the model reads.
     static let toolDescription = """
-        Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, remove, enable, disable, \
-        tag and untag, and list diagnostics. The user approves each server that you add, and each new command, \
-        args or url. Never put a secret in a field, and never ask the user to type a secret in this conversation: \
-        name the header or env variable in secretHeaderNames or secretEnvNames. When the host cannot ask for the \
-        value, make the change with no secret, and ask the user to add the secret to the MCP server in the app.
+        Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, trash, restore, enable, \
+        disable, tag and untag, empty the Trash, and list diagnostics. The user approves each server that you add, \
+        and each new command, args or url. Never put a secret in a field, and never ask the user to type a secret \
+        in this conversation: name the header or env variable in secretHeaderNames or secretEnvNames. When the \
+        host cannot ask for the value, make the change with no secret, and ask the user to add the secret to the \
+        MCP server in the app.
         """
 
     /// The approver that asks the user through an elicitation of the
@@ -92,7 +93,9 @@ public struct MCPServersTool: Tool, OperationDescribing {
                 AnyOperation(SearchMCPServers.self),
                 AnyOperation(AddMCPServer.self),
                 AnyOperation(EditMCPServer.self),
-                AnyOperation(RemoveMCPServer.self),
+                AnyOperation(TrashMCPServer.self),
+                AnyOperation(RestoreMCPServer.self),
+                AnyOperation(EmptyMCPServersTrash.self),
                 AnyOperation(EnableMCPServer.self),
                 AnyOperation(DisableMCPServer.self),
                 AnyOperation(TagMCPServer.self),
@@ -128,6 +131,16 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// One descriptor for each operation, in tool order.
     public var operationDescriptors: [OperationDescriptor] {
         operationTool.operationDescriptors
+    }
+
+    /// The descriptor of the operation that ``call(arguments:)`` runs for
+    /// `arguments`: the answer of the operation tool, which reads the short
+    /// form, the verb synonyms and the verb families.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call runs no operation.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        operationTool.operationDescriptor(for: arguments)
     }
 
     /// Resolves `arguments` to one operation and dispatches it.
@@ -174,22 +187,82 @@ struct MCPServersToolContext: Sendable {
     /// Runs the work of an operation, and gives the text of a refusal as
     /// the answer.
     ///
+    /// The work runs in a record of the Keychain writes (``KeychainWrites``).
+    /// A work that fails after a secret value reached the Keychain changed
+    /// that value, and the port cannot remove it. So the text of the
+    /// failure tells which values the Keychain keeps, and does not say that
+    /// nothing changed.
+    ///
     /// - Parameter work: The work.
     /// - Returns: The answer, or the corrective text of a refusal.
     func answer(_ work: () async throws -> String) async -> String {
+        let writes = KeychainWrites()
         do {
-            return try await work()
-        } catch let refusal as MCPServerRegistryError {
-            return refusal.description
-        } catch let refusal as MCPServersToolRefusal {
-            return refusal.text
-        } catch let refusal as SearchQueryError {
-            return "\(refusal.code): \(refusal.message)"
-        } catch let refusal as PageError {
-            return "\(refusal.code): \(refusal.message)"
+            return try await KeychainWrites.$current.withValue(writes) { try await work() }
         } catch {
-            return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
+            return Self.refusalText(of: error, after: writes.all)
         }
+    }
+
+    /// The corrective text of a work that failed.
+    ///
+    /// - Parameters:
+    ///   - error: The error of the work.
+    ///   - writes: The Keychain writes of the work before the error.
+    /// - Returns: The text.
+    private static func refusalText(of error: any Error, after writes: [KeychainWrite]) -> String {
+        guard let kept = MCPServerRegistryError.keptSecretsText(writes, before: "the failure") else {
+            return refusalText(of: error)
+        }
+        switch error {
+        case MCPServerRegistryError.secretDeclinedAfterWrites:
+            // The text of this refusal tells the writes already.
+            return refusalText(of: error)
+        case is MCPServerRegistryError, is MCPServersToolRefusal, is any CodedError:
+            return refusalText(of: error) + " " + kept
+        default:
+            return failureText(of: error, outcome: "No MCP server was added or changed. \(kept)")
+        }
+    }
+
+    /// The corrective text of a work that failed before a Keychain write.
+    ///
+    /// - Parameter error: The error of the work.
+    /// - Returns: The text.
+    private static func refusalText(of error: any Error) -> String {
+        switch error {
+        case let refusal as MCPServerRegistryError:
+            // A host with no Trash gives the shared code of the noun, as the endpoint does.
+            refusal == .noTrash ? "\(MCPServersRefusal.Kind.unavailable.code): \(refusal)" : refusal.description
+        case let refusal as MCPServersToolRefusal:
+            refusal.text
+        case let refusal as any CodedError:
+            // A refusal of a query, a page or a tag edit: `INVALID_QUERY`, `INVALID_CURSOR`, `INVALID_PAGE_SIZE`
+            // or `INVALID_TAGS`. A model reads the correction of the error when it has one, and else its message.
+            "\(refusal.code): \(refusal.correction ?? refusal.message)"
+        default:
+            failureText(of: error, outcome: "Nothing changed.")
+        }
+    }
+
+    /// The text of a work that failed with an error that is not a refusal.
+    ///
+    /// - Parameters:
+    ///   - error: The error.
+    ///   - outcome: The text that tells what changed.
+    /// - Returns: The text.
+    private static func failureText(of error: any Error, outcome: String) -> String {
+        "The change of the MCP servers failed: \(error.localizedDescription). \(outcome)"
+    }
+
+    /// Notes a change of a server for the person (D78 (c)) after it is written. The tool has no viewer: each call is
+    /// a call of the agent, so each change gives a notice, the same notice as the mutation of the endpoint gives.
+    ///
+    /// - Parameters:
+    ///   - entry: The server after the change, or the server that the change deleted.
+    ///   - kind: What the change did.
+    func noteChange(of entry: MCPServerEntry, as kind: PersonNotice.Kind) {
+        ResolverNotices.noteModelChange(viewer: nil, entry.personNotice(as: kind))
     }
 
     /// Asks the user to approve a change, and throws when the user declines.

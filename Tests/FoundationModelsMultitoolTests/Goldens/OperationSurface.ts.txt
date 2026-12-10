@@ -1,48 +1,48 @@
-// tools.notes.addNote
+// tools.notes.add
 /**
  * Adds a note and returns it.
  * @param args.title — the note title. (required)
  * @param args.body — the note body. (optional)
  * @param args.tags — tags to attach. (optional)
  * @returns Promise<object> — JSON result, parsed.
- * @example const r = await tools.notes.addNote({ title: "title" });
+ * @example const r = await tools.notes.add({ title: "title" });
  */
-declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
+declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
 
-// tools.notes.getNote
+// tools.notes.get
 /**
  * Returns one note.
  * @param args.id — the note id. (required)
  * @returns Promise<object> — JSON result, parsed.
- * @example const r = await tools.notes.getNote({ id: "id" });
+ * @example const r = await tools.notes.get({ id: "id" });
  */
-declare function getNote(args: { id: string }): Promise<object>;
+declare function get(args: { id: string }): Promise<object>;
 
-// tools.notes.listNote
+// tools.notes.list
 /**
  * Lists the notes, all of them or those with one tag.
  * @param args.tag — keep only notes with this tag. (optional)
  * @returns Promise<object> — JSON result, parsed.
- * @example const r = await tools.notes.listNote({});
+ * @example const r = await tools.notes.list({});
  */
-declare function listNote(args: { tag?: string }): Promise<object>;
+declare function list(args: { tag?: string }): Promise<object>;
 
-// tools.notes.deleteNote
+// tools.notes.delete
 /**
  * Deletes one note.
  * @param args.id — the note id. (required)
  * @returns Promise<object> — JSON result, parsed.
- * @example const r = await tools.notes.deleteNote({ id: "id" });
+ * @example const r = await tools.notes.delete({ id: "id" });
  */
-declare function deleteNote(args: { id: string }): Promise<object>;
+declare function delete(args: { id: string }): Promise<object>;
 
-// tools.notes.tagNote
+// tools.notes.tag
 /**
  * Adds a tag to one note.
  * @param args.id — the note id. (required)
  * @param args.tag — the tag to add. (required)
  * @param args.priority — the priority of the tag.; one of "low" | "medium" | "high". (optional)
  * @returns Promise<object> — JSON result, parsed.
- * @example const r = await tools.notes.tagNote({ id: "id", tag: "tag" });
+ * @example const r = await tools.notes.tag({ id: "id", tag: "tag" });
  */
-declare function tagNote(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
+declare function tag(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;

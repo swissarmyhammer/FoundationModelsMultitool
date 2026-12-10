@@ -158,7 +158,8 @@ extension RemoveDirectory {
     ///
     /// Refuses a path with nothing at it, a regular file (with the name of
     /// the verb that deletes a file), any other entry that is not a
-    /// directory, and a root of the session.
+    /// directory, a root of the session, and a folder that holds a denied
+    /// path (``PathGuard/deniedFolderViolation(_:)``).
     ///
     /// - Parameters:
     ///   - url: the resolved, validated URL.
@@ -174,6 +175,9 @@ extension RemoveDirectory {
         }
         guard !pathGuard.isRoot(url) else {
             return .failure(violation(rootDescription, path: path))
+        }
+        if let denied = pathGuard.deniedFolderViolation(url) {
+            return .failure(denied)
         }
         return pathGuard.checkPermission(url, for: .directory).map { Target.directory(url) }
     }
@@ -212,11 +216,12 @@ extension RemoveDirectory {
     ///   - url: the location of the link.
     ///   - path: the requested path, echoed in a correction.
     /// - Returns: the envelope, or the correction.
-    private static func removeLink(at url: URL, path: String) -> RemoveDirectoryResult {
+    private func removeLink(at url: URL, path: String) -> RemoveDirectoryResult {
         do {
-            try FileManager.default.removeItem(at: url)
+            try removal.remove(url)
         } catch {
-            return corrective(PathCorrective.pathErrorMessage(description: linkFailureDescription, path: path))
+            return Self.corrective(
+                PathCorrective.pathErrorMessage(description: Self.linkFailureDescription, path: path))
         }
         return RemoveDirectoryResult(path: url.path, removed: true, filesRemoved: 0, correction: nil)
     }
@@ -248,7 +253,7 @@ extension RemoveDirectory {
         let files = await FileWalker.collectFiles(walkRoot: url, respectGitIgnore: false)
         let changes = context.changes.isRecording ? Self.deleteChanges(of: files) : []
         do {
-            try FileManager.default.removeItem(at: url)
+            try removal.remove(url)
         } catch {
             let gone = Set(files.filter { !FileManager.default.fileExists(atPath: $0) })
             await context.changes.commit(changes.filter { gone.contains($0.path) }, through: toolContext)
@@ -287,7 +292,7 @@ extension RemoveDirectory {
             .resolveAsync(corrective: { Self.corrective($0) }) { target in
                 switch target {
                 case .link(let url):
-                    return Self.removeLink(at: url, path: shownPath)
+                    return removeLink(at: url, path: shownPath)
                 case .directory(let url):
                     return await removeDirectory(
                         at: url, recursive: recursive, path: shownPath, toolContext: toolContext
@@ -337,7 +342,12 @@ struct RemoveDirectory: Tool {
 
     /// The session context this verb works against, which the files capability owns.
     ///
-    /// The compiler-synthesized memberwise initializer takes this one
-    /// property, thus the capability makes the verb as `RemoveDirectory(context:)`.
+    /// The compiler-synthesized memberwise initializer takes this property
+    /// and ``removal``, which has a default, thus the capability makes the
+    /// verb as `RemoveDirectory(context:)`.
     let context: FileContext
+
+    /// How the verb takes the directory away. The default deletes it for
+    /// good; `trash file` of the `files` tool moves it to the macOS Trash.
+    var removal = FileRemoval.delete
 }

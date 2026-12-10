@@ -31,8 +31,9 @@ struct SessionsGraphChangesTests {
     private static let changesDocument =
         "subscription($after: String) { changes(after: $after) { cursor at added changed removed } }"
 
-    /// The aliases of the subscription `changes`.
-    static let changesAliases = ["sessionChanges", "sessionsChanges"]
+    /// The old names of the subscription `changes`. A document is strict, so
+    /// the endpoint refuses each one.
+    static let changesOldNames = ["sessionChanges", "sessionsChanges"]
 
     /// The tag that a tag case adds.
     private static let reviewTag = "review"
@@ -153,11 +154,14 @@ struct SessionsGraphChangesTests {
     ///   - cursor: The cursor of the change, as the response gave it.
     ///   - added: The session that the change added, or `nil`.
     ///   - changed: The session that the change changed, or `nil`.
+    ///   - removed: The session that the change removed, or `nil`.
     /// - Returns: The change.
-    private static func change(cursor: String, added: ULID? = nil, changed: ULID? = nil) -> Change {
+    private static func change(
+        cursor: String, added: ULID? = nil, changed: ULID? = nil, removed: ULID? = nil
+    ) -> Change {
         Change(
             cursor: cursor, added: [added].compactMap { $0?.ulidString },
-            changed: [changed].compactMap { $0?.ulidString }, removed: [])
+            changed: [changed].compactMap { $0?.ulidString }, removed: [removed].compactMap { $0?.ulidString })
     }
 
     /// A marker action: gives `marker` a new title, which changes it once.
@@ -189,7 +193,7 @@ struct SessionsGraphChangesTests {
         var testDescription: String { name }
     }
 
-    /// Tag, send, pin, remove and archive, each of which gives one change of its
+    /// Tag, send, pin and trash, each of which gives one change of its
     /// target.
     static let actionCases: [ActionCase] = [
         ActionCase(
@@ -212,21 +216,15 @@ struct SessionsGraphChangesTests {
                 "mutation { updateSession(input: {id: \"\(target.ulidString)\", pinned: true}) { id } }"
             }),
         ActionCase(
-            name: "remove",
+            name: "trash",
             prepare: { _, _ in },
-            mutation: { target in "mutation { removeSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
-        ActionCase(
-            name: "archive",
-            prepare: { _, _ in },
-            mutation: { target in
-                "mutation { updateSession(input: {id: \"\(target.ulidString)\", archived: true}) { id } }"
-            }),
+            mutation: { target in "mutation { trashSession(input: {id: \"\(target.ulidString)\"}) { id } }" }),
     ]
 
     /// Each action gives one change that names its target, with a cursor
     /// after the cursor that the subscription resumed from; the next change
     /// is the change of the marker.
-    @Test("tag, send, pin, remove and archive each give one change with a newer cursor", arguments: actionCases)
+    @Test("tag, send, pin and trash each give one change with a newer cursor", arguments: actionCases)
     func eachActionGivesOneChange(_ action: ActionCase) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
@@ -250,36 +248,37 @@ struct SessionsGraphChangesTests {
         #expect(try Self.sequence(of: second.cursor) > Self.sequence(of: first.cursor))
     }
 
-    // MARK: - The change of an unarchive
+    // MARK: - The change of a restore and of an empty of the Trash
 
-    /// The changes of one unarchive of the directory: one for its
-    /// `stateChanged` event and one for its `unarchived` event.
-    private static let changesOfAnUnarchive = 2
+    /// The changes of one restore of the directory: one for its
+    /// `stateChanged` event and one for its `putBack` event.
+    private static let changesOfARestore = 2
 
-    /// Archives each session in `sessions`, before the endpoint exists.
+    /// Moves each session in `sessions` to the Trash, before the endpoint
+    /// exists.
     ///
     /// - Parameters:
     ///   - sessions: The sessions.
     ///   - directory: The directory.
     /// - Throws: What the directory throws.
-    private static func archive(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
+    private static func trash(_ sessions: [SessionSummary], in directory: InMemorySessionDirectory) async throws {
         for session in sessions {
             _ = try await directory.trash(session.id, by: .user(clientID: GraphQLViewer.testClientId))
         }
     }
 
-    /// The `unarchived` event gives one `changed` entry of its session. An
-    /// unarchive of the directory sends `stateChanged` and then `unarchived`,
-    /// thus the target has two changes, and the next change is the change of
-    /// the marker.
-    @Test("an unarchive gives one changed entry for its unarchived event")
-    func anUnarchiveGivesOneChangeForItsEvent() async throws {
+    /// The `putBack` event gives one `changed` entry of its session. A
+    /// restore of the directory sends `stateChanged` and then `putBack`, thus
+    /// the target has two changes, and the next change is the change of the
+    /// marker.
+    @Test("a restore gives one changed entry for its putBack event")
+    func aRestoreGivesOneChangeForItsEvent() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
         let marker = Fixtures.summary()
         directory.register(target)
         directory.register(marker)
-        try await Self.archive([target], in: directory)
+        try await Self.trash([target], in: directory)
         let graph = SessionsGraph.endpoint(of: directory)
         let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
@@ -299,35 +298,61 @@ struct SessionsGraphChangesTests {
             ])
     }
 
-    /// The `updateSession` mutation with `archived: false` gives the changes
-    /// of the unarchive of the directory: each change has one `changed` entry,
-    /// the target, and the next change is the change of the marker.
-    @Test("updateSession with archived false gives one changed entry of its session in each change")
-    func theUnarchiveMutationGivesOneChangedEntry() async throws {
+    /// The `restoreSession` mutation gives the changes of the restore of the
+    /// directory: each change has one `changed` entry, the target, and the
+    /// next change is the change of the marker.
+    @Test("restoreSession gives one changed entry of its session in each change")
+    func theRestoreMutationGivesOneChangedEntry() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
         let marker = Fixtures.summary()
         directory.register(target)
         directory.register(marker)
-        try await Self.archive([target], in: directory)
+        try await Self.trash([target], in: directory)
         let graph = SessionsGraph.endpoint(of: directory)
         let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
-            "mutation { updateSession(input: {id: \"\(target.id.ulidString)\", archived: false}) { id } }",
+            "mutation { restoreSession(input: {id: \"\(target.id.ulidString)\"}) { id } }",
             viewer: .testClient, on: graph)
         try await Self.mark(marker, in: directory)
         var changes: [Change] = []
-        for _ in 0...Self.changesOfAnUnarchive {
+        for _ in 0...Self.changesOfARestore {
             changes.append(try await subscription.nextChange())
         }
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         #expect(
             changes.map(\.changed)
-                == Array(repeating: [target.id.ulidString], count: Self.changesOfAnUnarchive) + [[marker.id.ulidString]]
+                == Array(repeating: [target.id.ulidString], count: Self.changesOfARestore) + [[marker.id.ulidString]]
         )
+    }
+
+    /// The `deleted` event of an empty of the Trash gives one `removed`
+    /// entry of its session: the session left the server. The next change is
+    /// the change of the marker.
+    @Test("emptyTrash gives one removed entry of each deleted session")
+    func anEmptyTrashGivesOneRemovedEntry() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let target = Fixtures.summary()
+        let marker = Fixtures.summary()
+        directory.register(target)
+        directory.register(marker)
+        try await Self.trash([target], in: directory)
+        let graph = SessionsGraph.endpoint(of: directory)
+        let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
+        var subscription = try await Self.subscribe(to: graph, after: before)
+
+        let reply = try await GraphQLReply.run(
+            "mutation { emptyTrash(input: {}) { count } }", viewer: .testClient, on: graph)
+        try await Self.mark(marker, in: directory)
+        let first = try await subscription.nextChange()
+        let second = try await subscription.nextChange()
+
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(first == Self.change(cursor: first.cursor, removed: target.id))
+        #expect(second == Self.change(cursor: second.cursor, changed: marker.id))
     }
 
     // MARK: - The change of a message that waits
@@ -575,19 +600,8 @@ struct SessionsGraphChangesTests {
         var testDescription: String { name }
     }
 
-    /// A too-old cursor, a cursor of another epoch, and a future cursor.
+    /// A cursor of another epoch, and a future cursor.
     static let resyncCases: [ResyncCase] = [
-        ResyncCase(name: "too old") { graph, directory, session in
-            let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
-            var subscription = try await subscribe(to: graph, after: old)
-            // One change more than the log holds. Each change is read before
-            // the next is made, so the feed of the directory loses none.
-            for index in 0...SessionsGraph.changeLogCapacity {
-                _ = try await directory.setTitle("\(markerTitle) \(index)", of: session.id)
-                _ = try await subscription.nextChange()
-            }
-            return old
-        },
         ResyncCase(name: "another epoch") { _, _, _ in
             try await GraphQLReply.cursor(
                 of: SessionsGraph.endpoint(of: InMemorySessionDirectory()), viewer: .testClient)
@@ -598,6 +612,36 @@ struct SessionsGraphChangesTests {
             return "\(epoch)\(cursorSeparator)\(try sequence(of: current) + 1)"
         },
     ]
+
+    /// One more change than the 1 024 that the log kept before. The log
+    /// (Extras `KeyedChangeLog`) keeps the newest change of each session and
+    /// no count, so no number of changes makes a cursor too old.
+    static let changesPastTheOldLog = 1025
+
+    /// A client far behind gets the newest change of the session, and no
+    /// `RESYNC_REQUIRED`: a change means "read the session again", so the
+    /// older changes of the session carry nothing more.
+    @Test("a cursor before more than 1 024 changes of one session gives its newest change, not RESYNC_REQUIRED")
+    func aCursorFarBehindGivesTheNewestChange() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let session = Fixtures.summary()
+        directory.register(session)
+        let graph = SessionsGraph.endpoint(of: directory)
+        let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
+        var live = try await Self.subscribe(to: graph, after: old)
+        var newest: Change?
+        // Each change is read before the next is made, so the feed of the
+        // directory loses none.
+        for index in 0..<Self.changesPastTheOldLog {
+            _ = try await directory.setTitle("\(Self.markerTitle) \(index)", of: session.id)
+            newest = try await live.nextChange()
+        }
+
+        var behind = try await Self.subscribe(to: graph, after: old)
+        let first = try await behind.nextChange()
+
+        #expect(first == newest)
+    }
 
     /// A subscription after a cursor that the log cannot resume after gives
     /// one response with `RESYNC_REQUIRED`, and then ends.
@@ -615,26 +659,34 @@ struct SessionsGraphChangesTests {
         #expect(replies.map(\.codes) == [[Self.resyncRequired]])
     }
 
-    // MARK: - The alias
+    // MARK: - The old names
 
-    /// Each alias of `changes` with the alias `since` of `after`: the
-    /// subscription runs, and the response reports the rewrites.
-    @Test("each alias of changes works, with the alias since of after", arguments: changesAliases)
-    func eachAliasOfChangesWorks(_ alias: String) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let marker = Fixtures.summary()
-        directory.register(marker)
-        let graph = SessionsGraph.endpoint(of: directory)
+    /// Each old name of `changes`: a document is strict, so the subscription
+    /// does not start, and its one response is the correction that names
+    /// `changes`.
+    @Test("each old name of changes is refused with a correction that names changes", arguments: changesOldNames)
+    func eachOldNameOfChangesIsRefused(_ oldName: String) async throws {
+        let graph = SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher())
         var subscription = try await Self.subscribe(
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
-            document: "subscription($after: String) { \(alias)(since: $after) { cursor at added changed removed } }")
+            document: "subscription($after: String) { \(oldName)(after: $after) { cursor } }")
 
-        try await Self.mark(marker, in: directory)
         let reply = try await subscription.nextReply()
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(alias, to: "changes"))
-        #expect(try reply.object(alias)["changed"] as? [String] == [marker.id.ulidString])
+        #expect(reply.refusesWrongName(correctingTo: "changes"), "errors: \(reply.messages)")
+    }
+
+    /// `since` is no argument of `changes`: the correction names `after`.
+    @Test("changes refuses since with a correction that names after")
+    func changesRefusesSince() async throws {
+        let graph = SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher())
+        var subscription = try await Self.subscribe(
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
+            document: "subscription($after: String) { changes(since: $after) { cursor } }")
+
+        let reply = try await subscription.nextReply()
+
+        #expect(reply.refusesWrongName(correctingTo: GraphQLPage.afterArgument), "errors: \(reply.messages)")
     }
 
     // MARK: - One change log for each directory
@@ -659,5 +711,41 @@ struct SessionsGraphChangesTests {
         #expect(try await GraphQLReply.cursor(of: copiedGraph, viewer: .testClient) == change.cursor)
         #expect(try await GraphQLReply.cursor(of: graph, viewer: .testClient) == change.cursor)
         #expect(before != change.cursor)
+    }
+
+    // MARK: - The elicitation events
+
+    /// The session of each elicitation event.
+    private static let elicitationSessionID = ULID()
+
+    /// The id of the item of each elicitation event.
+    private static let elicitationID = ULID()
+
+    /// One event of each elicitation case of the directory, each of the
+    /// session ``elicitationSessionID``. The open time is the reference date:
+    /// no case reads a clock.
+    static let elicitationEvents: [SessionDirectoryEvent] = [
+        .elicitationOpened(
+            PendingElicitation(
+                id: elicitationID,
+                kind: .question(
+                    ElicitationRequest(
+                        message: "Open the page.", elicitationId: elicitationID,
+                        url: URL(filePath: "/elicitation"))),
+                sessionId: elicitationSessionID, agentPath: [], source: .model,
+                openedAt: Date(timeIntervalSinceReferenceDate: 0), sensitive: false, state: .open)),
+        .elicitationStateChanged(id: elicitationID, sessionId: elicitationSessionID, state: .waitsForCompletion),
+        .elicitationClosed(
+            id: elicitationID, sessionId: elicitationSessionID, state: .answered, reason: .answered),
+    ]
+
+    /// An elicitation event changes its session, with no lookup, so that a
+    /// client reads the session again.
+    @Test("an elicitation event gives one change of its session", arguments: elicitationEvents)
+    func anElicitationEventChangesItsSession(_ event: SessionDirectoryEvent) {
+        let change = event.sessionChange
+
+        #expect(change.sessionID == Self.elicitationSessionID)
+        #expect(change.kind == .changed)
     }
 }

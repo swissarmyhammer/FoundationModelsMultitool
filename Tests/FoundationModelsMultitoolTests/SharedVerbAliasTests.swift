@@ -184,10 +184,10 @@ struct SharedVerbAliasTests {
             selection: #"(id: "a.txt") { path }"#)
         + newNames(
             "mutation", of: "addFile", path: "files.write", ["newFile", "saveFile"],
-            selection: #"(input: { path: "b.txt", content: "x" }) { id }"#)
+            selection: #"(input: { id: "b.txt", content: "x" }) { id }"#)
         + newNames(
             "mutation", of: "updateFile", path: "files.edit", ["changeFile"],
-            selection: #"(input: { path: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
+            selection: #"(input: { id: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
         + newNames(
             "mutation", of: "removeFile", path: "files.delete", ["rmFile", "delFile", "unlinkFile", "eraseFile"],
             selection: #"(input: { path: "a.txt" }) { id }"#)
@@ -197,15 +197,16 @@ struct SharedVerbAliasTests {
         #expect(VerbSynonyms.rows(for: new.name).map(\.path) == [new.path])
     }
 
-    @Test("the endpoint takes each new name of a field", arguments: newFieldNames)
-    func theEndpointTakesEachNewName(_ new: NewFieldName) async throws {
+    @Test(
+        "the endpoint refuses each new name of a field with a correction that names the field",
+        arguments: newFieldNames)
+    func theEndpointRefusesEachNewName(_ new: NewFieldName) async throws {
         let setup = FilesGraphTests.Setup()
         try setup.write("a.txt", text: "hello\n")
 
         let reply = try await setup.run(new.document)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(new.name, to: new.field), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: new.field), "\(new.name): \(reply.messages)")
     }
 
     @Test("a verb alias that is a name of the noun gives no field alias of the noun twice")

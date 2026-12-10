@@ -1,4 +1,5 @@
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -365,23 +366,72 @@ import Testing
         #expect(candidates.count == Self.duplicateOccurrenceCount)
     }
 
-    @Test func ambiguousCandidatesCarryContextWindow() throws {
+    /// The context of each candidate is the smallest window that tells it
+    /// apart from each other candidate: one line on each side differs here.
+    @Test func ambiguousCandidatesCarryTheSmallestDistinctWindow() throws {
         let lines = ["a", "b", "TARGET", "d", "e", "f", "g", "TARGET", "i"]
-        let content = lines.map { $0 + "\n" }.joined()
-        let pair = EditEngine.Pair(find: "TARGET", replace: "Z")
-        guard case .ambiguous(let candidates) = EditEngine.resolve(pair, in: content) else {
-            Issue.record("expected ambiguous")
-            return
-        }
+        let candidates = try ambiguousCandidates(finding: "TARGET", in: lines)
         let firstTargetLine = try #require(lines.firstIndex(of: "TARGET")) + 1
         let secondTargetLine = try #require(lines.lastIndex(of: "TARGET")) + 1
         #expect(candidates.count == Self.duplicateOccurrenceCount)
         #expect(candidates[0].line == firstTargetLine)
         #expect(candidates[0].text == "TARGET")
-        #expect(candidates[0].context == expectedContext(of: ["a", "b", "d", "e"], in: lines))
+        #expect(candidates[0].context == expectedContext(of: ["b", "d"], in: lines))
         #expect(candidates[1].line == secondTargetLine)
-        #expect(candidates[1].context == expectedContext(of: ["f", "g", "i"], in: lines))
+        #expect(candidates[1].context == expectedContext(of: ["g", "i"], in: lines))
     }
+
+    /// Candidates whose own lines differ need no context to tell them apart.
+    @Test func candidatesOnDifferentLinesCarryNoContext() throws {
+        let candidates = try ambiguousCandidates(finding: "x", in: ["xa", "middle", "bx"])
+        #expect(candidates.map(\.context) == [[], []])
+    }
+
+    /// The window grows past each window that is the same at each site: here
+    /// the windows of two lines on each side are the same, and the third line
+    /// tells the sites apart.
+    @Test func theContextGrowsUntilTheWindowsDiffer() throws {
+        let lines = ["p", "q", "TARGET", "r", "s", "z", "p", "q", "TARGET", "r", "s", "w"]
+        let candidates = try ambiguousCandidates(finding: "TARGET", in: lines)
+        let firstSite = [1, 2, 4, 5, 6].map { EditEngine.ContextLine(line: $0, text: lines[$0 - 1]) }
+        #expect(candidates[0].context == firstSite)
+    }
+
+    /// A window never reaches the line of another site: past that line it
+    /// shows the lines of that other site again. Here the sites repeat each
+    /// other line, so the windows stop at one line on each side.
+    @Test func theContextStopsBeforeTheNextSite() throws {
+        let lines = ["p", "TARGET", "p", "TARGET", "p", "TARGET"]
+        let candidates = try ambiguousCandidates(finding: "TARGET", in: lines)
+        let firstSite = [1, 3].map { EditEngine.ContextLine(line: $0, text: "p") }
+        #expect(candidates[0].context == firstSite)
+    }
+
+    /// Two sites on one line share their window, and no context tells them
+    /// apart: the occurrence number does. Thus they carry no context.
+    @Test func sitesOnOneLineCarryNoContext() throws {
+        let candidates = try ambiguousCandidates(finding: "x", in: ["x x", "a", "b"])
+        #expect(candidates.map(\.context) == [[], []])
+    }
+
+    /// The candidates of an ambiguous resolution of `find` in `lines`.
+    ///
+    /// - Parameters:
+    ///   - find: the find text, which occurs more than one time.
+    ///   - lines: the lines of the content, each ended by a newline.
+    /// - Returns: the candidates.
+    /// - Throws: when the resolution is not ambiguous.
+    private func ambiguousCandidates(finding find: String, in lines: [String]) throws -> [EditEngine.Candidate] {
+        let content = lines.map { $0 + "\n" }.joined()
+        guard case .ambiguous(let candidates) = EditEngine.resolve(EditEngine.Pair(find: find, replace: "Z"), in: content)
+        else {
+            throw AmbiguityExpected()
+        }
+        return candidates
+    }
+
+    /// The error of a resolution that is not ambiguous.
+    private struct AmbiguityExpected: Error {}
 
     // MARK: resolve — replaceAll global literal
 
@@ -405,7 +455,7 @@ import Testing
     @Test func noMatchCarriesLineDiff() {
         let content = "the quick brown fox\n"
         let pair = EditEngine.Pair(find: "the quick red fox", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -419,9 +469,55 @@ import Testing
         )
     }
 
+    /// The length of the find of ``onePagePlusOneNearMissPair``.
+    private static let nearMissFindLength = 20
+
+    /// The characters of ``nearMissLine`` that are not in the find.
+    private static let nearMissDifferenceLength = 5
+
+    /// A line that is near the find of ``onePagePlusOneNearMissPair`` and is
+    /// not a match: most of its characters are the same.
+    private static let nearMissLine =
+        String(repeating: "b", count: nearMissDifferenceLength)
+        + String(repeating: "a", count: nearMissFindLength - nearMissDifferenceLength)
+
+    /// A find that each ``nearMissLine`` is near.
+    private static let onePagePlusOneNearMissPair = EditEngine.Pair(
+        find: String(repeating: "a", count: nearMissFindLength), replace: "X")
+
+    /// The number of near lines in ``onePagePlusOneNearMissResolution()``.
+    private static let onePagePlusOneLineCount = ListPaging.defaultSize + 1
+
+    /// The resolution of ``onePagePlusOneNearMissPair`` in a content of one
+    /// page of near lines and one more.
+    ///
+    /// - Returns: The resolution.
+    private static func onePagePlusOneNearMissResolution() -> EditEngine.Resolution {
+        let content = String(repeating: nearMissLine + "\n", count: onePagePlusOneLineCount)
+        return EditEngine.resolve(onePagePlusOneNearMissPair, in: content)
+    }
+
+    @Test func onePagePlusOneNearMissGiveOnePageAndTheCountOfTheRest() {
+        let resolution = Self.onePagePlusOneNearMissResolution()
+
+        guard case .noMatch(let nearMisses, let notShown) = resolution else {
+            Issue.record("expected noMatch, got \(resolution)")
+            return
+        }
+        let expected = "\(ListPaging.defaultSize) \(Self.onePagePlusOneLineCount - ListPaging.defaultSize)"
+        #expect("\(nearMisses.count) \(notShown)" == expected)
+    }
+
+    @Test func onePagePlusOneNearMissGiveAnOutcomeNoteWithTheCountOfTheRest() {
+        let outcome = EditOutcomeProjection.outcome(
+            for: Self.onePagePlusOneNearMissResolution(), find: Self.onePagePlusOneNearMissPair.find)
+
+        #expect(outcome.note?.hasPrefix("Not shown: 1 more near miss,") == true)
+    }
+
     @Test func emptyFindResolvesToNoMatch() {
         let pair = EditEngine.Pair(find: "", replace: "x")
-        #expect(EditEngine.resolve(pair, in: "abc\n") == .noMatch([]))
+        #expect(EditEngine.resolve(pair, in: "abc\n") == .noMatch([], notShown: 0))
     }
 
     @Test func confusableEqualNearMissCarriesAConfusablePunctuationNote() throws {
@@ -430,7 +526,7 @@ import Testing
         // expected/actual pair is confusable-equal and must be named.
         let content = "don\u{2019}t stop\n"
         let pair = EditEngine.Pair(find: "don't stop\nEXTRA_LINE_NOT_PRESENT", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -444,7 +540,7 @@ import Testing
     @Test func genuinelyDifferentNearMissHasNoConfusableNote() {
         let content = "the quick brown fox\n"
         let pair = EditEngine.Pair(find: "the quick red fox", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -457,7 +553,7 @@ import Testing
         // not load-bearing and no confusable note may be emitted.
         let content = "alpha\nbeta\n"
         let pair = EditEngine.Pair(find: "  alpha\nZZZ_UNIQUE", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -469,7 +565,7 @@ import Testing
         // line must name the real confusable scalar, not the leading-whitespace shift.
         let content = "don\u{2019}t stop\n"
         let pair = EditEngine.Pair(find: "    don't stop\nZZZ_UNIQUE", replace: "X")
-        guard case .noMatch(let nearMisses) = EditEngine.resolve(pair, in: content) else {
+        guard case .noMatch(let nearMisses, _) = EditEngine.resolve(pair, in: content) else {
             Issue.record("expected noMatch")
             return
         }
@@ -584,8 +680,8 @@ import Testing
     }
 
     @Test func staleTaggedBlockStillResolvesByItsUntaggedText() throws {
-        // The line numbers are far out of the proximity window, so the block
-        // rung declines; the untagged text still locates the span literally.
+        // The line numbers are far from the span; the text of each entry
+        // still locates it.
         let content = "alpha\nbeta\ngamma\n"
         let staleNumbers = Hashline.taggedLines(of: content)[0...1]
             .map { "9\($0)" }
@@ -741,7 +837,7 @@ extension EditEngine.BatchOutcome {
 extension EditEngine.Resolution {
     /// The near misses a no-match resolution carries, and `nil` in each other case.
     fileprivate var nearMisses: [EditEngine.NearMiss]? {
-        if case .noMatch(let nearMisses) = self { nearMisses } else { nil }
+        if case .noMatch(let nearMisses, _) = self { nearMisses } else { nil }
     }
 }
 
@@ -755,5 +851,84 @@ extension EditEngine.Normalization {
     /// The correction, and `nil` when normalization shaped pairs.
     fileprivate var correctiveMessage: String? {
         if case .corrective(let message) = self { message } else { nil }
+    }
+}
+
+// MARK: - A near-miss too large to align
+
+extension EditEngineTests {
+    /// The lines of a `find` whose near-miss diff passes the table bound of
+    /// `LineDiff`: the near-miss ranking compares each line of the content with the
+    /// whole `find`, so a near miss is one line, and the table has one cell
+    /// for each line of the `find`. One line more than the one million cells
+    /// of the bound.
+    private static let coarseFindLineCount = 1_000_001
+
+    @Test func aNearMissTooLargeToAlignHasTheNote() throws {
+        let find = Array(repeating: "x", count: Self.coarseFindLineCount).joined(separator: "\n")
+
+        let resolution = EditEngine.resolve(EditEngine.Pair(find: find, replace: "y"), in: "z x\n")
+
+        let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
+        #expect(nearMisses.first?.note == LineDiff.wholeReplacementNote)
+    }
+}
+
+// MARK: - A close find never applies
+
+extension EditEngineTests {
+    /// The 1-based line of the line that is near the find in ``closeFindContent``.
+    private static let closeFindLine = 2
+
+    /// A content whose second line is near ``closeFindPair`` and is not the same:
+    /// one letter is different. The first line is much less similar to it.
+    private static let closeFindContent = "completely unrelated text here\nthe quick brown fox\n"
+
+    /// A find that is near a line of ``closeFindContent`` and is not the same as it.
+    private static let closeFindPair = EditEngine.Pair(find: "the quick brown fax", replace: "X")
+
+    /// A find one letter from a line is a no-match, and that line is the first
+    /// near-miss, before a line of the file that comes earlier.
+    @Test func aNearIdenticalFindIsANoMatchWithTheNearMissFirst() throws {
+        let resolution = EditEngine.resolve(Self.closeFindPair, in: Self.closeFindContent)
+
+        let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
+        #expect(nearMisses.first?.startLine == Self.closeFindLine)
+    }
+
+    /// A batch with a find one letter from a line fails on that pair as a
+    /// no-match, thus it commits nothing.
+    @Test func aNearIdenticalFindChangesNothing() throws {
+        let outcome = EditEngine.apply([Self.closeFindPair], to: Self.closeFindContent)
+
+        let resolution = try #require(outcome.failureResolution, "a close find must not apply, got \(outcome)")
+        #expect(resolution.nearMisses?.first?.startLine == Self.closeFindLine)
+    }
+
+    /// A find whose first and last lines are in the file, and whose middle
+    /// line is not, changes nothing: it is a no-match with near misses.
+    @Test func aFindWithOtherMiddleLinesChangesNothing() throws {
+        let content = "fn f() {\n    let a = 1;\n}\n"
+        let pair = EditEngine.Pair(find: "fn f() {\n    let z = 9;\n}", replace: "X")
+
+        let resolution = try #require(EditEngine.apply([pair], to: content).failureResolution)
+        #expect(resolution.nearMisses?.isEmpty == false, "expected a no-match, got \(resolution)")
+    }
+
+    /// A find that is the text of a line applies.
+    @Test func anExactFindApplies() throws {
+        let pair = EditEngine.Pair(find: "beta", replace: "BETA")
+
+        let edited = try #require(EditEngine.apply([pair], to: "alpha\nbeta\ngamma\n").appliedContent)
+        #expect(edited == "alpha\nBETA\ngamma\n")
+    }
+
+    /// A hashline anchor from a read applies to its line.
+    @Test func aHashlineAnchorApplies() throws {
+        let content = "alpha\nbeta\ngamma\n"
+        let pair = EditEngine.Pair(find: anchor(forLine: Self.betaLine, in: content), replace: "BETA")
+
+        let edited = try #require(EditEngine.apply([pair], to: content).appliedContent)
+        #expect(edited == "alpha\nBETA\ngamma\n")
     }
 }

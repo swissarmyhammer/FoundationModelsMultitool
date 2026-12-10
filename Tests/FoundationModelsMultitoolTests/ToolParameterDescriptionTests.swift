@@ -28,8 +28,8 @@ struct ToolParameterDescriptionTests {
     // MARK: - The tools
 
     /// Each tool of the package: the tools of each capability, the verb of each
-    /// operation, `runCode`, `searchTools`, and the `shell` and `snapshots`
-    /// operation tools, which no builder mounts yet.
+    /// operation, `runCode`, `searchTools`, `graphql`, and the `files`, `shell`,
+    /// `snapshots` and `web` operation tools, which no builder mounts yet.
     ///
     /// - Returns: The tools.
     /// - Throws: What a tool or the registry throws.
@@ -39,30 +39,31 @@ struct ToolParameterDescriptionTests {
         let servers = MCPServerRegistry(storage: InMemoryMCPServerStorage([]))
         let builder = try MultiTool.Builder(mode: .open)
             .withShell(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
-            .withFiles(root: root)
-            .withGit(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withGit(root: root, deniedPaths: .none)
             .withEnvironment()
             .withWeb(configuration: WebConfiguration(providers: []))
             .withCapability(SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
             .withAsk(AskTool())
-        // The `shell` and `snapshots` operation tools are beside their
-        // capabilities, and no builder method mounts them, so the check takes
-        // them here.
+        // The `files`, `shell`, `snapshots` and `web` operation tools are
+        // beside their capabilities, and no builder method mounts them, so the
+        // check takes them here.
         let shellTool = try ShellTool(
             store: ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName)))
+        let webTool = try WebTool(configuration: WebConfiguration(providers: []))
         let registered =
             builder.registrySource.registrations.flatMap { registration -> [any Tool] in
                 guard case .capability(let capability) = registration else { return [] }
                 return capability.tools
-            } + [shellTool, try SnapshotsTool(store: snapshots)]
+            } + [try FilesTool(root: root, deniedPaths: .none), shellTool, try SnapshotsTool(store: snapshots), webTool]
         let verbs = try registered.compactMap { $0 as? any OperationDescribing }.flatMap { tool in
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }
         let registry = try builder.buildRegistry()
-        return registered + verbs
-            + [MultiTool(registry: registry), try SearchToolsTool(registry: registry, selection: nil)]
+        // The mount of a session: `searchTools`, `runCode` and `graphql`.
+        return registered + verbs + (try registry.makeSessionToolsAndStaging(selection: nil).tools)
     }
 
     /// The paths of the properties with no description in a JSON schema.

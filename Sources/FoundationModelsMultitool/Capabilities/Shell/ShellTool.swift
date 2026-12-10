@@ -139,6 +139,16 @@ public struct ShellTool: Tool, OperationDescribing {
         operationTool.operationDescriptors
     }
 
+    /// The descriptor of the operation that ``call(arguments:)`` runs for
+    /// `arguments`: the answer of the operation tool, which reads the short
+    /// form, the verb synonyms and the verb families.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call runs no operation.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        operationTool.operationDescriptor(for: arguments)
+    }
+
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
@@ -191,7 +201,7 @@ extension ShellTool: BackgroundTool {
     }
 
     /// The description that the pending envelope names the call by:
-    /// `run shell` and the first line of the command, cut short.
+    /// `run shell` and the full first line of the command.
     ///
     /// - Parameter arguments: The arguments of the call.
     /// - Returns: The description, or `nil` when the call holds no command.

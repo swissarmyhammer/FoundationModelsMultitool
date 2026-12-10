@@ -298,14 +298,14 @@ func mailProbeEnvelope(_ rendered: String) throws -> PendingRunEnvelope {
 /// - Parameters:
 ///   - tools: The tools the session mounts.
 ///   - inlineSettleGrace: The settle period of the session, in seconds. The
-///     default is the hosting default.
+///     default is ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
 ///   - prompts: Where the backend records each prompt.
 ///   - step: What each submission does.
 /// - Returns: The session.
 /// - Throws: What resolving the stub profile throws.
 func makeMailProbeSession(
     mounting tools: [any Tool],
-    inlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
     prompts: MailProbePrompts,
     step: @escaping MailProbeToolsStep
 ) async throws -> any RoutedSession {
@@ -313,5 +313,7 @@ func makeMailProbeSession(
     let profile = try await makeStubProfile(
         loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"))
     return profile.standard.makeSession(
-        configuration: SessionConfiguration(tools: tools, inlineSettleGrace: inlineSettleGrace))
+        configuration: SessionConfiguration(
+            tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink()))
 }

@@ -8,7 +8,7 @@
 //
 // The package subscription gives its one root field the name of the composed
 // field, so each event of the package is already in the form of the composed
-// document: the composer adds only the rewrites of the composed document.
+// document.
 //
 // A feed gets the same gate pre-pass as a group selection (M3b), before the
 // package feed starts: the scope of its group, `GraphQLGate.check` with the
@@ -20,18 +20,25 @@ import GraphQL
 extension ComposedGraphQLSchema {
     /// Starts one subscription document on the composed schema: one feed of one group.
     ///
-    /// The name rewrite runs first, the same as for
-    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)``.
-    /// A document that does not parse or validate, or that is not a subscription, gives a stream of one response
-    /// with the errors, and the stream then ends. Each response has the rewrites of the name rewrite, then the
-    /// rewrites of the package, in `extensions.rewrites`, and each other `extensions` key of the package under
-    /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
-    /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
+    /// The document is strict, the same as for
+    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)``: a wrong name fails validation,
+    /// and its error gives the correction of ``coded(_:groups:)``. A document that does not parse or validate, or that
+    /// is not a subscription, gives a stream of one response with the errors, and the stream then ends. Each response
+    /// has each other `extensions` key of the package under `extensions.groups.<response key>.<key>`, and the warnings
+    /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`. A response has no
+    /// `extensions.notice`: a subscription changes no item, so a package feed of Extras gives no notice.
     ///
     /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
     /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
     /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
     /// stream of one response with the error, and no package feed starts.
+    ///
+    /// A subscription after ``close()`` gives a stream of one response with an error with the code
+    /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
+    ///
+    /// A `CodedError` that ends the package feed, for example the `RESYNC_REQUIRED` of a `ChangeLog`, gives one last
+    /// response with that error and its code, and the stream then ends with no error. Each other error of the package
+    /// feed ends the stream with that error (`AsyncThrowingStream.encoding(_:with:errorResponse:)` of Extras).
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -40,70 +47,81 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. The package
     ///     subscription runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of the group gets it.
-    ///   - gate: The gate of the call, which the pre-pass reads. The default has no check, no child run, no limit on
-    ///     the groups and no folder hook.
+    ///   - gate: The gate of the call, which the pre-pass reads. It has no default: the caller states it.
     ///   - formatting: The formatting of the JSON text. Slashes are never escaped.
     /// - Returns: The response of each event, in the order of the events.
     /// - Throws: A fault that is not a GraphQL error, for example a fault of the package endpoint.
     public func subscribe(
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
-        session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let rewritten: RewrittenDocument
+        let groups: [GraphQLCatalogGroup]
+        do {
+            groups = try owner.openGroups()
+        } catch {
+            return .single(try Self.closedResponse(of: error, formattedWith: formatting))
+        }
         let document: Document
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: nameRules)
-                .rewrittenDocument(from: query, variables: variables, operationName: operationName)
-            document = try parse(source: rewritten.text)
+            document = try parse(source: query)
         } catch let error as GraphQLError {
             return .single(
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
                     .json(formattedWith: formatting))
         }
-        let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
-            .single(
-                try GraphQLResponse(
-                    result: rewritten.codedCallerResult(from: GraphQLResult(errors: errors)),
-                    rewrites: rewritten.rewrites
-                ).json(formattedWith: formatting))
+        let errorResponse: @Sendable ([GraphQLError]) throws -> String = { [self] errors in
+            try GraphQLResponse(result: coded(GraphQLResult(errors: errors), groups: groups))
+                .json(formattedWith: formatting)
         }
-        let errors = rewritten.ties.isEmpty ? validate(schema: schema, ast: document) : rewritten.ties
+        let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
+            .single(try errorResponse(errors))
+        }
+        let errors = validate(schema: schema, ast: document)
         guard errors.isEmpty else {
             return try refusal(errors)
         }
-        guard let feed = feed(of: document, operationName: operationName, variables: rewritten.variables) else {
+        guard
+            let feed = Self.feed(of: document, operationName: operationName, variables: variables, groups: groups)
+        else {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
         let packageDocument = try PackageDocumentWriter(
             schema: schema, fragments: document.fragmentsByName, typenameAlias: nil
         ).feedDocument(
-            of: feed.field, packageField: feed.packageField, operation: feed.operation,
-            variables: rewritten.variables)
+            of: feed.field, packageField: feed.packageField, operation: feed.operation, variables: variables)
         let plan = GroupSelectionPlan(
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
         do {
-            delegation = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(of: [plan])[
-                feed.responseKey]
+            let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
+            delegation = try await prePass.delegations(of: [plan])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
-        guard case .package(let checkedDocument, let endpoint)? = delegation else {
+        guard case .package(let checkedDocument, let endpoint, _)? = delegation else {
             throw GraphQLToolkitError.internalFailure(
                 detail: "The gate pre-pass did not check the feed \(feed.responseKey).")
         }
         let events = try await endpoint.subscribe(
             query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)
-        return .mapping(events) { json in
-            let response = try PackageResponse(json: json)
-            return try GraphQLResponse(
-                result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
-                rewrites: rewritten.rewrites + response.rewrites,
-                warnings: rewritten.warnings + response.warnings(inGroup: feed.group.name),
-                extensions: PackageResponse.groupsExtension(of: [(feed.responseKey, response.extensions)])
-            ).json(formattedWith: formatting)
-        }
+        // The labels and no trailing closure: with a trailing closure, Swift 6.4.2 picks the form of Extras that
+        // takes a stream of `GraphQLResult`, and the stream here is a stream of package JSON text.
+        let groupName = feed.group.name
+        let responseKey = feed.responseKey
+        return .encoding(
+            events,
+            with: { json in
+                let response = try PackageResponse(json: json)
+                return try GraphQLResponse(
+                    result: GraphQLResult(data: response.data, errors: response.errors(under: [])),
+                    warnings: response.warnings(inGroup: groupName),
+                    extensions: PackageResponse.groupsExtension(of: [(responseKey, response.extensions)])
+                ).json(formattedWith: formatting)
+            },
+            errorResponse: { codedError in
+                try errorResponse([GraphQLError(message: codedError.message, originalError: codedError)])
+            })
     }
 
     /// The message of the error of a document that is not a subscription to EXACTLY one feed of a group: a query,
@@ -149,8 +167,11 @@ extension ComposedGraphQLSchema {
     ///   - document: The parsed document, valid for the composed schema.
     ///   - operationName: The operation to run, or `nil` when the document has one operation.
     ///   - variables: The values of the variables of the document, for `@skip` and `@include`.
+    ///   - groups: The groups of the call.
     /// - Returns: The feed, or `nil` when the operation is not a subscription of exactly one feed of a group.
-    private func feed(of document: Document, operationName: String?, variables: [String: Map]) -> Feed? {
+    private static func feed(
+        of document: Document, operationName: String?, variables: [String: Map], groups: [GraphQLCatalogGroup]
+    ) -> Feed? {
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         let operation =
             operationName.map { name in operations.first { operation in operation.name?.value == name } }
@@ -159,7 +180,7 @@ extension ComposedGraphQLSchema {
             return nil
         }
         let condition = Condition(variables: variables, definitions: operation.variableDefinitions)
-        let fields = Self.rootFields(
+        let fields = rootFields(
             of: operation.selectionSet, fragments: document.fragmentsByName, including: condition)
         guard fields.count == 1, let field = fields.first,
             let route = groups.lazy.compactMap({ group in group.feeds[field.name.value].map { (group, $0) } }).first
@@ -249,37 +270,5 @@ extension Document {
             definitions.compactMap { definition in definition as? FragmentDefinition }
                 .map { fragment in (fragment.name.value, fragment) }
         ) { first, _ in first }
-    }
-}
-
-extension AsyncThrowingStream where Element == String, Failure == Error {
-    /// Gives a stream that changes each response of another stream. It ends when the other stream ends, and it
-    /// stops reading the other stream when the reader of this stream stops.
-    ///
-    /// It repeats `AsyncThrowingStream.encoding(_:with:)` of Extras `GraphQLRun.swift`. That function is public, but
-    /// it reads a stream of `GraphQLResult`, and a package feed gives JSON text with rewrites, warnings and extensions
-    /// that a `GraphQLResult` does not hold. When the Extras card that makes `encoding(_:with:)` generic over the
-    /// element of its source stream is on main, this function goes.
-    ///
-    /// - Parameters:
-    ///   - responses: The other stream.
-    ///   - change: Gives the changed response of one response.
-    /// - Returns: The stream.
-    static func mapping(
-        _ responses: AsyncThrowingStream<String, Error>, with change: @escaping @Sendable (String) throws -> String
-    ) -> Self {
-        AsyncThrowingStream { continuation in
-            let reader = Task {
-                do {
-                    for try await response in responses {
-                        continuation.yield(try change(response))
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in reader.cancel() }
-        }
     }
 }

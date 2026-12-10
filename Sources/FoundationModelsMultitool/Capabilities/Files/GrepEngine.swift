@@ -45,6 +45,67 @@ struct GrepMatch: Encodable, Sendable {
     let isMatch: Bool
 }
 
+/// Why grep did not search a file.
+///
+/// The raw value is the `reason` of the file in the result of the verb
+/// (``GrepSkippedFile/reason``).
+enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
+    /// The file has a NUL byte, thus it is binary.
+    case binary
+
+    /// The bytes of the file are not valid UTF-8.
+    case notUTF8
+
+    /// The file cannot be read.
+    case unreadable
+
+    /// A denied path of the host holds the file (``FilesDeniedPaths``). The
+    /// search names the denied path one time, and no file in it.
+    case denied
+
+    /// What the reason says about the file: the one text of each reason,
+    /// which ``described`` and ``correction(path:)`` both give.
+    var meaning: String {
+        switch self {
+        case .binary: "it has a NUL byte"
+        case .notUTF8: "it is not UTF-8 text"
+        case .unreadable: "it cannot be read"
+        case .denied: "the host denies the path to the session"
+        }
+    }
+
+    /// The reason as a caller reads it: the raw value, and what it means.
+    var described: String {
+        "\(rawValue) (\(meaning))"
+    }
+
+    /// Each reason as a caller reads it, in the order of the cases: the one
+    /// list that the description of the verb and of the endpoint give.
+    static var describedList: String {
+        allCases.map(\.described).joined(separator: ", ")
+    }
+
+    /// The correction for a `path` that names one file that grep did not
+    /// search for this reason.
+    ///
+    /// - Parameter path: The path of the file, in the form of
+    ///   ``GrepMatch/file``.
+    /// - Returns: The correction.
+    func correction(path: String) -> String {
+        "grep did not search the file, because \(meaning) (\(rawValue)). grep searches only UTF-8 text that "
+            + "it can read: \(path)"
+    }
+}
+
+/// One file that grep did not search, and why.
+struct GrepSkip: Encodable, Sendable {
+    /// The path of the file, in the form of ``GrepMatch/file``.
+    let file: String
+
+    /// Why grep did not search the file.
+    let reason: GrepSkipReason
+}
+
 /// The successful matches of one grep, shaped by the requested output mode.
 ///
 /// The three output modes carry different fields, expressed here as optionals
@@ -53,8 +114,8 @@ struct GrepMatch: Encodable, Sendable {
 /// ``files`` (with ``matches`` absent); and the `count` mode carries neither.
 /// All three always carry the ``matchCount`` (the number of matched lines —
 /// only match lines count, never context lines), the ``fileCount`` (the
-/// number of files with at least one match), and the ``elapsedMilliseconds``
-/// wall-clock timing.
+/// number of files with at least one match), the ``skipped`` files, and the
+/// ``elapsedMilliseconds`` wall-clock timing.
 struct GrepMatches: Encodable, Sendable {
     /// The matched and context lines, present only in the `content` mode.
     let matches: [GrepMatch]?
@@ -68,6 +129,10 @@ struct GrepMatches: Encodable, Sendable {
 
     /// The number of files with at least one matched line.
     let fileCount: Int
+
+    /// Each file that the search did not search, with its reason, in the
+    /// order of the search. A cut of the search is never silent.
+    let skipped: [GrepSkip]
 
     /// The wall-clock duration of the search, in milliseconds.
     let elapsedMilliseconds: Double
@@ -111,7 +176,9 @@ enum GrepOutput: CorrectiveEncodable, Sendable {
 /// directory is enumerated); enumerates candidate files through the shared,
 /// git-aware ``FileWalker`` so a gitignored directory such as `build/` is
 /// never descended into — the fix for the "unscoped grep hung forever"
-/// pathology; skips a file whose first bytes contain a NUL (a binary file);
+/// pathology; skips a file that has a NUL byte (a binary file), a file that
+/// is not UTF-8, and a file that cannot be read, and names each one in
+/// ``GrepMatches/skipped``;
 /// matches each line with Swift `Regex`; assembles the matched lines with
 /// their surrounding context into hunks; and returns the mode-shaped
 /// ``GrepMatches``. Every recoverable failure is returned as
@@ -119,27 +186,18 @@ enum GrepOutput: CorrectiveEncodable, Sendable {
 struct GrepEngine: Sendable {
     // MARK: Configuration
 
-    /// The number of context lines rendered on each side of a match when `contextLines` is absent.
-    private static let defaultContextLines = 2
+    /// The number of context lines rendered on each side of a match when `contextLines` is absent: none.
+    ///
+    /// Source: the convention of grep, ripgrep and `git grep`, which give a
+    /// context line only when the caller asks (`-A`, `-B`, `-C`). The caller
+    /// gives `contextLines` for context.
+    private static let defaultContextLines = 0
 
-    /// The smallest permitted context-line count: a floor that degrades any requested negative value to match-lines-only.
+    /// The smallest permitted context-line count: a floor that degrades any
+    /// requested negative value to match-lines-only.
     private static let minimumContextLines = 0
 
-    /// The number of bytes in one kibibyte (`1024`).
-    private static let bytesPerKibibyte = 1024
-
-    /// The size of the binary sniff window in kibibytes, matching the Rust
-    /// `files` tool's binary-detection window.
-    private static let binarySniffWindowKibibytes = 8
-
-    /// The number of leading bytes inspected for a NUL byte when classifying
-    /// a file as binary, as the product of the two named factors.
-    ///
-    /// A file whose first ``binarySniffWindowKibibytes`` kibibytes contain a
-    /// NUL byte is treated as binary and skipped.
-    private static let binarySniffWindowByteCount = binarySniffWindowKibibytes * bytesPerKibibyte
-
-    /// The byte value whose presence in the sniff window marks a file as binary.
+    /// The byte value whose presence anywhere in a file marks it as binary.
     private static let nullByte: UInt8 = 0
 
     /// The inline flag prepended to the pattern to make matching case-insensitive.
@@ -271,9 +329,12 @@ struct GrepEngine: Sendable {
     /// the regular expression (returning a corrective for any invalid input);
     /// resolves the search target through `context`'s ``PathGuard`` (a single
     /// file short-circuits the walk, a directory is enumerated git-aware);
-    /// skips binary files; matches each line; assembles context into hunks; and
-    /// returns the mode-shaped ``GrepMatches``. Every recoverable failure is
-    /// returned as ``GrepOutput/corrective(_:)``; nothing here throws.
+    /// skips binary files, files that are not UTF-8 and files that cannot be
+    /// read, and names each one; matches each line; assembles context into
+    /// hunks; and returns the mode-shaped ``GrepMatches``. A `path` that names
+    /// one file that grep cannot search gives a correction that says why.
+    /// Every recoverable failure is returned as ``GrepOutput/corrective(_:)``;
+    /// nothing here throws.
     ///
     /// - Parameters:
     ///   - pattern: the regular-expression pattern to search for.
@@ -281,7 +342,8 @@ struct GrepEngine: Sendable {
     ///   - glob: an optional filename filter applied to a directory walk.
     ///   - type: an optional file-type filter naming a known type (for example `swift`).
     ///   - caseSensitive: whether matching is case-sensitive; defaults to `true`.
-    ///     Named and polarized to match ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:in:)``,
+    ///     Named and polarized to match
+    ///     ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``,
     ///     so the two engines spell the same concept the same way. The
     ///     *defaults* still differ on purpose, and identical spellings now hide
     ///     that: `tools.files.grep` defaults to case-**sensitive** (matching
@@ -292,7 +354,8 @@ struct GrepEngine: Sendable {
     ///     spelling); the verb's `call(arguments:)` is the single place that
     ///     inverts it.
     ///   - contextLines: the number of context lines on each side of a match, or
-    ///     `nil` for the default of two; `0` returns match lines only.
+    ///     `nil` for none, as in grep, ripgrep and `git grep`; `0` returns
+    ///     match lines only too.
     ///   - outputMode: the output mode name, or `nil` for the default `content` mode.
     ///   - context: the shared session context supplying the path guard and root.
     /// - Returns: the ``GrepOutput/content(_:)`` matches on success, or a
@@ -344,6 +407,7 @@ struct GrepEngine: Sendable {
                     sessionRoot: sessionRoot,
                     roots: context.pathGuard.allWorkspaceRoots,
                     excludePatterns: context.excludePatterns,
+                    deniedPaths: context.pathGuard.resolvedDeniedPaths(),
                     glob: compiledGlob,
                     typeExtensions: typeExtensions
                 )
@@ -351,8 +415,15 @@ struct GrepEngine: Sendable {
                 // silently drop matched lines from the content while `matchCount` still
                 // counts them.
                 let effectiveContextLines = max(Self.minimumContextLines, contextLines ?? Self.defaultContextLines)
-                return .content(
-                    Self.search(candidates: candidates, regex: regex, contextLines: effectiveContextLines, mode: mode))
+                let matches = Self.search(
+                    candidates: candidates.found, deniedPaths: candidates.deniedPaths, regex: regex,
+                    contextLines: effectiveContextLines, mode: mode)
+                // A path that names one file asks for that file: when grep
+                // cannot search it, the answer is why, not an empty search.
+                if case .singleFile = target, let skip = matches.skipped.first {
+                    return .corrective(skip.reason.correction(path: skip.file))
+                }
+                return .content(matches)
             }
     }
 
@@ -360,19 +431,24 @@ struct GrepEngine: Sendable {
 
     /// Scans the candidate files and assembles the mode-shaped result.
     ///
-    /// Reads and matches each candidate (skipping binary and unreadable files),
+    /// Names each denied path that the walk skipped in ``GrepMatches/skipped``
+    /// first, then reads and matches each candidate (skipping binary, not
+    /// UTF-8 and unreadable files, and naming each one there too),
     /// records the matched lines and files, assembles the context hunks for the
     /// `content` mode, and stamps the wall-clock duration. Only matched lines
     /// count toward ``GrepMatches/matchCount``; context lines never do.
     ///
     /// - Parameters:
     ///   - candidates: the files to scan, each with its path in the result.
+    ///   - deniedPaths: the denied paths that the walk skipped, each in the
+    ///     form of a path in the result.
     ///   - regex: the compiled pattern.
     ///   - contextLines: the number of context lines on each side of a match.
     ///   - mode: the resolved output mode selecting the result shape.
     /// - Returns: the mode-shaped ``GrepMatches``.
     private static func search(
         candidates: [Candidate],
+        deniedPaths: [String],
         regex: Regex<AnyRegexOutput>,
         contextLines: Int,
         mode: OutputMode
@@ -380,12 +456,19 @@ struct GrepEngine: Sendable {
         let start = Date()
         var allMatches: [GrepMatch] = []
         var matchedFiles: [String] = []
+        var skipped = deniedPaths.map { GrepSkip(file: $0, reason: .denied) }
         var matchCount = 0
 
         for candidate in candidates {
-            guard let scan = scanFile(path: candidate.absolutePath, regex: regex), !scan.matchLines.isEmpty else {
+            let scan: FileScan
+            switch scanFile(path: candidate.absolutePath, regex: regex) {
+            case .skipped(let reason):
+                skipped.append(GrepSkip(file: candidate.resultPath, reason: reason))
                 continue
+            case .scanned(let fileScan):
+                scan = fileScan
             }
+            guard !scan.matchLines.isEmpty else { continue }
             matchedFiles.append(candidate.resultPath)
             matchCount += scan.matchLines.count
             if resultFields(for: mode).includesMatches {
@@ -402,20 +485,23 @@ struct GrepEngine: Sendable {
 
         let elapsed = Date().timeIntervalSince(start) * millisecondsPerSecond
         return makeResult(
-            mode: mode, matches: allMatches, files: matchedFiles, matchCount: matchCount, elapsedMilliseconds: elapsed)
+            mode: mode, matches: allMatches, files: matchedFiles, matchCount: matchCount, skipped: skipped,
+            elapsedMilliseconds: elapsed)
     }
 
     /// Assembles the mode-shaped result from the gathered data.
     ///
     /// Selects which fields the result carries per the output mode: `content`
     /// carries the matches, `filesWithMatches` carries the files, and `count`
-    /// carries neither. All modes carry the counts and elapsed duration.
+    /// carries neither. All modes carry the counts, the skipped files and the
+    /// elapsed duration.
     ///
     /// - Parameters:
     ///   - mode: the resolved output mode.
     ///   - matches: the assembled matched and context lines.
     ///   - files: the paths of the matching files in the result.
     ///   - matchCount: the total number of matched lines.
+    ///   - skipped: each file that the search did not search, with its reason.
     ///   - elapsedMilliseconds: the wall-clock duration of the search.
     /// - Returns: the mode-shaped ``GrepMatches``.
     private static func makeResult(
@@ -423,6 +509,7 @@ struct GrepEngine: Sendable {
         matches: [GrepMatch],
         files: [String],
         matchCount: Int,
+        skipped: [GrepSkip],
         elapsedMilliseconds: Double
     ) -> GrepMatches {
         let fields = resultFields(for: mode)
@@ -431,6 +518,7 @@ struct GrepEngine: Sendable {
             files: fields.includesFiles ? files : nil,
             matchCount: matchCount,
             fileCount: files.count,
+            skipped: skipped,
             elapsedMilliseconds: elapsedMilliseconds
         )
     }
@@ -446,37 +534,49 @@ struct GrepEngine: Sendable {
         let lines: [String]
     }
 
-    /// Scans one file for matching lines, or `nil` when it is unreadable or binary.
+    /// What the scan of one file gave: its lines, or why grep did not search it.
+    private enum ScanOutcome {
+        /// The file is text, and these are its lines and matches.
+        case scanned(FileScan)
+
+        /// Grep did not search the file, for this reason.
+        case skipped(GrepSkipReason)
+    }
+
+    /// Scans one file for matching lines, or tells why it cannot.
     ///
     /// Reads the file's bytes, skips it when it is unreadable, binary (a NUL
-    /// byte in the sniff window), or not valid UTF-8, then splits it into
+    /// byte anywhere in it), or not valid UTF-8, then splits it into
     /// physical lines and records the 1-based numbers of the lines the pattern
     /// matches.
     ///
     /// - Parameters:
     ///   - path: the absolute path of the file to scan.
     ///   - regex: the compiled pattern.
-    /// - Returns: the ``FileScan`` on success, or `nil` when the file is
-    ///   unreadable or binary.
-    private static func scanFile(path: String, regex: Regex<AnyRegexOutput>) -> FileScan? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
-        guard !isBinary(data: data) else { return nil }
-        guard let content = String(data: data, encoding: .utf8) else { return nil }
+    /// - Returns: the ``FileScan`` on success, or the reason that grep did
+    ///   not search the file.
+    private static func scanFile(path: String, regex: Regex<AnyRegexOutput>) -> ScanOutcome {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return .skipped(.unreadable) }
+        guard !isBinary(data: data) else { return .skipped(.binary) }
+        guard let content = String(data: data, encoding: .utf8) else { return .skipped(.notUTF8) }
         let lines = Hashline.splitLines(content).map(\.text)
         var matchLines: [Int] = []
         for (index, line) in lines.enumerated() where line.contains(regex) {
             matchLines.append(index + 1)
         }
-        return FileScan(matchLines: matchLines, lines: lines)
+        return .scanned(FileScan(matchLines: matchLines, lines: lines))
     }
 
-    /// Whether a file's leading bytes contain a NUL byte, marking it as binary.
+    /// Whether a file contains a NUL byte, marking it as binary.
+    ///
+    /// The whole file is read already, thus each byte is examined: a part of
+    /// the file would be a window with no source, and a NUL after it would
+    /// let a binary file through as text.
     ///
     /// - Parameter data: the file's bytes.
-    /// - Returns: `true` when the first ``binarySniffWindowByteCount`` bytes
-    ///   contain a NUL byte.
+    /// - Returns: `true` when a byte of the file is a NUL byte.
     private static func isBinary(data: Data) -> Bool {
-        data.prefix(binarySniffWindowByteCount).contains(nullByte)
+        data.contains(nullByte)
     }
 
     // MARK: Context assembly
@@ -608,29 +708,33 @@ struct GrepEngine: Sendable {
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns, which apply to a
     ///     directory walk only.
+    ///   - deniedPaths: the denied paths of the session, which a directory
+    ///     walk skips. The guard already refused a single file in one.
     ///   - glob: the optional compiled filename filter.
     ///   - typeExtensions: the optional set of extensions the file-type filter selects.
-    /// - Returns: the candidate files to scan.
+    /// - Returns: the candidate files to scan, and the denied paths that the
+    ///   walk skipped.
     private static func candidateFiles(
         target: SearchTarget,
         sessionRoot: URL,
         roots: [URL],
         excludePatterns: ExcludePatterns,
+        deniedPaths: FilesDeniedPaths.Resolved,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
-    ) async -> [Candidate] {
+    ) async -> FileWalker.Walked<Candidate> {
         switch target {
         case .singleFile(let file):
             let resultPath =
                 FileWalker.relativePath(ofAbsolute: file.path, under: sessionRoot.path) ?? file.path
-            return [Candidate(absolutePath: file.path, resultPath: resultPath)]
+            return FileWalker.Walked(found: [Candidate(absolutePath: file.path, resultPath: resultPath)], deniedPaths: [])
         case .directory(let walkRoot):
             return await directoryCandidates(
                 walkRoot: walkRoot, sessionRoot: sessionRoot, roots: roots, excludePatterns: excludePatterns,
-                glob: glob, typeExtensions: typeExtensions)
+                deniedPaths: deniedPaths, glob: glob, typeExtensions: typeExtensions)
         }
     }
 
@@ -642,26 +746,31 @@ struct GrepEngine: Sendable {
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns; a file they match is
     ///     not a candidate.
+    ///   - deniedPaths: the denied paths of the session; a file in one is not
+    ///     a candidate.
     ///   - glob: the optional compiled filename filter, matched against the walk-relative path.
     ///   - typeExtensions: the optional set of extensions the file-type filter selects.
-    /// - Returns: the filtered candidate files, sorted by their path in the result.
+    /// - Returns: the filtered candidate files, sorted by their path in the
+    ///   result, and the denied paths that the walk skipped, sorted.
     private static func directoryCandidates(
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL],
         excludePatterns: ExcludePatterns,
+        deniedPaths: FilesDeniedPaths.Resolved,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
-    ) async -> [Candidate] {
-        let candidates = await FileWalker.walkAndFilter(
+    ) async -> FileWalker.Walked<Candidate> {
+        let walked = await FileWalker.walkAndFilter(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
             roots: roots,
             respectGitIgnore: true,
             excludePatterns: excludePatterns,
+            deniedPaths: deniedPaths,
             accept: { absolute, relativeToWalk in
                 if let glob, !glob.matches(relativePath: relativeToWalk, caseSensitive: false) { return false }
                 if let typeExtensions, !typeExtensions.contains(fileExtension(path: absolute)) { return false }
@@ -671,7 +780,8 @@ struct GrepEngine: Sendable {
                 Candidate(absolutePath: absolute, resultPath: shownPath)
             }
         )
-        return candidates.sorted { $0.resultPath < $1.resultPath }
+        return FileWalker.Walked(
+            found: walked.found.sorted { $0.resultPath < $1.resultPath }, deniedPaths: walked.deniedPaths.sorted())
     }
 
     /// The lowercased filename extension of a path, or the empty string when there is none.

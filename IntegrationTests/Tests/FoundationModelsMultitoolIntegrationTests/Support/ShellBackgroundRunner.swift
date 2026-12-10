@@ -5,6 +5,7 @@ import FoundationModelsRouter
 
 @testable import FoundationModelsMultitool
 import ScenarioGrading
+import MultitoolTestSupport
 
 // MARK: - The shell background scenario
 //
@@ -145,7 +146,7 @@ private let runCodeToolName = "runCode"
 ///
 /// The surface is the shell capability `withShell(...)` registers, with a run
 /// observer on its runner (see ``ShellRunContextObserver``), vended through
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// with the seams of `LiveRouterFixture.discoverySeams`, and mounted on a
 /// `RoutedSession` the resolved `.standard` slot vends — the same wiring a
 /// Router host makes, with `searchTools` backed by the resolved `.flash`
@@ -189,7 +190,10 @@ func runShellBackgroundScenario(name: String) async throws {
         let seams = fixture.discoverySeams
         let session = fixture.profile.standard.makeSession(
             tools: try registry.makeSessionTools(selection: seams.selection, embedder: seams.embedder),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // Started before the answer and read after it. The run plane has to be

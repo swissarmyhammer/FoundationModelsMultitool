@@ -54,7 +54,7 @@ struct EditCandidate: Encodable, Sendable {
     /// The current text of the candidate's line, excluding its terminator.
     let text: String
 
-    /// The surrounding context lines, excluding the focal ``line``, nearest first.
+    /// The surrounding context lines, excluding the focal ``line``, in ascending line order.
     let context: [EditContextLine]
 
     /// Creates a candidate.
@@ -96,7 +96,7 @@ struct EditDiffLine: Encodable, Sendable {
     }
 }
 
-/// A near-miss: a span the recovery ladder scored highly but could not confidently accept, with a line diff.
+/// A near-miss: a line similar to a `find` that no rung located, with a line diff; a near-miss never applies.
 ///
 /// The `Encodable` projection of ``EditEngine/NearMiss``. The ``lines`` are a
 /// line-level diff of the pair's `find` against the span's current text, so the
@@ -142,8 +142,9 @@ struct EditNearMiss: Encodable, Sendable {
 /// - `anchor` / `literal` / `recovered` — a definite, applied match; ``line``
 ///   carries the resolved 1-based line for an `anchor` match.
 /// - `ambiguous` — several plausible sites tied; ``candidates`` lists them.
-/// - `nearMiss` — nothing matched confidently; ``nearMisses`` carries the line
-///   diffs of the best near-misses.
+/// - `nearMiss` — no rung located the `find`; ``nearMisses`` carries the line
+///   diffs of the most similar lines (one page of `ListPaging`), and ``note``
+///   the count of the near-misses after them. A near-miss never applies.
 /// - `alreadyApplied` / `consumedTarget` — an idempotency or batch-order
 ///   reclassification; ``note`` explains it.
 struct EditOutcome: Encodable, Sendable {
@@ -162,7 +163,9 @@ struct EditOutcome: Encodable, Sendable {
     /// The best near-misses for a `nearMiss` outcome; `nil` otherwise.
     let nearMisses: [EditNearMiss]?
 
-    /// A human-readable note for an `alreadyApplied` or `consumedTarget` outcome; `nil` otherwise.
+    /// A human-readable note for an `alreadyApplied` or `consumedTarget`
+    /// outcome, or the count of the near-misses that a `nearMiss` outcome does
+    /// not show; `nil` otherwise.
     let note: String?
 
     /// Creates a per-pair outcome.
@@ -285,13 +288,27 @@ enum EditOutcomeProjection {
             return EditOutcome(matchedBy: matchedBy, find: find)
         case .ambiguous(let candidates):
             return EditOutcome(matchedBy: matchedBy, find: find, candidates: candidates.map(candidateOutput))
-        case .noMatch(let nearMisses):
-            return EditOutcome(matchedBy: matchedBy, find: find, nearMisses: nearMisses.map(nearMissOutput))
+        case .noMatch(let nearMisses, let notShown):
+            return EditOutcome(
+                matchedBy: matchedBy, find: find, nearMisses: nearMisses.map(nearMissOutput),
+                note: notShownNearMissesNote(count: notShown))
         case .alreadyApplied:
             return EditOutcome(matchedBy: matchedBy, find: find, note: alreadyAppliedNote)
         case .consumedTarget:
             return EditOutcome(matchedBy: matchedBy, find: find, note: consumedTargetNote)
         }
+    }
+
+    /// The note of a near-miss outcome that does not show each near-miss, or
+    /// `nil` when it shows each one. A cut is never silent.
+    ///
+    /// - Parameter count: the number of near-misses that the outcome does not
+    ///   show.
+    /// - Returns: the note, or `nil` for a count of zero.
+    static func notShownNearMissesNote(count: Int) -> String? {
+        guard count > 0 else { return nil }
+        let counted = CountedNoun.text(count, singular: "more near miss", plural: "more near misses")
+        return "Not shown: \(counted), with a similarity to the `find` equal to or lower than these."
     }
 
     /// Project an ``EditEngine/Candidate`` to its `Encodable` ``EditCandidate``.

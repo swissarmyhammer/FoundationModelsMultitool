@@ -36,11 +36,12 @@ import Testing
 /// 7. `addServer(_:)` puts a late server's verbs on the surface, and the late
 ///    server is watched for its own changes after that.
 ///
-/// **Every server sleeps on a `ManualClock`**, so the coalesce window of a
-/// `tools/list_changed` re-list takes no real time — the convention of
-/// `LiveCatalogTests` and `RegistryRebuildTests`. The dynamic-scenario cases
-/// run each stage with `advanceDynamicToolsetScenario()`, thus no timer
-/// decides what the surface holds when a case reads it.
+/// **Every server sleeps on a `ManualClock`**, so no delay between retries
+/// takes real time — the convention of `LiveCatalogTests` and
+/// `RegistryRebuildTests`. A `tools/list_changed` re-list waits on no clock.
+/// The dynamic-scenario cases run each stage with
+/// `advanceDynamicToolsetScenario()`, thus no timer decides what the surface
+/// holds when a case reads it.
 ///
 /// **The connect emits a snapshot of its own**, and an `AsyncStream` holds what
 /// it emitted before a consumer read it. So the refresher rebuilds one time as
@@ -241,7 +242,7 @@ struct SurfaceRefresherTests {
     private static func makeGround(over server: MCPServer) async throws -> Ground {
         let builder = try await MultiTool.Builder(mode: .open).withMCP(servers: [server])
         let (tools, staging) = try builder.buildRegistry()
-            .makeSessionToolsAndStaging(selection: nil, embedder: nil, sampleModel: nil)
+            .makeSessionToolsAndStaging(selection: nil, embedder: nil, sample: nil)
         let recording = RecordingStaging(passingTo: staging)
         return Ground(
             server: server,

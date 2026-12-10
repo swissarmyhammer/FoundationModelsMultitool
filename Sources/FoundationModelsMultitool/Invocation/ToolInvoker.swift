@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import Operations
 
 /// A pre-call validation failure raised by `ToolInvoker.invoke` before
@@ -104,8 +105,13 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 ///    `GeneratedContent.Kind` matches its declared JSON Schema `"type"`,
 ///    and that a present property doesn't violate an `enum`/`anyOf`,
 ///    numeric `minimum`/`maximum`, or array `minItems`/`maxItems` guide.
-///    This layer exists specifically for the guide checks —
-///    `T.Arguments(content)`'s own decoding does not enforce them at all —
+///    One exception: for a tool that describes its operations
+///    (`OperationLookup.describing` of Extras), this layer does not check
+///    `op` against its `enum`. That `enum` lists only the model forms that a
+///    constrained model is shown, and the resolver of the tool decides what
+///    an `op` is (see `resolvedField(of:)`). This layer exists
+///    specifically for the guide checks — `T.Arguments(content)`'s own
+///    decoding does not enforce them at all —
 ///    and, as a side effect, also gives a **deterministic, precisely
 ///    field-named** error for a shape/type mismatch, independent of
 ///    whatever wording the `@Generable` macro's synthesized initializer
@@ -133,6 +139,18 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 /// distinguish "never called" (`ToolInvokerError`) from "called and
 /// failed" (the tool's own error, message intact).
 ///
+/// ## Who gets a validation failure, and how
+///
+/// - A snippet's `tools.*` call (`MultiTool.performInvocation`, through
+///   `invokeNoting`) gets a thrown `ToolInvokerError`. The snippet can catch
+///   it, and the run renders it as a repairable error.
+/// - Code that calls `invoke(_:content:)` gets the same thrown error, thus it
+///   knows that the call did not run.
+/// - A model's direct call goes through `answer(_:content:)`, which never
+///   throws a validation failure: the model gets the two-part refusal
+///   (`ToolInvokerRefusal`) as the answer of the tool. A thrown tool error
+///   does not go back to the model, and the turn then stops with no answer.
+///
 /// ## The two mounts
 ///
 /// Both validation layers run identically whether or not the call has a
@@ -146,7 +164,14 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 /// plane to correlate against, and the tool is called natively, unchanged.
 public enum ToolInvoker {
     /// Validates `content` against `tool`'s declared argument schema, then
-    /// invokes `tool` natively via existential opening.
+    /// invokes `tool` natively via existential opening: the code door.
+    ///
+    /// This door is for CODE. A validation failure is a throw: the code that
+    /// called the door catches it, and so knows that the call did not run.
+    /// The call path of a MODEL must not
+    /// use this door: it must use ``answer(_:content:)``, because a thrown
+    /// error does not go back to the model, and the turn then stops with no
+    /// answer.
     ///
     /// - Parameters:
     ///   - tool: the wrapped tool to invoke. May be passed as a concrete
@@ -165,6 +190,49 @@ public enum ToolInvoker {
     ///   itself throws, unchanged.
     public static func invoke<T: Tool>(_ tool: T, content: GeneratedContent) async throws -> T.Output {
         try await invoke(tool, content: content, binding: nil)
+    }
+
+    /// Validates `content` against `tool`'s declared argument schema, then
+    /// invokes `tool` natively, for a direct call that a MODEL made: the
+    /// model door.
+    ///
+    /// This door is for the call of a MODEL. It never throws a validation
+    /// failure: a validation failure is the answer of the tool here. A
+    /// thrown tool error does not go back to the model, and the turn then
+    /// stops with no answer. The answer is the two-part refusal
+    /// (``ToolInvokerRefusal``) in the shared form `CodedError.toolAnswer`:
+    /// a JSON object with `code`, `message` and `correction`. The validation
+    /// is the same as in ``invoke(_:content:)``.
+    ///
+    /// Use ``invoke(_:content:)`` for a call that code makes, which must know
+    /// that the call did not run. A snippet's `tools.*` call uses neither
+    /// door: it throws the `ToolInvokerError`, which the snippet can catch.
+    ///
+    /// No code in this package calls this door. Its caller is a host that
+    /// plays a model's tool call itself, for example the scripted stub model
+    /// of FoundationModelsACPAgent (`ScriptedSessionBackend`). A model on a
+    /// Router session calls a mounted tool's `call(arguments:)` directly, and
+    /// does not reach `ToolInvoker`.
+    ///
+    /// Only a failure of the validation is an answer. An error that the tool
+    /// itself throws, also a `ToolInvokerError` of a call that the tool makes,
+    /// stays a throw.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool that the model called, opened as
+    ///     ``invoke(_:content:)`` opens it.
+    ///   - content: The arguments that the model gave.
+    /// - Returns: `tool`'s `Output`, or the JSON text of the refusal when the
+    ///   arguments do not validate.
+    /// - Throws: Only what `tool.call(arguments:)` itself throws, unchanged.
+    public static func answer<T: Tool>(_ tool: T, content: GeneratedContent) async throws -> any PromptRepresentable {
+        let arguments: T.Arguments
+        do {
+            arguments = try decodedArguments(of: tool, from: validated(content, for: tool).normalized)
+        } catch let failure as ToolInvokerError {
+            return ToolInvokerRefusal(failure).toolAnswer
+        }
+        return try await callNatively(tool, arguments: arguments)
     }
 
     /// Validates `content` against `tool`'s declared argument schema, then
@@ -219,34 +287,93 @@ public enum ToolInvoker {
         journalOp: String? = nil,
         beforeCall: (@Sendable (GeneratedContent) async throws -> Void)? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
-        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = try renamingArguments(content, against: schema, for: tool)
-        let (normalized, notes) = mappingEnumValueSynonyms(
-            encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
-            against: schema)
-        try validate(normalized, against: schema, toolName: tool.name)
+        let (normalized, notes) = try validated(content, for: tool)
         // The check of the host gets the arguments that the tool runs with: after the merge, the renames and the
         // joins (card ^drzap7y).
         try await beforeCall?(normalized)
-        let arguments: T.Arguments
+        let arguments = try decodedArguments(of: tool, from: normalized)
+        guard let binding else {
+            return (try await callNatively(tool, arguments: arguments), notes)
+        }
+        return (try await binding.invoke(tool, arguments: arguments, journalOp: journalOp), notes)
+    }
+
+    /// `content` after the renames and the normalizations, checked by layer
+    /// 1 (`validate`) against the schema of `tool`.
+    ///
+    /// - Parameters:
+    ///   - content: The arguments of the call.
+    ///   - tool: The tool that the call goes to.
+    /// - Returns: The normalized arguments, and one note for each argument
+    ///   value that was read as another value.
+    /// - Throws: `ToolInvokerError` when the schema does not decode, when a
+    ///   name of the call is an alias of two or more parameters, or when
+    ///   layer 1 refuses the arguments.
+    private static func validated<T: Tool>(
+        _ content: GeneratedContent, for tool: T
+    ) throws -> (normalized: GeneratedContent, notes: [String]) {
+        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
+        let renamed = try renamingArguments(content, against: schema, for: tool)
+        let resolved = resolvedField(of: tool)
+        let (normalized, notes) = mappingEnumValueSynonyms(
+            encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
+            against: schema, except: resolved)
+        try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
+        return (normalized, notes)
+    }
+
+    /// The property of `tool` whose value the resolver of the tool reads,
+    /// thus layer 1 does not check it against the `enum` of its schema, and
+    /// `mappingEnumValueSynonyms` does not change it to a value of the enum.
+    ///
+    /// For a tool that describes its operations (`OperationLookup.describing`
+    /// of Extras finds one down its decorator chain), it is `op`. The `enum`
+    /// of `op` lists only the model forms that a constrained model is shown.
+    /// The resolver of the tool decides what an `op` is: the short form, the
+    /// declared `verb noun` name, a verb synonym or a verb family word. It
+    /// answers an unknown `op` in band, with its corrective.
+    ///
+    /// - Parameter tool: The tool that the call goes to.
+    /// - Returns: `op`, or `nil` for a tool that does not describe its
+    ///   operations, whose `op` stays checked by its `enum`.
+    private static func resolvedField(of tool: any Tool) -> String? {
+        OperationLookup.describing(tool) == nil ? nil : OperationKeys.opFieldName
+    }
+
+    /// Layer 2: decodes the normalized arguments into `T.Arguments`.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool that the call goes to.
+    ///   - normalized: The arguments that layer 1 accepted.
+    /// - Returns: The typed arguments.
+    /// - Throws: `ToolInvokerError` with kind `.invalidArguments` when the
+    ///   decoder of `T.Arguments` refuses them.
+    private static func decodedArguments<T: Tool>(of tool: T, from normalized: GeneratedContent) throws -> T.Arguments {
         do {
-            arguments = try T.Arguments(normalized)
+            return try T.Arguments(normalized)
         } catch {
             throw ToolInvokerError(
                 kind: .invalidArguments,
                 message: "Tool \"\(tool.name)\" rejected its arguments: \(error)"
             )
         }
-        guard let binding else {
-            // No Extras mount holds a native call, thus no Extras metric
-            // counts it. The library counts it here. A call through the
-            // binding below gets the Extras metrics from its mount.
-            let output = try await MultitoolTelemetry.measuringToolCall(toolName: tool.name) {
-                try await tool.call(arguments: arguments)
-            }
-            return (output, notes)
+    }
+
+    /// Calls `tool` with no session mount, and counts the call.
+    ///
+    /// No Extras mount holds a native call, thus no Extras metric counts it.
+    /// The library counts it here. A call through a `RunBinding` gets the
+    /// Extras metrics from its mount.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool to call.
+    ///   - arguments: The typed arguments.
+    /// - Returns: The output of the tool.
+    /// - Throws: What `tool.call(arguments:)` throws, unchanged.
+    private static func callNatively<T: Tool>(_ tool: T, arguments: T.Arguments) async throws -> T.Output {
+        try await MultitoolTelemetry.measuringToolCall(toolName: tool.name) {
+            try await tool.call(arguments: arguments)
         }
-        return (try await binding.invoke(tool, arguments: arguments, journalOp: journalOp), notes)
     }
 
     // MARK: - Pre-call validation
@@ -346,6 +473,26 @@ public enum ToolInvoker {
                 message: "Tool \"\(toolName)\"'s parameters schema failed to decode: \(error)"
             )
         }
+    }
+
+    /// Replaces each string value of an array-of-strings property of
+    /// `parameters` in `content` with an array that holds that one string, as
+    /// a snippet call gets it. A direct call of a tool that the invoker does
+    /// not run (the `files` noun tool) gets the same step here.
+    ///
+    /// - Parameters:
+    ///   - content: the arguments of the call.
+    ///   - parameters: the schema of the arguments of the tool.
+    ///   - toolName: the name of the tool, for the error message.
+    /// - Returns: `content` with each such string wrapped in a one-item array.
+    /// - Throws: `ToolInvokerError` with kind `.invalidArguments` when the
+    ///   schema does not encode or decode, as `decodeArgumentsSchema` says.
+    static func wrappingStringsInStringArrays(
+        _ content: GeneratedContent,
+        of parameters: GenerationSchema,
+        toolName: String
+    ) throws -> GeneratedContent {
+        wrappingStringsInStringArrays(content, against: try decodeArgumentsSchema(parameters, toolName: toolName))
     }
 
     /// Replaces each string value of an array-of-strings property in
@@ -474,17 +621,21 @@ public enum ToolInvoker {
     /// - Parameters:
     ///   - content: the marshaled call arguments.
     ///   - schema: the decoded argument schema of the tool.
+    ///   - resolvedField: the property that the resolver of the tool reads
+    ///     (see `resolvedField(of:)`), or `nil`. Its value stays as the call
+    ///     gave it.
     /// - Returns: `content` with each such string replaced, and one note for
     ///   each, such as `kind "class" was read as "type".`
     private static func mappingEnumValueSynonyms(
         _ content: GeneratedContent,
-        against schema: ArgumentsSchema
+        against schema: ArgumentsSchema,
+        except resolvedField: String?
     ) -> (GeneratedContent, [String]) {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return (content, []) }
         var notes: [String] = []
-        for field in orderedKeys {
+        for field in orderedKeys where field != resolvedField {
             guard let enumValues = properties[field]?.enumValues, !enumValues.isEmpty,
                 let value = contentProperties[field], case .string(let string) = value.kind,
                 !enumValues.contains(string)
@@ -671,13 +822,17 @@ public enum ToolInvoker {
     ///   - schema: `tool`'s argument schema, as `decodeArgumentsSchema`
     ///     decoded it.
     ///   - toolName: the owning tool's name, for error messages.
+    ///   - resolvedField: the property that the resolver of the tool reads
+    ///     (see `resolvedField(of:)`), or `nil`. Its type and its other
+    ///     guides are checked, but not its `enum`.
     /// - Throws: `ToolInvokerError` with kind `.missingRequiredField`,
     ///   `.typeMismatch`, or `.guideViolation` for the first violation
     ///   found.
     private static func validate(
         _ content: GeneratedContent,
         against schema: ArgumentsSchema,
-        toolName: String
+        toolName: String,
+        resolvedField: String?
     ) throws {
         guard let properties = schema.properties, !properties.isEmpty else { return }
 
@@ -707,7 +862,9 @@ public enum ToolInvoker {
             if value.kind == .null, !required.contains(field) { continue }
             guard let propertySchema = properties[field] else { continue }
             try validateType(value, against: propertySchema, field: field, toolName: toolName)
-            try validateGuides(value, against: propertySchema, field: field, toolName: toolName)
+            try validateGuides(
+                value, against: propertySchema, field: field, toolName: toolName,
+                checksEnum: field != resolvedField)
         }
     }
 
@@ -759,17 +916,21 @@ public enum ToolInvoker {
     ///   - schema: the property's schema.
     ///   - field: the property's name, for the error message.
     ///   - toolName: the owning tool's name, for the error message.
+    ///   - checksEnum: whether a string is checked against the `enum` of
+    ///     `schema`. `false` for the property that the resolver of the tool
+    ///     reads.
     /// - Throws: `ToolInvokerError` with kind `.guideViolation`, quoting
     ///   the violated constraint, for the first guide `value` violates.
     private static func validateGuides(
         _ value: GeneratedContent,
         against schema: ArgumentPropertySchema,
         field: String,
-        toolName: String
+        toolName: String,
+        checksEnum: Bool
     ) throws {
         switch value.kind {
         case .string(let string):
-            if let enumValues = schema.enumValues, !enumValues.isEmpty, !enumValues.contains(string) {
+            if checksEnum, let enumValues = schema.enumValues, !enumValues.isEmpty, !enumValues.contains(string) {
                 throw ToolInvokerError(
                     kind: .guideViolation,
                     field: field,

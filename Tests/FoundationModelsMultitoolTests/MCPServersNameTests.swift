@@ -90,7 +90,9 @@ struct MCPServersNameTests {
         NameCase(
             op: "edit mcp server", coordinate: "Mutation.updateMCPServer", onlyTool: secretNames,
             onlyEndpoint: clientNames),
-        NameCase(op: "remove mcp server", coordinate: "Mutation.removeMCPServer"),
+        NameCase(op: "trash mcp server", coordinate: "Mutation.trashMCPServer"),
+        NameCase(op: "restore mcp server", coordinate: "Mutation.restoreMCPServer"),
+        NameCase(op: "empty trash", coordinate: "Mutation.emptyTrash"),
         NameCase(op: "enable mcp server", coordinate: "Mutation.updateMCPServer", onlyEndpoint: switchNames),
         NameCase(op: "disable mcp server", coordinate: "Mutation.updateMCPServer", onlyEndpoint: switchNames),
         NameCase(

@@ -214,7 +214,8 @@ struct BackgroundSettleGraceTests {
     ///
     /// - Parameters:
     ///   - tools: The tools the session mounts.
-    ///   - inlineSettleGrace: The settle period of the session, in seconds.
+    ///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+    ///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
     ///   - prompts: Where the backend records each prompt.
     ///   - step: What each submission does.
     ///   - clock: The run clock of the session.
@@ -223,7 +224,7 @@ struct BackgroundSettleGraceTests {
     /// - Throws: What resolving the stub profile throws, or what `body` threw.
     private static func withSession<Result>(
         mounting tools: [any Tool],
-        inlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace,
+        inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
         prompts: MailProbePrompts,
         step: @escaping MailProbeToolsStep,
         clock: ManualRunClock,
@@ -234,7 +235,9 @@ struct BackgroundSettleGraceTests {
             loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"),
             runClock: clock)
         let session = profile.standard.makeSession(
-            configuration: SessionConfiguration(tools: tools, inlineSettleGrace: inlineSettleGrace))
+            configuration: SessionConfiguration(
+                tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink()))
         return try await closing(session) { try await body(session) }
     }
 
@@ -528,25 +531,6 @@ struct BackgroundSettleGraceTests {
         Self.expectNamesUnawaitedExecute(commandID, in: run.result)
     }
 
-    /// The command of the nested snippet must end after the code of the
-    /// nested snippet ended. A nested `tools.runCode` runs on the interpreter
-    /// of the outer `MultiTool`, thus ``SnippetEndSignalingInterpreter`` also
-    /// sees the end of the nested snippet code. The nested snippet ends before
-    /// the outer one, thus it opens the gate first, and the test releases the
-    /// held command only then. The settle period waits on a stopped
-    /// `ManualRunClock`, thus no settle period can end by time.
-    @Test("a nested tools.runCode that starts an execute without await gets an outer result that names that call")
-    func nestedUnawaitedExecuteIsNamedInTheOuterResult() async throws {
-        let run = try await Self.inlineResultOfFloatingCall { command in
-            let nestedSnippet = "tools.shell.execute({command: \"\(command)\"}); return { remaining: 1 };"
-            return "const nested = await tools.runCode({code: `\(nestedSnippet)`}); return nested.remaining;"
-        }
-
-        #expect(try Self.returnedValue(of: run.result) == .number(1), "result: \(run.result)")
-        let commandID = try await Self.onlyCommandID(in: run.state)
-        Self.expectNamesUnawaitedExecute(commandID, in: run.result)
-    }
-
     @Test("a snippet that starts an execute without await and then throws gets an error that names that call")
     func failedSnippetNamesTheUnawaitedCall() async throws {
         let run = try await Self.inlineResultOfFloatingCall { command in
@@ -644,11 +628,5 @@ struct BackgroundSettleGraceTests {
             #expect(fields["exitCode"] == .number(0))
             #expect(fields["output"] == .array([.string("1: done")]))
         }
-    }
-
-    @Test("SessionConfiguration and MultiToolConfiguration take the one hosting default")
-    func theStockSettlePeriodIsTheHostingDefault() {
-        #expect(SessionConfiguration().inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
-        #expect(MultiToolConfiguration.default.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
     }
 }

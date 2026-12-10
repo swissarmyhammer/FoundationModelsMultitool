@@ -20,6 +20,11 @@
 // The share steps are static functions of ``SessionsToolContext``, so the
 // mutations of the `sessions` endpoint use the same steps and the same
 // correctives.
+//
+// A share publishes the content of a session as an iCloud link outside the
+// Mac, so each change gives the person a notice (D78 (c)) after the write:
+// `add share` gives `added`, `edit share` gives `changed`, and `remove share`
+// gives `deletedForGood`, because the stop of a share has no undo.
 
 import Foundation
 import FoundationModels
@@ -47,7 +52,7 @@ enum SessionShareChange: Sendable, Equatable {
     description: """
         Show the share of a session: its link and its state, not the content. A session with no share gives \
         NOT_SHARED.
-        """, isReadOnly: true)
+        """, isReadOnly: true, exposure: .both)
 struct ShowShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -80,8 +85,9 @@ extension ShowShare {
         Share a session as a read-only link, which by default lets anyone with the link read all its content, also \
         its later turns. It uses iCloud sharing. The content has the thoughts and the tool output, if you do not \
         leave them out. Gives the link and the state of the share, not the content. A session that has a share \
-        already gives SHARE_EXISTS and its link, with no change.
-        """, facts: [.change, .send])
+        already gives SHARE_EXISTS and its link, with no change. A private share is usable only after the owner \
+        invites people with the command Share Session… of the Session menu, because this tool cannot invite a person.
+        """, facts: [.change, .send], exposure: .both)
 struct AddShare {
     /// The session to share: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -118,8 +124,11 @@ extension AddShare {
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let options = SessionShareOptions(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
-            let share = try await SessionsToolContext.addShare(of: target, options: options, with: sharer)
-            return SessionsToolText.shareAnswer(share, of: target, change: .new)
+            let share = try await context.sessions.notingShareChange(of: target, as: .added) {
+                try await SessionsToolContext.addShare(of: target, options: options, with: sharer)
+            }
+            return SessionsToolText.shareAnswer(
+                share, of: target, change: .new, askedAnyoneWithLink: options.anyoneWithLink)
         }
     }
 }
@@ -133,7 +142,7 @@ extension AddShare {
         Replace the content of the share of a session with the session now, with the options that you give; the \
         other options stay. An edit with no option only takes a new snapshot. The link does not change. Gives the \
         link and the state of the share, not the content.
-        """, facts: [.change, .send])
+        """, facts: [.change, .send], exposure: .both)
 struct EditShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -172,8 +181,11 @@ extension EditShare {
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let changes = SessionShareChanges(
                 thoughts: thoughts, toolOutput: toolOutput, anyoneWithLink: anyoneWithLink)
-            let share = try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer)
-            return SessionsToolText.shareAnswer(share, of: target, change: .updated)
+            let share = try await context.sessions.notingShareChange(of: target, as: .changed) {
+                try await SessionsToolContext.editShare(of: target, with: changes, sharer: sharer)
+            }
+            return SessionsToolText.shareAnswer(
+                share, of: target, change: .updated, askedAnyoneWithLink: anyoneWithLink)
         }
     }
 }
@@ -186,7 +198,7 @@ extension EditShare {
     description: """
         Stop the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that \
         people saved stay.
-        """, facts: [.change, .delete])
+        """, facts: [.change, .delete], exposure: .both)
 struct RemoveShare {
     /// The shared session: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -205,7 +217,9 @@ extension RemoveShare {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
             let target = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
-            try await SessionsToolContext.removeShare(of: target, with: sharer)
+            try await context.sessions.notingShareChange(of: target, as: .deletedForGood) {
+                try await SessionsToolContext.removeShare(of: target, with: sharer)
+            }
             return SessionsToolText.sharingStopped(target)
         }
     }

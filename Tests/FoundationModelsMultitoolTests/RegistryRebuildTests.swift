@@ -26,9 +26,9 @@ import Testing
 /// test server, whose three stages add, re-schema and remove a tool. Each
 /// case runs a stage with `advanceDynamicToolsetScenario()`, thus no timer
 /// decides what the catalog holds when the case reads it.
-/// Every server sleeps on a `ManualClock`, so the coalesce window of a
-/// `tools/list_changed` re-list takes no real time — the convention of
-/// `LiveCatalogTests`.
+/// Every server sleeps on a `ManualClock`, so no delay between retries takes
+/// real time — the convention of `LiveCatalogTests`. A `tools/list_changed`
+/// re-list waits on no clock.
 @Suite("RegistryRebuildTests")
 struct RegistryRebuildTests {
 
@@ -347,7 +347,7 @@ struct RegistryRebuildTests {
             let storeDirectory = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
             let builder = try await MultiTool.Builder(mode: .open)
                 .withShell(storeDirectory: storeDirectory)
-                .withFiles(root: root)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
                 .withMCP(servers: [server])
             let first = try builder.buildRegistry()
 

@@ -411,6 +411,10 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 /// and a test that must read a run's own `SessionEvent` stream is the other:
 /// `ToolCallReport` reaches a host on that stream alone.
 ///
+/// The session states the settle period ``FormerDefaults/inlineSettleGrace``
+/// (the tests ran on it), no corrective retry cap, and no person to show a
+/// notice to (`DroppingPersonNoticeSink`).
+///
 /// - Parameters:
 ///   - tools: The tools the session mounts.
 ///   - loader: The loader the router loads its models through. The default
@@ -433,7 +437,10 @@ func makeStubSession(
     let recorder = CollectingTranscriptRecorder()
     let profile = try await makeStubProfile(
         recorder: recorder, loader: loader, standardModel: standardModel, in: directory, runClock: runClock)
-    return (profile.standard.makeSession(instructions: nil, tools: tools), recorder)
+    let session = profile.standard.makeSession(
+        instructions: nil, tools: tools, inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink())
+    return (session, recorder)
 }
 
 /// Stands up a router over the stub model and resolves the stub profile on it.
@@ -441,6 +448,9 @@ func makeStubSession(
 /// The profile is the whole seam a host resolves: its `standard` and `flash`
 /// handles vend sessions over ``ToolCallingBackend``, and its `embedding`
 /// handle answers ``StubEmbeddingContainer``'s constant vector.
+///
+/// The router watches the folders of its sessions with
+/// `TestFolderWatcher.shared`, the one folder watcher of the test process.
 ///
 /// - Parameters:
 ///   - recorder: Where the router journals every transcript event. Defaults
@@ -475,7 +485,8 @@ func makeStubProfile(
         recorder: recorder,
         probe: StubMachine(),
         metadataSource: StubMetadata(),
-        loader: loader
+        loader: loader,
+        folderWatcher: TestFolderWatcher.shared
     )
     if let runClock {
         await router.useRunClock(runClock)

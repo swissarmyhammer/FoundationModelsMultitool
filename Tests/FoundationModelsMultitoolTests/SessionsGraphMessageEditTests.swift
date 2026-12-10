@@ -135,8 +135,8 @@ struct SessionsGraphMessageEditTests {
                 == (sent[..<Self.markedIndex] + sent[(Self.markedIndex + 1)...]).map { $0.description })
     }
 
-    @Test("editMessage is an alias of updateMessage")
-    func editMessageIsAnAlias() async throws {
+    @Test("editMessage is refused with a correction that names updateMessage")
+    func editMessageIsRefused() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
         directory.register(target)
@@ -147,8 +147,7 @@ struct SessionsGraphMessageEditTests {
             field: alias, Self.input(of: sent[Self.markedIndex], in: target.id), viewer: Self.deviceViewer,
             in: directory)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(alias, to: Self.mutation))
+        #expect(reply.refusesWrongName(correctingTo: Self.mutation), "errors: \(reply.messages)")
     }
 
     // MARK: - The refusals

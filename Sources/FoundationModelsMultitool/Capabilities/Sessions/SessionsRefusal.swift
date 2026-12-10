@@ -8,6 +8,8 @@
 // has no other place for it.
 
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
+import GraphQL
 
 /// A call that the shared rules of the `sessions` tool and endpoint refuse,
 /// with the corrective text that tells how to correct the call.
@@ -51,11 +53,13 @@ struct SessionsRefusal: CodedError {
         /// A message is longer than the limit.
         case longMessage = "LONG_MESSAGE"
 
-        /// The session is archived already.
-        case archivedSession = "ARCHIVED_SESSION"
+        /// The session is in the Trash: a trash of it, or another call that
+        /// needs a session that is not in the Trash.
+        case trashedSession = "TRASHED_SESSION"
 
-        /// The session of an unarchive is not archived (D204 (c)).
-        case notArchived = "NOT_ARCHIVED"
+        /// The session of a restore or of an empty of the Trash is not in the
+        /// Trash (D204 (c)).
+        case notInTrash = "NOT_IN_TRASH"
 
         /// A reply answers a message from the user, not from a session.
         case userMessage = "USER_MESSAGE"
@@ -163,6 +167,10 @@ struct SessionsRefusal: CodedError {
     /// The corrective text: what is wrong, and how to correct the call.
     let message: String
 
+    /// The other keys of `extensions`, for example the place of a problem in
+    /// a query. Most refusals have none.
+    let extensionFields: [String: Map]
+
     /// The code of the refusal, as `extensions.code` gives it.
     var code: String {
         kind.rawValue
@@ -176,6 +184,19 @@ struct SessionsRefusal: CodedError {
     init(_ kind: Kind, _ message: String) {
         self.kind = kind
         self.message = message
+        extensionFields = [:]
+    }
+
+    /// The refusal of a query that does not parse: the one error of the
+    /// metadata registry, with its code `INVALID_QUERY`, its message, and the
+    /// place of the problem (`start` and `end`) in `extensions`, as each noun
+    /// gives it.
+    ///
+    /// - Parameter error: The error of the registry.
+    init(query error: SearchQueryError) {
+        kind = .invalidQuery
+        message = error.message
+        extensionFields = error.extensionFields
     }
 }
 

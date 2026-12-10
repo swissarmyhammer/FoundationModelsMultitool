@@ -47,7 +47,7 @@ struct WebRun {
         let configuration = WebConfiguration(providers: [.braveAPI(.literal(Self.testKey))])
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: configuration, sessionConfiguration: stub.sessionConfiguration,
+                configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
                 resolver: PublicHostResolver())
             .buildRegistry()
         multiTool = MultiTool(registry: registry)

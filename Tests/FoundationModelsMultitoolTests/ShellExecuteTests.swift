@@ -92,10 +92,6 @@ struct ShellExecuteTests {
     /// the byte limit and at least one more closes when the command ends.
     private static let byteLimitMinimumEventCount = 2
 
-    /// The bytes that the system accepts for the arguments and the environment
-    /// of one child together.
-    private static let systemArgumentLimit = sysconf(_SC_ARG_MAX)
-
     /// The name of the environment variable the environment cases set.
     private static let environmentVariableName = "SAH_PROBE"
 
@@ -152,30 +148,8 @@ struct ShellExecuteTests {
     /// - Throws: When the surface does not render.
     private func renderedSurface(over state: ShellState) throws -> APISurface {
         try MultiTool.Builder(mode: .open)
-            .addGroup(named: Self.shellNoun, [makeVerb(over: state)])
+            .addGroup(named: Self.shellNoun, [ShellExecuteVerb.makeVerb(over: state)])
             .build()
-    }
-
-    /// The verb over a store, with a process-group registry private to this
-    /// test.
-    ///
-    /// Never `ProcessRegistry.global`: an ordinary test must not touch the
-    /// process-wide instance — see the doc comment of that property.
-    ///
-    /// - Parameters:
-    ///   - state: The store the verb records into.
-    ///   - clock: The clock of the runner. The default is a `GatedClock` that
-    ///     no test opens, thus no collection closes on its interval and no
-    ///     test waits on the real clock. A test of the progress collection
-    ///     gives a `GatedClock` that it opens, thus a collection closes on its
-    ///     interval only when the test opens the clock.
-    /// - Returns: The verb.
-    private func makeVerb(
-        over state: ShellState, pacedBy clock: any Clock<Duration> = GatedClock()
-    ) -> Execute {
-        var runner = ShellRunner(state: state, registry: ProcessRegistry())
-        runner.clock = clock
-        return Execute(runner: runner)
     }
 
     /// The `execute` verb of a whole capability that a host gave `stream` to,
@@ -243,23 +217,6 @@ struct ShellExecuteTests {
         try ShellExecuteVerb.report(of: output)
     }
 
-    /// Runs one call of the verb under a bound ambient context, the way the
-    /// background engine binds one around every mounted call.
-    ///
-    /// - Parameters:
-    ///   - verb: The verb to call.
-    ///   - arguments: The call's arguments.
-    ///   - context: The ambient context to bind.
-    /// - Returns: The rendered answer.
-    /// - Throws: What the verb throws.
-    private static func call(
-        _ verb: Execute, _ arguments: ExecuteArguments, under context: ToolContext
-    ) async throws -> String {
-        try await ToolContext.$current.withValue(context) {
-            try await verb.call(arguments: arguments)
-        }
-    }
-
     /// Runs one call of a mounted engine whose command the test holds, and
     /// moves the run clock past the settle period of `context`. Thus the call
     /// answers with its pending envelope, and no real time passes.
@@ -283,53 +240,13 @@ struct ShellExecuteTests {
         }
     }
 
-    /// Runs `call` beside `steps`, and then runs `stop`. It runs `stop` when
-    /// `steps` returns and when `steps` throws, and always before it waits
-    /// for the answer of `call`.
-    ///
-    /// The command of `call` waits on a `ShellCommandGate`, and the shell
-    /// runner does not end a command on a cancel. Thus a stop on the return
-    /// path alone makes the wait for the answer hang when a step throws. On
-    /// each path this function waits for the end of `call` after `stop`, thus
-    /// no call stays open after it returns.
-    ///
-    /// `steps` gets the started call. Thus a wait of a step also ends on the
-    /// end of the call (``EventRace/Watched/waitForEnd()``): a call that
-    /// ended cannot make the event of the step any more.
-    ///
-    /// - Parameters:
-    ///   - stop: Ends the command of `call`.
-    ///   - call: The call whose command waits until `stop` ends it.
-    ///   - steps: The readings that the test makes while the command runs.
-    /// - Returns: What `steps` returned.
-    /// - Throws: What `steps` or `call` threw.
-    private static func callStopped<Readings>(
-        by stop: () async -> Void,
-        _ call: @escaping @Sendable () async throws -> String,
-        during steps: (EventRace.Watched<String>) async throws -> Readings
-    ) async throws -> Readings {
-        let answer = EventRace.watch(call)
-        let readings = try await ensuring(
-            {
-                await stop()
-                _ = await answer.task.result
-            }, after: { try await steps(answer) })
-        _ = try await answer.task.value
-        return readings
-    }
-
     /// A command of exactly `byteCount` UTF-8 bytes that writes
-    /// ``inlineMarker``.
-    ///
-    /// The padding stands behind a `#`, thus the shell reads it as a comment
-    /// and the command runs however long it is.
+    /// ``inlineMarker`` — see ``ShellExecuteVerb/command(writing:ofByteCount:)``.
     ///
     /// - Parameter byteCount: How many UTF-8 bytes the command must measure.
-    ///   It stands at or over the length of the part that does the writing.
     /// - Returns: The command line.
     private static func command(ofByteCount byteCount: Int) -> String {
-        let head = "echo \(inlineMarker) #"
-        return head + String(repeating: "a", count: byteCount - head.utf8.count)
+        ShellExecuteVerb.command(writing: inlineMarker, ofByteCount: byteCount)
     }
 
     /// One extra environment entry, as the JSON text the argument takes.
@@ -353,9 +270,9 @@ struct ShellExecuteTests {
     /// - Throws: When the store or the answer is not what the case needs.
     private func refusal(forEnvironmentValueLiteral valueLiteral: String) async throws -> String {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         return try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
                     command: "echo \(Self.inlineMarker)",
@@ -413,9 +330,9 @@ struct ShellExecuteTests {
     @Test("a short command answers with its output inline")
     func aShortCommandAnswersWithItsOutputInline() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: context)
             let report = try Self.report(output)
 
@@ -438,12 +355,12 @@ struct ShellExecuteTests {
     @Test("the commandID, the event correlationID and the completionToken are one string")
     func theThreeIdentifiersAreOneString() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withStubRun { run in
             let context = run.context
             let token = context.completionToken
 
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: context)
 
             #expect(try Self.report(output)["commandID"] as? String == token)
@@ -461,12 +378,12 @@ struct ShellExecuteTests {
     @Test("one terminal event stands after one or more progress events")
     func oneTerminalEventStandsAfterTheProgressEvents() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withStubRun { run in
             let context = run.context
             let command = (1...Self.progressLineCount).map { "echo line\($0)" }.joined(separator: "; ")
 
-            _ = try await Self.call(verb, ExecuteArguments(command: command), under: context)
+            _ = try await ShellExecuteVerb.call(verb, ExecuteArguments(command: command), under: context)
 
             let events = await recordedOperationEvents(of: run)
             let kinds = events.map(\.kind)
@@ -500,7 +417,7 @@ struct ShellExecuteTests {
         try await withOuterRunContext { context in
             let token = context.completionToken
 
-            _ = try await Self.call(
+            _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: context)
 
             let events = await Self.events(of: stream)
@@ -526,7 +443,7 @@ struct ShellExecuteTests {
         try await withStubRun { run in
             let context = run.context
 
-            _ = try await Self.call(
+            _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: context)
 
             let progress = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
@@ -577,14 +494,14 @@ struct ShellExecuteTests {
     @Test("10000 single-byte writes give fewer than 100 progress events and lose no byte")
     func singleByteWritesGiveFewProgressEvents() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state, pacedBy: GatedClock())
+        let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
         try await withStubRun { run in
             let context = run.context
             let command =
                 "i=0; while [ $i -lt \(Self.singleByteWriteCount) ]; do "
                 + "printf '\(Self.singleByteWriteCharacter)' >&2; i=$((i+1)); done"
 
-            _ = try await Self.call(verb, ExecuteArguments(command: command), under: context)
+            _ = try await ShellExecuteVerb.call(verb, ExecuteArguments(command: command), under: context)
 
             let progress = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
             #expect(
@@ -608,9 +525,9 @@ struct ShellExecuteTests {
     @Test("a command that writes one line and ends still posts its progress event")
     func aOneLineCommandStillPostsItsProgressEvent() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state, pacedBy: GatedClock())
+        let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
         try await withStubRun { run in
-            _ = try await Self.call(
+            _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: run.context)
 
             let progress = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
@@ -630,12 +547,12 @@ struct ShellExecuteTests {
     /// event posted, opens the sleeps of that interval alone, and then waits
     /// for the event while the command still runs. The canceler of the run
     /// ends the command after the readings, on each path: see
-    /// ``callStopped(by:_:during:)``.
+    /// ``ShellExecuteVerb/callStopped(by:_:during:)``.
     @Test("output that holds still goes out when its collection interval ends")
     func outputGoesOutWhenItsCollectionIntervalEnds() async throws {
         let state = try makeState()
         let clock = GatedClock()
-        let verb = makeVerb(over: state, pacedBy: clock)
+        let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: clock)
         try await withStubRun { run in
             let context = run.context
             let stop = ShellRunner(state: state).canceler(completionToken: context.completionToken)
@@ -643,15 +560,13 @@ struct ShellExecuteTests {
             let gate = try ShellCommandGate()
             let command = "echo \(Self.inlineMarker); \(gate.waitCommand)"
 
-            let (isCollecting, progressBeforeInterval, progressAfterInterval) = try await Self.callStopped(
-                by: { _ = await stop() }
-            ) {
-                try await Self.call(verb, ExecuteArguments(command: command), under: context)
+            let readings = try await ShellExecuteVerb.callStopped(by: { _ = await stop() }) {
+                try await ShellExecuteVerb.call(verb, ExecuteArguments(command: command), under: context)
             } during: { call in
-                // Each wait also ends when the call ends first. Two sleeps:
-                // the heartbeat of the run, and the interval of the collection.
+                // Each wait also ends when the call ends first. One sleep:
+                // the interval of the collection.
                 try await EventRace.firstOf(
-                    { try? await clock.waitForRecordedSleeps(atLeast: 2) }, or: { await call.waitForEnd() })
+                    { try? await clock.waitForRecordedSleeps(atLeast: 1) }, or: { await call.waitForEnd() })
                 let isCollecting = clock.recordedSleeps.contains(interval)
                 let before = await recordedOperationEvents(of: run, ofKind: .progress)
                 clock.open(sleepsOf: interval)
@@ -661,6 +576,7 @@ struct ShellExecuteTests {
                 let after = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
                 return (isCollecting, before, after)
             }
+            let (isCollecting, progressBeforeInterval, progressAfterInterval) = readings
 
             #expect(isCollecting, "the collection never waited on its interval")
             #expect(progressBeforeInterval.isEmpty, "progress before the interval: \(progressBeforeInterval)")
@@ -670,47 +586,8 @@ struct ShellExecuteTests {
         }
     }
 
-    /// A command that prints nothing still posts `progress` while it runs.
-    ///
-    /// dotask24 django__django-13964 seq 4000 and django__django-14016 seq
-    /// 4945: `runtests.py 2>&1 | tail -6` printed nothing until its end, and
-    /// the runCode that awaited it ended as "timed out after 120.0 seconds
-    /// with no progress". A live command is not a stalled one: the verb posts
-    /// one heartbeat event each ``Execute/heartbeatInterval``, and each one
-    /// resets the no-progress window of the run that holds the call.
-    @Test("a silent command posts a heartbeat progress event when its interval ends")
-    func aSilentCommandPostsAHeartbeat() async throws {
-        let state = try makeState()
-        let clock = GatedClock()
-        let verb = makeVerb(over: state, pacedBy: clock)
-        try await withStubRun { run in
-            let context = run.context
-            let stop = ShellRunner(state: state).canceler(completionToken: context.completionToken)
-            let interval = Execute.heartbeatInterval
-            let gate = try ShellCommandGate()
-
-            let (isWaiting, before, after) = try await Self.callStopped(by: { _ = await stop() }) {
-                try await Self.call(verb, ExecuteArguments(command: gate.waitCommand), under: context)
-            } during: { call in
-                try await EventRace.firstOf(
-                    { try? await clock.waitForRecordedSleeps(atLeast: 1) }, or: { await call.waitForEnd() })
-                let isWaiting = clock.recordedSleeps.contains(interval)
-                let before = await recordedOperationEvents(of: run, ofKind: .progress)
-                clock.open(sleepsOf: interval)
-                try await EventRace.firstOf(
-                    { _ = await recordedOperationEvents(of: run, ofKind: .progress, awaiting: 1) },
-                    or: { await call.waitForEnd() })
-                let after = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
-                return (isWaiting, before, after)
-            }
-
-            #expect(isWaiting, "the heartbeat never waited on its interval")
-            #expect(before.isEmpty, "progress before the interval: \(before)")
-            #expect(after.count == 1 && after.first?.contains("still running") == true, "progress was: \(after)")
-        }
-    }
-
-    /// ``callStopped(by:_:during:)`` stops the call also when a step throws.
+    /// ``ShellExecuteVerb/callStopped(by:_:during:)`` stops the call also
+    /// when a step throws.
     ///
     /// The held command of a test waits on a `ShellCommandGate`, and the
     /// shell runner does not end a command on a cancel. Thus a step that
@@ -723,7 +600,7 @@ struct ShellExecuteTests {
         let stops = OSAllocatedUnfairLock(initialState: 0)
 
         await #expect(throws: HeldCallStepFailure.self) {
-            try await Self.callStopped(by: { stops.withLock { $0 += 1 } }) {
+            try await ShellExecuteVerb.callStopped(by: { stops.withLock { $0 += 1 } }) {
                 "answered"
             } during: { (_: EventRace.Watched<String>) async throws -> Void in
                 throw HeldCallStepFailure()
@@ -744,7 +621,7 @@ struct ShellExecuteTests {
     @Test("a collection that holds the byte limit goes out before its interval ends")
     func aCollectionAtTheByteLimitGoesOut() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state, pacedBy: GatedClock())
+        let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
         try await withStubRun { run in
             let command =
                 "for i in $(seq \(Self.byteLimitLineCount)); do "
@@ -752,7 +629,7 @@ struct ShellExecuteTests {
             let outputByteCount = Self.byteLimitLineCount * Self.byteLimitLineByteCount
             let maximumEventCount = outputByteCount / OutputProgressCollector.collectionByteLimit + 1
 
-            _ = try await Self.call(verb, ExecuteArguments(command: command), under: run.context)
+            _ = try await ShellExecuteVerb.call(verb, ExecuteArguments(command: command), under: run.context)
 
             let progress = await recordedOperationEvents(of: run, ofKind: .progress).map(\.detail)
             #expect(
@@ -777,7 +654,8 @@ struct ShellExecuteTests {
         try await withOuterRunContext { context in
             // A settle period of 0 sends the call to the background at once, so that
             // the short command settles behind the pending envelope.
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context.settling(within: 0))
+            let engine = ShellRunPlane.mounted(
+                ShellExecuteVerb.makeVerb(over: state), inheriting: context.settling(within: 0))
 
             let output = try await engine.call(
                 arguments: ExecuteArguments(command: "echo \(Self.inlineMarker)"))
@@ -799,22 +677,30 @@ struct ShellExecuteTests {
     func theRenderedSchemaHasNoWaitArgument() throws {
         let state = try makeState()
 
-        let schema = try ToolAPIRenderer.jsonSchemaString(for: makeVerb(over: state).parameters)
+        let schema = try ToolAPIRenderer.jsonSchemaString(for: ShellExecuteVerb.makeVerb(over: state).parameters)
 
         #expect(!schema.contains("\"wait\""), "schema was: \(schema)")
     }
 
     /// A background command is named by `execute` and the first line of its
-    /// command, cut short, thus the pending sentence says what runs.
-    @Test("the call description of a command is execute and its first line, cut short")
+    /// command, thus the pending sentence says what runs.
+    @Test("the call description of a command is execute and its first line")
     func theCallDescriptionNamesTheCommand() throws {
-        let verb = makeVerb(over: try makeState())
-        let long = "python -m pytest tests/forms_tests/tests/test_forms.py -x -q --maxfail=1 --tb=short"
+        let verb = ShellExecuteVerb.makeVerb(over: try makeState())
 
         #expect(verb.callDescription(for: ExecuteArguments(command: "ls -la\necho done").generatedContent)
             == "execute ls -la")
-        #expect(verb.callDescription(for: ExecuteArguments(command: long).generatedContent)
-            == "execute " + long.prefix(CallDescription.maximumTextLength) + "…")
+    }
+
+    /// No count of characters cuts the first line of a call description: a
+    /// cut with no source can hide the part that tells two calls apart (the
+    /// design of the numbers with no source, 2.28).
+    @Test("the call description keeps a first line of 200 characters whole")
+    func theCallDescriptionKeepsALongLineWhole() throws {
+        let verb = ShellExecuteVerb.makeVerb(over: try makeState())
+        let long = "python -m pytest " + String(repeating: "t", count: 183)
+
+        #expect(verb.callDescription(for: ExecuteArguments(command: long).generatedContent) == "execute " + long)
     }
 
     /// A standby snippet while a background command runs names the command
@@ -825,7 +711,7 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context)
+            let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
             _ = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
             let going = try await ShellRunPlane.backgroundRun(in: context)
@@ -848,7 +734,7 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context)
+            let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
             let output = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
@@ -867,7 +753,7 @@ struct ShellExecuteTests {
     /// pending command that the pending sentence tells it (task `^1dzf1za`).
     @Test("the execute description carries the shared pending text")
     func theDescriptionCarriesTheSharedPendingText() throws {
-        let description = makeVerb(over: try makeState()).description
+        let description = ShellExecuteVerb.makeVerb(over: try makeState()).description
 
         #expect(description.contains(PendingRunEnvelope.pendingWorkInstruction))
     }
@@ -890,7 +776,7 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context)
+            let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
             let output = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
@@ -915,7 +801,7 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context)
+            let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
             _ = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
@@ -948,7 +834,7 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: context)
+            let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
             _ = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
@@ -984,7 +870,7 @@ struct ShellExecuteTests {
             "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
 
         let terminal = try await settledMail(
-            of: makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
+            of: ShellExecuteVerb.makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
             budget: .units(Self.budgetTokens))
 
         let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
@@ -998,9 +884,9 @@ struct ShellExecuteTests {
     @Test("a blank command answers with a correction and runs nothing")
     func aBlankCommandAnswersWithACorrection() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withOuterRunContext { context in
-            let output = try await Self.call(verb, ExecuteArguments(command: "   "), under: context)
+            let output = try await ShellExecuteVerb.call(verb, ExecuteArguments(command: "   "), under: context)
 
             #expect(try Self.report(output)["correction"] as? String != nil, "answer was: \(output)")
             #expect(await state.listCommands().isEmpty)
@@ -1010,9 +896,9 @@ struct ShellExecuteTests {
     @Test("an environment that is not a JSON object of strings answers with a correction")
     func anUnparsableEnvironmentAnswersWithACorrection() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(command: "echo \(Self.inlineMarker)", environment: "not-json"),
                 under: context)
@@ -1032,7 +918,7 @@ struct ShellExecuteTests {
     @Test("a call with no session runs the command to completion and answers with the report")
     func aCallWithNoSessionRunsToCompletionAndAnswersWithTheReport() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
 
         let output = try await verb.call(
             arguments: ExecuteArguments(command: "printf '%s' \(Self.inlineMarker)"))
@@ -1067,7 +953,7 @@ struct ShellExecuteTests {
     @Test("lines of the report is the output tail and lineCount is the count of stored lines")
     func linesIsTheOutputTailAndLineCountIsTheStoredCount() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
 
         let output = try await verb.call(
             arguments: ExecuteArguments(command: "seq \(Self.reportFieldLineCount)"))
@@ -1116,11 +1002,11 @@ struct ShellExecuteTests {
     @Test("a command of half the limit of the system runs")
     func aCommandOfHalfTheLimitOfTheSystemRuns() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
-                ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit / 2)),
+                ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit / 2)),
                 under: context)
             let report = try Self.report(output)
 
@@ -1133,15 +1019,15 @@ struct ShellExecuteTests {
     @Test("a command that the system refuses for its length answers with a correction")
     func aCommandThatTheSystemRefusesForItsLengthAnswersWithACorrection() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
-        let byteCount = Self.systemArgumentLimit
+        let verb = ShellExecuteVerb.makeVerb(over: state)
+        let byteCount = ShellExecuteVerb.systemArgumentLimit
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: byteCount)), under: context)
 
             let message = try #require(try Self.report(output)["correction"] as? String)
             #expect(message.contains("The command is \(byteCount) UTF-8 bytes"), "message was: \(message)")
-            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
+            #expect(message.contains("fit in \(ShellExecuteVerb.systemArgumentLimit) bytes"), "message was: \(message)")
             #expect(await state.listCommands().isEmpty)
         }
     }
@@ -1150,10 +1036,10 @@ struct ShellExecuteTests {
     /// end.
     @Test("a refused command under a bound context posts no event")
     func aRefusedCommandPostsNoEvent() async throws {
-        let verb = makeVerb(over: try makeState())
+        let verb = ShellExecuteVerb.makeVerb(over: try makeState())
         try await withStubRun { run in
-            _ = try await Self.call(
-                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)),
+            _ = try await ShellExecuteVerb.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit)),
                 under: run.context)
 
             #expect(await recordedOperationEvents(of: run).isEmpty)
@@ -1166,10 +1052,11 @@ struct ShellExecuteTests {
     func aRefusedBackgroundCommandEndsItsRunOneTime() async throws {
         let state = try makeState()
         try await withStubRun { run in
-            let engine = ShellRunPlane.mounted(makeVerb(over: state), inheriting: run.context.settling(within: 0))
+            let engine = ShellRunPlane.mounted(
+                ShellExecuteVerb.makeVerb(over: state), inheriting: run.context.settling(within: 0))
 
             let output = try await engine.call(
-                arguments: ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)))
+                arguments: ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit)))
 
             let token = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(output.utf8)).completionToken
             let terminal = try await TerminalDetail.settledEvent(of: token, in: run.context)
@@ -1188,8 +1075,9 @@ struct ShellExecuteTests {
         let stream = ShellOutputChunkStream()
         let verb = try makeVerb(teeing: stream)
         try await withOuterRunContext { context in
-            _ = try await Self.call(
-                verb, ExecuteArguments(command: Self.command(ofByteCount: Self.systemArgumentLimit)), under: context)
+            _ = try await ShellExecuteVerb.call(
+                verb, ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit)),
+                under: context)
 
             let events = await Self.events(of: stream)
             #expect(events.map(\.commandID) == [context.completionToken])
@@ -1202,11 +1090,11 @@ struct ShellExecuteTests {
     @Test("a short command with an environment that is too long names the environment in the correction")
     func aShortCommandWithALargeEnvironmentNamesTheEnvironment() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         let command = "echo hi"
-        let value = String(repeating: "v", count: Self.systemArgumentLimit)
+        let value = String(repeating: "v", count: ShellExecuteVerb.systemArgumentLimit)
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(command: command, environment: Self.environmentJSON(valueLiteral: value)),
                 under: context)
@@ -1227,11 +1115,11 @@ struct ShellExecuteTests {
     @Test("a command that fits only with no extra environment answers with a correction")
     func aCommandThatDoesNotFitWithItsEnvironmentAnswersWithACorrection() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
-        let byteCount = Self.systemArgumentLimit / 2
+        let verb = ShellExecuteVerb.makeVerb(over: state)
+        let byteCount = ShellExecuteVerb.systemArgumentLimit / 2
         let value = String(repeating: "v", count: byteCount)
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
                     command: Self.command(ofByteCount: byteCount),
@@ -1243,7 +1131,7 @@ struct ShellExecuteTests {
             #expect(
                 message.contains("its extra environment is \(environmentByteCount) bytes"),
                 "message was: \(message)")
-            #expect(message.contains("fit in \(Self.systemArgumentLimit) bytes"), "message was: \(message)")
+            #expect(message.contains("fit in \(ShellExecuteVerb.systemArgumentLimit) bytes"), "message was: \(message)")
         }
     }
 
@@ -1252,10 +1140,10 @@ struct ShellExecuteTests {
     @Test("a long environment value goes to the command as it is")
     func aLongEnvironmentValueGoesToTheCommand() async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         let byteCount = 5000
         try await withOuterRunContext { context in
-            let output = try await Self.call(
+            let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
                     command: "echo ${#\(Self.environmentVariableName)}",
@@ -1311,7 +1199,7 @@ struct ShellExecuteTests {
     /// throws.
     static let callsWithNoCommand = [
         ExecuteArguments(command: " "),
-        ExecuteArguments(command: String(repeating: "a", count: systemArgumentLimit + 1)),
+        ExecuteArguments(command: String(repeating: "a", count: ShellExecuteVerb.systemArgumentLimit + 1)),
         ExecuteArguments(command: "true", environment: "not an object"),
         ExecuteArguments(command: "true", environment: #"{"NAME": "a\nb"}"#),
         ExecuteArguments(command: "true", workingDirectory: "/absent-\(UUID().uuidString)"),
@@ -1328,12 +1216,12 @@ struct ShellExecuteTests {
         arguments: callsWithNoCommand.indices, [true, false])
     func aCancelOfACallWithNoCommandEnds(index: Int, cancelsFirst: Bool) async throws {
         let state = try makeState()
-        let verb = makeVerb(over: state)
+        let verb = ShellExecuteVerb.makeVerb(over: state)
         try await withStubRun { run in
             let token = run.context.completionToken
             var cancel = cancelsFirst ? await state.waitingCancel(of: token) : nil
 
-            _ = try? await Self.call(verb, Self.callsWithNoCommand[index], under: run.context)
+            _ = try? await ShellExecuteVerb.call(verb, Self.callsWithNoCommand[index], under: run.context)
             if cancel == nil { cancel = await state.waitingCancel(of: token) }
             await state.registerProcess(
                 commandID: token, group: ProcessGroupKill(pid: getpid(), signal: { _ in }))

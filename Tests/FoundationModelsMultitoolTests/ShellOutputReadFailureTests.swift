@@ -310,7 +310,7 @@ struct ShellOutputReadFailureTests {
     ) async throws -> OperationEvent {
         let site = MountSite(
             sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
-            modelTextBudget: budget)
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: tool, site: site, configuration: .synchronous)
                 as? any Tool<Arguments, String>)
@@ -323,7 +323,7 @@ struct ShellOutputReadFailureTests {
     @Test("the report of a command in the background tells the loss", arguments: reportReads, [nil, 1_500])
     func theReportOfACommandTellsTheLoss(code: String, budget: Int?) async throws {
         let setup = try Setup(size: 4_000)
-        let runPlane = RunPlane()
+        let runPlane = RunPlane(userPresence: .interactive)
         let command = "head -c 3000 /dev/zero | tr '\\0' x; echo; head -c 3000 /dev/zero | tr '\\0' x"
         let end = try await Self.settle(
             setup.execute, ExecuteArguments(command: command), on: runPlane, budget: budget.map { .units($0) })
@@ -339,7 +339,7 @@ struct ShellOutputReadFailureTests {
     @Test("the report of a command whose output did not read tells it", arguments: reportReads)
     func theReportOfAnUnreadCommandTellsIt(code: String) async throws {
         let setup = try Setup()
-        let runPlane = RunPlane()
+        let runPlane = RunPlane(userPresence: .interactive)
         let end = try await Self.settle(setup.execute, ExecuteArguments(command: Self.selfDamage), on: runPlane)
 
         let answer = try await withModelTextBudget(nil, on: runPlane) {
@@ -355,7 +355,7 @@ struct ShellOutputReadFailureTests {
     @Test("the report of a snippet in the background tells the losses of that snippet", arguments: reportReads)
     func theReportOfASnippetTellsTheLosses(code: String) async throws {
         let setup = try Setup(size: 5)
-        let runPlane = RunPlane()
+        let runPlane = RunPlane(userPresence: .interactive)
         _ = try await setup.execute.call(arguments: ExecuteArguments(command: "printf aaaaaaaaaa"))
         let read = try #require(await setup.state.listCommands().first).id
         let first = """
@@ -366,11 +366,9 @@ struct ShellOutputReadFailureTests {
         let commands = await setup.state.listCommands().map(\.id)
         try #require(commands.count == 2)
 
-        for reader in [code, "return await tools.runCode(`const ID = '\(token)'; \(code)`);"] {
-            let answer = try await withModelTextBudget(nil, on: runPlane) { try await setup.run(reader, id: token) }
+        let answer = try await withModelTextBudget(nil, on: runPlane) { try await setup.run(code, id: token) }
 
-            #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
-            #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
-        }
+        #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
+        #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
     }
 }

@@ -7,7 +7,7 @@
 // `sessionKey` names the timeline, and its `sessionID` is the owner that the
 // store checks. Router binds `HookSession.current` for each model call, and a
 // fork in a different working directory has its own key. A session that did
-// not open the key never gets the checkpoints of another owner of the key.
+// not open the key never gets the snapshots of another owner of the key.
 //
 // A failure stays IN BAND, as a `correction`. It is never thrown: a call with
 // no bound session, each `SnapshotError` of the store, and an error of libgit2
@@ -27,33 +27,33 @@ struct SnapshotsContext: Sendable {
     /// owner. The owners of the store are the sessions of Router, and a host
     /// can replace the Router session of one of its own sessions (a switch
     /// of the model), so the model reads the host session as the maker of a
-    /// checkpoint.
+    /// snapshot.
     var hostSession: @Sendable (String) async -> String? = { _ in nil }
 
-    /// The checkpoint that the model reads, with its owner mapped to the host
+    /// The snapshot that the model reads, with its owner mapped to the host
     /// session.
     ///
-    /// - Parameter checkpoint: The checkpoint of the store.
-    /// - Returns: The checkpoint for the model.
-    func modelCheckpoint(_ checkpoint: Checkpoint) async -> SnapshotCheckpoint {
-        SnapshotCheckpoint(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
+    /// - Parameter checkpoint: The snapshot of the store.
+    /// - Returns: The snapshot for the model.
+    func modelCheckpoint(_ checkpoint: Checkpoint) async -> SnapshotRecord {
+        SnapshotRecord(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
     }
 
-    /// The checkpoint that the model reads, or `nil` for no checkpoint.
+    /// The snapshot that the model reads, or `nil` for no snapshot.
     ///
-    /// - Parameter checkpoint: The checkpoint of the store, or `nil`.
-    /// - Returns: The checkpoint for the model, or `nil`.
-    func modelCheckpoint(_ checkpoint: Checkpoint?) async -> SnapshotCheckpoint? {
+    /// - Parameter checkpoint: The snapshot of the store, or `nil`.
+    /// - Returns: The snapshot for the model, or `nil`.
+    func modelCheckpoint(_ checkpoint: Checkpoint?) async -> SnapshotRecord? {
         guard let checkpoint else { return nil }
         return await modelCheckpoint(checkpoint)
     }
 
-    /// The checkpoints that the model reads, in the same order.
+    /// The snapshots that the model reads, in the same order.
     ///
-    /// - Parameter checkpoints: The checkpoints of the store.
-    /// - Returns: The checkpoints for the model.
-    func modelCheckpoints(_ checkpoints: [Checkpoint]) async -> [SnapshotCheckpoint] {
-        var mapped: [SnapshotCheckpoint] = []
+    /// - Parameter checkpoints: The snapshots of the store.
+    /// - Returns: The snapshots for the model.
+    func modelCheckpoints(_ checkpoints: [Checkpoint]) async -> [SnapshotRecord] {
+        var mapped: [SnapshotRecord] = []
         for checkpoint in checkpoints {
             mapped.append(await modelCheckpoint(checkpoint))
         }

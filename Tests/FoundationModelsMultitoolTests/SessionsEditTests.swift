@@ -43,23 +43,19 @@ struct SessionsEditTests {
     /// the caller session, and gives the facts of the session after it.
     ///
     /// - Parameters:
-    ///   - archived: True for a session that is archived before the call.
     ///   - pinned: True for a session that is pinned before the call.
     ///   - tags: The tags of the session before the call.
     ///   - body: The call.
     /// - Returns: What `body` gave, and the session after it.
     /// - Throws: What the directory or `body` throws.
     private static func session<Answer>(
-        archived: Bool = false, pinned: Bool = false, tags: Set<String> = oldTags,
+        pinned: Bool = false, tags: Set<String> = oldTags,
         after body: (InMemorySessionDirectory) async throws -> Answer
     ) async throws -> (answer: Answer, session: SessionSummary) {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(
             Fixtures.summary(
                 id: targetID, tags: tags, title: oldTitle, pinnedAt: pinned ? Fixtures.fixedDate : nil))
-        if archived {
-            _ = try await directory.trash(targetID, by: .user(clientID: "test"))
-        }
         let answer = try await Fixtures.asCaller(in: directory) { _ in try await body(directory) }
         return (answer, try await Fixtures.summary(of: targetID, in: directory))
     }
@@ -106,14 +102,12 @@ struct SessionsEditTests {
         /// The fields of the edit.
         let edit: @Sendable () -> Fields
 
-        /// The mutation of the operation or of the alias.
+        /// The mutation of the operation. `rename session` has no mutation of
+        /// its own: a document is strict, so its mutation is `updateSession`.
         let mutation: String
 
         /// The input fields of `updateSession`, with no `id`.
         let editInput: String
-
-        /// True when the session is archived before the call.
-        var archived = false
 
         /// True when the session is pinned before the call.
         var pinned = false
@@ -127,7 +121,7 @@ struct SessionsEditTests {
     static let equalCases = [
         EqualCase(
             op: "rename session", fields: { [("title", newTitle)] }, edit: { [("title", newTitle)] },
-            mutation: "renameSession(input: {id: $id, title: \"\(newTitle)\"})", editInput: "title: \"\(newTitle)\""),
+            mutation: "updateSession(input: {id: $id, title: \"\(newTitle)\"})", editInput: "title: \"\(newTitle)\""),
         EqualCase(
             op: "tag session", fields: { [("tags", ["new"])] }, edit: { [("addTags", ["new"])] },
             mutation: "tagSession(input: {id: $id, tags: [\"new\"]})", editInput: "addTags: [\"new\"]"),
@@ -138,11 +132,11 @@ struct SessionsEditTests {
 
     @Test("an old operation and the equal edit give the same session and the same answer", arguments: equalCases)
     func anOldOperationIsAnEdit(_ equal: EqualCase) async throws {
-        let start = try await Self.session(archived: equal.archived, pinned: equal.pinned) { _ in }
-        let old = try await Self.session(archived: equal.archived, pinned: equal.pinned) { directory in
+        let start = try await Self.session(pinned: equal.pinned) { _ in }
+        let old = try await Self.session(pinned: equal.pinned) { directory in
             try await Self.call(equal.op, equal.fields(), on: directory)
         }
-        let edit = try await Self.session(archived: equal.archived, pinned: equal.pinned) { directory in
+        let edit = try await Self.session(pinned: equal.pinned) { directory in
             try await Self.call(Self.editOp, equal.edit(), on: directory)
         }
 
@@ -153,12 +147,12 @@ struct SessionsEditTests {
 
     @Test("an old mutation and the equal updateSession give the same session", arguments: equalCases)
     func anOldMutationIsAnUpdate(_ equal: EqualCase) async throws {
-        let byTool = try await Self.session(archived: equal.archived, pinned: equal.pinned) { directory in
+        let byTool = try await Self.session(pinned: equal.pinned) { directory in
             try await Self.call(equal.op, equal.fields(), on: directory)
         }
         let documents = [equal.mutation, "updateSession(input: {id: $id, \(equal.editInput)})"]
         for document in documents {
-            let byGraph = try await Self.session(archived: equal.archived, pinned: equal.pinned) { directory in
+            let byGraph = try await Self.session(pinned: equal.pinned) { directory in
                 try await Self.mutate(document, on: directory)
             }
 
@@ -172,14 +166,13 @@ struct SessionsEditTests {
     /// Each name of `edit session`.
     static let editOps = ["edit session", "update session", "change session", "update_session", "session edit", "edit"]
 
-    @Test("one edit changes the title, the tags, the pin and the archive state", arguments: editOps)
+    @Test("one edit changes the title, the tags and the pin", arguments: editOps)
     func oneEditChangesEachField(_ op: String) async throws {
         let edited = try await Self.session { directory in
             try await Self.call(
                 op,
                 [
                     ("name", " \(Self.newTitle) "), ("addTags", ["#new"]), ("removeTags", ["old"]), ("pinned", true),
-                    ("archived", true),
                 ],
                 on: directory)
         }
@@ -187,23 +180,20 @@ struct SessionsEditTests {
         #expect(edited.session.title == Self.newTitle)
         #expect(edited.session.tags == ["new", "kept"])
         #expect(edited.session.isPinned)
-        #expect(edited.session.state == .trashed)
-        #expect(edited.answer.split(separator: "\n").count == 4, "answer: \(edited.answer)")
+        #expect(edited.answer.split(separator: "\n").count == 3, "answer: \(edited.answer)")
     }
 
-    @Test("one updateSession changes the title, the tags, the pin and the archive state, and gives the session")
+    @Test("one updateSession changes the title, the tags and the pin, and gives the session")
     func oneUpdateChangesEachField() async throws {
         let edited = try await Self.session { directory in
             try await Self.mutate(
                 "updateSession(input: {id: $id, title: \"\(Self.newTitle)\", addTags: [\"new\"], removeTags: [\"old\", "
-                    + "\"kept\"], pinned: true, "
-                    + "archived: true})", on: directory)
+                    + "\"kept\"], pinned: true})", on: directory)
         }
         let session = try edited.answer.object("session")
 
         #expect(session["title"] as? String == Self.newTitle)
         #expect(session["tags"] as? [String] == ["new"])
-        #expect(session["state"] as? String == "ARCHIVED")
         #expect(edited.session.isPinned)
     }
 
@@ -252,8 +242,9 @@ struct SessionsEditTests {
     ]
 
     @Test(
-        "includeArchived, the name of a search parameter, never archives a session", arguments: includeArchivedPayloads)
-    func includeArchivedArchivesNothing(_ json: String) async throws {
+        "includeArchived, the name of a search parameter, never moves a session to the Trash",
+        arguments: includeArchivedPayloads)
+    func includeArchivedTrashesNothing(_ json: String) async throws {
         let called = try await Self.session { directory in
             try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
         }
@@ -262,9 +253,9 @@ struct SessionsEditTests {
     }
 
     @Test(
-        "includeArchived never archives a session in the endpoint",
+        "includeArchived never moves a session to the Trash in the endpoint",
         arguments: ["includeArchived: true", "title: \"new title\", includeArchived: true"])
-    func includeArchivedArchivesNothingInTheEndpoint(_ input: String) async throws {
+    func includeArchivedTrashesNothingInTheEndpoint(_ input: String) async throws {
         let called = try await Self.session { directory in
             try await Self.mutate("updateSession(input: {id: $id, \(input)})", on: directory)
         }
@@ -387,24 +378,6 @@ struct SessionsEditTests {
         #expect(byGraph.session == start.session)
     }
 
-    @Test(
-        "an edit of the archive state with no id gives INVALID_SESSION, and the caller stays",
-        arguments: [true, false])
-    func anArchiveWithNoIDGivesInvalidSession(_ archived: Bool) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let tool = try SessionsTool(directory: directory)
-
-        let (answer, callerID) = try await Fixtures.asCaller(in: directory) { callerID in
-            let fields: Fields = [("title", Self.newTitle), ("archived", archived)]
-            return (try await tool.call(arguments: Fixtures.payload(Self.editOp, fields)), callerID)
-        }
-        let caller = try await Fixtures.summary(of: callerID, in: directory)
-
-        #expect(answer.hasPrefix("INVALID_SESSION: "), "answer: \(answer)")
-        #expect(caller.state != .trashed)
-        #expect(caller.title != Self.newTitle)
-    }
-
     /// One edit with one value that is not valid and other values that are.
     struct RefusalCase: Sendable, CustomTestStringConvertible {
         /// The code of the endpoint.
@@ -418,9 +391,6 @@ struct SessionsEditTests {
 
         /// The input fields of `updateSession`, with no `id`.
         let input: String
-
-        /// True when the session is archived before the call.
-        var archived = false
 
         /// The name of the case in the test report.
         var testDescription: String { "\(code): \(fault)" }
@@ -443,21 +413,15 @@ struct SessionsEditTests {
             code: "INVALID_SESSION", fault: "a tag in addTags and in removeTags",
             fields: { [("title", newTitle), ("addTags", ["new", "kept"]), ("removeTags", ["kept"])] },
             input: "title: \"\(newTitle)\", addTags: [\"new\", \"kept\"], removeTags: [\"kept\"]"),
-        RefusalCase(
-            code: "NOT_ARCHIVED", fault: "an unarchive", fields: { [("title", newTitle), ("archived", false)] },
-            input: "title: \"\(newTitle)\", archived: false"),
-        RefusalCase(
-            code: "ARCHIVED_SESSION", fault: "an archive", fields: { [("title", newTitle), ("archived", true)] },
-            input: "title: \"\(newTitle)\", archived: true", archived: true),
     ]
 
     @Test("an edit with one value that is not valid changes no field", arguments: refusalCases)
     func aRefusedEditChangesNothing(_ refusal: RefusalCase) async throws {
-        let start = try await Self.session(archived: refusal.archived) { _ in }
-        let byTool = try await Self.session(archived: refusal.archived) { directory in
+        let start = try await Self.session() { _ in }
+        let byTool = try await Self.session() { directory in
             try await Self.call(Self.editOp, refusal.fields(), on: directory)
         }
-        let byGraph = try await Self.session(archived: refusal.archived) { directory in
+        let byGraph = try await Self.session() { directory in
             try await Self.mutate("updateSession(input: {id: $id, \(refusal.input)})", on: directory)
         }
 
@@ -505,6 +469,6 @@ struct SessionsEditTests {
         }
 
         #expect(inferred.session == start.session)
-        #expect(inferred.answer.contains("tag session"), "answer: \(inferred.answer)")
+        #expect(inferred.answer.contains("fit the given keys: tag, untag."), "answer: \(inferred.answer)")
     }
 }

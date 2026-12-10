@@ -1,5 +1,6 @@
-// `SnapshotNames` — the one alias table of the noun of `tools.snapshots` and
-// of the `snapshots` GraphQL endpoint (TestudoApp D250).
+// `SnapshotNames` — the one alias table of the noun of `tools.snapshots`
+// (TestudoApp D250). The `snapshots` GraphQL endpoint reads no alias: GraphQL
+// is strict (Extras SHARED-SURFACES, "GraphQL is strict").
 
 import FoundationModelsExtras
 
@@ -7,9 +8,9 @@ import FoundationModelsExtras
 ///
 /// The package writes each alias one time. These read the table:
 ///
-/// - ``VerbSynonyms`` takes the other names of the verbs of
-///   `tools.snapshots`.
-/// - ``SnapshotsGraph`` takes the aliases of its root fields.
+/// - The resolver of ``SnapshotsTool``.
+/// - The group `snapshots`, for its noun and its standard fields.
+/// - ``VerbSynonyms``, for the other names of the verbs of `tools.snapshots`.
 enum SnapshotNames {
     /// The group of the verbs in `tools`.
     static let group = SnapshotsCapability.nounName
@@ -20,29 +21,10 @@ enum SnapshotNames {
     /// The mutation of the endpoint that does the work of a rollback.
     static let rollbackField = "rollbackTimeline"
 
-    /// The noun of ``rollbackField``.
-    private static let timelineNoun = "timeline"
-
     /// The table of the noun `snapshot`. The user named `reset` and `rewind`
     /// as the other names of a rollback (task `^f4d43vr`).
-    ///
-    /// In the endpoint, each verb of a rollback is an alias of
-    /// `rollbackTimeline`, alone and with the noun `timeline`, for example
-    /// `rewind` and `rewindTimeline`. `snapshotChanges` is an alias of the
-    /// subscription `changes`.
-    static let snapshot: NounAliasTable = {
-        var table = NounAliasTable(
-            singular: "snapshot", plural: "snapshots", verbs: [rollbackVerb: ["reset", "rewind"]])
-        let verbs = [rollbackVerb] + (table.verbs[rollbackVerb] ?? [])
-        table.rootFields = [
-            "Mutation": [
-                rollbackField: verbs
-                    + table.fieldAliases(of: rollbackField, verb: rollbackVerb, nouns: [timelineNoun])
-            ],
-            "Subscription": ["changes": ["snapshotChanges"]],
-        ]
-        return table
-    }()
+    static let snapshot = NounAliasTable(
+        singular: "snapshot", plural: "snapshots", verbs: [rollbackVerb: ["reset", "rewind"]])
 
     /// The rows of ``VerbSynonyms`` for the verbs of `tools.snapshots`.
     ///

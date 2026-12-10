@@ -60,12 +60,16 @@ struct OperationExposureMountTests {
 
     // MARK: - Helpers
 
-    /// The verb path of `op` under the noun of the mount paths.
+    /// The verb path of `op` under the noun of the mount paths: the model
+    /// name of the operation in the fixture tool.
     ///
-    /// - Parameter op: The op string.
+    /// - Parameter op: The op string of an operation of the fixture.
     /// - Returns: The `<noun>.<verb>` path.
-    private static func path(of op: String) -> String {
-        "\(MountPath.noun).\(OperationVerbTool.verbName(for: op))"
+    /// - Throws: When the fixture has no operation `op`.
+    private static func path(of op: String) throws -> String {
+        let descriptors = ExposureOperationTool.eachExposureDescriptors + ExposureOperationTool.graphQLOnlyDescriptors
+        let descriptor = try #require(descriptors.first { $0.opString == op })
+        return "\(MountPath.noun).\(OperationVerbTool.modelName(of: descriptor, in: ExposureOperationTool()).snippet)"
     }
 
     /// The entry paths of the searchTools index of `registry`, in surface order.
@@ -76,13 +80,14 @@ struct OperationExposureMountTests {
         registry.surface.entries.map(\.path)
     }
 
-    /// One verb path for each operation of `tool`, under the name of `tool`,
-    /// in descriptor order.
+    /// One verb path for each operation of `tool` that a model sees, under
+    /// the name of `tool`, in descriptor order.
     ///
     /// - Parameter tool: The operation tool.
-    /// - Returns: The `<name>.<verb>` paths of the full list of operations.
-    private static func verbPaths(ofEachOperationOf tool: any OperationDescribing) -> [String] {
-        tool.operationDescriptors.map { "\(tool.name).\(OperationVerbTool.verbName(for: $0.opString))" }
+    /// - Returns: The `<name>.<verb>` paths of the operations that a model
+    ///   sees.
+    private static func verbPaths(ofEachModelOperationOf tool: any OperationDescribing) -> [String] {
+        tool.modelOperationDescriptors.map { "\(tool.name).\(OperationVerbTool.modelName(of: $0, in: tool).snippet)" }
     }
 
     // MARK: - The fixture on each mount path
@@ -91,28 +96,28 @@ struct OperationExposureMountTests {
     func graphQLOperationIsNotInTools(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(registry.tools[Self.path(of: ExposureOperationTool.graphQLOp)] == nil)
+        #expect(registry.tools[try Self.path(of: ExposureOperationTool.graphQLOp)] == nil)
     }
 
     @Test("a .graphQL operation is not in the searchTools index", arguments: MountPath.allCases)
     func graphQLOperationIsNotInTheIndex(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(!Self.indexPaths(of: registry).contains(Self.path(of: ExposureOperationTool.graphQLOp)))
+        #expect(!Self.indexPaths(of: registry).contains(try Self.path(of: ExposureOperationTool.graphQLOp)))
     }
 
     @Test("a .tool operation is a verb in tools.*", arguments: MountPath.allCases)
     func toolOperationIsInTools(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(registry.tools[Self.path(of: ExposureOperationTool.toolOp)] is OperationVerbTool)
+        #expect(registry.tools[try Self.path(of: ExposureOperationTool.toolOp)] is OperationVerbTool)
     }
 
     @Test("a .tool operation is in the searchTools index", arguments: MountPath.allCases)
     func toolOperationIsInTheIndex(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(Self.indexPaths(of: registry).contains(Self.path(of: ExposureOperationTool.toolOp)))
+        #expect(Self.indexPaths(of: registry).contains(try Self.path(of: ExposureOperationTool.toolOp)))
     }
 
     @Test(
@@ -121,7 +126,7 @@ struct OperationExposureMountTests {
     func toolsHoldTheModelView(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(Set(registry.tools.keys) == Set(ExposureOperationTool.modelViewOps.map(Self.path(of:))))
+        #expect(Set(registry.tools.keys) == Set(try ExposureOperationTool.modelViewOps.map(Self.path(of:))))
     }
 
     @Test(
@@ -130,7 +135,7 @@ struct OperationExposureMountTests {
     func indexHoldsTheModelView(mountPath: MountPath) throws {
         let registry = try mountPath.registry()
 
-        #expect(Self.indexPaths(of: registry) == ExposureOperationTool.modelViewOps.map(Self.path(of:)))
+        #expect(Self.indexPaths(of: registry) == (try ExposureOperationTool.modelViewOps.map(Self.path(of:))))
     }
 
     // MARK: - A tool whose operations all state `.graphQL`
@@ -153,25 +158,25 @@ struct OperationExposureMountTests {
         #expect(Self.indexPaths(of: registry).isEmpty)
     }
 
-    // MARK: - The tools of this package, which state no exposure yet
+    // MARK: - The tools of this package
 
-    @Test("withSessions(_:) mounts each operation of SessionsTool, because no operation states an exposure")
+    @Test("withSessions(_:) mounts each operation of SessionsTool that a model sees, and not read message")
     func sessionsToolMountsEachOperation() throws {
         let tool = try SessionsTool(directory: SessionsToolFixtures.directoryWithLauncher())
         let registry = try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry()
 
         #expect(
             Self.indexPaths(of: registry)
-                == Self.verbPaths(ofEachOperationOf: tool))
+                == Self.verbPaths(ofEachModelOperationOf: tool))
     }
 
-    @Test("withOperationTool(noun:tool:) mounts each operation of MCPServersTool, because no operation states an exposure")
+    @Test("withOperationTool(noun:tool:) mounts each operation of MCPServersTool that a model sees")
     func mcpServersToolMountsEachOperation() throws {
         let tool = try MCPServersTool(registry: MCPServerRegistry(storage: InMemoryMCPServerStorage([]))) { _ in true }
         let registry = try MultiTool.Builder(mode: .open).withOperationTool(noun: tool.name, tool: tool).buildRegistry()
 
         #expect(
             Self.indexPaths(of: registry)
-                == Self.verbPaths(ofEachOperationOf: tool))
+                == Self.verbPaths(ofEachModelOperationOf: tool))
     }
 }

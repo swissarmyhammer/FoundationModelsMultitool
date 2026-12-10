@@ -5,6 +5,7 @@ import Testing
 import ULID
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 // The host of the budget tests. A session of FoundationModelsRouter gives a budget
 // from its context. These fixtures give a budget the same way, with a limit that
@@ -48,12 +49,14 @@ extension ModelTextBudget {
 /// - Returns: What `body` gives.
 /// - Throws: What `body` throws.
 nonisolated(nonsending) func withModelTextBudget<Result>(
-    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(),
+    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(userPresence: .interactive),
     _ body: nonisolated(nonsending) () async throws -> Result
 ) async throws -> Result {
     let context = ToolContext(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), tool: "test", op: "test",
-        completionToken: ToolContext.makeCompletionToken(), isCancelled: { false }, modelTextBudget: budget)
+        completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+        inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
     return try await ToolContext.$current.withValue(context, operation: body)
 }
 
@@ -71,10 +74,10 @@ nonisolated(nonsending) func withModelTextBudget<Result>(
 func settledMail<Arguments>(
     of tool: some Tool<Arguments, String>, calledWith arguments: Arguments, budget: ModelTextBudget?
 ) async throws -> OperationEvent {
-    let runPlane = RunPlane()
+    let runPlane = RunPlane(userPresence: .interactive)
     let site = MountSite(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
-        modelTextBudget: budget)
+        correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
     let mounted = try #require(
         ToolMounting.makeWrapped(tool: tool, site: site, configuration: .synchronous)
             as? any Tool<Arguments, String>)

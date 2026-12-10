@@ -9,6 +9,7 @@
 // makes its engine with the default cap.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -22,30 +23,42 @@ import Testing
 /// walk, the full broad-pattern matrix (each broad pattern rejected
 /// unscoped and permitted when a `path` scopes the walk), case sensitivity
 /// in both directions, strict mtime-descending order with explicitly set
-/// file dates, the honest `capped` flag through an injected small
-/// `maxResults`, the nonexistent-directory correction, the
-/// outside-the-root path correction, the pattern-too-long correction, and
-/// the invalid-glob-syntax correction.
+/// file dates, the pages of `limit` and `cursor` over the whole sorted
+/// list, the nonexistent-directory correction, the
+/// outside-the-root path correction, a long pattern that parses and finds
+/// its file, and the invalid-glob-syntax correction.
 @Suite(.ownsTemporaryDirectories) struct FilesGlobTests {
     // MARK: Test scaffolding
 
-    /// The pattern-length cap the engine enforces, as the corrective message
-    /// names it.
-    private static let patternLengthCap = 1000
+    /// The pattern length of the Rust `files` tool, in characters. The verb
+    /// has no length rule, thus a longer pattern that parses is a search.
+    private static let rustPatternLength = 1000
 
-    /// The small result cap that makes five files overflow the cap.
-    private static let smallResultCap = 2
+    /// The size of a small page: five files are three pages.
+    private static let smallPage = 2
 
-    /// The result cap that one file stays below.
-    private static let roomyResultCap = 10
+    /// The number of files that is one more than a page of the default size.
+    private static let overOnePage = ListPaging.defaultSize + 1
 
-    /// The number of files the cap test writes.
-    private static let cappedTestFileCount = 5
+    /// The number of files the page tests write.
+    private static let pagedTestFileCount = 5
 
     /// The number of seconds between the modification dates of two
     /// successive files, large enough for a filesystem timestamp to keep the
     /// order.
     private static let modificationStride: TimeInterval = 100
+
+    /// The fixed modification date that each dated file starts from, thus no
+    /// test reads the clock: 2023-11-14 22:13:20 UTC.
+    private static let fixedBaseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The files of the tie test: more than two pages of ``smallPage``, each
+    /// with the same modification date.
+    private static let tiedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"]
+
+    /// A page size far above each page of the tests: the verb has no largest
+    /// page size.
+    private static let farAbovePage = overOnePage * 100
 
     /// Create a fresh temporary directory for one test.
     ///
@@ -59,7 +72,7 @@ import Testing
     /// - Parameter root: the session working directory.
     /// - Returns: the verb, over a fresh ``FileContext``.
     private static func makeVerb(root: URL) -> Glob {
-        Glob(context: FileContext(root: root))
+        Glob(context: FileContext(root: root, deniedPaths: .none))
     }
 
     /// Write a file, create each intermediate directory, and set an optional
@@ -199,7 +212,7 @@ import Testing
             #expect(correction.contains("path"), "expected guidance to scope with a path, got: \(correction)")
             #expect(result.files.isEmpty)
             #expect(result.total == 0)
-            #expect(!result.capped)
+            #expect(result.nextCursor == nil)
         }
     }
 
@@ -246,10 +259,10 @@ import Testing
     /// The matches come back sorted by modification time, newest first.
     @Test func resultsAreOrderedByModificationTimeNewestFirst() async throws {
         let root = Self.makeDirectory()
-        let now = Date()
         let names = ["a.txt", "b.txt", "c.txt"]
         for (index, name) in names.enumerated() {
-            try Self.write(name, in: root, modified: now.addingTimeInterval(Double(index) * Self.modificationStride))
+            try Self.write(
+                name, in: root, modified: Self.fixedBaseDate.addingTimeInterval(Double(index) * Self.modificationStride))
         }
 
         let result = try await Self.makeVerb(root: root)
@@ -258,43 +271,135 @@ import Testing
         #expect(result.files == names.reversed())
     }
 
-    // MARK: Result cap
+    // MARK: Pages
 
-    /// When the matches overflow the cap, exactly the cap's worth of the
-    /// newest matches comes back and the `capped` flag says so. The cap is
-    /// the engine's injectable seam, thus this test drives the engine.
-    @Test func capIsHonoredWithHonestCappedFlag() async throws {
-        let root = Self.makeDirectory()
-        let now = Date()
-        for index in 1...Self.cappedTestFileCount {
-            try Self.write(
+    /// Write the files `f1.txt` to `f5.txt`, each newer than the one before:
+    /// ``fixedBaseDate`` plus `index` times ``modificationStride``.
+    ///
+    /// - Parameter root: the directory to write them in.
+    private static func writeDatedFiles(in root: URL) throws {
+        for index in 1...pagedTestFileCount {
+            try write(
                 "f\(index).txt", in: root,
-                modified: now.addingTimeInterval(Double(index) * Self.modificationStride))
+                modified: fixedBaseDate.addingTimeInterval(Double(index) * modificationStride))
         }
-
-        let output = await GlobEngine(maxResults: Self.smallResultCap)
-            .run(pattern: "*.txt", in: FileContext(root: root))
-        let matches = try #require(output.successResult)
-
-        #expect(matches.total == Self.cappedTestFileCount)
-        #expect(matches.capped)
-        #expect(matches.files.count == Self.smallResultCap)
-        #expect(matches.files == ["f5.txt", "f4.txt"])
     }
 
-    /// Below the cap, the `capped` flag stays off and the total agrees with
-    /// the files.
-    @Test func belowCapReportsNotCapped() async throws {
+    /// Files with one modification date come one page after the other in
+    /// descending path order, with no loss and no repeat, and the count of
+    /// the joined pages is the total.
+    @Test func pagesOfOneModificationDateLoseAndRepeatNoFile() async throws {
         let root = Self.makeDirectory()
-        try Self.write("only.txt", in: root)
+        for name in Self.tiedNames {
+            try Self.write(name, in: root, modified: Self.fixedBaseDate)
+        }
+        let verb = Self.makeVerb(root: root)
+        var paths: [String] = []
+        var total = 0
+        var cursor: String?
+        for _ in Self.tiedNames {
+            let page = try await verb.call(
+                arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage, cursor: cursor))
+            paths += page.files
+            total = page.total
+            cursor = page.nextCursor
+            if cursor == nil { break }
+        }
 
-        let output = await GlobEngine(maxResults: Self.roomyResultCap)
-            .run(pattern: "*.txt", in: FileContext(root: root))
-        let matches = try #require(output.successResult)
+        #expect(cursor == nil && paths == Self.tiedNames.sorted(by: >) && paths.count == total)
+    }
 
-        #expect(matches.total == 1)
-        #expect(!matches.capped)
-        #expect(matches.files == ["only.txt"])
+    /// A `limit` far above the number of matches gives each match on one
+    /// page: the verb has no largest page size.
+    @Test func limitFarAboveEachPageGivesEachMatch() async throws {
+        let root = Self.makeDirectory()
+        for index in 1...Self.overOnePage {
+            try Self.write("f\(index).txt", in: root, modified: Self.fixedBaseDate)
+        }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.farAbovePage))
+
+        #expect(result.files.count == Self.overOnePage && result.nextCursor == nil)
+    }
+
+    /// The first page of `limit` files is the newest matches, and the total
+    /// counts each match of the whole list.
+    @Test func firstPageIsTheNewestMatches() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeDatedFiles(in: root)
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
+
+        #expect(result.files == ["f5.txt", "f4.txt"] && result.total == Self.pagedTestFileCount)
+    }
+
+    /// The `nextCursor` of a page, sent as `cursor`, gives the next newest
+    /// matches.
+    @Test func nextCursorGivesTheNextPage() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeDatedFiles(in: root)
+        let verb = Self.makeVerb(root: root)
+        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
+
+        let second = try await verb.call(
+            arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage, cursor: first.nextCursor))
+
+        #expect(second.files == ["f3.txt", "f2.txt"])
+    }
+
+    /// The last page has no `nextCursor`.
+    @Test func lastPageHasNoNextCursor() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeDatedFiles(in: root)
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: Self.pagedTestFileCount))
+
+        #expect(result.files.count == Self.pagedTestFileCount && result.nextCursor == nil)
+    }
+
+    /// A cursor of another search is a correction with the shared code
+    /// `INVALID_CURSOR`, not a page.
+    @Test func cursorOfAnotherSearchIsInvalidCursor() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeDatedFiles(in: root)
+        let verb = Self.makeVerb(root: root)
+        let first = try await verb.call(arguments: GlobArguments(pattern: "*.txt", limit: Self.smallPage))
+
+        let other = try await verb.call(arguments: GlobArguments(pattern: "f*", cursor: first.nextCursor))
+
+        #expect(other.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true && other.files.isEmpty)
+    }
+
+    /// A page size below 1 is a correction with the shared code
+    /// `INVALID_PAGE_SIZE`, not a page.
+    @Test func pageSizeBelowOneIsInvalidPageSize() async throws {
+        let root = Self.makeDirectory()
+        try Self.writeDatedFiles(in: root)
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", limit: 0))
+
+        #expect(result.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true && result.files.isEmpty)
+    }
+
+    /// A call with no `limit` gives the first page of
+    /// ``ListPaging/defaultSize`` files, the total of the whole search, and
+    /// the cursor of the next page.
+    @Test func directGlobGivesAtMostOnePage() async throws {
+        let root = Self.makeDirectory()
+        for index in 1...Self.overOnePage {
+            try Self.write("f\(index).txt", in: root, modified: Self.fixedBaseDate)
+        }
+
+        let result = try await Self.makeVerb(root: root)
+            .call(arguments: GlobArguments(pattern: "*.txt", path: root.path))
+
+        #expect(
+            result.correction == nil && result.files.count == ListPaging.defaultSize
+                && result.total == Self.overOnePage && result.nextCursor != nil)
     }
 
     // MARK: Corrective outcomes
@@ -325,17 +430,17 @@ import Testing
         #expect(!correction.isEmpty)
     }
 
-    /// A pattern past the length cap comes back as a correction that names
-    /// the cap.
-    @Test func patternTooLongIsCorrective() async throws {
+    /// A pattern longer than the pattern length of the Rust tool that parses
+    /// is a search: the run of `*` before `.txt` finds the file.
+    @Test func longPatternThatParsesFindsTheFile() async throws {
         let root = Self.makeDirectory()
-        let pattern = String(repeating: "a", count: Self.patternLengthCap + 1)
+        try Self.write("long.txt", in: root)
+        let pattern = String(repeating: "*", count: Self.rustPatternLength) + ".txt"
 
         let result = try await Self.makeVerb(root: root)
             .call(arguments: GlobArguments(pattern: pattern, path: root.path))
-        let correction = try #require(result.correction)
 
-        #expect(correction.contains("\(Self.patternLengthCap)"))
+        #expect(result.files == ["long.txt"])
     }
 
     /// A pattern that is not valid glob syntax comes back as a correction.
@@ -363,7 +468,7 @@ import Testing
         #expect(result.files == ["foo.txt"])
         #expect(result.pattern == "*.txt")
         #expect(result.total == 1)
-        #expect(!result.capped)
+        #expect(result.nextCursor == nil)
         #expect(result.correction == nil)
     }
 }

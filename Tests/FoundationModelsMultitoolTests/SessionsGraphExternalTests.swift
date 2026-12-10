@@ -355,14 +355,23 @@ struct SessionsGraphExternalTests {
         #expect(setup.host.queries.isEmpty)
     }
 
-    @Test("externalSessions takes the aliases listExternalSessions and limit")
-    func theQueryTakesItsAliases() async throws {
+    @Test("listExternalSessions is refused with a correction that names externalSessions, and asks the host nothing")
+    func theQueryRefusesItsOldName() async throws {
         let setup = Setup()
 
-        let reply = try await setup.run("{ listExternalSessions(limit: 3) { items { sourceId } } }")
+        let reply = try await setup.run("{ listExternalSessions(limit: 3) { sessions { sourceId } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(setup.host.queries.map(\.limit) == [3])
+        #expect(reply.refusesWrongName(correctingTo: "externalSessions"), "errors: \(reply.messages)")
+        #expect(setup.host.queries.isEmpty)
+    }
+
+    @Test("externalSessions takes first")
+    func theQueryTakesFirst() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run("{ externalSessions(first: 3) { sessions { sourceId } } }")
+
+        #expect(setup.host.queries.map(\.limit) == [3], "errors: \(reply.messages)")
     }
 
     // MARK: - With no host and with no access
@@ -656,14 +665,14 @@ struct SessionsGraphExternalTests {
         #expect(setup.host.rebuildSources == [Host.codex])
     }
 
-    @Test("rebuildExternalSessionIndex as the agent calls the host, and takes the aliases rebuild and agent")
-    func theRebuildMutationOfTheAgentTakesTheAliases() async throws {
+    @Test("rebuild is refused with a correction that names rebuildExternalSessionIndex, and calls no host")
+    func theRebuildMutationRefusesItsOldName() async throws {
         let setup = Setup()
 
-        let reply = try await setup.runAsCaller("mutation { rebuild(input: {agent: \"claude-code\"}) }")
+        let reply = try await setup.runAsCaller("mutation { rebuild(input: {source: \"claude-code\"}) }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(setup.host.rebuildSources == [Host.claudeCode])
+        #expect(reply.refusesWrongName(correctingTo: "rebuildExternalSessionIndex"), "errors: \(reply.messages)")
+        #expect(setup.host.rebuildSources.isEmpty)
     }
 
     @Test("rebuildExternalSessionIndex of a source with no access gives NO_SOURCE_ACCESS with the corrective")
@@ -700,16 +709,13 @@ struct SessionsGraphExternalTests {
         #expect((sessions.last?["continuedSessions"] as? [Any])?.isEmpty == true)
     }
 
-    @Test("continuedSessions takes the aliases continuations and sessionId")
-    func theContinuedSessionsTakeTheirAliases() async throws {
+    @Test("continuations is refused with a correction that names continuedSessions")
+    func theContinuedSessionsRefuseTheirOldName() async throws {
         let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.continuedSession]))
 
-        let reply = try await setup.run("{ externalSessions { sessions { continuations { sessionId } } } }")
+        let reply = try await setup.run("{ externalSessions { sessions { continuations { id } } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
-        let continued = try #require(sessions.first?["continuations"] as? [[String: Any]])
-        #expect(continued.count == 2)
+        #expect(reply.refusesWrongName(correctingTo: "continuedSessions"), "errors: \(reply.messages)")
     }
 
     // MARK: - filePath
@@ -726,15 +732,13 @@ struct SessionsGraphExternalTests {
         #expect(sessions.last?["filePath"] is NSNull)
     }
 
-    @Test("filePath takes the alias file_path")
-    func theFilePathTakesItsAlias() async throws {
+    @Test("file_path is refused with a correction that names filePath")
+    func theFilePathRefusesItsOldName() async throws {
         let setup = Setup(host: FakeExternalSessionHost(sessions: [Host.filedSession]))
 
         let reply = try await setup.run("{ externalSessions { sessions { file_path } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let sessions = try #require(try reply.object("externalSessions")["sessions"] as? [[String: Any]])
-        #expect(sessions.first?["file_path"] as? String == Host.sessionFile.path)
+        #expect(reply.refusesWrongName(correctingTo: "filePath"), "errors: \(reply.messages)")
     }
 
     // MARK: - externalSessionCounts
@@ -779,14 +783,13 @@ struct SessionsGraphExternalTests {
         #expect(setup.host.countScopes.isEmpty)
     }
 
-    @Test("externalSessionCounts takes the aliases countExternalSessions, agent and typed")
-    func theCountsQueryTakesItsAliases() async throws {
+    @Test("countExternalSessions is refused with a correction that names externalSessionCounts")
+    func theCountsQueryRefusesItsOldName() async throws {
         let setup = Setup()
 
-        let reply = try await setup.run("{ countExternalSessions(agent: \"claude-code\") { typed } }")
+        let reply = try await setup.run("{ countExternalSessions(source: \"claude-code\") { typedCount } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try reply.object("countExternalSessions")["typed"] as? Int == 1)
-        #expect(setup.host.countScopes.map(\.source) == [Host.claudeCode])
+        #expect(reply.refusesWrongName(correctingTo: "externalSessionCounts"), "errors: \(reply.messages)")
+        #expect(setup.host.countScopes.isEmpty)
     }
 }

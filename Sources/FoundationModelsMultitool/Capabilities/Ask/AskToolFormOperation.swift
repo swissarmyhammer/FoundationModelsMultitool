@@ -41,9 +41,6 @@ struct FormAsk: OperationDefinition {
     /// Tool only: a UI does not ask itself a question.
     static let exposure: Exposure = .tool
 
-    /// The operation states its exposure.
-    static let statesExposure = true
-
     /// The name of the `message` parameter.
     private static let messageKey = "message"
 

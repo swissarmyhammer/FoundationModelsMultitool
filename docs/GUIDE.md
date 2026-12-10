@@ -19,6 +19,18 @@ tools that you gave it. The guarantees and the escape hatches are in
 [`docs/SECURITY.md`](SECURITY.md). Read that before you mount the shell
 capability or the web capability.
 
+A GraphQL document is strict (Extras `docs/SHARED-SURFACES.md`, "GraphQL is
+strict"). Each field, argument and input field of each endpoint and of the one
+composed endpoint `sah` has one name. No endpoint rewrites a document. A wrong
+name, for example `listSessions` for `sessions` or `sessions { delete }` for
+`sessions { trash }`, fails validation with the code
+`GRAPHQL_VALIDATION_FAILED`. The `message` of the error is for a person, and
+`extensions.correction` is for a model: it names the wrong name, the near real
+names, and the list of the real names of its position. A response has no
+`extensions.rewrites`. The other names in this guide (the aliases of a verb,
+of a parameter and of a noun) are names of the tools and of `tools.*` in a
+snippet only.
+
 ### Modes
 
 Each `MultiTool.Builder` has a tool mode: the `ToolMode` of
@@ -62,18 +74,46 @@ These are the rules of the modes:
 
 ### Files
 
-The files capability is off by default. Call `withFiles(root:)` on the
-builder to mount it. The capability adds ten verbs under `tools.files`:
+The files capability is off by default. Call
+`withFiles(root:deniedPaths:folderWatch:)` on the builder to mount it. The capability adds ten verbs under `tools.files`:
 `read`, `write`, `makeDirectory`, `removeDirectory`, `delete`, `edit`,
 `patch`, `list`, `glob`, and `grep`. Each path stays in `root` (and in the `additionalRoots` that you
 give).
+
+The `deniedPaths` argument is necessary, and it has no default. It names the
+paths that the capability refuses (`FilesDeniedPaths`); give `.none` when the
+capability can use each path in its roots. The rules of denied paths are
+below.
+
+The `folderWatch` argument is necessary, and it has no default. It tells the
+`files` GraphQL endpoint how to watch `root` for its change feed:
+
+- `.watcher(folderWatcher)` watches `root` with the `FolderWatcher` that you
+  give. The type is in the `FolderWatch` package: add its product
+  `FolderWatch` to your target, and write `import FolderWatch`. Give the ONE
+  `FolderWatcher` of your app process, the same watcher that you give to the
+  Router and to your other packages. Each watcher has its own FSEvents stream,
+  and the system can refuse a stream when a process has too many. The package
+  makes no watcher of its own.
+- `.none` starts no watch of the disk. The change feed then gives only the
+  changes that the verbs and the mutations of the session make.
+
+```swift
+import FolderWatch
+
+let folderWatcher = FolderWatcher()  // the one watcher of the app process
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher))
+```
 
 Give `excludePatterns` to hide files from the search verbs. The patterns use
 the gitignore syntax, and they are relative to `root`:
 
 ```swift
 let builder = MultiTool.Builder(mode: .open)
-    .withFiles(root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"])
+    .withFiles(
+        root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"],
+        deniedPaths: .none, folderWatch: .watcher(folderWatcher))
 ```
 
 These are the rules of the option:
@@ -82,7 +122,20 @@ These are the rules of the option:
   exclude when they walk a folder tree, the same as a file that `.gitignore`
   ignores. A folder pattern (`dir/`), a negated pattern (`!`), an anchored
   pattern (`/name`), and the wildcards `*`, `?`, `[...]`, and `**` work as in
-  gitignore. The match is not sensitive to case.
+  gitignore. The match is not sensitive to case, and it obeys the rule of a
+  macOS volume with no letter case: a file is excluded when ONE spelling of its
+  path matches. A spelling is each name with the same canonical caseless form
+  of Unicode (the canonical decomposition, the full case folding, and the
+  canonical decomposition again). Thus `[ž-ƀ]x` (U+017E to U+0180) holds
+  U+017F (`ſ`) and excludes `ſx`, `sx` and `Sx`, and `[℀-⅏]x` holds the Kelvin
+  sign and excludes `kx`. A range compares the raw scalars of its two ends. `*`
+  and `?` work on the caseless form, thus `*` before a mark such as U+09C7 is
+  a wildcard. The patterns are never less strict than the comparison of the
+  characters as written: a negated class matches a character that this
+  comparison finds outside the class, or a part of a name with no spelling in
+  the class. A negated pattern (`!`) puts a file back, thus it uses only the
+  comparison of the characters as written, and a spelling never puts back a
+  file.
 - A call with an explicit path does not change: a read, a write, an edit, a
   patch, or a grep of one file can still get to an excluded file.
 - The patterns stay on when a call sets `respectGitIgnore` to `false`. The
@@ -91,36 +144,108 @@ These are the rules of the option:
 - The package has no default pattern. The host names its own folders (for
   example, the ACP agent gives `.acp-agent/` to hide its transcripts).
 
-`FilesCapability(root:excludePatterns:)` takes the same option.
+Give `deniedPaths` to keep paths away from the model. An exclude pattern only
+hides a file from a search walk; a denied path is refused for each call. For
+example, the ACP agent keeps the addresses of its Keychain secrets in
+`secrets/addresses.json` in its local home, and the model must not read or
+write that file:
+
+```swift
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(
+        root: workspaceURL,
+        deniedPaths: FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")]),
+        folderWatch: .watcher(folderWatcher))
+```
+
+These are the rules of denied paths:
+
+- A denied path is a file or a folder. The guard refuses the path itself and
+  each path below a denied folder, for each verb: `read`, `write`, `edit`,
+  `patch` (each path of an update, an add, a delete, and the two ends of a
+  move), `delete`, `makeDirectory`, `removeDirectory`, `list`, `glob` and
+  `grep` of an explicit path, and `trash file` of the `files` tool. The
+  correction of a verb starts with "The host denies this path to the session".
+- `removeDirectory` and `trash file` also refuse a folder that holds a denied
+  path, because the removal of the folder removes the denied path too.
+- The guard resolves symbolic links and `..` before the check. A symlink in
+  the root that points at a denied path, or at a folder that holds one, is
+  refused, whether `allowSymlinks` is on or off.
+- The check compares by the rule of a volume with no letter case, the same
+  rule as the exclude patterns: each spelling of a denied path (for example
+  `SECRETS/Addresses.JSON`) is refused. On a volume with case-sensitive names
+  this refuses more names, and never fewer.
+- A path next to a denied path is open: `secrets/addresses.json.bak` beside a
+  denied `secrets/addresses.json`, and the folder `secrets` that holds it.
+- `list` and the tree of the endpoint do not show a denied path, the same as
+  an excluded path.
+- `glob` and `grep` skip each file in a denied path when they walk a folder
+  tree. They name each denied path that holds a skipped file one time, in
+  `skipped.files`, with the reason `denied`. Thus a file in a denied folder is
+  never named, only the folder.
+- The `files` endpoint refuses a denied path with `PATH_DENIED`. `Query.diffs`
+  gives no diff of a denied file, and the change feed gives no change of one.
+- A denied path does not have to exist. The guard resolves the paths again at
+  each call, so a file that the host makes later is denied too.
+- Give absolute file URLs. A URL with an explicit base
+  (`URL(fileURLWithPath:relativeTo:)`) resolves against that base. A relative
+  path with no base (`URL(string:)`), or with the folder of the process as its
+  base (`URL(fileURLWithPath:)` of a relative path), names a path relative to
+  `root`, the same as a relative path of a call.
+- The denied paths guard the files capability, and the git capability when
+  you give them to `withGit(root:deniedPaths:)` too (see the git rules below).
+  `tools.shell` and `runCode` do not read them.
+
+`FilesCapability(root:excludePatterns:deniedPaths:folderWatch:)` takes the same
+options.
 
 The capability also gives the `files` GraphQL endpoint to the clients of the
 host. The endpoint does the same work as the verbs, over the same root, the
 same path guard and the same change journal:
 
-| Field | The verb that does the work | Aliases |
-|---|---|---|
-| `Query.files` | none: the file tree, whole or below the folder `path` | `listFiles`, `allFiles`, `tree`, `fileTree` |
-| `Query.file` | `read` | `showFile`, `getFile`, `readFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
-| `Query.diffs` | none | `changedFiles` |
-| `Query.diff` | none | none |
-| `Mutation.addFile` | `write` | `createFile`, `newFile`, `writeFile`, `saveFile`, `write` |
-| `Mutation.updateFile` | `edit` | `editFile`, `changeFile`, `edit` |
-| `Mutation.removeFile` | `delete` | `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `delete` |
-| `Mutation.patchFiles` | `patch` | `patch` |
-| `Mutation.addFolder` | `makeDirectory` | `makeDirectory` |
-| `Mutation.removeFolder` | `removeDirectory` | `removeDirectory` |
-| `Query.glob` | `glob` | `globFiles`, `matchFiles` |
-| `Query.grep` | `grep` | `grepFiles`, `searchFiles` |
-| `Query.cursor` | none: the place of the newest change | none |
-| `Subscription.changes` | none | `fileChanges`, `filesChanges`; `since` for `after` |
+| Field | The verb that does the work |
+|---|---|
+| `Query.files` | none: one page of one level of the tree, or of each level below a folder with `under:` |
+| `Query.file` | `read` |
+| `Query.search` | `search files` of the `files` tool |
+| `Query.diffs` | none |
+| `Query.diff` | none |
+| `Mutation.addFile` | `write` |
+| `Mutation.updateFile` | `edit` |
+| `Mutation.removeFile` | `delete` |
+| `Mutation.trashFile` | `trash file` of the `files` tool |
+| `Mutation.patchFiles` | `patch` |
+| `Mutation.addFolder` | `makeDirectory` |
+| `Mutation.removeFolder` | `removeDirectory` |
+| `Query.glob` | `glob` |
+| `Query.grep` | `grep` |
+| `Query.cursor` | none: the place of the newest change |
+| `Subscription.changes` | none |
 
 - A client that follows the files does three steps. First it queries `cursor`,
   then it queries the files in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the file of each change again.
-- The verbs and the endpoint read one table of names (`FileNames`). Each field
-  takes the parameter names of its verb, with the same aliases:
+- The change log is `KeyedChangeLog` of Extras, keyed by path. It keeps the
+  newest change of each path, with no count, so a client that is far behind
+  gets the newest change of each path and no `RESYNC_REQUIRED`. The memory is
+  one change for each path that the session folder held, also a deleted one,
+  until the endpoint goes away: a client that is behind must still get a
+  delete.
+- The feed watches the session folder with the folder watcher that the host
+  gives in `folderWatch` (FolderWatch). At each batch of the watch, the feed
+  reads the tree again and records the difference as one change. The stream is "not proved"
+  until a marker proves it: then the feed reads the tree one time, and that
+  read finds each change that the stream lost before the proof. A batch of
+  lost events also gives one full read. `cursor`, `changes` and the mutations
+  do not wait for the proof, and the feed gives no error before it. The marker
+  is a `chmod` of the session folder to the mode that it has: it makes no
+  file, but it changes the status change time (`ctime`) of the folder. Only
+  `WATCH_NOT_STARTED` ends a subscription, when the watch cannot start.
+- The verbs read one table of names (`FileNames`). Each verb takes the
+  parameter names with these aliases. A field of the endpoint takes the name
+  of the parameter alone:
 
   | Parameter | Aliases |
   |---|---|
@@ -140,6 +265,19 @@ same path guard and the same change journal:
   and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
   `excludePatterns` of the host, as their verbs do.
+- `tools.files.glob` and `Query.glob` give one page of the matching files,
+  newest first. The verb takes `limit` and `cursor`, the names of a page of
+  each tool verb (`ListPaging`); the field takes `first` and `after`, the
+  names of the endpoint. The size of the page has a default of 10, and there
+  is no maximum. Send the `nextCursor` of a page as `cursor` (`after` in the
+  endpoint) to get the next page. `total` counts each match of the whole
+  search. Each page walks and sorts the whole folder tree again. A bad size or
+  cursor gives the shared page codes: the correction of the verb starts with
+  `INVALID_PAGE_SIZE: ` or `INVALID_CURSOR: `, and the endpoint gives the code.
+  `tools.files.glob` took `first` and `after` before, and keeps no alias of
+  them: each name that a verb does not know has no effect, so a snippet that
+  still gives `first` gets a page of the default size, and a snippet that
+  still gives `after` gets the first page again.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |
@@ -149,9 +287,13 @@ same path guard and the same change journal:
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `PATH_DENIED` | The host denies the path to the session (`deniedPaths` of `withFiles`). No other spelling of the path, and no link to it, gets to it. |
+  | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
+  | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
   | `GIT_FAILED` | The git repository of the session folder cannot be read. |
   | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the files again. |
+  | `WATCH_NOT_STARTED` | The watch of the session folder cannot start, so no change of the disk comes, and each `changes` subscription ends with this code. Query the files to see the changes. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
   the file at the same moment. The `write` verb of the model still replaces a
@@ -161,6 +303,15 @@ same path guard and the same change journal:
   and `replace`, they edit the file. A call with the two, or with none of them,
   and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
   or `NOT_FOUND`, and the verb gives a `correction`.
+- A `find` applies when it is an `N:HH` or `N:HH|text` anchor, or when it is
+  a text of the file. The text can have other line endings, other spaces at
+  the start and end of its lines, or ASCII in place of typographic quotes,
+  dashes and spaces. Each line of the `find` must be equal to its line of the
+  file. A `find` that is only similar to a text of the file never applies,
+  however similar it is, also when its first and last lines are equal to lines
+  of the file. The edit changes nothing, and the status is `nearMiss`: the
+  most similar lines come first, one page of them, and a note counts the
+  rest. Send the exact text or an anchor.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
@@ -186,14 +337,46 @@ same path guard and the same change journal:
   they removed. `removeFile` also gives `file`, the file that applies after the
   remove. It is always null, because a file has no layer. A path where there is
   nothing gives `NOT_FOUND`. A folder that is not empty needs `recursive: true`.
-- `Query.files` gives each file and each folder, whatever the folder holds. It
-  does not give a hidden path, a symbolic link, a path that git ignores, or a
+- The endpoint is also the group `files` of the one GraphQL namespace
+  (`graphQLGroups`): a catalog keyed by a path. The `id` of a file is its path.
+  `list` is `files`, `show` is `file`, `search` is `search`, `add` is
+  `addFile`, `update` is `updateFile` and `trash` is `trashFile`. The group has
+  no `restore` and no `emptyTrash`: `trashFile` moves a file to the macOS Trash,
+  and Finder puts it back. The feed is `filesChanged`.
+- `Query.file(id:)`, `addFile`, `updateFile` and `trashFile` take the `id` of
+  the file: its path. They take no other name for it: `path` is not a name of
+  that `id`.
+- `Query.files(path:filter:first:after:)` gives a page of one level: the items
+  in the folder `path`, or in the session folder with no `path`, in path order.
+  The filter term `under:<folder>` gives each item at each level below that
+  folder in place of one level, for example `files(filter: "under:.")` for the
+  whole tree. Each other filter key is `name`, `path` or `kind` (`file`,
+  `folder` or `package`). Each page has `total`, the count of the items of the
+  whole list after the filter.
+- `File.text(start:end:)` gives the whole text of a file that is UTF-8 text.
+  With `start`, `end` or the two, it gives the lines from the 1-based line
+  `start` to the 1-based line `end`, each with its line end, as `read shell`
+  takes a range. A range after the last line gives an empty text. A `start`
+  below 1, or an `end` before `start`, gives `INVALID_FILE`. `text` is null for
+  a folder, a package and a file that is not UTF-8 text.
+- `Query.search(query:glob:path:filter:first:after:)` gives a page of the
+  hits of `search files` of the `files` tool, with `query` as its pattern: each
+  hit is a matched line, with the `path`, the `line`, the `text` and `isMatch`.
+  The field gives no context line, the same as the default of `search files`
+  and of grep, ripgrep and `git grep`. The filter `is:match` keeps the matched
+  lines. The page
+  also gives `total` and `rows`, the shared `SearchRow` of the unified search,
+  one row for each hit.
+- `trashFile(input: { id, recursive })` moves a file or a folder to the macOS
+  Trash, with the checks of `trash file` of the `files` tool, and gives the item
+  as it was before the move.
+- The tree of `Query.files` has each file and each folder, whatever the folder
+  holds. It does not give a hidden path, a symbolic link, a path that git ignores, or a
   path that an exclude pattern of the host names. A package, for example an
   `.rtfd` document, is one item, and the folders in it are part of it. The
   folder of another repository in the repository of the session is one item too.
-- `Query.files(path:)` gives only the items below that folder, at each depth. The
-  folder itself is not in the result. With no `path`, the field gives the whole
-  tree. The path of an item in the session folder stays relative to it, and the
+- With `under:`, `Query.files(path:)` gives only the items below that folder,
+  at each depth. The folder itself is not in the result. The path of an item in the session folder stays relative to it, and the
   path of the session folder is `.`. The path of an item that is only in another
   root of the session is absolute. Thus a file has the same `id` in `Query.files`
   and in `Query.file`, also when the other root holds the session folder. The
@@ -210,12 +393,7 @@ same path guard and the same change journal:
   repository. The field refuses the same paths as the verb `list`: a
   path outside the session gives `PATH_REFUSED`, and a path with no folder, or with
   a file, gives `INVALID_FILE`. `Query.glob` gives the same codes.
-- `Query.file` takes `offset` and `limit`, with the rules and the ranges of the
-  verb `read`: `offset` is the 1-based number of the first line, and `limit` is
-  the maximum number of lines. `text` then gives only these lines, each with its
-  line end. Each other field, for example `size`, stays the field of the whole
-  file. A value out of its range gives `INVALID_FILE` with the correction of the
-  verb. With none of the two, `text` gives the whole file.
+- `size` is always the size of the whole file, also when `text` gives a range.
 - When the git index and the disk give one folder two names that differ only in
   the letter case, the folder has the name from the list of the files while the
   list has a file in the folder, and else the name from the disk. Thus, when git
@@ -240,9 +418,9 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too, by the name and the
-  aliases of the field that does the same work, and by the usual words for the
-  work:
+- The model can call the verbs by the catalog names too, by the name of the
+  field that does the same work and the names of its verb with the noun, and
+  by the usual words for the work:
 
   | Verb | The other names |
   |---|---|
@@ -263,11 +441,9 @@ same path guard and the same change journal:
   contract: the verbs `tag` (alias `label`) and `untag` (alias `unlabel`), and
   the parameter `tags` (alias `tag`). A file has no tags yet, so no verb of
   `tools.files` takes them.
-- `allFiles` and `listFiles` have two meanings. In the endpoint they are
-  `Query.files`. In `tools.files`, `allFiles` is `list`, and `listFiles` and
-  `findFiles` are `glob`. In the endpoint, `find` names a search and never a
-  list, so `findFiles` is not `Query.files`; it becomes the search of the files
-  with card 01M98A8VK8FJCHQJPRNJDXGEKT.
+- In `tools.files`, `allFiles` is `list`, and `listFiles` and `findFiles` are
+  `glob`. The endpoint takes none of them: its list is `Query.files`, and its
+  search of the files is `Query.search`.
 
 ### Web
 
@@ -280,8 +456,24 @@ capability adds two verbs:
 - `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
   raw content. A snippet that omits `maxCharacters` gets the full page. A
   snippet that gives it (1 or more, with no maximum) gets one window, and
-  `nextOffset` tells where the next window starts. `WebFetchPolicy.maxBytes`
-  bounds the download, and `notes` tells when the download stopped there.
+  `nextOffset` tells where the next window starts. Each fetch by URL downloads
+  the page: there is no cache. The result names its page file in `page`. A
+  fetch that gives `page` back with `nextOffset` reads the next window from
+  that file, with no new download. A page that no fetch of the session gave is
+  a correction. The download has no size limit: the body goes to a file, and a
+  stop of the run ends the download. A host that wants a limit sets
+  `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
+  there.
+
+The page files stay, as the output of the shell does. No code removes them:
+not at the end of a session, and not after a crash. The user removes them by
+hand. Each response body and each converted page is one file in
+`<pages>/<fetcher>/`. `<pages>` is `WebFetchPolicy.pageDirectory`. Its
+default is `.web` in the temporary folder of the user. `<fetcher>` is a new
+UUID for the fetcher of each session. A host can show their size from that
+folder. The `page` handle of a result is valid only in its session, while
+that session lives. A handle of another session, or of a session that ended,
+gives a correction.
 
 A snippet searches, and then fetches the pages that it selects, in parallel:
 
@@ -308,8 +500,13 @@ in this order. The two keyless providers, `duckDuckGoHTML` and then
 
 The capability tries the providers in list order. When a provider fails, the
 capability tries the next provider and adds a line to `notes`. A provider that
-sends HTTP 429 gets no request until its cooldown ends: the `Retry-After` time
-of the response, else 60 seconds, and never more than 10 minutes. Use
+sends HTTP 429 or 503 with a `Retry-After` time gets no request until its
+cooldown ends. The cooldown is the time that the service gives, with no
+maximum (RFC 9110, section 10.2.3): a number of seconds, or an HTTP date in
+each of its three forms (RFC 9110, section 5.6.7). A response with no time
+that the capability can read starts no cooldown. The provider is then skipped
+only in that one search, also in its relaxed run. The next search asks it
+again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
 replaces the first: the last call wins. A key stays in Swift. The sandbox, the
@@ -317,18 +514,18 @@ rendered surface, and each result never show a key value.
 
 ### Git
 
-The git capability is off by default. Call `withGit(root:)` on the builder to
-mount it. The capability adds eight verbs under `tools.git`:
+The git capability is off by default. Call `withGit(root:deniedPaths:)` on the
+builder to mount it. The capability adds eight verbs under `tools.git`:
 
 | Verb | Arguments | Result |
 |---|---|---|
 | `tools.git.status` | none | `staged`, `unstaged`, `untracked`, and `renamed` paths, `isClean`, and the current `branch` (null for a detached HEAD, for a repository with no commit, and for a HEAD that could not be read) |
 | `tools.git.branches` | none | the local `branches`, the `current` branch, and the `main` branch |
 | `tools.git.changes` | `branch?`, `range?` | `branch` (`HEAD` for a detached HEAD), `parentBranch`, `range`, and the changed `files` |
-| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when more lines follow |
-| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `isCapped` and `nextCursor` when more commits follow |
-| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, and one page of the changed `files`, each with `status`, `additions`, and `deletions`; `isCapped` and `nextCursor` when more files follow |
-| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when more rows follow |
+| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when a `limit` stops before the last line |
+| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `total` (null with a `path`); `isCapped` and `nextCursor` when more commits follow |
+| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, one page of the changed `files`, each with `status`, `additions`, and `deletions`, and the `total` of the files; `isCapped` and `nextCursor` when more files follow |
+| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when a `limit` stops before the end of the range |
 | `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
 
 The verbs take other names of their arguments, from one table (`GitNames`):
@@ -349,9 +546,14 @@ return { branch: changes.branch, parent: changes.parentBranch, diffs };
 
 These are the rules of the capability:
 
-- A list gives pages of 10 items with a cursor: the commits of `log` and the
-  files of `commit` (the decision of the user of 2026-12-07). `limit` gives
-  another count, with no maximum, and a value below 1 is a correction. When
+- A list gives pages of `ListPaging.defaultSize` (10) items with a cursor: the
+  commits of `log` and the files of `commit` (the decision of the user of
+  2026-12-07). `limit` gives another count, with no maximum, and a value below
+  1 is a correction. `total` is the number of items of the whole list: each
+  file of the commit, and each commit of the log. A log with a `path` has a
+  null `total`, because the count reads the diff of each commit of the
+  history. To read the whole log in a snippet, give `limit: total`: one call
+  is one walk of the history, and each page is a walk too. When
   more items follow, the result has `nextCursor`: give it as `cursor` to read
   the next page, with the same other arguments and with no `ref` and no
   `skip`. The cursor holds
@@ -363,13 +565,12 @@ These are the rules of the capability:
   simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
   page that does not fit in it has the first items that fit, and `nextCursor`
   names the first item that was cut.
-- `show` and `blame` give the lines of one text, not a list. `show` takes
-  `offset` (the 1-based first line) and `limit` (the number of lines), the same
-  as `tools.files.read`, and gives at most 1000 lines when you omit `limit`. `blame`
-  takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
-  `startLine`. A range with `endLine` gives each of its rows; with neither
-  `endLine` nor `limit`, `blame` gives at most 1000 rows. A given `limit` has no
-  maximum. `nextOffset` and `nextStartLine` name the rest.
+- `show` and `blame` give the lines of one text, not a list. Each gives the
+  whole text when you give no range, the same as `tools.files.read`. `show`
+  takes `offset` (the 1-based first line) and `limit` (the number of lines).
+  `blame` takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
+  `startLine`. A given `limit` has no maximum. When a `limit` stops before the
+  end, `nextOffset` and `nextStartLine` name the rest.
 - A call of `runCode` that ends cancels each inner call, and each loop of the
   capability over commits, files, lines, or diffs stops at that cancel.
 - The capability is read-only. No verb changes the repository. To change a
@@ -390,6 +591,49 @@ These are the rules of the capability:
 - The capability links libgit2. It does not need the `git` command on the
   machine.
 
+The `deniedPaths` argument is necessary, and it has no default. It is the same
+`FilesDeniedPaths` value as the `deniedPaths` of `withFiles`, and the same
+path guard resolves it. Give `.none` when the capability can read each path
+of the root. For example, the ACP agent can run in a repository at its home
+(a dotfiles repository) that holds `secrets/addresses.json`:
+
+```swift
+let deniedPaths = FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")])
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(root: workspaceURL, deniedPaths: deniedPaths, folderWatch: .watcher(folderWatcher))
+    .withGit(root: workspaceURL, deniedPaths: deniedPaths)
+```
+
+These are the rules of denied paths in the git capability:
+
+- No verb writes the work folder or the index, so no verb has a write to
+  refuse. A denied file stays as it is on the disk and in the index.
+- A path argument in a denied path gets the refusal of the guard as its
+  `correction`, with no content: the `path` of `blame`, `show` and `log`, and
+  each side of the file mode of `diff`, with a ref or without one. The
+  correction starts with "The host denies this path to the session".
+- A list leaves out each file in a denied path: the lists of `status`, the
+  `files` of `commit` (and their `total`), the `files` of `changes`, and the
+  files of the automatic mode of `diff`.
+- `status` and the automatic mode of `diff` also leave out a staged rename
+  from or to a denied path, and the `files` of `commit` leave out a committed
+  one, the same as `Query.diffs` of the `files` endpoint: the file at the new
+  path holds the content of the old path. This holds when the denied path is
+  outside the root too (a repository at the home, with the root in a
+  subfolder of it). git finds no rename in a move that is not staged: such a
+  move is a removal of the denied path, which no list names, and a new file
+  at the open path, which the lists name with its content, the same as the
+  `files` endpoint does. `changes`
+  gives only the new path of each changed file, with no rename and no
+  content.
+- `show` of a whole commit gives no section of a denied file in its patch,
+  also for a rename from or to a denied path, and also when the old path is
+  outside the root.
+- The guard resolves symbolic links, `.` and `..` parts and the letter case,
+  the same as for the files capability. A path next to a denied path, and the
+  folder that holds a denied file, stay open: `log` of that folder gives its
+  commits.
+
 `tools.git.diff` compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
 two files (`left` and `right`, each a path or `path@ref`), or no argument,
@@ -399,16 +643,26 @@ languages: Rust, TypeScript, TSX, JavaScript, JSX, Python, Go, Java, C, C++,
 C#, Ruby, PHP, Swift, Elixir, and Bash. It reads these data formats: JSON,
 YAML, TOML, CSV, and Markdown. A Vue file gives its `<script>` block to the
 TypeScript or JavaScript parser. A file of each other type goes to the
-fallback plugin, which compares chunks of lines. A changed line that no
-entity holds (a comment, an import, or other text at the top level) is a
-change too, with the `entityType` `lines` and a name such as `lines 12-14`.
+fallback plugin, which compares chunks of lines: each paragraph (a run of
+non-blank lines) is one chunk, and the blank lines are in no chunk. The
+name of a chunk is the first line of its paragraph, thus a new paragraph is
+one `added` change. An edit in the first line is a `renamed` change when
+the matcher finds the two paragraphs similar enough, else a `deleted` and
+an `added` change. A repeated first line gets ` (2)`, ` (3)`, and so on,
+in the order of the file. Thus a new paragraph whose first line is the
+first line of a later paragraph also changes the name of that paragraph. A
+file with no blank line is one chunk. A changed line that no entity holds
+(a comment, an import, or other text at the top level) is a change too,
+with the `entityType` `lines` and a name such as `lines 12-14`.
 
 On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
-`GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
-graph, with the session-folder scope. Nothing attaches it yet: the git
-capability does not give it in `graphQLEndpoints`. The schema is in
+`GitGraph(root:deniedPaths:)` is the `git` GraphQL endpoint: the same repository as a
+graph, with the session-folder scope. The git capability does not give it in
+`graphQLEndpoints`. It gives it only as the group `git` of the one GraphQL
+namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
+and a field for each root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
@@ -424,9 +678,13 @@ capability does not give it in `graphQLEndpoints`. The schema is in
 - Each list gives pages with `first` and `after`. The endpoint only reads: it
   has no mutation. It has no `changes` subscription, because the git
   capability has no watch source of the repository.
-- A path outside the session folder gives `PATH_REFUSED`, a folder in no
-  repository gives `GIT_FAILED`, and a correction of a verb gives
-  `INVALID_GIT_REQUEST`.
+- A path outside the session folder gives `PATH_REFUSED`, a denied path gives
+  `PATH_DENIED` (the code of the `files` endpoint), a folder in no repository
+  gives `GIT_FAILED`, and a correction of a verb gives `INVALID_GIT_REQUEST`.
+- The lists and the diffs of the endpoint follow the rules of denied paths of
+  the verbs: no denied file in `status`, in the `files` of a commit or in
+  `changes`, and no section of a denied file in the `diff` of a commit, also
+  when its `path` is a folder that holds a denied file.
 
 ### Environment
 
@@ -464,62 +722,143 @@ These are the rules of the capability:
 
 `EnvironmentCapability()` gives the same capability.
 
+The capability also gives the `environment` GraphQL endpoint (`now`, `os` and
+`variables`) as the group `environment` of the one GraphQL namespace
+(`graphQLGroups`): a group of the form `graph`, with no changes. It gives no
+endpoint in `graphQLEndpoints`, so a host serves no new endpoint.
+
 ### The MCP server registry
 
 `MCPServersTool(registry:)` gives a model the `mcpServers` tool over the
 `MCPServerRegistry` of the host. The tool also gives the `mcpServers` GraphQL
 endpoint to the clients of the host. An MCP server is a noun of the catalog
-contract, and the two read one table of names (`MCPServerNames`):
+contract. The tool reads one table of names (`MCPServerNames`), and the
+endpoint takes the name of each field alone:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `list mcp servers` | `all` | `Query.mcpServers` | `servers`, `listMcpServers`, `listServers`, `allMcpServers`, `allServers` |
-| `show mcp server` | `get` | `Query.mcpServer` | `server`, `showMcpServer`, `showServer`, `getMcpServer`, `getServer` |
-| `search mcp servers` | `find` | `Query.searchMCPServers` | `searchServers`, `findMcpServers`, `findServers` |
-| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` | `addServer`, `createMcpServer`, `createServer`, `newMcpServer`, `newServer` |
-| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` | `editMcpServer`, `editServer`, `updateServer`, `changeMcpServer`, `changeServer` |
-| `remove mcp server` | `delete`, `rm`, `del` | `Mutation.removeMCPServer` | `removeServer`, `deleteMcpServer`, `deleteServer`, `rmMcpServer`, `rmServer`, `delMcpServer`, `delServer` |
-| `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` | none |
-| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet | none |
-| `list diagnostics` | `all` | `Query.diagnostics` | `listDiagnostics` |
-| none | none | `Query.cursor` | none |
-| none | none | `Subscription.changes` | `mcpServerChanges`, `mcpServersChanges` |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `list mcp servers` | `all` | `Query.mcpServers` |
+| `show mcp server` | `get` | `Query.mcpServer` |
+| `search mcp servers` | `find` | `Query.searchMCPServers` |
+| `add mcp server` | `create`, `new` | `Mutation.addMCPServer` |
+| `edit mcp server` | `update`, `change` | `Mutation.updateMCPServer` |
+| `trash mcp server` | `remove`, `delete`, `rm`, `del` | `Mutation.trashMCPServer` |
+| `restore mcp server` | `untrash`, `putBack` | `Mutation.restoreMCPServer` |
+| `empty trash` | none | `Mutation.emptyTrash` |
+| `enable mcp server`, `disable mcp server` | none | `Mutation.updateMCPServer` with `enabled` |
+| `tag mcp server`, `untag mcp server` | `label`, `unlabel` | none yet |
+| `list diagnostics` | `all` | `Query.diagnostics` |
+| none | none | `Query.cursor` |
+| none | none | `Subscription.changes` |
 
-- The key of a server is `id`, with the aliases `name`, `mcpServerName`,
-  `mcpServerId`, `mcpServerID` and `server`. Its value is the name of the server,
-  and the item gives it also as `name`. `server` is another name of the noun:
+- The key of a server is `id`. The tool also takes the aliases `name`,
+  `mcpServerName`, `mcpServerId`, `mcpServerID` and `server`. The endpoint
+  takes `id` only. Its value is the name of the server, and the item gives it
+  also as `name`. `server` is another name of the noun:
   `add server` is `add mcp server`.
 - A rename is `edit mcp server` or `updateMCPServer` with `newName`, which has the
-  alias `newId` on the two sides.
+  alias `newId` in the tool.
 - The `command` of `add mcp server` and `edit mcp server` takes the names of a
-  command of the shell, `cmd`, `script` and `commandline`, on the two sides.
+  command of the shell, `cmd`, `script` and `commandline`, in the tool.
 - A list and a search give pages of 10. The tool takes `limit` and `cursor`, and
   the endpoint takes `first` and `after`. `mcpServers` gives an `MCPServerPage`
   with `items` and `nextCursor`, and `searchMCPServers` gives an
   `MCPServerSearchPage` with `items`, `nextCursor` and `unknownKeys`. The search
-  takes `query`, with the aliases `text` and `q`; `limit` and `first`, and
-  `cursor` and `after`, are aliases of each other. `changes(after:)` takes `since`
-  for `after`.
+  takes `query`. In the tool, `query` has the aliases `text` and `q`, and
+  `limit` and `first`, and `cursor` and `after`, are aliases of each other.
 - `list mcp servers` and `mcpServers` take `filter`: a query in the one query
-  syntax of the registry. The list gives each server that matches the filter, in
-  the stored order. The filter does not rank; only the search ranks. A filter
+  syntax of the registry. The list gives each live server that matches the
+  filter, in the stored order, then each record of the Trash that matches it,
+  the newest first; a record of the Trash matches only a filter that names
+  `trashed`. The filter does not rank; only the search ranks. A filter
   that does not parse is `INVALID_QUERY`. The filter is a part of the identity of
   the list, so a cursor of one filter is `INVALID_CURSOR` in a list with another
   filter. `list mcp servers` with no server that matches says so, and its line
   for the next page names the filter with the cursor.
-- `enabled` applies to the sessions that start after the change: a session that
-  runs now keeps its connections. `enable mcp server` and `disable mcp server` are
-  this edit. A host that gives the live connections through the
-  `MCPServerConnections` port of the registry can also start a new connect where
-  a connection faulted, when `enabled` true comes on a server that is on; with no
-  port, a server has no connection here and the edit writes nothing.
+- With a port of live sessions, `enabled` true connects the server in the
+  sessions that start after the change and again in each running session that
+  had it, and `enabled` false disconnects the server now. `enable mcp server` and
+  `disable mcp server` are this edit. A host gives the live connections through
+  the `MCPServerConnections` port of the registry: `MCPSessionConnections` is
+  the port of this package, to which the host attaches the connected servers of
+  each session. Through the port, `enabled` true starts a new connect in each
+  session where the server faulted or is disconnected, and `enabled` false
+  disconnects the server in each session: the program of a stdio server ends,
+  the connection of an http server closes, and the `SurfaceRefresher` of the
+  session takes its verbs off the surface at the next submission boundary. A
+  call of one of its tools before that boundary gets `MCP_SERVER_DISABLED`
+  (`MCPServerDisabledRefusal`), and a call in flight at the disconnect ends as
+  `MCPServerError.lost` with the reason of the disable. With no port, a server
+  has no connection here, a running session keeps its connections, and the
+  answer of a switch says that the change applies to the sessions that start
+  after it.
+- With a port of live sessions, an edit of the settings of a server (the url,
+  the headers, the command, the args, the env, or a new value of a secret) gives
+  the new settings to each running session that had the server
+  (`MCPServerConnections.edit(_:to:)`). A server that is on makes a new connect
+  with them at once, and the old connection closes. A server that is off keeps
+  them, and an enable connects it with them, never with the old address, the old
+  program or the old secret. No live object keeps the old settings. When a new
+  value of a secret is stored and the change then fails (a save that fails, or a
+  second secret that the user declines), each running session gets the settings
+  of the stored server, with the new value. Each new value of a secret of a name
+  (an add, an edit, a rename or a question to the user) also takes the old
+  settings away from each server of the name that a trash took out of a session:
+  a restore of its record does not connect it in that session, a call is refused
+  with `MCP_SERVER_EDITED`, and a new session has the server. An edit that
+  stores no secret leaves a trashed server as it is. The host gives
+  `MCPSessionConnections(logger:transports:)` the maker of a transport factory
+  from an entry, because the host resolves each `keychain:` reference. A port
+  with no maker cannot connect with the new settings: an edit closes the
+  connection of each session and forgets the old settings, a call of one of its
+  tools is refused with `MCP_SERVER_EDITED`, an enable does not connect it in
+  that session, and the server comes back in a new session. The answer of `edit
+  mcp server` and of an enable says which of these applies.
 - Each item has `connections`: one row for each live session that has the server,
   with `sessionId`, `state` (`CONNECTING`, `READY`, `DISCONNECTED` or `FAULTED`)
   and the `reason` of a fault.
 - Each item has `tags`. `tag mcp server` adds tags, and `untag mcp server` removes
   only the tags that it names. `edit mcp server` and `updateMCPServer` take
-  `addTags` and `removeTags`; a tag in the two lists is `INVALID_MCP_SERVER`. The
-  endpoint takes the full list in the add.
+  `addTags` and `removeTags`. Two tags are one tag when their `TagKey` of Extras
+  is the same: the case and the separators do not count. A tag in the two lists,
+  or an empty tag, is `INVALID_TAGS` (`TagEditError` of Extras). The endpoint
+  takes the full list in the add.
+- A server has a Trash, in the settings form of Extras (`TrashStorage`).
+  `trash mcp server` and `trashMCPServer` move a server to the Trash and delete
+  nothing; each trash makes a new record with its own `trashID`, at the time of
+  the `now` clock of the registry. `restore mcp server` and `restoreMCPServer`
+  put the newest record of a name back, or the record of `trashID`, at its old
+  place. `empty trash`
+  and `emptyTrash(input: EmptyTrashMcpServersInput!)` delete records for good
+  and give `EmptyTrashPayload { count ids }`: a name selects each record of the
+  server, a trash id one record, and no `ids` each record. The list with the
+  filter `is:trashed` shows the Trash, the newest first; each item of the Trash
+  has `trashID` and `trashedAt`. A storage that does not adopt `TrashStorage`
+  has no Trash: a trash, a restore and an empty give `MCP_SERVERS_UNAVAILABLE`
+  with the text "This host has no Trash.", and nothing changes. A restore checks
+  the rules of the registry again, as an add does, and a live server with the
+  name gives `MCP_SERVER_EXISTS`.
+  Through the port of the live sessions, a trash disconnects the server in each
+  running session, as a disable does: the program of a stdio server ends, the
+  connection of an http server closes, and the verbs of the server go away at
+  the next submission boundary. A call of one of its tools before that boundary
+  gets `MCP_SERVER_TRASHED` (`MCPServerDisabledRefusal` with the cause
+  `trashed`), and a call in flight ends as `MCPServerError.lost` with the
+  reason "The MCP server “name” is in the Trash.". A restore connects the
+  server again only when it is on; a server that is off stays disconnected,
+  and a call of one of its tools gets `MCP_SERVER_DISABLED`. The port keeps
+  the servers that each trash disconnected, by the `trashID` of its record,
+  and no new connect connects them again: a new server with the name, its
+  enable or its disable, and a restore of another record of the name change no
+  server that the trash of a record disconnected, and that server keeps the
+  refusal of its trash. Only a restore of the same record puts its servers
+  back, and its answer says so.
+  A detach of a session, or an attach that replaces its servers, drops the
+  servers that leave it. An empty of the Trash changes no running session.
+- The MCP servers of a host are one list that the user can write, so the tags
+  and `enabled` of a server stay in its entry, and the storage has no
+  `isReadOnly` and the registry no facts file (Extras `docs/SHARED-SURFACES.md`,
+  "Tags", rules (s) to (s3)). No host has a read-only list of MCP servers.
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
@@ -535,7 +874,14 @@ contract, and the two read one table of names (`MCPServerNames`):
   the fields of one query are resolved at the same time. A change means "read the
   server again": `added`, `changed` and `removed` hold ids. A rename gives the old
   id in `removed` and the new id in `changed`. A change of a connection gives the
-  id in `changed`.
+  id in `changed`. A trash gives the id in `removed`, and a restore gives it in
+  `added`; an empty of the Trash changes no live server, so it gives no change
+  (Extras `docs/SHARED-SURFACES.md`, "The Trash", form 2).
+- The change log is `KeyedChangeLog` of Extras, keyed by the name of a server.
+  It keeps the newest change of each server, with no count, so a client that is
+  far behind gets the newest change of each server and no `RESYNC_REQUIRED`.
+  The memory is one change for each server name that the log saw, until the
+  endpoint goes away.
 
 There is one kind of connection: a client with a valid token has full access.
 Each client reads and changes the servers. An error of the endpoint has one of
@@ -543,9 +889,11 @@ these codes:
 
 | Code | The cause |
 |---|---|
-| `NOT_FOUND` | No server has the id. |
-| `MCP_SERVER_EXISTS` | A server has the id already. |
+| `NOT_FOUND` | No server has the id, or no record of the Trash has the name or the `trashID`. |
+| `MCP_SERVER_EXISTS` | A server has the id already, also for a restore of a record whose name a live server has. |
 | `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
+| `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag of `tags`, `addTags` or `removeTags` is empty. |
+| `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash, a restore or an empty cannot run. |
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |
 | `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
@@ -591,74 +939,99 @@ A session is a catalog noun, as a file and an MCP server are. Make the tool with
 `SessionsTool.init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`
 over the session directory of the host, and mount it with `withSessions(_:)`. The
 `sessions` GraphQL endpoint gives the same work to the clients of the host. The
-two read one set of name tables (`SessionNames`).
+tool reads one set of name tables (`SessionNames`), and the endpoint takes the
+name of each field, argument and input field alone.
 
 These are the operations that a session has as each catalog noun has them:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `list sessions` | `all` | `Query.sessions` | `listSessions`, `allSessions` |
-| `show session` | `get`, `check` | `Query.session` | `showSession`, `getSession`, `checkSession` |
-| `add session` | `create`, `new`, `start` | `Mutation.addSession` | `add`, `create`, `new`, `createSession`, `newSession` |
-| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` | `edit`, `update`, `change`, `rename`, `editSession`, `changeSession`, `renameSession` |
-| `remove session` | `delete`, `rm`, `del`, `archive`, `trash` | `Mutation.removeSession` | `remove`, `delete`, `rm`, `del`, `archive`, `trash`, `deleteSession`, `rmSession`, `delSession`, `archiveSession`, `trashSession` |
-| `search sessions` | `grep`, `find` | `Query.searchSessions` | `grepSessions`, `findSessions` |
-| none | none | `Query.cursor` | none |
-| none | none | `Subscription.changes` | `sessionChanges`, `sessionsChanges` |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `list sessions` | `all` | `Query.sessions` |
+| `show session` | `get`, `check` | `Query.session` |
+| `add session` | `create`, `new`, `start` | `Mutation.addSession` |
+| `edit session` | `update`, `change`, `rename` | `Mutation.updateSession` |
+| `trash session` | `remove`, `delete`, `rm`, `del` | `Mutation.trashSession` |
+| `restore session` | `untrash`, `putBack` | `Mutation.restoreSession` |
+| `empty trash` | none | `Mutation.emptyTrash` |
+| `search sessions` | `grep`, `find` | `Query.searchSessions` |
+| none | none | `Query.cursor` |
+| none | none | `Subscription.changes` |
 
 - A client that follows the sessions does three steps. First it queries `cursor`,
   then it queries the sessions in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
   the fields of one query are resolved at the same time. A change can come that
   the state already has, thus the client reads the session of each change again.
-- `remove session` archives the session: it stops all its work, also its
-  background runs, and hides it from the lists. It deletes nothing, and
-  `edit session` with `archived` false puts the session back in the lists. No
-  operation deletes a session.
+- The change log is `KeyedChangeLog` of Extras, keyed by session. It keeps the
+  newest change of each session, with no count, so a client that is far behind
+  gets the newest change of each session and no `RESYNC_REQUIRED`. The memory
+  is one change for each session that the log saw, until the endpoint goes
+  away.
+- A session has the Trash (Extras SHARED-SURFACES, Form 3). `trash session`
+  moves the session to the Trash: it stops all its work, also its background
+  runs, and hides it from the lists. It deletes nothing. `restore session` puts
+  it back in the lists. `empty trash` is the one delete of a session: with
+  `ids` it deletes those sessions in the Trash, and with no `ids` each session
+  in the Trash, with their subagent sessions. An empty list of `ids` is
+  `INVALID_SESSION`. `Mutation.emptyTrash` gives
+  `EmptyTrashPayload { count, ids }`. The operation `empty trash` takes the
+  alias `id` for `ids` in the tool. The input field `ids` takes no alias. The
+  `id` of a restore and each id of an empty of the Trash look at the sessions
+  in the Trash for a short id and a slug.
+- The state of a session in the Trash is `trashed` in the tool and `TRASHED` in
+  the endpoint, and `Session.trashedAt` gives the time of the trash. `list
+  sessions` with the state `trashed` and `Query.sessions` with the filter
+  `is:trashed` give the sessions in the Trash. The change feed gives a trash and a restore in
+  `changed`, and each session that `emptyTrash` deleted in `removed`.
+- The names of the Trash are those of the shared Trash table of Extras
+  (`NounAliasTable.makeCatalog(..., trash: true, trashIdentity: .itemID)`).
+  `archive session`, `unarchive session` and `archiveSession` get the answer
+  of an unknown name.
 - `edit session` has the work of the old operations `rename session`,
-  `pin session`, `unpin session`, `archive session` and `unarchive session`.
-  `rename` is an alias of `edit`, and `archive` and `trash` are aliases of
-  `remove`. A call
-  of `pin session`, `unpin session` or `unarchive session` gives a corrective
-  that names `edit session` with `pinned` or `archived`.
+  `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
+  `pin session` or `unpin session` gives a corrective that names
+  `edit session` with `pinned`.
 - `show session` with no `id` gives the list. `Query.session` needs the `id`.
 - `edit session` changes each field that the call gives. `addTags` adds tags and
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
   refused. So two callers
   do not lose a change.
-- `find` is the universal alias of a search: `find sessions` and `findSessions`
-  search the transcripts, as `search sessions` and `searchSessions` do.
-- `Mutation.startSession`, with the alias `start`, is the old form of
-  `addSession`. Its input has `agentId` and `cwd`.
+- `find` is the universal alias of a search in the tool: `find sessions`
+  searches the transcripts, as `search sessions` does. The endpoint takes
+  `searchSessions` only.
+- `Mutation.startSession` is the old form of `addSession`. Its input has
+  `agentId` and `cwd`.
 
-The `path` of `export session` and of `Session.export` takes the names of a
-file of the files that it has not already: `filePath` and `pathname`, after
-`file` and `fileName`. A folder (`dir`, `directory`, `folder`, `dirpath`) is not
-the file of an export. A call must name `export session` in `op`: the tool does
-not infer a write from the keys of a call.
+The `path` of `export session` takes the names of a file of the files that it
+has not already, in the tool: `filePath` and `pathname`, after `file` and
+`fileName`. `Session.export` takes `path` only. A folder (`dir`, `directory`,
+`folder`, `dirpath`) is not the file of an export. A call must name
+`export session` in `op`: the tool does not infer a write from the keys of a
+call.
 
 These are the operations that only a session has:
 
-| Operation of the tool | Aliases of the verb | Field of the endpoint | Aliases of the field |
-|---|---|---|---|
-| `read session` | none | `Session.messages` | `readSession`, `transcript`, `read` |
-| `tag session` | `label` | `Mutation.tagSession` | `tag`, `label`, `labelSession` |
-| `untag session` | `unlabel` | `Mutation.untagSession` | `untag`, `unlabel`, `unlabelSession` |
-| `fork session` | `branch` | `Mutation.forkSession` | `fork`, `branch`, `branchSession` |
-| `export session` | `save` | `Session.export` | `exportSession`, `saveSession` |
-| `show share` | `get` | `Query.share` | `showShare`, `getShare` |
-| `add share` | `create`, `new` | `Mutation.addShare` | `createShare`, `newShare` |
-| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` | `refresh`, `editShare`, `changeShare`, `refreshShare` |
-| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` | `deleteShare`, `rmShare`, `delShare`, `unshareSession` |
-| `send message` | none | `Mutation.sendMessage` | `send` |
-| `reply message` | none | `Mutation.replyMessage` | `reply` |
-| `read inbox` | none | `Query.inbox` | none |
-| none | none | `Mutation.updateMessage` | `editMessage` |
-| none | none | `Query.message` | none |
-| none | none | `Query.sessionPage` | `sessionsPage`, `pagedSessions` |
-| none | none | `Query.pinnedSessions` | none |
-| none | none | `Query.recentSessions` | none |
-| none | none | `Query.unreadableFolders` | none |
+| Operation of the tool | Aliases of the verb | Field of the endpoint |
+|---|---|---|
+| `read session` | none | `Session.messages` |
+| `tag session` | `label` | `Mutation.tagSession` |
+| `untag session` | `unlabel` | `Mutation.untagSession` |
+| `fork session` | `branch` | `Mutation.forkSession` |
+| `export session` | `save` | `Session.export` |
+| `show share` | `get` | `Query.share` |
+| `add share` | `create`, `new` | `Mutation.addShare` |
+| `edit share` | `update`, `change`, `refresh` | `Mutation.updateShare` |
+| `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` |
+| `send message` | none | `Mutation.sendMessage` |
+| `reply message` | none | `Mutation.replyMessage` |
+| `read inbox` | none | `Mutation.updateMessage` |
+| none | none | `Query.inbox` |
+| `read message` (GraphQL only) | none | `Message.text` |
+| none | none | `Query.message` |
+| `read session` | none | `Query.messages` |
+| none | none | `Query.pinnedSessions` |
+| none | none | `Query.recentSessions` |
+| none | none | `Query.unreadableFolders` |
 
 - `tag` and `untag` each do a part of the work of `edit session`.
 - The share is a noun whose key is the id of its session. `add share` of a
@@ -680,9 +1053,28 @@ These are the operations that only a session has:
   of the agent, `sessionId` can name only the caller session. A client marks the
   messages of any session. `updateMessage` gives the messages that the call marked
   read; a message that was read already is not in the list.
+- `read message` is an operation of GraphQL only, and only reads: a model does
+  not see it in the tool. It is the identity of `Message.text` for the rules,
+  with `read session`, because a read of the text of a message marks nothing
+  read. `read inbox` marks the messages read, so it is the identity of
+  `updateMessage` only. `Query.inbox` runs no operation.
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.
+- `Query.messages(sessionId:filter:first:after:)` gives the read and unread
+  messages to a session in pages, in the order of their delivery numbers, and
+  marks none read. Each message has its `isRead`. The page is `MessagePage`, with
+  `first` (the default is 10, with no maximum) and `after`. Its `total` is null,
+  because the directory gives no count. The cursor holds the delivery number of
+  the last message of the page, so a read mark or a new message between two pages
+  does not break it: the next page starts after that number. Two messages of one
+  millisecond keep the order of their delivery. The keys of `filter` are the names
+  of the fields of `Message`, and `read`: `is:read` gives the read messages, and
+  `not:read` the unread messages. `from` has the client of a user, or a sending
+  session that you can see. A filter that matches few messages can read many
+  messages of the directory for one page. The
+  field runs `read session`, with its `sessionId` as the `id`, because it gives
+  the text of the messages. A session that you cannot see gives an empty page.
 - A read mark is one state for the account (the user, 2026-12-08). A message that
   one device or the session marked read is read on each device: `isRead` is true
   for each viewer, and `Query.inbox` of each device omits the message.
@@ -690,20 +1082,22 @@ These are the operations that only a session has:
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
 
-| Operation of the tool | Field of the endpoint | Aliases of the field |
-|---|---|---|
-| `list external sessions` | `Query.externalSessions` | `listExternalSessions` |
-| `count external sessions` | `Query.externalSessionCounts` | `countExternalSessions` |
-| `read external session` | `Subscription.externalSessionUpdates` | none |
-| `continue external session` | `Mutation.continueExternalSession` | `continue` |
-| `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` | `rebuild` |
-| none | `Subscription.externalSessionChanges` | none |
+| Operation of the tool | Field of the endpoint |
+|---|---|
+| `list external sessions` | `Query.externalSessions` |
+| `count external sessions` | `Query.externalSessionCounts` |
+| `read external session` | `Subscription.externalSessionUpdates` |
+| `continue external session` | `Mutation.continueExternalSession` |
+| `rebuild external session index` | `Mutation.rebuildExternalSessionIndex` |
+| none | `Subscription.externalSessionChanges` |
 
-The nouns of the tables are `session` (`sessions`), `message` (`messages`),
-`inbox` (`inboxes`), `share` (`shares`), `externalSession`
-(`externalSessions`) and `externalSessionIndex` (`externalSessionIndexes`).
+The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
+`message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
+`externalSession` (`externalSessions`) and `externalSessionIndex`
+(`externalSessionIndexes`).
 
-The parameters have these aliases, in the tool and in the endpoint:
+The parameters have these aliases in the tool. The endpoint takes the name of
+each argument and input field alone:
 
 | Noun | Parameter | Aliases |
 |---|---|---|
@@ -720,12 +1114,10 @@ The parameters have these aliases, in the tool and in the endpoint:
 | `add session` | `message` | `firstMessage`, `prompt`, `text` |
 | `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
 | `search sessions` | `archived` | `includeArchived` |
+| `empty trash` | `ids` | `id` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
 | a message | `inReplyTo` | `messageId`, `replyTo` |
-| a message | `sessionId` | `sessionID`, `session` |
-| a message | `fromSession` (only the endpoint) | `fromSessionId`, `from_session` |
-| the inbox | `sessionId` (only the endpoint) | `id`, `session` |
 | an external session | `source` | `agent`, `from` |
 | an external session | `id` | `sourceId`, `sourceID` |
 | an external session | `folder` | `cwd` |
@@ -734,13 +1126,21 @@ The parameters have these aliases, in the tool and in the endpoint:
 | an external session | `fromTurn` | `from_turn`, `start` |
 | an external session | `turns` | `count` |
 | an external session | `entry` | `entryId`, `entryID` |
-| a page of the endpoint | `first`, `after` | `limit`, `cursor` |
 | a page of a list or a read of sessions in the tool | `cursor` | `after` |
-| `Subscription.changes` | `after` | `since` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
-- The filters of `list sessions` are parameters of the tool. The endpoint has them
-  in the `filter` object of `Query.sessions`.
+- The filters of `list sessions` are parameters of the tool. The `filter` of
+  `Query.sessions` is the one query text of the metadata registry, with the keys
+  of `SearchableSession` of the registry: for example `kind:subagent`,
+  `parentID:<id>`, `startedBy:<id>`, `tags:<tag>` and `is:trashed`.
+- `Query.sessions(first:after:filter:)` gives one `SessionPage` (`items`,
+  `nextCursor`, `unknownKeys`, `total`): the sessions, live and recorded, the
+  newest first. With no `first`, a page has 10 sessions. A `first` below 1 gives
+  `INVALID_PAGE_SIZE`. A filter that does not parse gives `INVALID_QUERY`, and a
+  cursor of another filter gives `INVALID_CURSOR`. A page has no session in the
+  Trash unless the filter names `trashed` (`is:trashed`). The cursor holds the id
+  of the last session of the page, so a session that starts during a read comes
+  before it and does not move the next pages.
 - `list sessions`, `list external sessions`, `search sessions`, `read session` and
   `read external session` of the tool give pages of 10 when the call gives no
   `limit`. When more items follow, the answer gives the next call with its
@@ -767,8 +1167,8 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
 | `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
-| `ARCHIVED_SESSION` | The call cannot use the session, because it is archived. | The request is wrong: unarchive the session first, if it must not stay archived. |
-| `NOT_ARCHIVED` | The call cannot unarchive the session, because it is not archived. | The request is wrong: the session has the necessary state already. |
+| `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
+| `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |
@@ -815,15 +1215,20 @@ whole snippet. With no check, each call runs as before.
 
 - Each path that a snippet can reach passes the check: each verb of a
   capability, each verb of an operation tool, each tool of an MCP server,
-  `searchTools` and the nested `runCode`. A test calls each path of the
-  registry, so a new capability cannot go round it.
+  and `searchTools`. A test calls each path of the registry, so a new
+  capability cannot go round it. A snippet cannot call `tools.runCode`: that
+  call gives a corrective, runs nothing, and no check sees it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras) and `isReadOnly`. For a tool, the arguments are the object that the
-  tool runs with: after the merge of positional values, the renames (`cmd` is
-  `command`) and the joins, and after the validation. A call with arguments
-  that are not valid stops before the check and does not run. For the nested
-  `runCode`, the arguments are the code.
+  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  `operation` is the operation that the call runs: `edit file` for
+  `tools.files.edit`. A check that classifies a call compares
+  `operation.opString`, not `op`: `op` is the op of the binding,
+  `"<verb> <noun>"` (`edit files`). `operation` is `nil` for a tool that
+  tells no operation, for example a built-in verb. The arguments are the
+  object that the tool runs with: after the merge of positional values, the
+  renames (`cmd` is `command`) and the joins, and after the validation. A call
+  with arguments that are not valid stops before the check and does not run.
 - The facts: a built-in verb has its own (`files.delete` has `delete`,
   `web.fetch` has `network`, and `shell.execute` has each fact); an operation
   verb has the facts of its `@Operation` (`send message` has `send` and
@@ -972,6 +1377,17 @@ of the user), or in the folder that the host gave to the call
 (`ToolContext.toolOutputFolder`). A host can show their size from these
 folders. The file `log` of an earlier version stays too.
 
+`tools.shell.grepHistory` and `search shell` give the matches in pages of
+`ListPaging.defaultSize` (10): `limit` is another size, with no maximum, and
+the `nextCursor` of a page, sent as `cursor` with the same `pattern`,
+`literal` and `commandID`, gives the next page. The cursor holds the command
+and the line of the last match of the page. Output only grows at its end, so
+new output between two calls does not move a page and no match comes two
+times. `total` counts each match of the whole output. A `limit` below 1 and a
+cursor of another search give the shared page errors (`INVALID_PAGE_SIZE`,
+`INVALID_CURSOR`): `tools.shell.grepHistory` throws them, and `search shell`
+gives them as a correction that starts with the code.
+
 A stored output that cannot be read (its files were removed, or the system
 refuses the read) is never an empty result. `tools.shell.getLines` and
 `tools.shell.grepHistory` throw an error. They also throw for a token that no
@@ -1034,7 +1450,7 @@ a watcher, a reconnect of an MCP server) takes no lease.
 
 ## Discovery and the librarian model
 
-`registry.makeSessionTools(selection:embedder:sampleModel:)` mounts
+`registry.makeSessionTools(selection:embedder:sample:)` mounts
 `searchTools` before `runCode`. `searchTools` asks a second model, the
 librarian, which tool-functions fit the task. It can also ask a model to
 write a sample snippet.
@@ -1044,7 +1460,10 @@ The seams are plain FoundationModels and FoundationModelsExtras types:
 - `selection` makes a `SelectionConfig` for the catalog ids. Its `model` is
   the librarian, an `any LanguageModel`.
 - `embedder` is an `any PooledEmbedding`, for example a `PooledEmbedder`.
-- `sampleModel` is an `any LanguageModel` that writes the sample snippet.
+- `sample` is a `SampleSnippetConfig`: the `any LanguageModel` that writes the
+  sample snippet, and `attemptLimit`, the count of attempts of one sample. The
+  host gives the count. It has no default, because a loop with a model has no
+  natural end and the library has no source for a count.
 
 ```swift
 let librarian = PooledModel(ref: profile.flash.chosen)
@@ -1066,9 +1485,37 @@ pooled model of `profile.flash` to the librarian.
 
 `searchTools` does not hide a failed session. An error of the librarian is the
 error of the `searchTools` call. An error of the sample session is a note
-beside the signatures. When the librarian and the calling session use the
+beside the signatures. When no sample passes the check in the attempts of
+`SampleSnippetConfig.attemptLimit`, the note says so, with the count of the
+attempts and the last failure. When the librarian and the calling session use the
 same model, the `searchTools` call fails with the refusal of the generation
 queue. Use a different flash model.
+
+### A new registry in a live session
+
+`registry.makeSessionToolsAndStaging(selection:embedder:sample:)` gives
+the tools and a `RegistryStaging`. A refresher, for example the
+`SurfaceRefresher` of the MCP servers, stages a rebuilt registry on it. The
+session applies the staged registry before its next submission
+(`submissionWillBegin()`). From that submission, `tools.*`, `help()`,
+`docs()`, the search index and the descriptions of `runCode` and `graphql`
+use the new registry.
+
+- A changed description reaches the model at the next request. The SDK makes
+  the tool definitions of each request from the live tools, so the host does
+  no step for it. The recording of the session keeps the old description
+  until a `replaceTools(_:)` call records a new tool block.
+- Each changed description costs one full prefill of the history, because the
+  tool definitions are at the start of the prompt. Thus the package makes the
+  descriptions one time at each swap, and never at each turn.
+- A swap keeps the list of the mounted tools: the same names in the same
+  order. Stage a registry in the mode of the first registry. A swap does not
+  add or remove `searchTools`, so a change between direct mode and discovery
+  mode needs new tools from `makeSessionToolsAndStaging` and a
+  `replaceTools(_:)` call.
+- To add, remove or reorder the tools of a live session, the host calls
+  `replaceTools(_:)` of the Router's `RoutedSession`. This package does not
+  call it.
 
 ## Operation tools
 
@@ -1079,25 +1526,35 @@ with `addTool`, with `addGroup(named:_:)`, or inside a `Capability`. No new
 builder method is necessary.
 
 `MultiTool` expands the tool into one verb for each operation. Each verb renders
-at `tools.<toolName>.<verbNoun>`, and the op string `tag note` becomes the verb
-`tagNote`. The notes fixture in
+at `tools.<toolName>.<verb>`, with the model name of the operation
+(`ModelOperationName` of Extras), the same name as the `op` choice of the tool.
+When the noun of the operation is the noun of the tool, in either number, the
+name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
+Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
+`tools.sessions.readInbox`. When two operations of one tool get the same name,
+each one keeps the verb and the noun. Another spelling of the name is not an
+alias: `tools.sessions.listSessions` and `tools.sessions.tagSession` get the
+unknown-name answer, which names the search. A verb synonym of the noun table
+stays a name of its verb, with the noun: `tools.sessions.checkSession` is
+`tools.sessions.show`, and `tools.sessions.renameSession` is
+`tools.sessions.edit`. The notes fixture in
 `Tests/FoundationModelsMultitoolTests/Fixtures/OperationToolFixtures.swift` has
 five operations, and they render as these five declarations:
 
 ```ts
-declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
-declare function getNote(args: { id: string }): Promise<object>;
-declare function listNote(args: { tag?: string }): Promise<object>;
-declare function deleteNote(args: { id: string }): Promise<object>;
-declare function tagNote(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
+declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;
+declare function get(args: { id: string }): Promise<object>;
+declare function list(args: { tag?: string }): Promise<object>;
+declare function delete(args: { id: string }): Promise<object>;
+declare function tag(args: { id: string; tag: string; priority?: "low" | "medium" | "high" }): Promise<object>;
 ```
 
 These are the rules of the surface:
 
 - A verb takes the other names of its arguments from the alias table of the
   noun of its operation, as the operation tool does: for example
-  `tools.sessions.exportSession({ filepath: "notes/x.md" })` writes
-  `notes/x.md`, and `tools.mcpServers.addMcpServer({ cmd })` gives the
+  `tools.sessions.export({ filepath: "notes/x.md" })` writes
+  `notes/x.md`, and `tools.mcpServers.add({ cmd })` gives the
   `command`. The verbs of the package read their tables too: `tools.shell.execute`
   takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
   `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
@@ -1124,10 +1581,10 @@ run accepts it over the verbs above. A sample snippet from `searchTools` can
 have the same shape:
 
 ```js
-const notes = await tools.notes.listNote({});
+const notes = await tools.notes.list({});
 const hits = notes.filter((note) => note.body.includes("Friday"));
 for (const note of hits) {
-  await tools.notes.tagNote({ id: note.id, tag: "due" });
+  await tools.notes.tag({ id: note.id, tag: "due" });
 }
 return hits.map((note) => note.id);
 ```

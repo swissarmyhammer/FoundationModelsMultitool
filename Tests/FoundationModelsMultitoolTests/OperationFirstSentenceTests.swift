@@ -29,10 +29,12 @@ struct OperationFirstSentenceTests {
         "mcpServers": ["list diagnostics", "list mcp servers", "search mcp servers", "show mcp server"],
         "sessions": [
             "count external sessions", "list external sessions", "list sessions", "read external session",
-            "read session", "search sessions", "show session", "show share",
+            "read message", "read session", "search sessions", "show session", "show share",
         ],
+        "files": ["list files", "read file", "search files"],
         "shell": ["read shell", "search shell"],
         "snapshots": [],
+        "web": ["read web", "search web"],
     ]
 
     /// Why an operation with a verb that usually writes is read-only, by the op

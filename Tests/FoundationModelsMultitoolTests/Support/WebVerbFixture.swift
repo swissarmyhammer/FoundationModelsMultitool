@@ -51,7 +51,7 @@ struct WebVerbFixture {
         stub = WebStub(routes: routes)
         let configuration = try WebConfiguration(providers: providers ?? [Self.searxngProvider()], fetch: policy)
         context = WebContext(
-            configuration: configuration, sessionConfiguration: stub.sessionConfiguration,
+            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
             resolver: PublicHostResolver())
     }
 
@@ -124,11 +124,14 @@ struct WebVerbFixture {
     ///   - format: The format name, or `nil`.
     ///   - offset: The character offset, or `nil`.
     ///   - maxCharacters: The window size, or `nil`.
+    ///   - page: The page handle of an earlier result, or `nil`.
     /// - Returns: The result of the verb.
     /// - Throws: When the verb throws. The verb must not throw.
     func fetch(
-        _ url: String = pageURL, format: String? = nil, offset: Int? = nil, maxCharacters: Int? = nil
+        _ url: String = pageURL, format: String? = nil, offset: Int? = nil, maxCharacters: Int? = nil,
+        page: String? = nil
     ) async throws -> FetchResult {
-        try await WebVerbCall.fetch(url, format: format, offset: offset, maxCharacters: maxCharacters, context: context)
+        try await WebVerbCall.fetch(
+            url, format: format, offset: offset, maxCharacters: maxCharacters, page: page, context: context)
     }
 }

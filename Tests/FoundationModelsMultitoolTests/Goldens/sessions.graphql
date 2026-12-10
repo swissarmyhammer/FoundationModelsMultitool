@@ -32,9 +32,9 @@ enum SessionState {
   IDLE
 
   """
-  The session is archived: hidden from the lists, not live. `updateSession` with archived: false brings it back.
+  The session is in the Trash: hidden from the lists, not live. `restoreSession` puts it back, and only `emptyTrash` deletes it.
   """
-  ARCHIVED
+  TRASHED
 }
 
 """How a session started."""
@@ -148,6 +148,11 @@ type TranscriptMessagePage {
   The number of the last message of the transcript, or 0 when it has no message.
   """
   lastNumber: Int!
+
+  """
+  The count of the messages of the transcript that the read gives, also before offset.
+  """
+  total: Int
 }
 
 """One session on this server."""
@@ -231,8 +236,15 @@ type Session {
   """
   lastUsedAt: DateTime
 
-  """The time of the archive, or null when the session is not archived."""
-  archivedAt: DateTime
+  """
+  The time that the session went to the Trash, or null when it is not in the Trash.
+  """
+  trashedAt: DateTime
+
+  """
+  The live session with the same id that a trash uncovered in a lower layer: always null, because a session has no layers.
+  """
+  uncovered: Session
 
   """
   Where the session came from when an import made it, or null when no import made it.
@@ -334,6 +346,27 @@ type Message {
   isRead: Boolean!
 }
 
+"""One page of the read and unread messages to a session."""
+type MessagePage {
+  """The items of the page, in the order of the list."""
+  items: [Message!]!
+
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+
+  """
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
+}
+
 """What happened to a message at one target."""
 type SendReceipt {
   """The id of the message, or null when none was made."""
@@ -348,50 +381,30 @@ type SendReceipt {
   outcome: SendOutcome!
 
   """
-  Why the message was refused, or a note of a SENT receipt, for example `archived` for an archived target. Null when there is no reason and no note.
+  Why the message was refused, or a note of a SENT receipt, for example `trashed` for a target in the Trash. Null when there is no reason and no note.
   """
   reason: String
 }
 
-"""A filter of sessions. Each field that is set must match."""
-input SessionFilter {
-  """The absolute path of the working folder. ~ expands."""
-  cwd: String
-
-  """The id of the agent."""
-  agentId: String
-
-  """A tag that each session has."""
-  tag: String
-
-  """The kind of the sessions."""
-  kind: SessionKind
-
-  """
-  The work state of the sessions. ARCHIVED also finds the sessions that are not live.
-  """
-  state: SessionState
-
-  """Finds the subagents and the forks of this session."""
-  parentId: ID
-
-  """Finds the sessions that this session started."""
-  startedById: ID
-
-  """True to also find the sessions that are not live."""
-  includeRecorded: Boolean = false
-
-  """The most sessions to give, 1 or more. None: each session."""
-  limit: Int
-}
-
-"""One page of sessions, and the cursor of the next page."""
+"""One page of the sessions on this server."""
 type SessionPage {
-  """The sessions of the page, in the order of their ids."""
-  sessions: [Session!]!
+  """The items of the page, in the order of the list."""
+  items: [Session!]!
 
-  """The cursor of the next page, or null when this page is the last."""
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
   nextCursor: String
+
+  """
+  The filter keys that no item of the list has, sorted. Empty unless a filtered first page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """The kind of the matched chunk of a hit."""
@@ -513,6 +526,11 @@ type SessionSearchConnection {
   The keys of the query, as in key:value, that no session has which you can see. A term key:value with such a key matches no session, and not:key matches each session. To search for the text, write the term in quotes.
   """
   unknownKeys: [String!]!
+
+  """
+  The count of the sessions of this server that match, or null when the host does not count them.
+  """
+  total: Int
 }
 
 """A new root session of an agent, with its first message."""
@@ -564,7 +582,7 @@ The fields of a session to change. A field that is absent or null does not chang
 """
 input UpdateSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. With archived: false, a short id or a slug names only an archived session.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
 
@@ -583,11 +601,6 @@ input UpdateSessionInput {
 
   """True to pin the session, false to unpin it."""
   pinned: Boolean
-
-  """
-  True archives the session, as removeSession does. False unarchives it: it shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the archive stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is archived already gives ARCHIVED_SESSION, and a session that is not archived gives NOT_ARCHIVED.
-  """
-  archived: Boolean
 }
 
 """The tags to add to a session."""
@@ -614,21 +627,39 @@ input UntagSessionInput {
   tags: [String!]!
 }
 
-"""The result of removeSession."""
-type RemoveSessionPayload {
-  """The id of the archived session."""
-  id: ID!
-
-  """The session after the archive."""
-  session: Session!
-}
-
-"""The session to archive."""
-input RemoveSessionInput {
+"""The session to move to the Trash."""
+input TrashSessionInput {
   """
   The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
   """
   id: ID!
+}
+
+"""The session in the Trash to restore."""
+input RestoreSessionInput {
+  """
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. A short id or a slug names only a session in the Trash.
+  """
+  id: ID!
+}
+
+"""
+The sessions in the Trash to delete for good. An empty input deletes each one.
+"""
+input EmptyTrashSessionsInput {
+  """
+  The sessions in the Trash to delete. A short id or a slug names only a session in the Trash. Absent or null: each session in the Trash. An empty list is INVALID_SESSION.
+  """
+  ids: [ID!]
+}
+
+"""The result of emptyTrash."""
+type EmptyTrashPayload {
+  """The number of the deleted sessions, the subagent sessions too."""
+  count: Int!
+
+  """The ids of the deleted sessions, the oldest first."""
+  ids: [ID!]!
 }
 
 """The session to fork, and the first prompt of the fork."""
@@ -708,7 +739,7 @@ type SessionShare {
   url: String!
 
   """
-  True when anyone with the link can open the share now. False when only the invited people can.
+  The actual access: true when anyone with the link can open the share now, false when only the invited people can. It can be different from the anyoneWithLink of the input: a share of the session that exists keeps its access.
   """
   anyoneWithLink: Boolean!
 
@@ -796,12 +827,12 @@ type SessionChange {
   """The session that started: new, restored or forked."""
   added: [ID!]!
 
-  """The session whose facts, state or inbox changed, or that was archived."""
+  """
+  The session whose facts, state or inbox changed, or that went to the Trash or out of it.
+  """
   changed: [ID!]!
 
-  """
-  The sessions that left the server: none, because an archived session stays.
-  """
+  """The session that emptyTrash deleted: it left the server."""
   removed: [ID!]!
 }
 
@@ -979,6 +1010,11 @@ type ExternalSessionPage {
   The source agents whose sessions this server cannot read: the user gave no access to their folder. Only the user can give access, with the command Allow Access.
   """
   unreadableSources: [String!]!
+
+  """
+  The count of the sessions that match the query. Null: the host gives no count.
+  """
+  total: Int
 }
 
 """
@@ -1060,23 +1096,20 @@ input RebuildExternalSessionIndexInput {
 }
 
 type Query {
-  """The sessions on this server that match the filter, the newest first."""
+  """
+  One page of the sessions on this server, live and recorded, the newest first. A session that starts during the read comes before the cursor, thus the next pages do not move.
+  """
   sessions(
-    """The filter. With no filter, each live session."""
-    filter: SessionFilter
-  ): [Session!]!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-  """
-  One page of the sessions on this server that match the filter, in the order of their ids. A session that starts during the read comes on a later page, thus each session shows one time. A page has no archived session unless the filter has the state ARCHIVED.
-  """
-  sessionPage(
-    """
-    The filter. Its limit is the page size. Set includeRecorded to get each session that is not archived.
-    """
-    filter: SessionFilter
-
-    """The nextCursor of the page before, or no cursor for the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
+
+    """
+    Optional. Only the sessions that match this query; none gives each session that is not in the Trash, and `is:trashed` gives the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`, `created:<date>`, `updated:<date>`, `after:<date>`, `before:<date>`. Keys: `name`, `title`, `agent`, `agent.id`, `agent.name`, `workingDirectory`, `tags`, `kind`, `state`, `origin`, `parentID`, `startedBy`, `trashed`, `created`, `updated`, `pinnedAt`, `lastUsedAt`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    """
+    filter: String
   ): SessionPage!
 
   """
@@ -1149,17 +1182,39 @@ type Query {
   ): Message
 
   """
+  One page of the read and unread messages to a session, in the order of their delivery, each with isRead. The query does not mark them read. total is null. A read mark or a new message between two pages does not break the cursor. A session that you cannot see gives an empty page.
+  """
+  messages(
+    """The session whose messages to read, in any letter case."""
+    sessionId: ID!
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+
+    """
+    Optional. Only the messages that match this query; none gives each message. `is:read` and `not:read` test the read flag. A filter that matches few messages can read many messages for one page. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter or session. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `id`, `from`, `to`, `text`, `inReplyTo`, `chainDepth`, `isRead`, `read`, `sentAt`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD.
+    """
+    filter: String
+  ): MessagePage!
+
+  """
   The Pinned list of this server: each pinned session that you can see, the first pin first. updateSession with pinned changes it.
   """
   pinnedSessions: [Session!]!
 
   """
-  The Recent list of this server: the sessions that a client opened, the last one first. A pinned session is not in it.
+  One page of the Recent list of this server: the sessions that a client opened, the last use first. A pinned session is not in it. A session that a client opens during the read moves to the front, before the cursor, and no other session moves. If it was on a page that you read, the next pages do not give it again. If it was on a later page, the next pages of this read do not give it: read again from the first page to see it first.
   """
   recentSessions(
-    """The most sessions to give, 1 or more. None: each session."""
-    limit: Int
-  ): [Session!]!
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): SessionPage!
 
   """
   The path of each session folder of this server that it cannot read, for example a folder of another app that the sandbox does not permit. Each list leaves out its sessions and gives the sessions of the other folders.
@@ -1227,7 +1282,7 @@ type Mutation {
   ): Session!
 
   """
-  Changes a session: its title, its tags, its pin and its archive state, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
+  Changes a session: its title, its tags and its pin, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
   """
   updateSession(
     """The session and the fields to change."""
@@ -1249,15 +1304,31 @@ type Mutation {
   ): Session!
 
   """
-  Archives a session: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, and updateSession with archived: false brings it back. A session that is archived already gives ARCHIVED_SESSION. Gives the id and the session.
+  Moves a session to the Trash: stops all its work, also its background runs, and hides it from the lists. It is not deleted: its transcript and its inbox stay, a message to it waits in its inbox, restoreSession puts it back, and only emptyTrash deletes it. A session in the Trash already gives TRASHED_SESSION. Gives the session.
   """
-  removeSession(
+  trashSession(
     """The session."""
-    input: RemoveSessionInput!
-  ): RemoveSessionPayload!
+    input: TrashSessionInput!
+  ): Session!
 
   """
-  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. An archived source gives ARCHIVED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
+  Restores a session from the Trash. It shows in the lists again, and the messages that wait in its inbox can start a turn. The work that the trash stopped does not start again. A session that is not live stays a recorded session until a client or a fork opens it, and then the messages that wait can start a turn. A session that is not in the Trash gives NOT_IN_TRASH. Gives the session.
+  """
+  restoreSession(
+    """The session in the Trash."""
+    input: RestoreSessionInput!
+  ): Session!
+
+  """
+  Deletes sessions in the Trash for good, with their subagent sessions: the one delete of a session. An id of a session that is not in the Trash gives NOT_IN_TRASH, and a tree with a live session gives INVALID_SESSION; then no session is deleted. Gives the count and the ids.
+  """
+  emptyTrash(
+    """The sessions to delete, or none for each."""
+    input: EmptyTrashSessionsInput!
+  ): EmptyTrashPayload!
+
+  """
+  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. A source in the Trash gives TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
   """
   forkSession(
     """The session and the first prompt of the fork."""
@@ -1331,7 +1402,7 @@ type Mutation {
 
 type Subscription {
   """
-  The changes of the sessions, after a cursor. You can get a change that your state already has: read the session of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The changes of the sessions, after a cursor. You can get a change that your state already has: read the session of each change again. After a long time you get only the newest change of each session. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

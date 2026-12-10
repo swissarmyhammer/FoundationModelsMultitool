@@ -188,7 +188,12 @@ struct RunBinding: Sendable {
 /// the timeout that the tool gives for one call, stay. The settle period
 /// applies only to the outer `runCode` call: a snippet that runs longer than
 /// that period goes to the background as one run.
-struct RunToCompletionInnerTool<Wrapped: Tool>: Tool, BackgroundTool {
+///
+/// The wrapper is a `ToolDecorator`, so that a reader of the mounted tool goes
+/// down to the tool beneath it: the witness of an inner call
+/// (`ToolCallWitness`) and `OperationLookup` give the operation that the tool
+/// beneath resolves for the call.
+struct RunToCompletionInnerTool<Wrapped: Tool>: Tool, BackgroundTool, ToolDecorator {
     /// The tool beneath this wrapper.
     let wrapped: Wrapped
 

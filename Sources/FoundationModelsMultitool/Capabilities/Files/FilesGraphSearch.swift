@@ -5,8 +5,9 @@
 // A query calls its verb, and the fields of its result are the fields of the
 // result of the verb. The verb gives a refusal in band, as a `correction`;
 // the query gives it as `INVALID_FILE`. A `path` goes through the guard
-// before the verb runs, so a path outside the session gives `PATH_REFUSED`,
-// the same code as the other queries.
+// before the verb runs, so a path outside the session gives `PATH_REFUSED` and
+// a path that the host denies gives `PATH_DENIED`, the same codes as the other
+// queries.
 
 import Foundation
 import FoundationModelsExtras
@@ -28,6 +29,12 @@ struct FilesGraphGlobArguments: Codable, Sendable {
 
     /// Whether the ignore rules of git apply, or `nil` for yes.
     let respectGitIgnore: Bool?
+
+    /// The most files of the page, or `nil` for ``ListPaging/defaultSize``.
+    let first: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Query.grep`: the parameters of the `grep` verb.
@@ -47,7 +54,8 @@ struct FilesGraphGrepArguments: Codable, Sendable {
     /// Whether the match ignores case, or `nil` for no.
     let caseInsensitive: Bool?
 
-    /// The number of context lines on each side of a match, or `nil` for two.
+    /// The number of context lines on each side of a match, or `nil` for
+    /// none, as in grep.
     let contextLines: Int?
 
     /// The output mode: `content`, `filesWithMatches` or `count`, or `nil`
@@ -65,15 +73,16 @@ extension FilesGraphResolver {
     ///   - arguments: The parameters of the verb.
     /// - Returns: The result of the verb.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and ``FilesGraphError/invalidFile(correction:)`` for a
-    ///   correction of the verb.
+    ///   guard refuses, `PageError` with the shared page code for a bad
+    ///   `first` or `after`, and ``FilesGraphError/invalidFile(correction:)``
+    ///   for another correction of the verb.
     func glob(context _: FilesGraphContext, arguments: FilesGraphGlobArguments) async throws -> GlobResult {
         try guardSearchPath(arguments.path)
-        let result = try await Glob(context: context)
-            .call(
-                arguments: GlobArguments(
-                    pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
-                    respectGitIgnore: arguments.respectGitIgnore))
+        let globArguments = GlobArguments(
+            pattern: arguments.pattern, path: arguments.path, caseSensitive: arguments.caseSensitive,
+            respectGitIgnore: arguments.respectGitIgnore, limit: arguments.first, cursor: arguments.after)
+        try Glob.checkPage(of: globArguments)
+        let result = try await Glob(context: context).call(arguments: globArguments)
         try Self.require(no: result.correction)
         return result
     }
@@ -106,7 +115,7 @@ extension FilesGraphResolver {
     ///   folder.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
     ///   guard refuses.
-    private func guardSearchPath(_ path: String?) throws {
+    func guardSearchPath(_ path: String?) throws {
         if let path {
             _ = try guardedURL(of: path)
         }
@@ -122,7 +131,7 @@ extension FilesGraphAPI {
     /// - Returns: The text.
     private static func searchPathDescription(of target: String) -> String {
         "\(target) to search, relative to the session folder. None: the session folder. A path outside "
-            + "the folders of the session gives PATH_REFUSED."
+            + "the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED."
     }
 
     /// The `GlobResult` type: the result of the `glob` verb.
@@ -135,10 +144,16 @@ extension FilesGraphAPI {
                 .description(
                     "The paths of the matching files, newest first: relative to the session folder, or absolute for a "
                         + "file of another folder of the session.")
-            Field("total", at: \.total).description("The number of matching files, before the cap.")
-            Field("capped", at: \.capped).description("Whether total went past the cap, so files is the newest part.")
+            Field("total", at: \.total)
+                .description("The number of matching files of the whole search, not of the page.")
+            Field(GraphQLPage.nextCursorField, at: \.nextCursor)
+                .description("The cursor of the next page, for the argument after. Null on the last page.")
+            Field("skipped", at: \.skipped)
+                .description(
+                    "The denied paths that hold a matching file, each one time with the reason denied, or null when "
+                        + "the search skipped no file.")
         }
-        .description("The result of glob: the result of tools.files.glob.")
+        .description("The result of glob: one page of the result of tools.files.glob.")
     }
 
     /// The `GrepLine` type: one line of the result of the `grep` verb.
@@ -146,10 +161,7 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func grepLineType() -> SchemaType {
         Type(GrepLine.self, as: "GrepLine") {
-            Field("file", at: \.file)
-                .description(
-                    "The path of the file, relative to the session folder; absolute for a file of another folder of "
-                        + "the session.")
+            Field("file", at: \.file).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based line number of the line in its file.")
             Field("text", at: \.text).description("The text of the line, with no line terminator.")
             Field("isMatch", at: \.isMatch).description("Whether the line matched, and is not a context line.")
@@ -171,8 +183,45 @@ extension FilesGraphAPI {
                 .description("The number of matched lines; context lines do not count.")
             Field("fileCount", at: \.fileCount).description("The number of files with a matched line.")
             Field("elapsedMs", at: \.elapsedMs).description("The time of the search, in milliseconds.")
+            Field("skipped", at: \.skipped).description(skippedDescription)
         }
         .description("The result of grep: the result of tools.files.grep.")
+    }
+
+    /// The text of the description of the path of a file in a result: the
+    /// form of ``FilesGraphResolver/clientPath(of:)``.
+    static let clientPathDescription =
+        "The path of the file, relative to the session folder; absolute for a file of another folder of the session."
+
+    /// The text of the description of a `skipped` field.
+    static let skippedDescription =
+        "The files that the search did not search, or null when it searched each file. The search is never cut "
+        + "silently."
+
+    /// The `GrepSkippedFile` type: one file that the `grep` verb did not
+    /// search.
+    ///
+    /// - Returns: The type.
+    static func grepSkippedFileType() -> SchemaType {
+        Type(GrepSkippedFile.self, as: "GrepSkippedFile") {
+            Field("file", at: \.file).description(clientPathDescription)
+            Field("reason", at: \.reason)
+                .description("Why grep did not search the file: \(GrepSkipReason.describedList).")
+        }
+        .description("One file that grep did not search, and why.")
+    }
+
+    /// The `GrepSkipped` type: the files that the `grep` verb did not
+    /// search.
+    ///
+    /// - Returns: The type.
+    static func grepSkippedType() -> SchemaType {
+        Type(GrepSkipped.self, as: "GrepSkipped") {
+            Field("count", at: \.count).description("The number of files that grep did not search.")
+            Field("files", at: \.files)
+                .description("Each file that grep did not search, in the order of the search.")
+        }
+        .description("The files that grep did not search: their count, and each one with its reason.")
     }
 
     /// The `Query.glob` field.
@@ -188,9 +237,14 @@ extension FilesGraphAPI {
             Argument("caseSensitive", at: \.caseSensitive).description("Whether the match is sensitive to case.")
             Argument("respectGitIgnore", at: \.respectGitIgnore)
                 .description("Whether the ignore rules of git apply. None: they apply.")
+            Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                .description(ListPaging.firstText)
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
-            "Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call "
+            "Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad "
+                + "pattern needs a path. A first below 1 gives \(PageError.pageSizeBelowOne.code), and an after "
+                + "that is not a cursor of this search gives \(PageError.invalidCursor.code). Another refused call "
                 + "gives INVALID_FILE with the correction of the verb.")
     }
 
@@ -205,7 +259,7 @@ extension FilesGraphAPI {
             Argument("type", at: \.type).description("A filter of a known file type, such as swift, py or md.")
             Argument("caseInsensitive", at: \.caseInsensitive).description("Whether the match ignores case.")
             Argument("contextLines", at: \.contextLines)
-                .description("The number of context lines on each side of a match. None: two.")
+                .description("The number of context lines on each side of a match. None: no context line, as in grep.")
             Argument("outputMode", at: \.outputMode)
                 .description("content (the default), filesWithMatches, or count.")
         }

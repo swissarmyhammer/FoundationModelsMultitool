@@ -17,17 +17,19 @@
 // **The capability is off by default**, and nothing here makes it otherwise.
 // eventplan.md § "The capability contract": "The modules are opt-in ... They
 // are off by default. This keeps the permission posture at the registry
-// boundary." A host that never calls `MultiTool.Builder.withFiles(root:)`
+// boundary." A host that never calls `MultiTool.Builder.withFiles(root:deniedPaths:folderWatch:)`
 // renders no `tools.files` namespace at all.
 //
 // **The boundary of the session is the initializer's whole configuration.**
 // The `root` and the `additionalRoots` become the `PathGuard` workspace
 // boundaries, `readOnly` gates the mutating verbs, `allowSymlinks` selects
 // whether the guard resolves a symlink or rejects it, `recordsChanges`
-// turns the change journal on, and `excludePatterns` names the files that
-// each search walk skips — see `FileContext`, which owns each of those
-// decisions. Multitool gives no default exclude pattern: the host knows
-// which folders are its own (the ACP agent gives `.acp-agent/`).
+// turns the change journal on, `excludePatterns` names the files that
+// each search walk skips, and `deniedPaths` names the paths that the guard
+// refuses — see `FileContext`, which owns each of those decisions.
+// Multitool gives no default exclude pattern and no default denied path:
+// the host knows which folders are its own (the ACP agent gives
+// `.acp-agent/`).
 
 import Foundation
 import FoundationModels
@@ -37,13 +39,18 @@ import FoundationModelsExtras
 ///
 /// ```swift
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withFiles(root: workspaceURL)      // tools.files.read, .write, .makeDirectory,
-///     .build()                            //   .removeDirectory, .delete, .edit, .patch, .list, .glob, .grep
+///     .withFiles(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher))
+///     .build()  // tools.files.read, .write, .makeDirectory, .removeDirectory,
+///               //   .delete, .edit, .patch, .list, .glob, .grep
 /// ```
 ///
-/// `MultiTool.Builder.withFiles(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:excludePatterns:)`
+/// `MultiTool.Builder.withFiles(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:excludePatterns:deniedPaths:folderWatch:)`
 /// is the short form of `withCapability(FilesCapability(...))`, and it takes
-/// the same six arguments. Register this type directly where a host builds
+/// the same eight arguments. `deniedPaths` has no default: the host names the
+/// paths that the capability refuses, or gives `.none`
+/// (``FilesDeniedPaths``). `folderWatch` has no default: the host gives its
+/// one `FolderWatcher`, or `.none` for no watch of the disk
+/// (``FilesFolderWatch``). Register this type directly where a host builds
 /// the capability once and hands it on.
 ///
 /// The ten verbs render in the order they are listed:
@@ -87,9 +94,15 @@ public struct FilesCapability: Capability {
         [graph]
     }
 
+    /// The GraphQL catalog groups of the capability: the one group `files` of
+    /// its endpoint (``FilesGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [graph.catalogGroup]
+    }
+
     /// Makes the files capability over one session context.
     ///
-    /// The initializer builds one `FileContext` from its six arguments and
+    /// The initializer builds one `FileContext` from its seven arguments and
     /// hands that context to each verb, which is what makes the ten verbs one
     /// session, and to the `files` GraphQL endpoint (``FilesGraph``). It never throws: the context validates nothing at
     /// construction, and every path question is answered per call, as a
@@ -123,13 +136,31 @@ public struct FilesCapability: Capability {
     ///     rule of the host, and the model must not turn them off. Otherwise
     ///     one search with `respectGitIgnore: false` finds the hidden files
     ///     again. The default, empty, excludes nothing.
+    ///   - deniedPaths: The paths that the capability refuses, with each path
+    ///     below a denied folder (``FilesDeniedPaths``). Each verb refuses
+    ///     such a path, the `files` GraphQL endpoint refuses it with the code
+    ///     `PATH_DENIED`, and its change feed gives no change of it.
+    ///     `tools.files.glob` and `tools.files.grep` skip the files in it, and
+    ///     name each denied path in their `skipped` list with the reason
+    ///     `denied`. The value has no default: a host that denies nothing
+    ///     gives ``FilesDeniedPaths/none``.
+    ///   - folderWatch: How the change feed of the `files` GraphQL endpoint
+    ///     watches the session folder. Give `.watcher(_:)` with the ONE
+    ///     `FolderWatcher` of the host process: each watcher has its own
+    ///     FSEvents stream, and the system can refuse a stream when there are
+    ///     too many. Give `.none` for no watch of the disk: the feed then
+    ///     starts no FSEvents stream, and it gives only the changes that the
+    ///     verbs and the mutations of the session make. The value has no
+    ///     default: the package makes no watcher.
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        deniedPaths: FilesDeniedPaths,
+        folderWatch: FilesFolderWatch
     ) {
         // The one context of the session. Every verb holds it, which is why
         // a read sees a write and the journal is one journal.
@@ -139,7 +170,8 @@ public struct FilesCapability: Capability {
             readOnly: readOnly,
             allowSymlinks: allowSymlinks,
             recordsChanges: recordsChanges,
-            excludePatterns: excludePatterns)
+            excludePatterns: excludePatterns,
+            deniedPaths: deniedPaths)
 
         self.tools = [
             Read(context: context),
@@ -153,6 +185,6 @@ public struct FilesCapability: Capability {
             Glob(context: context),
             Grep(context: context),
         ]
-        self.graph = FilesGraph(context: context)
+        self.graph = FilesGraph(context: context, folderWatch: folderWatch)
     }
 }

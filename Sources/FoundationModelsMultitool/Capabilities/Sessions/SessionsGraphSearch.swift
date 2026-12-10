@@ -213,6 +213,10 @@ struct SessionsGraphSearchConnection: Sendable {
     /// see.
     let unknownKeys: [String]
 
+    /// The count of the sessions of this server that match, or `nil` when the
+    /// host does not count them.
+    let total: Int?
+
     /// Makes the page of one search.
     ///
     /// A folder of a session that the viewer cannot see is not in
@@ -227,6 +231,7 @@ struct SessionsGraphSearchConnection: Sendable {
         unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
         externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
         unknownKeys = outcome.page.unknownKeys
+        total = outcome.page.total
     }
 
     /// The path of a folder, in one form for each spelling of the folder.
@@ -412,6 +417,10 @@ extension SessionsGraphAPI {
                     "The keys of the query, as in key:value, that no session has which you can see. A term "
                         + "key:value with such a key matches no session, and not:key matches each session. "
                         + "To search for the text, write the term in quotes.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description(
+                    "The count of the sessions of this server that match, or null when the host does not count "
+                        + "them.")
         }
         .description("One page of the sessions that match a search.")
     }

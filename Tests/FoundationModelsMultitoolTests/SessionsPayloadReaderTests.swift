@@ -91,7 +91,7 @@ struct SessionsPayloadReaderTests {
     /// Each parameter of each operation of the tool, from its descriptors.
     static let parameterCases: [ParameterCase] = {
         let tool = try? SessionsTool(directory: InMemorySessionDirectory())
-        return (tool?.operationDescriptors ?? []).flatMap { operation in
+        return (tool?.modelOperationDescriptors ?? []).flatMap { operation in
             operation.parameters.map { parameter in
                 ParameterCase(opString: operation.opString, parameter: parameter.name, aliases: parameter.aliases)
             }
@@ -100,7 +100,8 @@ struct SessionsPayloadReaderTests {
 
     @Test("the table of the parameters has each operation that has a parameter")
     func theTableHasEachOperation() {
-        let expected = SessionsTool.operations.filter { !$0.parameters.isEmpty }.map(\.opString)
+        let expected = SessionsTool.operations.filter { $0.exposure.includesTool && !$0.parameters.isEmpty }
+            .map(\.opString)
 
         #expect(Set(Self.parameterCases.map(\.opString)) == Set(expected))
     }
@@ -223,16 +224,16 @@ struct SessionsPayloadReaderTests {
     @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: "test"))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
         let answer = try await tool.call(
             arguments: GeneratedContent(
                 json: #"{"op": "list sessions", "includeRecorded": null, "include_recorded": true}"#))
 
-        #expect(answer.contains(archived.id.ulidString), "answer: \(answer)")
+        #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
     }
 
     @Test("an empty list is a value: it hides another spelling of the tags")

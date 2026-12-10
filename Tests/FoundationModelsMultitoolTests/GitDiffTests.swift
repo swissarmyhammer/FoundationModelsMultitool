@@ -323,7 +323,7 @@ struct GitDiffTests {
     func aSnippetGetsTheFullContent() async throws {
         let (left, right) = Self.longVersions()
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let registry = try MultiTool.Builder(mode: .open).withGit(root: root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withGit(root: root, deniedPaths: .none).buildRegistry()
 
         let code = """
             const right = \(ToolAPIRenderer.jsStringLiteral(right));
@@ -406,7 +406,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(Self.swiftFile)@HEAD~1", right: Self.swiftFile),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.files == 1)
@@ -427,7 +427,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(Self.swiftFile)@HEAD", right: Self.swiftFile),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.changes.isEmpty)
@@ -446,7 +446,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(sample.path)@HEAD", right: sample.path),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.files == 1)
@@ -467,7 +467,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(sample.path)@HEAD", right: sample.path),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.files == 1)
@@ -488,7 +488,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(Self.pythonFile)@HEAD", right: Self.pythonFile),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.changes.isEmpty)
@@ -500,7 +500,7 @@ struct GitDiffTests {
     @Test("file mode with a path outside the root is a correction")
     func fileModeWithAPathOutsideTheRootIsACorrection() async throws {
         let repository = try Self.repositoryWithTwoSwiftVersions()
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outsideFile = outside.appendingPathComponent(Self.swiftFile, isDirectory: false)
         try Self.firstSwift.write(to: outsideFile, atomically: true, encoding: .utf8)
@@ -525,7 +525,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: "\(Self.swiftFile)@no-such-ref", right: Self.swiftFile),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "no-such-ref")
     }
@@ -538,7 +538,7 @@ struct GitDiffTests {
 
         let result = try await Self.diff(
             Self.arguments(left: Self.swiftFile, right: "missing.swift"),
-            in: GitContext(root: repository.workDirectory))
+            in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "missing.swift")
     }
@@ -548,7 +548,7 @@ struct GitDiffTests {
     @Test("file mode with a missing side is a correction that names it")
     func fileModeWithAMissingSideIsACorrectionThatNamesIt() async throws {
         let repository = try Self.repositoryWithTwoSwiftVersions()
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let noRight = try await Self.diff(Self.arguments(left: Self.swiftFile), in: context)
         let noLeft = try await Self.diff(Self.arguments(right: Self.swiftFile), in: context)
@@ -564,7 +564,7 @@ struct GitDiffTests {
     func automaticModeWithACleanTreeGivesNoChange() async throws {
         let repository = try Self.repositoryWithTwoSwiftVersions()
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.changes.isEmpty)
@@ -583,7 +583,7 @@ struct GitDiffTests {
         try repository.write(Self.secondSwift, to: Self.otherSwiftFile)
         let changedFiles: Set<String> = [Self.swiftFile, Self.otherSwiftFile]
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(Set(result.changes.map(\.filePath)) == changedFiles)
@@ -599,7 +599,7 @@ struct GitDiffTests {
         let repository = try Self.repositoryWithTwoSwiftVersions()
         try repository.write(Self.firstSwift, to: Self.otherSwiftFile)
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.summary.added == 1)
         let added = try #require(result.changes.first)
@@ -617,7 +617,7 @@ struct GitDiffTests {
         try repository.commit(message: "first")
         try repository.stageRename(from: Self.swiftFile, to: Self.otherSwiftFile)
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.added == 0)
@@ -643,7 +643,7 @@ struct GitDiffTests {
         try repository.stageRename(from: Self.swiftFile, to: Self.otherSwiftFile)
         try repository.write(Self.doubledSumSwift, to: Self.otherSwiftFile)
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.summary.added == 0)
         #expect(result.summary.deleted == 0)
@@ -669,7 +669,7 @@ struct GitDiffTests {
         try repository.stageRename(from: Self.swiftFile, to: "\(Self.subfolder)/\(Self.otherSwiftFile)")
         let root = repository.workDirectory.appendingPathComponent(Self.subfolder, isDirectory: true)
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: root))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.added == 1)
@@ -693,7 +693,7 @@ struct GitDiffTests {
         try repository.stageRename(from: "\(Self.subfolder)/\(Self.swiftFile)", to: Self.otherSwiftFile)
         let root = repository.workDirectory.appendingPathComponent(Self.subfolder, isDirectory: true)
 
-        let result = try await Self.diff(Self.arguments(), in: GitContext(root: root))
+        let result = try await Self.diff(Self.arguments(), in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.summary.added == 0)
@@ -760,7 +760,7 @@ struct GitDiffTests {
     ///
     /// - Returns: The context.
     private static func contextOutsideAnyRepository() -> GitContext {
-        GitContext(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+        GitContext(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
     }
 
     /// A repository with ``firstSwift`` and then ``secondSwift`` committed to

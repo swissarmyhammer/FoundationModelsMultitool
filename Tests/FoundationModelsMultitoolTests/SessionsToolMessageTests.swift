@@ -71,9 +71,9 @@ struct SessionsToolMessageTests {
     /// The words that say the message is not delivered yet, in the answer.
     private static let notDeliveredWords = "written to the inbox of the session and not yet delivered"
 
-    /// The note of a message to an archived session, in the answer (D204).
-    private static let archivedNoteWords =
-        "The session is archived. The message waits in its inbox until the user unarchives and opens it."
+    /// The note of a message to a session in the Trash, in the answer (D204).
+    private static let trashedNoteWords =
+        "The session is in the Trash. The message waits in its inbox until the user restores and opens it."
 
     /// The outcome word of a started session in the answer.
     private static let startedWord = "Started"
@@ -81,8 +81,9 @@ struct SessionsToolMessageTests {
     /// The sentence of an answer in which no target took the message.
     private static let notSentSentence = "The message was not sent."
 
-    /// The code-mode verb name that each unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The code-mode verb name that each unknown-message corrective names.
     private static let readInboxVerb = "readInbox"
@@ -456,11 +457,11 @@ struct SessionsToolMessageTests {
 
     // MARK: - send message: refusals and correctives
 
-    /// The directory does not refuse a message to an archived session: it
+    /// The directory does not refuse a message to a session in the Trash: it
     /// writes the message to the inbox of the session, and the receipt is
-    /// `sent` with the reason "archived". The session stays archived.
-    @Test("send message to an archived session writes it to the inbox, and the answer says sent")
-    func sendMessageToAnArchivedSessionWritesItToTheInbox() async throws {
+    /// `sent` with the reason "trashed". The session stays in the Trash.
+    @Test("send message to a session in the Trash writes it to the inbox, and the answer says sent")
+    func sendMessageToATrashedSessionWritesItToTheInbox() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
         directory.register(target)
@@ -478,10 +479,10 @@ struct SessionsToolMessageTests {
         #expect(output.contains(target.id.ulidString), "output was: \(output)")
     }
 
-    /// A `sent` receipt with the note "archived" tells that the message
-    /// waits in the inbox until the user unarchives the session (D204).
-    @Test("send message by full id to an archived session gives the answer with the archived note")
-    func sendMessageToAnArchivedSessionGivesTheNote() async throws {
+    /// A `sent` receipt with the note "trashed" tells that the message waits
+    /// in the inbox until the user restores the session (D204).
+    @Test("send message by full id to a session in the Trash gives the answer with the trashed note")
+    func sendMessageToATrashedSessionGivesTheNote() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
         directory.register(target)
@@ -492,7 +493,7 @@ struct SessionsToolMessageTests {
             try await Self.sendMessage(to: target.id.ulidString, with: tool)
         }
 
-        #expect(output.contains(Self.archivedNoteWords), "output was: \(output)")
+        #expect(output.contains(Self.trashedNoteWords), "output was: \(output)")
     }
 
     @Test("send message that a loop guard refuses gives a corrective that names the reason")
@@ -729,16 +730,17 @@ struct SessionsToolMessageTests {
         #expect(output.contains("\(messageID)"), "output was: \(output)")
     }
 
-    /// The directory does not refuse an archived target (D204), so a refusal
-    /// with the reason "archived" gets no advice: its line is the last line.
-    @Test("a refusal with the reason archived gives no advice after its line")
-    func aRefusalWithTheReasonArchivedGivesNoAdvice() {
+    /// The directory does not refuse a target in the Trash (D204), so a
+    /// refusal with the reason "trashed" gets no advice: its line is the last
+    /// line.
+    @Test("a refusal with the reason trashed gives no advice after its line")
+    func aRefusalWithTheReasonTrashedGivesNoAdvice() {
         let target = ULID.generate()
-        let receipt = SessionSendReceipt(target: target, outcome: .refused, reason: SessionsToolText.archivedReason)
+        let receipt = SessionSendReceipt(target: target, outcome: .refused, reason: SessionsToolText.trashedReason)
 
         let output = SessionsToolText.receipts([receipt])
 
-        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): \"archived\"")
+        #expect(output.split(separator: "\n").last == "- Refused by session \(target.ulidString): \"trashed\"")
     }
 
     @Test("the SendOutcome enum maps the outcome sent of the directory to SENT")

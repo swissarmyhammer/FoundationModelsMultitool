@@ -108,23 +108,6 @@ struct SessionsSharedParameterTests {
         #expect(found.filter { $0 == .list }.count == 1)
         #expect(found.contains(.needsID) && found.contains(.callerSession))
     }
-
-    @Test("edit session with archived and no id changes no session, as the text of id says")
-    func editSessionWithArchivedNeedsTheID() async throws {
-        let backing = InMemorySessionDirectory()
-        let targets = SessionDirectoryTargets()
-        let tool = try SessionsTool(directory: ForwardingSessionDirectory(backing: backing, targets: targets))
-        let edit = try #require(tool.operationDescriptors.first { $0.opString == EditSession.opString })
-        let id = try #require(edit.parameters.first { $0.name == "id" })
-
-        let answer = try await SessionsToolFixtures.asCaller(in: backing) { _ in
-            try await tool.call(arguments: SessionsToolFixtures.payload("edit session", [("archived", true)]))
-        }
-
-        #expect(id.description.contains("A change of archived needs the id."))
-        #expect(answer.hasPrefix("INVALID_SESSION: "), "answer: \(answer)")
-        #expect(targets.ids == [])
-    }
 }
 
 extension SessionSharerCall {

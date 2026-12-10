@@ -203,6 +203,11 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     /// keys that an argument added to the query are not in it.
     public var unknownKeys: [String]
 
+    /// The count of the sessions of this server that match the query (the
+    /// `SearchPage.total` of the registry), or `nil` when the searcher does not
+    /// count them. It is a count, not a score.
+    public var total: Int?
+
     /// Makes a page.
     ///
     /// - Parameters:
@@ -211,18 +216,22 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     ///   - nextCursor: The cursor of the next page, or `nil`.
     ///   - unavailableFolders: The folders that the server cannot read now.
     ///   - unknownKeys: The keys of the query that no visible item has.
+    ///   - total: The count of the sessions of this server that match, or `nil`
+    ///     when the searcher does not count them. The default is `nil`.
     public init(
         sessions: [SessionQueryResult],
         externalSessions: [ExternalSessionQueryResult],
         nextCursor: String?,
         unavailableFolders: [URL],
-        unknownKeys: [String]
+        unknownKeys: [String],
+        total: Int? = nil
     ) {
         self.sessions = sessions
         self.externalSessions = externalSessions
         self.nextCursor = nextCursor
         self.unavailableFolders = unavailableFolders
         self.unknownKeys = unknownKeys
+        self.total = total
     }
 }
 

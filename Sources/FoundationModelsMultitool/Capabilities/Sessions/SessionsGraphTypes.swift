@@ -33,15 +33,6 @@ enum SessionsGraphKind: String, Codable, CaseIterable, Sendable {
         case .fork: self = .fork
         }
     }
-
-    /// The kind of the directory.
-    var kind: SessionKind {
-        switch self {
-        case .root: .root
-        case .subagent: .subagent
-        case .fork: .fork
-        }
-    }
 }
 
 /// The `SessionState` enum: the work state of a session.
@@ -55,9 +46,9 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
     /// The session runs no turn.
     case idle = "IDLE"
 
-    /// The session is archived: in the Trash of the directory
-    /// (`SessionState.trashed`). The endpoint keeps the name `ARCHIVED`.
-    case archived = "ARCHIVED"
+    /// The session is in the Trash of the directory
+    /// (`SessionState.trashed`).
+    case trashed = "TRASHED"
 
     /// Makes the enum value of a state of the directory.
     ///
@@ -67,17 +58,7 @@ enum SessionsGraphState: String, Codable, CaseIterable, Sendable {
         case .working: self = .working
         case .needsInput: self = .needsInput
         case .idle: self = .idle
-        case .trashed: self = .archived
-        }
-    }
-
-    /// The state of the directory.
-    var state: SessionState {
-        switch self {
-        case .working: .working
-        case .needsInput: .needsInput
-        case .idle: .idle
-        case .archived: .trashed
+        case .trashed: self = .trashed
         }
     }
 }
@@ -135,6 +116,10 @@ enum SessionsGraphExportFormat: String, Codable, CaseIterable, Sendable {
 
 /// The `Session` object: the facts of one session that the viewer can see.
 struct SessionsGraphSession: Sendable {
+    /// The name of the type in the schema. Its page type, `SessionPage`,
+    /// comes from it.
+    static let typeName = "Session"
+
     /// The session id, canonical: a ULID in upper case.
     let id: ToolkitID
 
@@ -200,13 +185,21 @@ struct SessionsGraphSession: Sendable {
     /// `nil` when no client opened it.
     let lastUsedAt: DateTime?
 
-    /// The time of the archive, or `nil` when the session is not archived.
-    /// The Archived list is in the order of this time, the newest first.
-    let archivedAt: DateTime?
+    /// The time that the session went to the Trash, or `nil` when it is not
+    /// in the Trash.
+    let trashedAt: DateTime?
 
     /// Where the session came from when an import made it, or `nil` when no
     /// import made it (D209).
     let importedFrom: SessionsGraphImportProvenance?
+
+    /// The live session with the same id that a trash uncovered in a lower
+    /// layer: always `nil`, because a session has no layers and keeps its id
+    /// in the Trash (the `uncovered` field of the Trash of the catalog
+    /// contract).
+    var uncovered: SessionsGraphSession? {
+        nil
+    }
 
     /// The session id, as the directory reads it.
     let sessionID: ULID
@@ -244,7 +237,7 @@ struct SessionsGraphSession: Sendable {
         pinned = summary.isPinned
         pinnedAt = summary.pinnedAt.map(DateTime.init)
         lastUsedAt = summary.lastUsedAt.map(DateTime.init)
-        archivedAt = summary.trashedAt.map(DateTime.init)
+        trashedAt = summary.trashedAt.map(DateTime.init)
         importedFrom = summary.importedFrom.map(SessionsGraphImportProvenance.init)
     }
 }
@@ -276,6 +269,39 @@ struct SessionsGraphSender: Sendable {
 /// The `Message` object: one message that the directory delivered to a
 /// session.
 struct SessionsGraphMessage: Sendable {
+    /// The name of the type in the schema. Its page type, `MessagePage`,
+    /// comes from it.
+    static let typeName = "Message"
+
+    /// The names of the fields of the `Message` type. The schema and the
+    /// filter keys of `Query.messages` read these names, so a filter key is
+    /// always the name of a field.
+    enum FieldName {
+        /// The message id.
+        static let id = "id"
+
+        /// The session or the user that sent the message.
+        static let from = "from"
+
+        /// The session that the message went to.
+        static let to = "to"
+
+        /// The text of the message.
+        static let text = "text"
+
+        /// The message that this message answers.
+        static let inReplyTo = "inReplyTo"
+
+        /// The time the directory delivered the message.
+        static let sentAt = "sentAt"
+
+        /// The depth of the message in its chain.
+        static let chainDepth = "chainDepth"
+
+        /// The read state of the message.
+        static let isRead = "isRead"
+    }
+
     /// The id of the message, canonical: a ULID in upper case.
     let id: ToolkitID
 
@@ -336,42 +362,17 @@ struct SessionsGraphMessage: Sendable {
 
 // MARK: - Input objects and arguments
 
-/// The `SessionFilter` input object of `Query.sessions`: each field that is
-/// set must match. The value with no field set is the filter of a call that
-/// gives no filter.
-struct SessionsGraphFilter: Codable, Sendable {
-    /// The absolute path of the working folder; `~` expands.
-    var cwd: String?
-
-    /// The agent id.
-    var agentId: String?
-
-    /// A tag that each session has.
-    var tag: String?
-
-    /// The kind.
-    var kind: SessionsGraphKind?
-
-    /// The work state.
-    var state: SessionsGraphState?
-
-    /// The parent of a subagent, or the original of a fork.
-    var parentId: ToolkitID?
-
-    /// The session that started the sessions.
-    var startedById: ToolkitID?
-
-    /// True to also find the sessions that are not live.
-    var includeRecorded: Bool?
-
-    /// The most sessions to give.
-    var limit: Int?
-}
-
 /// The arguments of `Query.sessions`.
 struct SessionsGraphSessionsArguments: Codable, Sendable {
-    /// The filter, or `nil` for each live session.
-    let filter: SessionsGraphFilter?
+    /// The query that each session must match, or `nil` for each session
+    /// that is not in the Trash.
+    let filter: String?
+
+    /// The most sessions of the page, or `nil` for the size of `ListPaging`.
+    let first: Int?
+
+    /// The cursor of the page before, or `nil` for the first page.
+    let after: String?
 }
 
 /// The arguments of `Query.session`.
@@ -450,7 +451,7 @@ struct SessionsGraphReceipt: Sendable {
     let outcome: SessionsGraphOutcome
 
     /// Why the message was refused, or a note of a `sent` receipt, for
-    /// example "archived" for an archived target (D204). `nil` when there is
+    /// example "trashed" for a target in the Trash (D204). `nil` when there is
     /// no reason and no note.
     let reason: String?
 
@@ -463,7 +464,7 @@ struct SessionsGraphReceipt: Sendable {
     init(_ receipt: SessionSendReceipt) {
         messageId = receipt.messageID.map { ToolkitID($0.description) }
         outcome = SessionsGraphOutcome(receipt.outcome)
-        reason = SessionsToolText.reason(of: receipt)
+        reason = receipt.reason
         targetID = receipt.target
     }
 }
@@ -515,9 +516,6 @@ struct SessionsGraphEditInput: Codable, Sendable {
 
     /// True to pin the session, false to unpin it.
     let pinned: Bool?
-
-    /// True to archive the session, false to unarchive it.
-    let archived: Bool?
 }
 
 /// The `TagSessionInput` input object of `Mutation.tagSession`.
@@ -536,23 +534,6 @@ struct SessionsGraphUntagInput: Codable, Sendable {
 
     /// The tags to remove.
     let tags: [String]
-}
-
-/// The `RemoveSessionInput` input object of `Mutation.removeSession`.
-struct SessionsGraphRemoveInput: Codable, Sendable {
-    /// The session to archive, in any letter case.
-    let id: ToolkitID
-}
-
-/// The `RemoveSessionPayload` object of `Mutation.removeSession`.
-struct SessionsGraphRemovePayload: Sendable {
-    /// The session after the archive.
-    let session: SessionsGraphSession
-
-    /// The id of the session.
-    var id: ToolkitID {
-        session.id
-    }
 }
 
 /// The `ForkSessionInput` input object of `Mutation.forkSession` (D205).

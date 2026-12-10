@@ -130,7 +130,8 @@ extension MultiTool {
     ///     .addTool(thirdPartyToolFromSomePackage)
     ///     .addTools(myToolArray)
     ///     .addGroup(named: "github", githubTools)  // many Tools under one namespace
-    ///     .withCapability(FilesCapability())       // one noun, its own Tools
+    ///     .withCapability(                         // one noun, its own Tools
+    ///         FilesCapability(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher)))
     ///     .build()                                 // rendered APISurface; still model-agnostic
     /// ```
     ///
@@ -217,7 +218,8 @@ extension MultiTool {
         /// The pool that holds every server ``withMCP(servers:)`` recorded.
         ///
         /// A host keeps this pool beside ``registrySource``, adds the
-        /// `StdioServerProcess` of each server it spawned, and calls
+        /// `shutdownHandle` of each `StdioServerProcess` it spawned, through
+        /// `MCPServerPool.add(process:)`, and calls
         /// `MCPServerPool.shutdownAll()` after the session sweep at session
         /// end. A builder that never called ``withMCP(servers:)`` holds an
         /// empty pool, whose `shutdownAll()` does nothing.
@@ -390,8 +392,9 @@ extension MultiTool {
 
         /// Gives the check of the host that runs before each call inside a
         /// `runCode` snippet (card ^drzap7y): each verb of a capability, each
-        /// verb of an operation tool, each tool of an MCP server,
-        /// `searchTools` and the nested `runCode`. The check gets the path,
+        /// verb of an operation tool, each tool of an MCP server, and
+        /// `searchTools`. A call of `tools.runCode` runs nothing, so the check
+        /// does not see it. The check gets the path,
         /// the op, the arguments as JSON and the facts of the call. A denied
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.
@@ -410,6 +413,27 @@ extension MultiTool {
         @discardableResult
         public func withInnerCallCheck(_ check: @escaping InnerCallCheck) -> Self {
             source.innerCallCheck = check
+            return self
+        }
+
+        /// Gives the checks of the host on each root field of a package
+        /// document that the model tool `graphql` runs, for example
+        /// `RuleGateFieldCheck` of FoundationModelsRules with the rule gate of
+        /// the session.
+        ///
+        /// The gate pre-pass of the composed schema runs each check on each
+        /// root field whose mark names an operation, before any group runs. A
+        /// denial is the response, and no group runs. With no check, only the
+        /// rules of the marks apply.
+        ///
+        /// Give the checks before you read ``registrySource``, for the reason
+        /// of ``withInnerCallCheck(_:)``.
+        ///
+        /// - Parameter checks: The checks, in the order they run.
+        /// - Returns: This builder.
+        @discardableResult
+        public func withGraphQLFieldChecks(_ checks: [any GraphQLFieldCheck]) -> Self {
+            source.graphQLFieldChecks = checks
             return self
         }
 

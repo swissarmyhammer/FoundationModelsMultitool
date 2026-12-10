@@ -62,21 +62,6 @@ struct MultiToolExecutionTests {
         #expect(bound == nil)
     }
 
-    /// A nested `tools.runCode` runs inside the outer `runCode` call. The
-    /// clock of the outer call bounds it, thus the nested run states no clock
-    /// of its own.
-    @Test("a nested runCode states no tool-level timeout, so the outer runCode clock is its one clock")
-    func nestedRunCodeStatesNoTimeout() throws {
-        let ceiling: TimeInterval = 30
-        let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
-        let nested = MultiTool(
-            registry: registry, configuration: MultiToolConfiguration(executionTimeLimit: ceiling), depth: 1)
-
-        let bound = nested.timeout(from: RunCodeArguments(code: "return 1;").generatedContent)
-
-        #expect(bound == nil)
-    }
-
     @Test("runCode arguments carrying only code still decode")
     func runCodeArgumentsDecodeFromCodeAlone() async throws {
         let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
@@ -354,13 +339,13 @@ struct MultiToolExecutionTests {
         #expect(registry.supportsSearchTools == true)
         // No `wait` in either arm: a settled background run comes back to the
         // session as mail, and `makeSessionTools(selection:)` mounts no `wait`.
-        #expect(registry.affordances == ["runCode", "searchTools"])
+        #expect(registry.affordances == ["runCode", "searchTools", "graphql"])
 
         let direct = registry.directMode()
 
         #expect(direct.isDirectMode == true)
         #expect(direct.supportsSearchTools == false)
-        #expect(direct.affordances == ["runCode"])
+        #expect(direct.affordances == ["runCode", "graphql"])
         // `directMode()` only flips the affordance metadata — the executable
         // surface itself (and its rendered catalog) is unchanged.
         #expect(direct.surface.entries.map(\.path) == registry.surface.entries.map(\.path))
@@ -368,7 +353,7 @@ struct MultiToolExecutionTests {
 
     // MARK: - makeSessionTools(): the array a host mounts, in presentation order
 
-    @Test("makeSessionTools() presents searchTools before runCode")
+    @Test("makeSessionTools() presents searchTools before runCode, and graphql after them")
     func sessionToolsPresentDiscoveryBeforeExecution() throws {
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(CitiesTool())
@@ -376,12 +361,12 @@ struct MultiToolExecutionTests {
 
         let mounted = try registry.makeSessionTools(selection: nil)
 
-        // Discover, then execute. No `wait` tool is mounted: a settled
-        // background run comes back to the session as mail.
-        #expect(mounted.map(\.name) == ["searchTools", "runCode"])
+        // Discover, then execute, then the GraphQL door. No `wait` tool is
+        // mounted: a settled background run comes back to the session as mail.
+        #expect(mounted.map(\.name) == ["searchTools", "runCode", "graphql"])
     }
 
-    @Test("A direct-mode registry vends runCode alone — there is no searchTools to present and no wait tool")
+    @Test("A direct-mode registry vends runCode and graphql — there is no searchTools to present and no wait tool")
     func directModeSessionToolsOmitSearchTools() throws {
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(CitiesTool())
@@ -392,7 +377,7 @@ struct MultiToolExecutionTests {
 
         // Direct mode drops discovery and nothing else: a slow `runCode` still
         // goes to the background, and its result still comes back as mail.
-        #expect(mounted.map(\.name) == ["runCode"])
+        #expect(mounted.map(\.name) == ["runCode", "graphql"])
     }
 
     /// Mounts the direct-mode tools of a catalog with one flat entry and one

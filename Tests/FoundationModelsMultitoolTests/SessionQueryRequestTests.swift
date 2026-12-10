@@ -162,7 +162,7 @@ struct SessionQueryRequestTests {
     private static func registryPage(
         of request: SessionQueryRequest, among items: [SessionItem], limit: Int = registryLimit,
         cursor: SearchCursor? = nil
-    ) async throws -> SearchPage<SessionItem> {
+    ) async throws -> FoundationModelsMetadataRegistry.SearchPage<SessionItem> {
         let searcher = MetadataSearcher(
             items: items, mode: .retrieval,
             defaultQuery: try SearchQuery(parsing: "not:archived", timeZone: .gmt))
@@ -528,16 +528,19 @@ struct SessionQueryRequestTests {
 
     // MARK: - The wrong queries
 
-    @Test("a query with no term gives INVALID_QUERY", arguments: ["", "  \n", "-"])
+    @Test("a query with no term gives INVALID_QUERY with the message of the registry", arguments: ["", "  \n", "-"])
     func anEmptyQueryIsAnInvalidQuery(text: String) async throws {
+        let thrown = #expect(throws: SearchQueryError.self) { try Self.expression(of: text) }
+        let error = try #require(thrown)
+
         let refusal = try await Self.refusal(of: text)
 
         #expect(refusal.kind == .invalidQuery)
-        #expect(refusal.message == SessionsToolText.blankText(SessionsToolText.queryParameter))
+        #expect(refusal.message == error.message)
     }
 
     @Test(
-        "each other problem of a query gives INVALID_QUERY with the text of the registry, the term and its place",
+        "each other problem of a query gives INVALID_QUERY with the message and the place of the registry",
         arguments: [
             ("budget ||", SearchQueryError.Problem.missingTerm), ("(budget", .unclosedGroup),
             ("budget )", .unmatchedClose), ("after:", .missingValue), ("after:2026-13-01", .wrongDate),
@@ -551,11 +554,25 @@ struct SessionQueryRequestTests {
 
         #expect(error.problem == problem)
         #expect(refusal.kind == .invalidQuery)
-        let place = "from character \(error.position.lowerBound) to character \(error.position.upperBound - 1),"
-        for part in [error.localizedDescription, error.term] {
-            #expect(refusal.message.contains(SessionsToolText.quoted(part)), "message: \(refusal.message)")
-        }
-        #expect(refusal.message.contains(place), "message: \(refusal.message)")
+        // The one error of the registry, as each noun gives it: its message, and
+        // the place of the problem as `start` and `end` in `extensions`.
+        #expect(refusal.message == error.message)
+        #expect(refusal.extensionFields == error.extensionFields)
+        #expect(!refusal.extensionFields.isEmpty)
+    }
+
+    /// The line rule of the tool (SessionsToolText+Lines.swift): a quoted term of
+    /// a wrong query with a line break gives a one-line answer, because the
+    /// registry gives the part of the query as a JSON string.
+    @Test("a wrong query whose quoted term has a line break gives a one-line answer")
+    func aQuotedLineBreakGivesOneLine() async throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: RecordingQuerySearcher())
+
+        let answer = try await tool.call(
+            arguments: Fixtures.payload("search sessions", [("query", "after:\"2026\n-13\"")]))
+
+        #expect(answer.hasPrefix("\(SearchQueryError.code): "), "answer: \(answer)")
+        #expect(!answer.contains("\n"), "answer: \(answer)")
     }
 
     /// The number of levels of a very deep query: the depth that the registry
@@ -622,14 +639,14 @@ struct SessionQueryRequestTests {
     private static let pageDocument = """
         query($query: String!, $after: String) {
           searchSessions(query: $query, after: $after) {
-            nextCursor unknownKeys
+            nextCursor unknownKeys total
             results { hitCount session { id } }
             externalSessions { field session { sourceId } }
           }
         }
         """
 
-    @Test("the endpoint gives the two lists, the cursor and the unknown keys of the query port")
+    @Test("the endpoint gives the two lists, the cursor, the unknown keys and the total of the query port")
     func theEndpointGivesThePageOfTheQueryPort() async throws {
         let directory = InMemorySessionDirectory()
         let session = Fixtures.summary()
@@ -638,11 +655,12 @@ struct SessionQueryRequestTests {
             source: "codex", sourceID: "external-0", path: "0.jsonl", size: 1, modified: Fixtures.fixedDate,
             state: .read)
         let field = ExternalSessionSearchResult.titleField
-        let searcher = RecordingQuerySearcher(
-            page: Self.page(
-                sessions: [SessionQueryResult(session: session.id, hitCount: 2, hits: [])],
-                externalSessions: [ExternalSessionQueryResult(session: external, field: field)],
-                nextCursor: Self.cursor, unknownKeys: ["error"]))
+        var hostPage = Self.page(
+            sessions: [SessionQueryResult(session: session.id, hitCount: 2, hits: [])],
+            externalSessions: [ExternalSessionQueryResult(session: external, field: field)],
+            nextCursor: Self.cursor, unknownKeys: ["error"])
+        hostPage.total = Self.hostTotal
+        let searcher = RecordingQuerySearcher(page: hostPage)
 
         let reply = try await GraphQLReply.run(
             Self.pageDocument, variables: ["query": .string("error:x")],
@@ -654,6 +672,7 @@ struct SessionQueryRequestTests {
         let externalResult = try #require((page["externalSessions"] as? [[String: Any]])?.first)
         #expect(page["nextCursor"] as? String == Self.cursor)
         #expect(page["unknownKeys"] as? [String] == ["error"])
+        #expect(page["total"] as? Int == Self.hostTotal)
         #expect(result["hitCount"] as? Int == 2)
         #expect((result["session"] as? [String: Any])?["id"] as? String == session.id.ulidString)
         #expect(externalResult["field"] as? String == field)
@@ -662,6 +681,9 @@ struct SessionQueryRequestTests {
 
     /// The number of bytes of a ULID.
     private static let idByteCount = 16
+
+    /// The count of the matches that the fake host gives, larger than its page.
+    private static let hostTotal = 7
 
     /// A page with two groups in each list, whose order is not the order of an
     /// id, a date, a folder or a title.

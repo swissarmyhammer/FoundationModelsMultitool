@@ -135,9 +135,9 @@ struct SessionsGraphSearchTests {
         query($query: String!) { searchSessions(query: $query) { unavailableFolders } }
         """
 
-    /// The document with the aliases of the arguments and of the fields.
-    private static let aliasQuery = """
-        { searchSessions(text: "retry budget", limit: 5) { items { session { id } } endCursor } }
+    /// The document with the old name `text` of the argument `query`.
+    private static let oldArgumentQuery = """
+        { searchSessions(text: "retry budget") { nextCursor } }
         """
 
     // MARK: - Helpers
@@ -513,18 +513,15 @@ struct SessionsGraphSearchTests {
         #expect(reply.messages == [SessionsToolText.noSearcher])
     }
 
-    // MARK: - The aliases
+    // MARK: - The old names
 
-    @Test("the aliases text, limit, items and endCursor reach the names of the schema")
-    func theAliasesReachTheSchema() async throws {
+    @Test("searchSessions refuses text with a correction that names query")
+    func searchSessionsRefusesText() async throws {
         let setup = Setup()
 
-        let reply = try await GraphQLReply.run(Self.aliasQuery, on: setup.graph)
+        let reply = try await GraphQLReply.run(Self.oldArgumentQuery, on: setup.graph)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await setup.onlyRequest().limit == Self.firstLimit)
-        #expect(reply.rewrote("text", to: "query"))
-        #expect(reply.rewrote("items", to: "results"))
+        #expect(reply.refusesWrongName(correctingTo: "query"), "errors: \(reply.messages)")
     }
 
     // MARK: - The schema

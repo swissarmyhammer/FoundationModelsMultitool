@@ -65,11 +65,11 @@ struct SessionsErrorCodeTests {
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["parent", "ULID of 26 characters"],
             payload: #"{"op": "list sessions", "parent": "wrong"}"#,
-            document: #"{ sessions(filter: {parentId: "wrong"}) { id } }"#),
+            document: nil),
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["startedBy", "ULID of 26 characters"],
             payload: #"{"op": "list sessions", "startedBy": "wrong"}"#,
-            document: #"{ sessions(filter: {startedById: "wrong"}) { id } }"#),
+            document: nil),
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["sessionId", "ULID of 26 characters"],
             payload: nil, document: #"{ inbox(sessionId: "wrong") { id } }"#),
@@ -98,7 +98,7 @@ struct SessionsErrorCodeTests {
         CodeCase(
             oldCode: "INVALID_FOLDER", code: "INVALID_SESSION", words: ["cwd", "absolute path"],
             payload: #"{"op": "list sessions", "cwd": "wrong"}"#,
-            document: #"{ sessions(filter: {cwd: "wrong"}) { id } }"#),
+            document: nil),
         CodeCase(
             oldCode: "BLANK_TEXT", code: "INVALID_SESSION", words: ["title", "with text"],
             payload: #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": " "}"#,

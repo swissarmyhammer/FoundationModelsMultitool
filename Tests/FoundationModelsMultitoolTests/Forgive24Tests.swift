@@ -29,7 +29,7 @@ import Testing
         try Data("x = 1\nlabel_b = 2\n".utf8).write(to: root.appendingPathComponent("tests/other.py"))
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -72,7 +72,9 @@ import Testing
               new Map([[m.line, "a"]]).get(2), r.matches.find((x) => x.line === 3).text, (m.line - 2) ? "truthy" : "falsy"];
             """#)
 
-        #expect(output.contains(#"[true,"number",true,3,"a","print(label)","falsy"]"#), "output was: \(output)")
+        // The set holds the two match lines: grep gives no context line by
+        // default, as grep, ripgrep and `git grep` do.
+        #expect(output.contains(#"[true,"number",true,2,"a","print(label)","falsy"]"#), "output was: \(output)")
     }
 
     @Test("one line number read with two texts reads as its digits, never as the wrong text")

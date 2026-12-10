@@ -67,7 +67,7 @@ struct NoTurnGrepCodeTool: Tool {
         try Data("print('ok')\n".utf8).write(to: url)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .addGroup(named: "code_context", [NoTurnGrepCodeTool()] as [any Tool])
             .buildRegistry()

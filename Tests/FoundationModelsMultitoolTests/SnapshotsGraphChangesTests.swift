@@ -53,9 +53,6 @@ struct SnapshotsGraphChangesTests {
     /// The index of the first checkpoint of a session.
     private static let firstIndex = 1
 
-    /// The capacity of the change log of a resync case: one change.
-    private static let smallCapacity = 1
-
     /// The subscription of each case, with every field of a change.
     private static let changesDocument =
         "subscription($after: String, $sessionId: ID) { changes(after: $after, sessionId: $sessionId) "
@@ -72,9 +69,8 @@ struct SnapshotsGraphChangesTests {
     private static let checkpointOwnerQuery =
         "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id owner } }"
 
-    /// The subscription with the alias `snapshotChanges` of `changes`.
-    private static let aliasDocument =
-        "subscription($after: String) { snapshotChanges(after: $after) { cursor sessionId added changed removed } }"
+    /// The subscription with the old name `snapshotChanges` of `changes`.
+    private static let oldNameDocument = "subscription($after: String) { snapshotChanges(after: $after) { cursor } }"
 
     /// The `checkpoint` query of one index of a session.
     private static let checkpointQuery =
@@ -225,7 +221,6 @@ struct SnapshotsGraphChangesTests {
     ///
     /// - Parameters:
     ///   - fixture: The fixture.
-    ///   - capacity: The capacity of the change log of the store.
     ///   - keys: The session key of each session the host knows, by session
     ///     ID. The default is the stub resolver.
     ///   - hostSessions: The host session of each owner of the store. The
@@ -234,12 +229,12 @@ struct SnapshotsGraphChangesTests {
     ///     The default maps none.
     /// - Returns: The endpoint.
     private static func graph(
-        of fixture: Fixture, capacity: Int = SnapshotsGraph.changeLogCapacity, keys: [String: String] = stubKeys,
+        of fixture: Fixture, keys: [String: String] = stubKeys,
         hostSessions: [String: String] = [:], storeOwners: [String: String] = [:]
     ) -> SnapshotsGraph {
         SnapshotsGraph(
             store: fixture.store, sessionKey: { keys[$0] }, hostSession: { hostSessions[$0] },
-            storeOwner: { storeOwners[$0] }, changeLogCapacity: capacity)
+            storeOwner: { storeOwners[$0] })
     }
 
     /// The `id` of one checkpoint, from the query `checkpoint`.
@@ -415,27 +410,15 @@ struct SnapshotsGraphChangesTests {
         /// The name of the case in the test report.
         let name: String
 
-        /// Makes the cursor, given the fixture and its endpoint, whose change
-        /// log holds one change.
+        /// Makes the cursor, given the fixture and its endpoint.
         let cursor: @Sendable (Fixture, SnapshotsGraph) async throws -> String
 
         /// The name of the case in the test report.
         var testDescription: String { name }
     }
 
-    /// A too-old cursor, a cursor of another epoch, and a future cursor.
+    /// A cursor of another epoch, and a future cursor.
     static let resyncCases: [ResyncCase] = [
-        ResyncCase(name: "too old") { fixture, graph in
-            let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
-            var subscription = try await subscribe(to: graph, after: old)
-            // One change more than the log holds. Each change is read before
-            // the next is made.
-            for _ in 0...smallCapacity {
-                try await fixture.takeFirst()
-                _ = try await subscription.nextChange()
-            }
-            return old
-        },
         ResyncCase(name: "another epoch") { _, _ in
             try await GraphQLReply.cursor(of: graph(of: try await Fixture()), viewer: .testClient)
         },
@@ -446,12 +429,35 @@ struct SnapshotsGraphChangesTests {
         },
     ]
 
+    /// The log (Extras `KeyedChangeLog`) keeps the change of each snapshot,
+    /// and no count: a client far behind gets each snapshot after its cursor,
+    /// and no `RESYNC_REQUIRED`.
+    @Test("a cursor before more snapshots than the old log held gives each of them")
+    func aCursorFarBehindGivesEachSnapshot() async throws {
+        let fixture = try await Fixture()
+        let graph = Self.graph(of: fixture)
+        let old = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
+        var live = try await Self.subscribe(to: graph, after: old)
+        var made: [Change] = []
+        // Two snapshots: one more than the one change of the old log of the
+        // resync case. Each change is read before the next is made.
+        for _ in 0..<2 {
+            try await fixture.takeFirst()
+            made.append(try await live.nextChange())
+        }
+
+        var behind = try await Self.subscribe(to: graph, after: old)
+        let replayed = [try await behind.nextChange(), try await behind.nextChange()]
+
+        #expect(replayed == made)
+    }
+
     /// A subscription after a cursor that the log cannot resume after gives
     /// one response with `RESYNC_REQUIRED`, and then ends.
     @Test("a cursor that cannot resume gives RESYNC_REQUIRED", arguments: resyncCases)
     func aCursorThatCannotResumeGivesResync(_ resync: ResyncCase) async throws {
         let fixture = try await Fixture()
-        let graph = Self.graph(of: fixture, capacity: Self.smallCapacity)
+        let graph = Self.graph(of: fixture)
         let cursor = try await resync.cursor(fixture, graph)
 
         var subscription = try await Self.subscribe(to: graph, after: cursor)
@@ -460,25 +466,22 @@ struct SnapshotsGraphChangesTests {
         #expect(replies.map(\.codes) == [[Self.resyncRequired]])
     }
 
-    // MARK: - The alias
+    // MARK: - The old name
 
-    /// `snapshotChanges` is an alias of `changes`: the subscription runs, and
-    /// the response reports the rewrite.
-    @Test("snapshotChanges works through the alias")
-    func snapshotChangesWorksThroughTheAlias() async throws {
+    /// `snapshotChanges` is the old name of `changes`: a document is strict,
+    /// so the subscription does not start, and its one response is the
+    /// correction that names `changes`.
+    @Test("snapshotChanges is refused with a correction that names changes")
+    func snapshotChangesIsRefused() async throws {
         let fixture = try await Fixture()
         let graph = Self.graph(of: fixture)
         var subscription = try await Self.subscribe(
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
-            document: Self.aliasDocument)
+            document: Self.oldNameDocument)
 
-        let index = try await fixture.takeFirst()
         let reply = try await subscription.nextReply()
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote("snapshotChanges", to: "changes"))
-        let change = try reply.object("snapshotChanges")
-        #expect(change["added"] as? [String] == [try await Self.checkpointId(index, on: graph)])
+        #expect(reply.refusesWrongName(correctingTo: "changes"), "errors: \(reply.messages)")
     }
 
     // MARK: - One change log for each store

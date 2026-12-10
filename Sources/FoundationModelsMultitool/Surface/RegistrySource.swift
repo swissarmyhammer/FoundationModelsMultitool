@@ -107,6 +107,11 @@ extension MultiTool {
         /// source renders, also after a rebuild, has it.
         var innerCallCheck: InnerCallCheck?
 
+        /// The checks of the host on each root field that the model tool
+        /// `graphql` runs — see `Builder.withGraphQLFieldChecks(_:)`. Each
+        /// registry that this source renders, also after a rebuild, has them.
+        var graphQLFieldChecks: [any GraphQLFieldCheck] = []
+
         /// The tool mode in which this source renders. See
         /// ``validateToolMode()``.
         let mode: ToolMode
@@ -250,6 +255,7 @@ extension MultiTool {
                 tools: toolsByPath,
                 graphQLEndpoints: graphQLEndpoints,
                 graphQLGroups: graphQLGroups,
+                graphQLFieldChecks: graphQLFieldChecks,
                 innerCallCheck: innerCallCheck
             )
         }
@@ -259,7 +265,8 @@ extension MultiTool {
         /// first half of rebuild-and-swap.
         ///
         /// For each `MCPCapability`, the server's catalog is read again and
-        /// new `MCPTool` verbs are made from it. Every other capability and
+        /// new `MCPTool` verbs are made from it. A server that the user turned
+        /// off gives no verb. Every other capability and
         /// every tool is the same instance the first build rendered, so the
         /// store of the shell and the context of the files capability hold
         /// across the rebuild. Then the same validation as
@@ -270,7 +277,7 @@ extension MultiTool {
         ///
         /// - Returns: the registry rendered from the current catalogs.
         /// - Throws: what `MCPCapability.init(server:)` throws when a server
-        ///   cannot reach `.ready`, and what ``buildRegistry()`` throws when
+        ///   that the user did not turn off cannot reach `.ready`, and what ``buildRegistry()`` throws when
         ///   the current catalogs no longer render — a verb that is not a
         ///   legal identifier, two tools at one path, or an operation of an
         ///   `OperationDescribing` tool whose parameters do not make a valid
@@ -282,11 +289,18 @@ extension MultiTool {
         /// A copy of this source in which each `MCPCapability` is replaced by
         /// one read from its server's current catalog.
         ///
+        /// A server that the user turned off (`MCPServer.disconnect(refusing:)`)
+        /// gives no capability: the copy has no verb of it. This source keeps
+        /// its registration, so a rebuild after its next connect has its verbs
+        /// again. A server that the host disconnected for another reason
+        /// (`MCPServer.disconnect()`) still makes the rebuild throw.
+        ///
         /// - Returns: the refreshed source.
         /// - Throws: what `MCPCapability.refreshed()` throws.
         private func refreshed() async throws -> RegistrySource {
             var refreshed = RegistrySource(mode: mode, sandboxProbe: sandboxProbe)
             refreshed.innerCallCheck = innerCallCheck
+            refreshed.graphQLFieldChecks = graphQLFieldChecks
             for registration in registrations {
                 guard case .capability(let capability) = registration,
                     let mcp = capability as? MCPCapability
@@ -294,6 +308,7 @@ extension MultiTool {
                     refreshed.registrations.append(registration)
                     continue
                 }
+                guard await !mcp.server.isTurnedOff else { continue }
                 refreshed.registrations.append(.capability(try await mcp.refreshed()))
             }
             return refreshed
@@ -464,8 +479,9 @@ extension MultiTool {
         /// itself.
         ///
         /// The model view is `modelOperationDescriptors`: each operation whose
-        /// exposure includes the tool. An operation that states no exposure is
-        /// `.both`, so it is in the model view. A `.graphQL` operation is not a
+        /// exposure includes the tool. A hand-written `OperationDescriptor` that
+        /// states no exposure is `.both`, so it is in the model view. An
+        /// `@Operation` always states its exposure. A `.graphQL` operation is not a
         /// verb, thus it is not in `tools.*` and not in the searchTools index.
         /// The GraphQL group of the noun reads the field view, and this
         /// function does not change it. `operationDescriptors` stays the full
@@ -473,17 +489,32 @@ extension MultiTool {
         ///
         /// A tool whose operations all state `.graphQL` has no model
         /// operation (`hasModelOperations` is `false`). That is legal, and
-        /// means that the noun has no model tool: the tool gives no verb.
+        /// means that the noun has no model tool: the tool gives no verb. The
+        /// check reads the same model view as the verbs, so that an empty view
+        /// is the same answer as `hasModelOperations`.
+        ///
+        /// The function reads the model view one time and builds the
+        /// short-name table of the tool (`ModelOperationName.of`) one time,
+        /// and gives each verb its descriptor and its model name. It does not
+        /// build the view and the table again for each verb, because that
+        /// made N verbs read N views. The function keeps nothing after it
+        /// returns: each build of the surface reads the tool again.
+        ///
+        /// Internal, not `private`: `OperationResolutionTests` makes the verbs
+        /// of each operation tool with it, as the registry makes them.
         ///
         /// - Parameter tool: the registered tool.
         /// - Returns: the tools to render.
         /// - Throws: what `OperationVerbTool.init` throws when the parameters
         ///   of an operation do not make a valid schema.
-        private static func verbs(of tool: any Tool) throws -> [any Tool] {
+        static func verbs(of tool: any Tool) throws -> [any Tool] {
             guard let operationTool = tool as? any OperationDescribing else { return [tool] }
-            guard operationTool.hasModelOperations else { return [] }
-            return try operationTool.modelOperationDescriptors.map { descriptor in
-                try OperationVerbTool(parent: operationTool, descriptor: descriptor)
+            let view = operationTool.modelOperationDescriptors
+            guard !view.isEmpty else { return [] }
+            let names = OperationVerbTool.modelNames(of: view, in: operationTool)
+            return try view.map { descriptor in
+                let name = OperationVerbTool.modelName(of: descriptor, in: operationTool, names: names)
+                return try OperationVerbTool(parent: operationTool, descriptor: descriptor, name: name.snippet)
             }
         }
 

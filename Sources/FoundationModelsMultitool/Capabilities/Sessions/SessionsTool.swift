@@ -1,5 +1,5 @@
 // `SessionsTool` — the `sessions` tool: the operations that find, check,
-// read, message, start, tag, rename, archive, fork, export, search, share
+// read, message, start, tag, rename, trash, restore, fork, export, search, share
 // and import the sessions of the server, and that list, count, read and continue
 // the sessions of other agents and rebuild their index
 // through a `SessionDirectory` (session.md sections 8 and 14, MT-2 and MT-9).
@@ -18,8 +18,9 @@ import Operations
 /// The `sessions` tool: find the sessions of the server, check one of them,
 /// read its transcript message by message,
 /// read the messages that other sessions sent to the caller session, send a
-/// message and reply to one, start a new session, edit, tag, untag and
-/// archive a session, fork a session from here, export a session as Markdown,
+/// message and reply to one, start a new session, edit, tag and untag a
+/// session, move a session to the Trash, restore it and empty the Trash, fork
+/// a session from here, export a session as Markdown,
 /// search the transcripts of the sessions, show, add, edit and remove the
 /// share of a session, list, count, read and continue the
 /// external sessions of the index of the host: the sessions of other agents,
@@ -72,13 +73,16 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ShowSession.self),
         AnyOperation(ReadSession.self),
         AnyOperation(ReadInbox.self),
+        AnyOperation(ReadMessage.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
         AnyOperation(AddSession.self),
         AnyOperation(EditSession.self),
         AnyOperation(TagSession.self),
         AnyOperation(UntagSession.self),
-        AnyOperation(RemoveSession.self),
+        AnyOperation(TrashSession.self),
+        AnyOperation(RestoreSession.self),
+        AnyOperation(EmptyTrash.self),
         AnyOperation(ForkSession.self),
         AnyOperation(ExportSession.self),
         AnyOperation(SearchSessions.self),
@@ -190,6 +194,26 @@ public struct SessionsTool: Tool, OperationDescribing {
         operationTool.operationDescriptors
     }
 
+    /// The descriptor of the operation that a call names: the operation of
+    /// the op that ``call(arguments:)`` reads (the short form, a verb synonym,
+    /// a verb family, a bare verb or an alias of a whole op).
+    ///
+    /// As for each operation tool of Extras, `show session` with no `id`
+    /// gives `show session`, also when the call runs `list sessions`.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call names no operation,
+    ///   or names an operation that is now a field of `edit session`.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        guard payloadReader.retiredOpCorrective(of: arguments) == nil,
+            let opString = payloadReader.namedOpString(of: arguments)
+        else {
+            return nil
+        }
+        return operationTool.operationDescriptor(
+            for: GeneratedContent(properties: [OperationKeys.opFieldName: opString]))
+    }
+
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
@@ -226,5 +250,12 @@ extension SessionsTool: GraphQLEndpointTool {
     /// same directory, gives the same instance.
     public var graphQLEndpoints: [any GraphQLEndpoint] {
         [endpoint]
+    }
+}
+
+extension SessionsTool: GraphQLCatalogGroupProviding {
+    /// The group of the endpoint of the tool (``SessionsGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [endpoint.catalogGroup]
     }
 }

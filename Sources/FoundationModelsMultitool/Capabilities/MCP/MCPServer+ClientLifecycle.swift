@@ -171,7 +171,8 @@ extension MCPServer {
             },
             onElicitationComplete: { [weak self] elicitationId in
                 await self?.complete(elicitationId: elicitationId, generation: generation)
-            })
+            },
+            connectedTransports: connectedTransports)
         openTransports[transportID]?.transport = observed
         let client = Client(
             name: name, version: clientVersion, capabilities: Self.clientCapabilities(for: userPresence))

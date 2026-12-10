@@ -3,6 +3,7 @@ import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Holds the did-you-mean ranker to naming the RUNNER for a guess that asks to
 /// run a command, over the nine-entry files-and-shell surface.
@@ -56,7 +57,7 @@ struct HintRankingTests {
     ) throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, readOnly: false)
+            .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withShell(
                 storeDirectory: root.appendingPathComponent(
                     Self.shellStoreDirectoryName, isDirectory: true))
@@ -73,9 +74,9 @@ struct HintRankingTests {
             let resolution = try #require(
                 await UnknownToolHint.hint(
                     message: "TypeError: tools.\(guess) is not a function",
-                    snippet: "const answer = await tools.\(guess)();",
                     surface: registry.surface,
-                    searcher: bundle.hintSearcher
+                    searcher: bundle.hintSearcher,
+                    hasDiscovery: registry.supportsSearchTools
                 )
             )
 
@@ -112,9 +113,9 @@ struct HintRankingTests {
         for (guess, expected) in Self.nearPaths {
             let resolution = await UnknownToolHint.hint(
                 message: "TypeError: tools.\(guess) is not a function",
-                snippet: "const answer = await tools.\(guess)();",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools
             )
 
             #expect((resolution?.suggestedPaths ?? []) == expected, "guess: \(guess)")
@@ -132,9 +133,9 @@ struct HintRankingTests {
         let resolution = try #require(
             await UnknownToolHint.hint(
                 message: "TypeError: tools.shell.raed is not a function",
-                snippet: "const answer = await tools.shell.raed();",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools
             )
         )
 

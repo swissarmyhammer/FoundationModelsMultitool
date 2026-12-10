@@ -30,6 +30,9 @@ struct MCPServersCatalogTests {
         /// The servers of each new connect, in order.
         private let reconnects = Mutex<[String]>([])
 
+        /// The server and the refusal of each disconnect, in order.
+        private let disconnects = Mutex<[(server: String, refusal: MCPServerDisabledRefusal)]>([])
+
         /// Makes the port.
         ///
         /// - Parameter fixed: The connections of each server.
@@ -52,6 +55,114 @@ struct MCPServersCatalogTests {
 
         func reconnect(_ server: String) async {
             reconnects.withLock { $0.append(server) }
+        }
+
+        /// The servers of each disconnect.
+        var disconnected: [String] {
+            disconnects.withLock { $0.map(\.server) }
+        }
+
+        /// The server that the refusal of each disconnect names.
+        var refusedServers: [String] {
+            disconnects.withLock { $0.map(\.refusal.server) }
+        }
+
+        /// The trash id of each trash, in order.
+        private let trashes = Mutex<[String]>([])
+
+        /// The trash id and the switch of each restore, in order.
+        private let restores = Mutex<[(trashID: String, enabled: Bool)]>([])
+
+        /// The trash id of each trash.
+        var trashedIDs: [String] {
+            trashes.withLock { $0 }
+        }
+
+        /// The switch of the server of each restore.
+        var restoredSwitches: [Bool] {
+            restores.withLock { $0.map(\.enabled) }
+        }
+
+        /// The trash id of each restore.
+        var restoredIDs: [String] {
+            restores.withLock { $0.map(\.trashID) }
+        }
+
+        /// Records the trash as a disconnect with its trash id.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the record.
+        ///   - refusal: The refusal of a later call.
+        func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
+            trashes.withLock { $0.append(trashID) }
+            await disconnect(server, refusing: refusal)
+        }
+
+        /// Records the restore.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the restored record.
+        ///   - enabled: The switch of the server.
+        func restore(_ server: String, trashID: String, enabled: Bool) async {
+            restores.withLock { $0.append((trashID, enabled)) }
+        }
+
+        /// The code of the refusal of each disconnect.
+        var refusalCodes: [String] {
+            disconnects.withLock { $0.map(\.refusal.code) }
+        }
+
+        /// Records the disconnect.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - refusal: The refusal of a later call.
+        func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
+            disconnects.withLock { $0.append((server, refusal)) }
+        }
+
+        /// The server name and the new entry of each edit, in order.
+        private let edits = Mutex<[(server: String, entry: MCPServerEntry)]>([])
+
+        /// The new entry of each edit.
+        var editedEntries: [MCPServerEntry] {
+            edits.withLock { $0.map(\.entry) }
+        }
+
+        /// The server name of each edit.
+        var editedServers: [String] {
+            edits.withLock { $0.map(\.server) }
+        }
+
+        /// The name of each change of the secrets, in order.
+        private let secretChanges = Mutex<[String]>([])
+
+        /// The name of each change of the secrets.
+        var secretsChangedNames: [String] {
+            secretChanges.withLock { $0 }
+        }
+
+        /// Records the change of the secrets.
+        ///
+        /// - Parameter server: The name of the servers.
+        func secretsChanged(of server: String) async {
+            secretChanges.withLock { $0.append(server) }
+        }
+
+        /// True: the recording port stands for a port with a maker.
+        var connectsWithNewSettings: Bool {
+            true
+        }
+
+        /// Records the edit.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - entry: The server after the change.
+        func edit(_ server: String, to entry: MCPServerEntry) async {
+            edits.withLock { $0.append((server, entry)) }
         }
     }
 
@@ -82,7 +193,7 @@ struct MCPServersCatalogTests {
             storage = InMemoryMCPServerStorage(entries)
             self.connections = connections
             registry = MCPServerRegistry(
-                storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: connections)
+                storage: storage, secrets: MCPSecretFixtures.RecordingSecrets(), connections: connections)
             tool = try MCPServersTool(registry: registry) { _ in true }
             graph = MCPServersGraph.endpoint(of: registry)
         }
@@ -98,18 +209,7 @@ struct MCPServersCatalogTests {
 
     // MARK: - The contract
 
-    @Test("the tool and the endpoint conform to the catalog contract")
-    func theToolAndTheEndpointConform() async throws {
-        let setup = try Setup([Self.server("github")])
-
-        let problems = await GraphQLCatalogConformance.problems(
-            tool: setup.tool, endpoint: setup.graph, rules: MCPServersGraph.rules, noun: MCPServerNames.server,
-            columns: MCPServersGraph.catalogColumns, oneSided: MCPServersCatalogTests.oneSided)
-
-        #expect(problems == [])
-    }
-
-    @Test("the group and the tool conform to the group check, beside the old check")
+    @Test("the group and the tool conform to the group check")
     func theGroupAndTheToolConform() async throws {
         let setup = try Setup([Self.server("github")])
         let group = try #require(setup.tool.graphQLGroups.first)
@@ -117,36 +217,19 @@ struct MCPServersCatalogTests {
         let problems = await GraphQLCatalogGroupConformance.problems(
             group: group, tool: setup.tool, noun: MCPServerNames.server, columns: MCPServersGraph.catalogColumns)
 
-        #expect(problems.filter { !Self.groupCheckProblems.contains($0) } == [])
-        withKnownIssue("mcpServers: the group check asks for more than the old check, card 01M9B5X1D5DZMNG7END1EZ7EQN") {
-            #expect(problems.filter(Self.groupCheckProblems.contains) == [])
-        }
+        #expect(problems == [])
     }
 
-    /// The problems of the group check that the old check does not give:
-    /// `searchMCPServers` takes no `filter`, and `removeMCPServer` gives a
-    /// payload, and not one server. Each is a change of the endpoint that
-    /// card 01M9B5X1D5DZMNG7END1EZ7EQN names as an open question. Only these
-    /// exact texts are known: each other problem fails the test, and the known
-    /// issue fails when the endpoint changes.
-    private static let groupCheckProblems: Set = [
-        "The field search of the group mcpServers (Query.searchMCPServers) has no argument filter.",
-        "The field remove of the group mcpServers (Mutation.removeMCPServer) does not give one MCPServer.",
-    ]
+    @Test("the group states the package that gives it, so the group check gives no owner line")
+    func theGroupStatesItsOwner() throws {
+        let setup = try Setup([Self.server("github")])
+        let group = try #require(setup.tool.graphQLGroups.first)
 
-    /// The names that only one side has, each with its reason.
-    static let oneSided: Set<GraphQLCatalogOneSidedName> = [
-        GraphQLCatalogOneSidedName(
-            "secretHeaderNames", onlyIn: .tool, reason: "a model names a header, and the user gives its value"),
-        GraphQLCatalogOneSidedName(
-            "secretEnvNames", onlyIn: .tool, reason: "a model names an env variable, and the user gives its value"),
-        GraphQLCatalogOneSidedName(
-            "headerSecrets", onlyIn: .endpoint, reason: "the user gives the value of a header through a client"),
-        GraphQLCatalogOneSidedName(
-            "envSecrets", onlyIn: .endpoint, reason: "the user gives the value of an env variable through a client"),
-        GraphQLCatalogOneSidedName(
-            "headers", onlyIn: .endpoint, reason: "each header value is a keychain reference that a device keeps"),
-    ]
+        let lines = GraphQLCatalogGroupConformance.diagnostics(
+            group: group, tool: setup.tool, noun: MCPServerNames.server)
+
+        #expect(lines.filter { $0.hasPrefix("The group \(group.name) states no owner.") } == [])
+    }
 
     // MARK: - Pages
 
@@ -361,6 +444,122 @@ struct MCPServersCatalogTests {
         #expect(tool.hasPrefix("- linear"), "tool: \(tool)")
     }
 
+    /// A query that each server matches: the word of the command of each test server.
+    private static let everyServerQuery = "bin"
+
+    /// The ids of the items of a page of `searchMCPServers`.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: The ids.
+    /// - Throws: An error when the reply has no `searchMCPServers`.
+    private static func searchIDs(of reply: GraphQLReply) throws -> [String]? {
+        (try reply.object("searchMCPServers")["items"] as? [[String: Any]])?
+            .compactMap { ($0["item"] as? [String: Any])?["id"] as? String }
+    }
+
+    @Test("a search with a filter gives only its servers, with total and rows, in the tool and the endpoint")
+    func aSearchWithAFilter() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "\#(Self.workFilter)") "#
+                + "{ items { item { id } } total rows { id noun title } } }")
+        let tool = try await setup.call(
+            "search mcp servers", [("query", Self.everyServerQuery), ("filter", Self.workFilter)])
+
+        let ids = try #require(try Self.searchIDs(of: reply))
+        #expect(Set(ids) == ["github", "gitlab"])
+        let page = try reply.object("searchMCPServers")
+        #expect(page["total"] as? Int == 2)
+        let rows = try #require(page["rows"] as? [[String: Any]])
+        #expect(rows.compactMap { $0["id"] as? String } == ids)
+        #expect(rows.allSatisfy { $0["noun"] as? String == "mcp server" })
+        #expect(tool.contains("- github") && tool.contains("- gitlab") && !tool.contains("- linear"), "tool: \(tool)")
+    }
+
+    /// A production change that fails this test: the searcher has no `nouns:`,
+    /// so a search of the Trash gives an empty page with no reason. The Trash
+    /// term is in the query or in the filter.
+    @Test(
+        "a search that asks for the Trash gives the Trash corrective of Extras, in the tool and the endpoint",
+        arguments: [
+            (query: "is:trashed", filter: nil), (query: "trashed:true", filter: nil),
+            (query: MCPServersCatalogTests.everyServerQuery, filter: "is:trashed"),
+            (query: MCPServersCatalogTests.everyServerQuery, filter: "trashed:true"),
+        ] as [(query: String, filter: String?)])
+    func aSearchOfTheTrashGivesTheCorrective(query: String, filter: String?) async throws {
+        let setup = try Setup(Self.taggedServers)
+        let corrective = Trash.searchCorrective(nouns: ListMCPServers.noun)
+        let filterArgument = filter.map { #", filter: "\#($0)""# } ?? ""
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(query)"\#(filterArgument)) { nextCursor } }"#)
+        var fields: [(String, any ConvertibleToGeneratedContent)] = [("query", query)]
+        if let filter { fields.append(("filter", filter)) }
+        let tool = try await setup.call("search mcp servers", fields)
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(reply.messages.contains(corrective), "messages: \(reply.messages)")
+        #expect(tool == "\(SearchQueryError.code): \(corrective)", "tool: \(tool)")
+    }
+
+    @Test("a search with a filter that does not parse is INVALID_QUERY, in the tool and in the endpoint")
+    func aSearchFilterThatDoesNotParseIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+
+        let reply = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "(") { nextCursor } }"#)
+        let tool = try await setup.call(
+            "search mcp servers", [("query", Self.everyServerQuery), ("filter", "(")])
+
+        #expect(reply.codes == [SearchQueryError.code])
+        #expect(tool.hasPrefix("\(SearchQueryError.code): "), "tool: \(tool)")
+    }
+
+    @Test("a cursor of a filtered search opens no search with another filter, and the next page names the filter")
+    func aSearchCursorOfAnotherFilterIsInvalid() async throws {
+        let setup = try Setup(Self.taggedServers)
+        let first = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", filter: "\#(Self.workFilter)", "#
+                + #"first: \#(Self.onePage)) { nextCursor } }"#)
+        let cursor = try #require(try first.object("searchMCPServers")["nextCursor"] as? String)
+
+        let other = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", after: "\#(cursor)") { nextCursor } }"#)
+        let tool = try await setup.call(
+            "search mcp servers",
+            [("query", Self.everyServerQuery), ("filter", Self.workFilter), ("limit", Self.onePage)])
+
+        #expect(other.codes == [PageError.invalidCursor.code])
+        #expect(tool.contains("filter \"\(Self.workFilter)\" and the cursor "), "tool: \(tool)")
+    }
+
+    @Test("a server added between two pages: a new search finds it, and the next page repeats no server")
+    func aServerAddedBetweenTwoPages() async throws {
+        let setup = try Setup(["s1", "s2", "s3"].map { Self.server($0) })
+        let firstQuery =
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", first: \#(Self.onePage)) "#
+            + "{ items { item { id } } nextCursor } }"
+        let first = try await setup.run(firstQuery)
+        var seen = try #require(try Self.searchIDs(of: first))
+        var cursor = try first.object("searchMCPServers")["nextCursor"] as? String
+
+        _ = try await setup.registry.add(Self.server("s4"))
+        while let after = cursor {
+            let next = try await setup.run(
+                #"{ searchMCPServers(query: "\#(Self.everyServerQuery)", first: \#(Self.onePage), "#
+                    + #"after: "\#(after)") { items { item { id } } nextCursor } }"#)
+            seen += try #require(try Self.searchIDs(of: next))
+            cursor = try next.object("searchMCPServers")["nextCursor"] as? String
+        }
+        let fresh = try await setup.run(
+            #"{ searchMCPServers(query: "\#(Self.everyServerQuery)") { items { item { id } } } }"#)
+
+        #expect(seen.count == Set(seen).count, "a repeat: \(seen)")
+        #expect(Set(["s1", "s2", "s3", "s4"]).isSubset(of: Set(seen)), "the new server is on a later page: \(seen)")
+        #expect(try Self.searchIDs(of: fresh)?.contains("s4") == true)
+    }
+
     // MARK: - Tags
 
     @Test("tag adds tags, and untag removes only the tags that it names")
@@ -372,6 +571,26 @@ struct MCPServersCatalogTests {
 
         #expect(answer == "MCP server github has the tags: work.")
         #expect(try await setup.storage.loadServers().first?.tags == ["work"])
+    }
+
+    @Test("a tag that the server has in another case or with other separators stays one tag")
+    func aTagComparesByItsKey() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["bug-fix"])])
+
+        let answer = try await setup.call("tag mcp server", [("id", "github"), ("tags", ["Bug Fix"])])
+
+        #expect(answer == "MCP server github has the tags: bug-fix.")
+    }
+
+    @Test("untag removes a tag that the call names in another case")
+    func untagComparesByTheKey() async throws {
+        let setup = try Setup([MCPServerEntry(
+            name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["work"])])
+
+        let answer = try await setup.call("untag mcp server", [("id", "github"), ("tags", ["WORK"])])
+
+        #expect(answer == "MCP server github has no tags.")
     }
 
     // MARK: - The switch and the connections
@@ -389,6 +608,35 @@ struct MCPServersCatalogTests {
 
         #expect(setup.connections.reconnected == ["github", "github", "github"])
         #expect(await iterator.next()?.entry.enabled == false)
+    }
+
+    @Test("enabled false disconnects the server, in each form")
+    func enabledFalseDisconnects() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("disable mcp server", [("id", "github")])
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("enabled", false)])
+        _ = try await setup.run("mutation { updateMCPServer(input: {id: \"github\", enabled: false}) { id } }")
+
+        #expect(setup.connections.disconnected == ["github", "github", "github"])
+    }
+
+    @Test("a rename that turns a server off disconnects the old name, and the refusal names the new one")
+    func aRenameThatTurnsOffNamesBoth() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("newName", "gh"), ("enabled", false)])
+
+        #expect([setup.connections.disconnected, setup.connections.refusedServers] == [["github"], ["gh"]])
+    }
+
+    @Test("enabled true on a server that is off starts a new connect")
+    func enabledTrueOnAServerThatIsOffReconnects() async throws {
+        let setup = try Setup([Self.server("github", enabled: false)])
+
+        _ = try await setup.call("enable mcp server", [("id", "github")])
+
+        #expect(setup.connections.reconnected == ["github"])
     }
 
     @Test("show and the endpoint give the connections of a server, with the reason of a fault")
@@ -434,7 +682,7 @@ struct MCPServersCatalogTests {
         ).makeAsyncIterator()
 
         _ = try await setup.run("mutation { updateMCPServer(input: {id: \"github\", newName: \"gh\"}) { id } }")
-        _ = try await setup.run("mutation { removeMCPServer(input: {id: \"linear\"}) { id } }")
+        _ = try await setup.run("mutation { trashMCPServer(input: {id: \"linear\"}) { id } }")
         var changes: [[String: Any]] = []
         for _ in 0..<2 {
             changes.append(try GraphQLReply(json: try #require(try await responses.next())).object("changes"))
@@ -491,6 +739,14 @@ struct MCPServersCatalogTests {
         #expect(shown == listed)
     }
 
+    @Test("show mcp server has a required id, so the shared tool code runs the list for a show with no id")
+    func showHasARequiredID() throws {
+        let setup = try Setup([])
+        let show = try #require(setup.tool.operationDescriptors.first { $0.opString == ShowMCPServer.opString })
+
+        #expect(show.parameters.first { $0.name == "id" }?.required == true)
+    }
+
     @Test("a wrong cursor gives INVALID_CURSOR also when no server exists, in the tool and in the endpoint")
     func aWrongCursorOfAnEmptyList() async throws {
         let setup = try Setup([])
@@ -502,15 +758,15 @@ struct MCPServersCatalogTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
-    @Test("the texts of the switch say that a change applies to the sessions that start after it")
-    func theTextsOfTheSwitchSayLaterSessions() throws {
+    @Test("the texts of the switch say that an enable applies to later sessions, and a disable disconnects now")
+    func theTextsOfTheSwitchSayWhatTheyApplyTo() throws {
         let setup = try Setup([])
         let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
         let operations = setup.tool.operationDescriptors.filter { ops.contains($0.opString) }
         let texts = operations.flatMap { operation in
             [operation.description] + operation.parameters.filter { $0.name == "enabled" }.map(\.description)
         }
-        let remove = try #require(setup.tool.operationDescriptors.first { $0.opString == "remove mcp server" })
+        let trash = try #require(setup.tool.operationDescriptors.first { $0.opString == "trash mcp server" })
 
         #expect(operations.count == ops.count)
         for text in texts {
@@ -519,7 +775,8 @@ struct MCPServersCatalogTests {
         let edit = try #require(operations.first { $0.opString == "edit mcp server" })
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
-        #expect(remove.description.contains("Sessions that run now do not change."))
+        #expect(editedEnabled.contains("disconnects it from each session that runs now"), "text: \(editedEnabled)")
+        #expect(trash.description.contains("each session that runs now disconnects the server at once."))
     }
 
     @Test("edit mcp server and updateMCPServer add and remove only the named tags")
@@ -536,7 +793,7 @@ struct MCPServersCatalogTests {
         #expect(try reply.object("updateMCPServer")["tags"] as? [String] == ["new"])
     }
 
-    @Test("a tag in addTags and in removeTags is INVALID_MCP_SERVER, and nothing changes")
+    @Test("a tag in addTags and in removeTags is INVALID_TAGS, and nothing changes")
     func aTagInBothListsIsRefused() async throws {
         let setup = try Setup([MCPServerEntry(
             name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), tags: ["kept"])])
@@ -546,8 +803,9 @@ struct MCPServersCatalogTests {
         let reply = try await setup.run(
             #"mutation { updateMCPServer(input: {id: "github", addTags: ["x"], removeTags: ["x"]}) { tags } }"#)
 
-        #expect(tool.contains("in addTags and in removeTags"), "tool: \(tool)")
-        #expect(reply.codes == ["INVALID_MCP_SERVER"])
+        let refusal = TagEditError.inBothLists(tag: "x")
+        #expect(tool == "\(refusal.code): \(refusal.correction ?? refusal.message)", "tool: \(tool)")
+        #expect(reply.codes == [CatalogTags.Code.invalidTags])
         #expect(try await setup.registry.server(named: "github")?.tags == ["kept"])
     }
 

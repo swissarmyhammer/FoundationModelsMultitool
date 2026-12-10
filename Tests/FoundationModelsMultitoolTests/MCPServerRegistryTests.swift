@@ -151,6 +151,19 @@ struct MCPServerRegistryTests {
         #expect(try await storage.loadServers().isEmpty)
     }
 
+    /// The name rule has no length: the MCP schema gives none for the name of
+    /// a server, and the name is the noun of its tools.
+    @Test("add accepts a name of 65 characters")
+    func addAcceptsALongName() async throws {
+        let name = "a" + String(repeating: "b", count: 64)
+        let entry = MCPServerEntry(name: name, transport: .stdio(command: "/bin/x", args: [], env: [:]))
+        let (storage, registry) = Self.registry()
+
+        _ = try await registry.add(entry)
+
+        #expect(try await storage.loadServers().map(\.name) == [name])
+    }
+
     @Test("an error text names the key of a literal secret but never its value")
     func anErrorTextHasNoSecretValue() {
         let error = MCPServerRegistryError.literalSecret(server: "remote", key: .header("Authorization"))
@@ -229,31 +242,44 @@ struct MCPServerRegistryTests {
         #expect(error == .conflictingTransport(server: "github"))
     }
 
-    @Test("update and remove of an unknown server are unknownServer")
+    @Test("update and trash of an unknown server are unknownServer")
     func unknownServer() async throws {
         let (_, registry) = Self.registry(holding: [Self.github])
 
         let update = await Self.registryError {
             _ = try await registry.update(named: "absent", with: MCPServerUpdate(enabled: false))
         }
-        let remove = await Self.registryError { _ = try await registry.remove(named: "absent") }
+        let trash = await Self.registryError { _ = try await registry.trash(named: "absent", at: Self.trashTime) }
         let enable = await Self.registryError { _ = try await registry.setEnabled(true, named: "absent") }
 
         #expect(update == .unknownServer("absent"))
-        #expect(remove == .unknownServer("absent"))
+        #expect(trash == .unknownServer("absent"))
         #expect(enable == .unknownServer("absent"))
     }
 
-    // MARK: - Remove and enable
+    // MARK: - Trash and enable
 
-    @Test("remove takes out one server and gives it")
-    func removeTakesOutOneServer() async throws {
+    /// The time of a trash of a case.
+    private static let trashTime = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test("trash takes out one server and gives its record")
+    func trashTakesOutOneServer() async throws {
         let (storage, registry) = Self.registry(holding: [Self.github, Self.linear])
 
-        let removed = try await registry.remove(named: "github")
+        let record = try await registry.trash(named: "github", at: Self.trashTime)
 
-        #expect(removed == Self.github)
+        #expect(record.item == Self.github)
         #expect(try await storage.loadServers() == [Self.linear])
+    }
+
+    @Test("trash writes the record, with the given time, to the Trash of the storage")
+    func trashWritesTheRecord() async throws {
+        let (storage, registry) = Self.registry(holding: [Self.github])
+
+        let record = try await registry.trash(named: "github", at: Self.trashTime)
+
+        #expect(try await storage.loadTrash() == [record])
+        #expect(record.trashed == Self.trashTime)
     }
 
     @Test("setEnabled turns a server off and on")
@@ -292,7 +318,7 @@ struct MCPServerRegistryTests {
         _ = try await registry.add(Self.github)
         _ = try await registry.update(named: "github", with: MCPServerUpdate(name: "gh"))
         _ = try await registry.setEnabled(false, named: "gh")
-        _ = try await registry.remove(named: "gh")
+        _ = try await registry.trash(named: "gh", at: Self.trashTime)
 
         var renamed = Self.github
         renamed.name = "gh"
