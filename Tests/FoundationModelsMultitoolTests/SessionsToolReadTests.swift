@@ -558,12 +558,12 @@ struct SessionsToolReadTests {
         #expect(report.oldDocumentation == report.documentation)
     }
 
-    /// The refusal of the argument check of code mode (`ToolInvoker`) for a
-    /// call with no required `id`.
+    /// The refusal of the argument check of code mode
+    /// (`ToolInvoker.validate`) for a call with no required `id`.
     private static let missingIDInSnippet = #"is missing its required argument "id""#
 
     /// This test pins the current argument check of code mode
-    /// (`ToolInvoker`). The check refuses a call with no required argument
+    /// (`ToolInvoker.validate`). The check refuses a call with no required argument
     /// before the tool gets the call. Thus `show` with no id gives no first
     /// page in a snippet. When the check lets an absent `id` of `show`
     /// through, this test changes.

@@ -53,9 +53,10 @@ struct SessionsSharedParameterTests {
     /// GraphQL only also runs. The text of an error that `perform` throws is
     /// the answer.
     ///
-    /// - Parameter operation: The operation. The call gives a value from
-    ///   `fields` to each parameter that the operation has. It finds the
-    ///   parameter by its name, and not by an alias.
+    /// - Parameter operation: The operation. For each entry of `fields` whose
+    ///   name is a parameter of the operation, the call gives the value of
+    ///   that entry. It finds the parameter by its name, and not by an alias.
+    ///   A parameter with no entry in `fields`, such as `id`, gets no value.
     /// - Returns: The behavior.
     /// - Throws: What the tool throws.
     private static func realBehavior(of operation: OperationDescriptor) async throws -> WithNoID {
