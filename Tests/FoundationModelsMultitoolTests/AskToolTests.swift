@@ -397,7 +397,7 @@ struct AskToolTests {
         let runPlane = RunPlane(userPresence: .headless)
         let sink = AnsweringEventSink(answeringOn: runPlane, with: .accept(content: [askAnswerField: .boolean(true)]))
         let arguments = try GeneratedContent(json: #"{ "op": "\#(askModelName(ConfirmAsk.self).op)", "message": "\#(askMessage)" }"#)
-        let text = try await ToolContext.$current.withValue(makeAskContext(on: runPlane, sink: sink)) {
+        let text = try await ToolContext.$current.withValue(askContext(on: runPlane, sink: sink)) {
             try await AskTool().call(arguments: arguments)
         }
         return (try JSONDecoder().decode(AskDirectAnswer.self, from: Data(text.utf8)), sink)
@@ -410,7 +410,7 @@ struct AskToolTests {
     ///   - runPlane: the run plane of the context.
     ///   - sink: the sink of the context.
     /// - Returns: the context.
-    fileprivate static func makeAskContext(on runPlane: RunPlane, sink: any OperationEventSink) -> ToolContext {
+    fileprivate static func askContext(on runPlane: RunPlane, sink: any OperationEventSink) -> ToolContext {
         ToolContext(
             sessionID: ULID(),
             runPlane: runPlane,
@@ -755,5 +755,5 @@ private func askAnswer(of call: String, under context: ToolContext) async throws
 /// - Parameter userPresence: tells if a user can answer questions.
 /// - Returns: the context.
 private func makeAskContext(userPresence: UserPresence) -> ToolContext {
-    AskToolTests.makeAskContext(on: RunPlane(userPresence: userPresence), sink: RecordingEventSink())
+    AskToolTests.askContext(on: RunPlane(userPresence: userPresence), sink: RecordingEventSink())
 }
