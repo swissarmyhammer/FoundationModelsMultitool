@@ -38,10 +38,15 @@
 // that thread. `deinit`, which cannot `await`, starts that thread and returns
 // at once.
 //
-// **Four teardown triggers, one idempotent funnel.** Each one reaches
-// `ProcessState.take(where:)` — through `terminateCurrent(ticket:)`, or through
+// **Four teardown triggers, one idempotent funnel.** Each one takes the pid
+// out of one lock-guarded slot — the async ones through
+// `ProcessState.tearDown(taking:)`, by `terminateCurrent(ticket:)`, or by
 // `terminateIfCurrent(pid:)` for a transport that tears down only its own
-// pid — so a call to any of them, in any order, any number of times, is safe:
+// pid — so a call to any of them, in any order, any number of times, is safe.
+// Two async paths can run at the same time, for example two `disconnect()`
+// calls of one transport. Only one of them takes the pid. Thus each async path
+// also waits for each teardown that another path started before, and its
+// return means that each pid taken before it is reaped:
 //
 //   1. Explicit `shutdown()` — a host tears the server down on purpose,
 //      through the value or through its `ShutdownHandle`. This trigger, and
@@ -73,7 +78,7 @@
 // The process teardowns above end the child, and they do not touch the two
 // pipe ends the host keeps. The vended transport owns them: its first
 // `disconnect()` or `dispose()` closes them. A close while the sdk transport
-// can still read or write them could let it use a later descriptor that took
+// can still read or write them can let it use a later descriptor that took
 // the same number, thus the close waits until no call into the sdk transport
 // can use them. A transport that a host releases with no teardown closes
 // them in its `deinit`: at once when the sdk transport never connected, else
@@ -114,7 +119,7 @@ import System
 /// at most one live child at a time (see ``respawn()``, which tears down what
 /// it fronted before it spawns again), and a host that wants two sessions to
 /// each have their own server constructs two values. To share one child across
-/// sessions would couple their lifetimes and make "session close" ambiguous.
+/// sessions couples their lifetimes and makes "session close" ambiguous.
 /// A host that wants pooling can layer it on top of this type.
 public struct StdioServerProcess: Sendable {
     /// One environment variable to layer onto the inherited environment of
@@ -155,18 +160,18 @@ public struct StdioServerProcess: Sendable {
         /// given a `command` that is not an absolute path.
         ///
         /// This package requires an absolute path and resolves nothing through
-        /// `PATH`. A relative lookup would have to pick WHICH `PATH` — the
+        /// `PATH`. A relative lookup must pick WHICH `PATH` — the
         /// spawning process's, a shell's, a host's configured one — and an
         /// absolute path removes the question. A caller that holds a bare
         /// command name resolves it itself before it constructs this type.
         case commandNotAbsolute(String)
 
-        /// The stdin or the stdout pipe could not be created; carries the C
+        /// `pipe(_:)` failed for the stdin or the stdout pipe; carries the C
         /// `errno`.
         case pipeCreationFailed(errno: Int32)
 
-        /// `posix_spawn` itself failed, or one of its file actions or spawn
-        /// attributes could not be made; carries the offending `command` path —
+        /// `posix_spawn` itself failed, or the call that makes one of its file
+        /// actions or spawn attributes failed; carries the offending `command` path —
         /// which is what lets a host say WHICH server is misconfigured — and
         /// the error number the call returned directly (unlike most POSIX
         /// calls, these return the number instead of setting `errno`).
@@ -275,7 +280,7 @@ public struct StdioServerProcess: Sendable {
     ///     **Augments, never replaces**, the parent environment: MCP servers
     ///     commonly need inherited variables (`PATH`, `HOME`, a locale, the
     ///     credential helpers a server shells out to) that an environment
-    ///     built from nothing would drop in silence. An entry here wins over
+    ///     built from nothing drops in silence. An entry here wins over
     ///     an inherited variable of the same name; when `env` itself repeats
     ///     a name, the later entry wins. The value keeps `env` privately for
     ///     each ``respawn()``, and a shutdown drops it.
@@ -328,6 +333,9 @@ public struct StdioServerProcess: Sendable {
     ///     time. A no-op by default.
     ///   - onRespawnStep: Awaited at each step of a ``respawn()`` call. A test
     ///     holds a call there. A no-op by default.
+    ///   - onTeardownJoin: Awaited when a teardown path waits for a teardown
+    ///     that another path started. A test waits for this event, and not
+    ///     for a time. A no-op by default.
     ///   - didReleaseEnvironment: Called when ARC frees the object that keeps
     ///     `env`: then no object holds it. A test waits for this event, and
     ///     not for a time. A no-op by default.
@@ -343,6 +351,7 @@ public struct StdioServerProcess: Sendable {
         mode: ToolMode = .open,
         didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
         onRespawnStep: @escaping @Sendable (RespawnStep) async -> Void = { _ in },
+        onTeardownJoin: @escaping @Sendable () async -> Void = {},
         didReleaseEnvironment: @escaping @Sendable () -> Void = {}
     ) throws {
         guard command.hasPrefix("/") else {
@@ -356,7 +365,8 @@ public struct StdioServerProcess: Sendable {
         self.onRespawnStep = onRespawnStep
         let ledger = crashRecordDirectory.map { ProcessLedger(directory: $0) }
         ledger?.reapLeftovers()
-        self.state = ProcessState(registry: registry, ledger: ledger, didReap: didReap)
+        self.state = ProcessState(
+            registry: registry, ledger: ledger, didReap: didReap, onTeardownJoin: onTeardownJoin)
     }
 
     /// The pid of whichever subprocess ``respawn()`` most recently spawned and
@@ -383,9 +393,11 @@ public struct StdioServerProcess: Sendable {
     /// header of this file).
     ///
     /// Tears down (group-kills and reaps) whatever this value fronted before
-    /// it spawns the new one (teardown path 3) — a no-op when nothing was
-    /// recorded, and otherwise what reaps a process that died on its own
-    /// between the last spawn and this one.
+    /// it spawns the new one (teardown path 3) — it kills nothing when
+    /// nothing was recorded, and otherwise it is what reaps a process that
+    /// died on its own between the last spawn and this one. In each case it
+    /// spawns only after each teardown in flight ended, for example the reap
+    /// of a transport that a host disconnected.
     ///
     /// When two calls overlap, the process of the call that started later
     /// stays, also when the older call ends later. The older call then tears
@@ -438,7 +450,11 @@ public struct StdioServerProcess: Sendable {
     }
 
     /// Group-terminates and reaps whatever subprocess this value fronts
-    /// (teardown path 1) — a no-op when nothing is live.
+    /// (teardown path 1) — it kills nothing when nothing is live. In each
+    /// case it returns only after each teardown in flight ended, for example
+    /// the reap of a transport that a host disconnected. Thus, after the
+    /// return, the pid that the slot held at the call is reaped, and so is
+    /// each pid whose teardown started before the call.
     ///
     /// A host calls this once it is done with the server for good, beside or
     /// in place of a disconnect of the server built over it, so the
@@ -476,9 +492,10 @@ public struct StdioServerProcess: Sendable {
         }
 
         /// Drops the env of the value, then group-terminates and reaps
-        /// whatever subprocess the value fronts — a no-op on the process
-        /// when nothing is live. After this call, ``respawn()`` of the value
-        /// throws ``StdioServerProcessError/shutDown(command:)``.
+        /// whatever subprocess the value fronts — it kills nothing when
+        /// nothing is live. It returns only after each teardown in flight
+        /// ended. After this call, ``respawn()`` of the value throws
+        /// ``StdioServerProcessError/shutDown(command:)``.
         public func shutdown() async {
             environment?.drop()
             await state.terminateCurrent(ticket: state.takeTicket())
@@ -523,7 +540,7 @@ public struct StdioServerProcess: Sendable {
     /// public way to put a child in its own group before it execs), so that
     /// `POSIX_SPAWN_SETPGROUP` sets the group atomically as part of the spawn
     /// — no race against a fast-forking child, which a `setpgid` from the
-    /// parent after the fact would have. The stderr of the child goes to
+    /// parent after the fact has. The stderr of the child goes to
     /// `/dev/null`.
     ///
     /// - Parameters:
@@ -579,7 +596,8 @@ public struct StdioServerProcess: Sendable {
             // `spawnChild` failed before any child inherited these fds
             // (`posix_spawn_file_actions` takes effect only inside a spawned
             // child), so all four fds this call created are still ours to
-            // close — each one would otherwise leak on every failed attempt.
+            // close — if this call does not close them, each one leaks on every
+            // failed attempt.
             closeAll([stdinReadFd, stdinWriteFd, stdoutReadFd, stdoutWriteFd])
             throw error
         }
@@ -626,7 +644,7 @@ public struct StdioServerProcess: Sendable {
     /// also calls it, thus it is `fileprivate`.
     ///
     /// An error of `close` is not retried: Darwin releases the number also
-    /// when `close` reports an error, and a second close could close a later
+    /// when `close` reports an error, and a second close can close a later
     /// descriptor that took the same number.
     ///
     /// - Parameter fds: The fds to close.
@@ -673,8 +691,8 @@ public struct StdioServerProcess: Sendable {
     /// refused: it starts the child without that action, and the child then
     /// has the stdin or the stdout of the host. Darwin refuses a descriptor of
     /// `OPEN_MAX` or more with `EBADF`, also when the limit of the process
-    /// permits it. Without the process group attribute, the child would stay
-    /// in the group of the host, and no group kill would reach it.
+    /// permits it. Without the process group attribute, the child stays in
+    /// the group of the host, and no group kill reaches it.
     ///
     /// - Parameters:
     ///   - command: The absolute path to the executable.
@@ -850,14 +868,17 @@ private final class SpawnEnvironment: Sendable {
 }
 
 /// The shared, class-backed bookkeeping behind one `StdioServerProcess` (and
-/// every `StdioServerTransport` it vends): which pid, if any, is live, and the
-/// `ProcessRegistry` it is registered into.
+/// every `StdioServerTransport` it vends): which pid, if any, is live, the
+/// `ProcessRegistry` it is registered into, and each teardown in flight. Each
+/// async teardown path waits for each teardown in flight — see
+/// `tearDown(taking:)`.
 ///
 /// A plain `final class` and not an actor, for the reason `ProcessRegistry`
 /// itself gives: `deinit` cannot `await`, so the state it touches (a
-/// `Mutex`-guarded optional pid) must be reachable without one.
+/// `Mutex`-guarded slot with the optional pid) must be reachable without one.
 private final class ProcessState: Sendable {
-    /// The live pid, and the call that owns it.
+    /// The live pid, the call that owns it, the ticket counter, and each
+    /// teardown in flight.
     private struct Slot {
         /// The live pid, or `nil` when nothing is fronted.
         var pid: pid_t?
@@ -868,9 +889,39 @@ private final class ProcessState: Sendable {
 
         /// The ticket that the last call took.
         var lastTicket = 0
+
+        /// The teardown of each pid that a path took out of the slot, by the
+        /// id of the teardown, until that teardown ended. A path that starts
+        /// later reads it, and waits for each teardown in it — see
+        /// `ProcessState.tearDown(taking:)`.
+        ///
+        /// The key is not the pid: after the reap, a new spawn can get the
+        /// same pid, and its teardown must not replace this record.
+        var teardowns: [Int: Task<Void, Never>] = [:]
+
+        /// The id that the next teardown gets.
+        var nextTeardownID = 0
+
+        /// Takes the recorded pid out of the slot when `accepts` says so — the
+        /// one "take and clear" that `terminateIfCurrent(pid:)` and `deinit`
+        /// share, so the check and the clear cannot drift apart between them.
+        ///
+        /// The caller holds the lock, thus a pid that `accepts` approved is the
+        /// pid the caller tears down, and no other caller can take it in
+        /// between.
+        ///
+        /// - Parameter accepts: Whether the recorded pid is one to tear down.
+        /// - Returns: The pid taken, or `nil` when nothing is recorded or when
+        ///   `accepts` refuses the recorded pid.
+        mutating func take(where accepts: (pid_t) -> Bool) -> pid_t? {
+            guard let recorded = pid, accepts(recorded) else { return nil }
+            pid = nil
+            return recorded
+        }
     }
 
-    /// The live pid, and the call that owns it.
+    /// The live pid, the call that owns it, the ticket counter, and each
+    /// teardown in flight, under one lock.
     private let slot = Mutex(Slot())
 
     /// The registry every recorded pid is registered into and deregistered
@@ -880,6 +931,10 @@ private final class ProcessState: Sendable {
     /// Called after each teardown path reaped and deregistered a pid, with
     /// that pid.
     private let didReap: @Sendable (pid_t) -> Void
+
+    /// Awaited when a teardown path waits for a teardown that another path
+    /// started. A test holds the other teardown, and waits for this event.
+    private let onTeardownJoin: @Sendable () async -> Void
 
     /// The record files that let a later host kill a server this host left
     /// after a crash, or `nil` when the host asked for none.
@@ -898,13 +953,17 @@ private final class ProcessState: Sendable {
     ///   - ledger: The record files of the spawned servers, or `nil` for none.
     ///   - didReap: Called after each teardown path reaped and deregistered
     ///     a pid, with that pid.
+    ///   - onTeardownJoin: Awaited when a teardown path waits for a teardown
+    ///     that another path started.
     init(
         registry: ProcessRegistry, ledger: ProcessLedger?,
-        didReap: @escaping @Sendable (pid_t) -> Void
+        didReap: @escaping @Sendable (pid_t) -> Void,
+        onTeardownJoin: @escaping @Sendable () async -> Void
     ) {
         self.registry = registry
         self.ledger = ledger
         self.didReap = didReap
+        self.onTeardownJoin = onTeardownJoin
     }
 
     /// The name of the record file of the server with `pid`.
@@ -931,7 +990,8 @@ private final class ProcessState: Sendable {
 
     /// Records `pid`, the child that the `respawn()` call of `ticket` spawned,
     /// as the live subprocess — unless a later call owns the slot: then this
-    /// tears down `pid` itself.
+    /// tears down `pid` itself. In each case it returns only after each
+    /// teardown in flight ended — see ``tearDown(taking:)``.
     ///
     /// Two `respawn()` calls on one value can run at the same time: a server
     /// races a connect attempt against a timeout, and the factory call of an
@@ -954,20 +1014,21 @@ private final class ProcessState: Sendable {
         // slot and deregister it.
         registry.register(pid)
         ledger?.recordProcess(key: Self.recordKey(of: pid), pid: pid)
-        let isRecorded = slot.withLock { current in
-            guard current.owner == ticket else { return false }
-            current.pid = pid
-            return true
-        }
-        if !isRecorded {
-            await killReapAndDeregister(pid)
+        await tearDown { current in
+            guard current.owner != ticket else {
+                current.pid = pid
+                return nil
+            }
+            return pid
         }
     }
 
     /// Makes the call of `ticket` the owner of the slot, group-kills and reaps
-    /// the recorded pid, then deregisters it. A no-op when a later call owns
-    /// the slot: its process is the wanted one. Also a no-op, but for the
-    /// owner, when nothing is recorded.
+    /// the recorded pid, then deregisters it. It takes nothing when a later
+    /// call owns the slot: its process is the wanted one. It also takes
+    /// nothing, but becomes the owner, when nothing is recorded. In each case
+    /// it returns only after each teardown in flight ended — see
+    /// ``tearDown(taking:)``.
     ///
     /// Idempotent by construction (the "take and clear" inside the lock), so
     /// each of the four teardown triggers may run safely, in any order, any
@@ -983,14 +1044,12 @@ private final class ProcessState: Sendable {
     /// - Parameter ticket: The ticket of the call.
     func terminateCurrent(ticket: Int) async {
         await awaitDeferredCloses()
-        let taken = slot.withLock { current -> pid_t? in
+        await tearDown { current in
             guard current.owner < ticket else { return nil }
             current.owner = ticket
             defer { current.pid = nil }
             return current.pid
         }
-        guard let taken else { return }
-        await killReapAndDeregister(taken)
     }
 
     /// Keeps `close`, the descriptor close that the `deinit` of a connected
@@ -1021,56 +1080,85 @@ private final class ProcessState: Sendable {
     }
 
     /// Group-kills and reaps `pid`, but only when `pid` is still the recorded
-    /// one — a no-op, with the slot untouched, when a DIFFERENT pid is
-    /// current, whether because `pid` was evicted by a fresher spawn or was
-    /// never current at all.
+    /// one — the slot stays untouched when a DIFFERENT pid is current,
+    /// whether because `pid` was evicted by a fresher spawn or was never
+    /// current at all. In each case this returns only after each teardown in
+    /// flight ended, thus also after a teardown of `pid` that another path
+    /// started — see ``tearDown(taking:)``.
     ///
     /// Exists for `StdioServerTransport.dispose()` and
     /// `StdioServerTransport.disconnect()`: a transport whose own spawn lost
     /// the race (its pid killed and reaped by a fresher call, or by its own
-    /// `recordSpawn`) must have its `dispose()` and its `disconnect()` be a
-    /// safe no-op, and never reach for whatever pid is current NOW — which can be
+    /// `recordSpawn`) must have its `dispose()` and its `disconnect()` kill
+    /// nothing, and never reach for whatever pid is current NOW — which can be
     /// that fresher, wanted spawn. `terminateCurrent(ticket:)` cannot express that:
     /// it only knows "whatever is current", never "whether the pid a caller
     /// has in mind is still that".
     ///
     /// - Parameter pid: The pid to terminate, only when the slot holds it.
     func terminateIfCurrent(pid: pid_t) async {
-        guard let taken = take(where: { $0 == pid }) else { return }
-        await killReapAndDeregister(taken)
-    }
-
-    /// Takes the recorded pid out of the slot when `accepts` says so — the one
-    /// "take and clear" that `terminateIfCurrent(pid:)` and `deinit` share, so
-    /// the lock and the clear cannot drift apart between them.
-    ///
-    /// The check and the clear happen inside one lock hold, so a pid that
-    /// `accepts` approved is the pid the caller tears down, and no other caller
-    /// can take it in between.
-    ///
-    /// - Parameter accepts: Whether the recorded pid is one to tear down.
-    /// - Returns: The pid taken, or `nil` when nothing is recorded or when
-    ///   `accepts` refuses the recorded pid.
-    private func take(where accepts: (pid_t) -> Bool) -> pid_t? {
-        slot.withLock { current -> pid_t? in
-            guard let recorded = current.pid, accepts(recorded) else { return nil }
-            current.pid = nil
-            return recorded
+        await tearDown { current in
+            current.take(where: { $0 == pid })
         }
     }
 
-    /// Group-kills and reaps `pid` unconditionally, then deregisters it — the
-    /// teardown that `recordSpawn`, `terminateCurrent(ticket:)` and
-    /// `terminateIfCurrent(pid:)` share.
+    /// Takes the pid that `take` gives out of the slot, group-kills and reaps
+    /// it, deregisters it, and returns only when each teardown that runs now
+    /// ended: its own, and each one that another path started before.
+    ///
+    /// Two paths can tear down at the same time. For example, a transport can
+    /// get a second `disconnect()` while the first one reaps its pid:
+    /// `DropObservingTransport` closes its transport again when a close came
+    /// during its connect. The second call finds an empty slot. If it returns
+    /// at once, a server that waits for that close can see the process before
+    /// its reap. Thus each path waits for each teardown in
+    /// flight, and the return of a path means that each pid taken before it
+    /// is reaped.
+    ///
+    /// The take, the start of the teardown and the read of the teardowns in
+    /// flight occur in one lock hold. Thus no path can take a pid between
+    /// them, and no teardown that started before is missed.
+    ///
+    /// - Parameter take: Takes the pid to tear down out of the slot, or gives
+    ///   `nil`. It runs inside the lock.
+    private func tearDown(taking take: (inout Slot) -> pid_t?) async {
+        let (joined, started) = slot.withLock { current -> ([Task<Void, Never>], Task<Void, Never>?) in
+            let inFlight = Array(current.teardowns.values)
+            return (inFlight, take(&current).map { startTeardown(of: $0, in: &current) })
+        }
+        if !joined.isEmpty {
+            await onTeardownJoin()
+        }
+        for teardown in joined + [started].compactMap({ $0 }) {
+            await teardown.value
+        }
+    }
+
+    /// Starts the teardown of `pid`, and records it in `current` until it
+    /// ended.
     ///
     /// `waitpid` blocks the thread that calls it until the kernel ends the
     /// child. Thus the teardown runs on a thread of its own
-    /// (``DedicatedThread``), and the caller suspends and holds no thread of
-    /// the Swift cooperative pool.
+    /// (``DedicatedThread``), and each caller that waits for it suspends and
+    /// holds no thread of the Swift cooperative pool.
     ///
-    /// - Parameter pid: The pid to group-kill, reap, and deregister.
-    private func killReapAndDeregister(_ pid: pid_t) async {
-        await DedicatedThread.run(teardown(of: pid))
+    /// The task holds this state weakly. When ARC frees the state during the
+    /// teardown, no record stays to clear.
+    ///
+    /// - Parameters:
+    ///   - pid: The pid to group-kill, reap, and deregister.
+    ///   - current: The slot, under the lock of the caller.
+    /// - Returns: The task of the teardown.
+    private func startTeardown(of pid: pid_t, in current: inout Slot) -> Task<Void, Never> {
+        let body = teardown(of: pid)
+        let teardownID = current.nextTeardownID
+        current.nextTeardownID += 1
+        let started = Task { [weak self] in
+            await DedicatedThread.run(body)
+            self?.slot.withLock { $0.teardowns[teardownID] = nil }
+        }
+        current.teardowns[teardownID] = started
+        return started
     }
 
     /// The teardown of `pid` that each path gives to a thread of its own:
@@ -1115,7 +1203,7 @@ private final class ProcessState: Sendable {
     /// not wait for the child. The reap ends after `deinit` returned. A caller
     /// that must see the end of the reap waits for the `didReap` event.
     deinit {
-        guard let taken = take(where: { _ in true }) else { return }
+        guard let taken = slot.withLock({ $0.take(where: { _ in true }) }) else { return }
         DedicatedThread.start(teardown(of: taken))
     }
 }
@@ -1129,7 +1217,8 @@ private final class ProcessState: Sendable {
 /// `StdioTransport.disconnect()` does not close its descriptors, thus the
 /// first teardown of this actor (`disconnect()` or `dispose()`) closes them,
 /// one time. When no teardown ran, the `deinit` of this actor closes them.
-/// Else each spawn would leak two descriptors for the life of the host.
+/// If this actor does not close them, each spawn leaks two descriptors for
+/// the life of the host.
 ///
 /// Internal and not private, thus a test can read ``requestDescriptor`` and
 /// ``responseDescriptor``.
@@ -1254,11 +1343,18 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// transport is wired to — `pid`, and only while `state` still holds it
     /// as current — and then closes the two host descriptors.
     ///
+    /// It returns only after each teardown in flight of `state` ended. Thus a
+    /// second call that comes while the first one reaps `pid` (for example
+    /// the second close that `DropObservingTransport.connect()` sends when a
+    /// close came during its connect) finds an empty slot, and still returns
+    /// only after that reap.
+    ///
     /// `MCPServer` makes a new client for each connect attempt, and tears an
     /// old client down in a task of its own. Thus the `disconnect()` of an
     /// old transport can come after a newer `respawn()` spawned the current
-    /// process. "Whatever is current now" would then kill that wanted
-    /// process. The pid of this transport was already killed and reaped when
+    /// process. If a teardown kills the pid that is current at that time, it
+    /// kills that wanted process. This transport tears down only its own
+    /// `pid`. The pid of this transport was already killed and reaped when
     /// the newer spawn evicted it, thus nothing stays alive.
     ///
     /// The read loop of `inner` reads only while `inner` is connected, and it
@@ -1319,7 +1415,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// call that can use them is in flight. A no-op otherwise.
     ///
     /// The state goes to `.closed` before the close, thus no path closes a
-    /// descriptor two times. A second close could close a later descriptor
+    /// descriptor two times. A second close can close a later descriptor
     /// that took the same number.
     private func closeDescriptorsWhenIdle() {
         guard descriptorLifecycle == .retired, descriptorUsers == 0 else { return }
@@ -1358,16 +1454,18 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// The `DisposableTransport` conformance: group-kills and reaps the
     /// subprocess this transport is wired to, given that `connect()` never
     /// ran on this instance — but only when that subprocess (`pid`) is still
-    /// the one `state` holds as current.
+    /// the one `state` holds as current. It returns only after each teardown
+    /// in flight of `state` ended.
     ///
     /// A `respawn()` that lost the race against a newer connect attempt has
-    /// already spawned a real child by the time it returns, and nothing else
-    /// would tear it down. This calls `terminateIfCurrent(pid:)` — a compare
+    /// already spawned a real child by the time it returns. While its pid is
+    /// current, no other path tears it down until a later `respawn()` or
+    /// `shutdown()` evicts it. This calls `terminateIfCurrent(pid:)` — a compare
     /// and clear on this transport's own `pid` — and not the unconditional
     /// `terminateCurrent(ticket:)`: a fresher concurrent `respawn()` can already have
-    /// evicted this pid and installed its own, wanted pid as current, and
-    /// "whatever is current now" would then kill that live process in place of
-    /// the dead one this instance owns.
+    /// evicted this pid and installed its own, wanted pid as current. If a
+    /// teardown kills the pid that is current at that time, it kills that live
+    /// process in place of the dead one this instance owns.
     ///
     /// Then it closes the two host descriptors. `inner` never connected, thus
     /// no read loop of `inner` can read them.
