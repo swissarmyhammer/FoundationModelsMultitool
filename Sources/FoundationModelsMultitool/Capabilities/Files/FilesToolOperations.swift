@@ -314,6 +314,9 @@ extension WriteFile {
 
 /// Changes one file by find and replace, or applies a patch
 /// (`edit file`).
+///
+/// A patch can delete a file, and a move can replace one, thus the facts have
+/// `delete`, as the facts of the `patch` verb do.
 @Generable
 @Operation(
     verb: "edit", noun: "file",
@@ -321,7 +324,7 @@ extension WriteFile {
         Change one file: replace each find text with its replace text, or replace the whole content. Or apply a \
         patch that changes one or more files.
         """,
-    facts: [.read, .change], exposure: .both)
+    facts: [.read, .change, .delete], exposure: .both)
 struct EditFile {
     /// The path of the file.
     @Guide(description: FilesToolText.editPath)

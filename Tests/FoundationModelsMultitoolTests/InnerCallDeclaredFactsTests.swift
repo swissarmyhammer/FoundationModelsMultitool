@@ -6,6 +6,8 @@
 // - A call that changes something can also show data in its answer: the lines
 //   of an edited file, the files of a snapshot, the messages of an inbox.
 //   Such a call has the fact `read`.
+// - A patch of `edit file` can delete a file, and a share is a link in
+//   iCloud, over the network.
 //
 // Each case runs a snippet through the check of the host before each call,
 // with a deny rule of a person (`PersonRule`). A denied call does not run.
@@ -83,6 +85,19 @@ struct InnerCallDeclaredFactsTests {
             #"tools.mcpServers.add({ id: "probe", command: "/usr/bin/true" })"#,
         ].map { FactCase(surface: .operationTools, call: $0, fact: .read) }
 
+    /// A patch of `edit file` that deletes a file, under a rule about a
+    /// delete, and each share call, under a rule about the network.
+    static let effectCases =
+        [
+            FactCase(
+                surface: .operationTools,
+                call: #"tools.files.edit({ patch: "*** Begin Patch\n*** Delete File: code.txt\n*** End Patch" })"#,
+                fact: .delete)
+        ]
+        + ["showShare", "addShare", "editShare", "removeShare"].map {
+            FactCase(surface: .operationTools, call: "tools.sessions.\($0)({})", fact: .network)
+        }
+
     /// The `runCode` tool of a surface, with the check of a rule.
     ///
     /// - Parameters:
@@ -128,6 +143,13 @@ struct InnerCallDeclaredFactsTests {
 
     @Test("a rule about a read selects a change that shows data", arguments: readCases)
     func aReadRuleSelectsTheChange(_ factCase: FactCase) async throws {
+        let output = try await Self.output(of: factCase)
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    @Test("a rule about a delete or the network selects a call that does it", arguments: effectCases)
+    func aRuleSelectsTheEffect(_ factCase: FactCase) async throws {
         let output = try await Self.output(of: factCase)
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")

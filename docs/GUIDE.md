@@ -1280,6 +1280,8 @@ whole snippet. With no check, each call runs as before.
   `rollback` of `snapshots`, the file operations, the snapshot operations, and
   each change operation of `sessions` and `mcpServers` but
   `rebuild external session index`.
+- `edit file` has `delete`, because a patch can delete a file. The four share
+  operations of `sessions` have `network`, because the share is in iCloud.
 - A web call (`web.search`, `web.fetch`, and `search web` and `read web` of
   `WebTool`) has `read`, `network` and `send`: the text of the model goes out
   with it, as the query of a search and as the url of a read.

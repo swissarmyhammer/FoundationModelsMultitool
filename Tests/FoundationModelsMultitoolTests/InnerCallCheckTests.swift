@@ -207,7 +207,7 @@ struct InnerCallCheckTests {
             facts: [.read, .send, .delegate], isReadOnly: false),
         FactCase(
             call: #"tools.sessions.removeShare({})"#, path: "sessions.removeShare",
-            facts: [.read, .change, .delete], isReadOnly: false),
+            facts: [.read, .change, .delete, .network], isReadOnly: false),
     ]
 
     @Test("the check sees the facts of each call", arguments: factCases)
@@ -234,8 +234,8 @@ struct InnerCallCheckTests {
         ("add session", [.read, .change, .delegate], AddSession.facts),
         ("fork session", [.read, .change, .delegate], ForkSession.facts),
         ("reply message", [.read, .send, .delegate], ReplyMessage.facts),
-        ("add share", [.read, .change, .send], AddShare.facts),
-        ("edit share", [.read, .change, .send], EditShare.facts),
+        ("add share", [.read, .change, .send, .network], AddShare.facts),
+        ("edit share", [.read, .change, .send, .network], EditShare.facts),
         ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
     ]
 
