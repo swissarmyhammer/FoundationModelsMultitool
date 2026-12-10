@@ -47,7 +47,8 @@ public struct InnerCall: Sendable, Equatable {
     public let isReadOnly: Bool
 
     /// What the call does, for the deny rules. A call whose facts are not
-    /// known has `[.change]`, as Extras gives for an operation with no mark.
+    /// known has each fact (`OperationFact.allCases`), so that each deny rule
+    /// sees it: the rule gate fails closed for an unresolved operation.
     public let facts: [OperationFact]
 
     /// The operation that the call runs, as `OperationLookup` of Extras gives
@@ -162,9 +163,14 @@ enum InnerCallFacts {
     /// The facts that change nothing that a later call can see.
     static let readOnlyFacts: Set<OperationFact> = [.read, .network]
 
-    /// The facts of a call that nothing declares, as Extras gives for an
-    /// operation with no mark.
-    static let unknown: [OperationFact] = [.change]
+    /// The facts of a call that nothing declares: each fact, also `read`.
+    /// The host cannot know what such a call does, so each deny rule sees it,
+    /// also a rule about a read: the rule gate fails closed for an unresolved
+    /// operation (the decision of the user, 2026-12-07). The call is not
+    /// refused: it runs when the check allows it. `RuleWork.unknownFacts` of
+    /// FoundationModelsRules is the same set, with the fact `first-read` that
+    /// only Rules has.
+    static let unknown = OperationFact.allCases
 
     /// The facts of a shell command: each fact, because a command can read,
     /// change and delete files, use the network, send mail and start another
@@ -225,23 +231,34 @@ enum InnerCallFacts {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
     }
 
-    /// The facts of a tool of an MCP server, from the hints of the server. A
-    /// hint that the server does not give has the default of the MCP
-    /// specification: `readOnlyHint` false, `destructiveHint` true and
-    /// `openWorldHint` true.
+    /// The facts of a tool of an MCP server, from the hints of the server.
+    ///
+    /// A tool with no hint about what it does (no `readOnlyHint`, no
+    /// `destructiveHint` and no `openWorldHint`) has ``unknown``. A title or
+    /// `idempotentHint` does not tell what a call does.
+    ///
+    /// A hint is only a claim of the server, so no hint removes `read`. A hint
+    /// that the server does not give, beside one that it gives, has the
+    /// default of the MCP specification: `readOnlyHint` false,
+    /// `destructiveHint` true and `openWorldHint` true.
     ///
     /// - Parameter annotations: The hints of the tool.
-    /// - Returns: `read` for a tool that says it only reads, else `change`,
-    ///   with `delete` unless the tool says it does not destroy; and `network`
-    ///   unless the tool says it stays in a closed world.
+    /// - Returns: Each fact for a tool with no hint about what it does. Else
+    ///   `read`; `change` unless the tool says it only reads, with `delete`
+    ///   unless the tool says it does not destroy; and `network` unless the
+    ///   tool says it stays in a closed world.
     static func facts(of annotations: ToolAnnotations) -> [OperationFact] {
-        var facts: [OperationFact]
-        if annotations.readOnlyHint == true {
-            facts = [.read]
-        } else if annotations.destructiveHint == false {
-            facts = unknown
-        } else {
-            facts = [.change, .delete]
+        guard annotations.readOnlyHint != nil || annotations.destructiveHint != nil
+            || annotations.openWorldHint != nil
+        else {
+            return unknown
+        }
+        var facts: [OperationFact] = [.read]
+        if annotations.readOnlyHint != true {
+            facts.append(.change)
+            if annotations.destructiveHint != false {
+                facts.append(.delete)
+            }
         }
         if annotations.openWorldHint != false {
             facts.append(.network)
@@ -250,7 +267,9 @@ enum InnerCallFacts {
     }
 
     /// The facts of a call of a GraphQL tool: `read` for a document with only
-    /// queries, else `change`.
+    /// queries, else ``unknown``. This value does not read the marks of the
+    /// fields, so a document that is not only queries, or that does not
+    /// parse, has each fact.
     ///
     /// - Parameter argumentsJSON: The arguments of the call as JSON.
     /// - Returns: The facts.

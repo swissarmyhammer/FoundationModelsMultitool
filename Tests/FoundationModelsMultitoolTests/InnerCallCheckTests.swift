@@ -222,16 +222,26 @@ struct InnerCallCheckTests {
         #expect(call.isReadOnly == factCase.isReadOnly)
     }
 
-    @Test("the facts of an MCP tool come from its hints, with the defaults of the MCP specification")
+    @Test("the facts of an MCP tool come from its hints, with the defaults of the MCP specification, and with read")
     func theFactsOfAnMCPToolComeFromItsHints() {
         let closedRead = ToolAnnotations(readOnlyHint: true, openWorldHint: false)
         let closedChange = ToolAnnotations(destructiveHint: false, openWorldHint: false)
 
-        // No hint: the specification says destructive and open world.
-        #expect(InnerCallFacts.facts(of: ToolAnnotations()) == [.change, .delete, .network])
         #expect(InnerCallFacts.facts(of: ToolAnnotations(readOnlyHint: true)) == [.read, .network])
         #expect(InnerCallFacts.facts(of: closedRead) == [.read])
-        #expect(InnerCallFacts.facts(of: closedChange) == [.change])
+        #expect(InnerCallFacts.facts(of: closedChange) == [.read, .change])
+        #expect(InnerCallFacts.facts(of: ToolAnnotations(readOnlyHint: false)) == [.read, .change, .delete, .network])
+    }
+
+    /// The hints of a tool that say nothing about what a call does: none, a
+    /// title, or `idempotentHint` alone.
+    static let noFactHints = [
+        ToolAnnotations(), ToolAnnotations(title: "Lookup"), ToolAnnotations(idempotentHint: true),
+    ]
+
+    @Test("an MCP tool with no hint about what it does has each fact", arguments: noFactHints)
+    func anMCPToolWithNoHintsHasEachFact(_ annotations: ToolAnnotations) {
+        #expect(InnerCallFacts.facts(of: annotations) == OperationFact.allCases)
     }
 
     /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
@@ -369,12 +379,12 @@ struct InnerCallCheckTests {
         #expect(Set(call.facts) == Set(OperationFact.allCases))
     }
 
-    @Test("the facts of a GraphQL document: read for queries only, else change")
+    @Test("the facts of a GraphQL document: read for queries only, else each fact")
     func theFactsOfAGraphQLDocument() {
         #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "{ sessions { id } }"}"#) == [.read])
         #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#)
-            == [.change])
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "not a document"}"#) == [.change])
+            == OperationFact.allCases)
+        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "not a document"}"#) == OperationFact.allCases)
     }
 
     // MARK: - Each path
