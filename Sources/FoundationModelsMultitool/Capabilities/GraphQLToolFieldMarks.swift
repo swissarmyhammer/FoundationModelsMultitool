@@ -17,22 +17,26 @@ enum GraphQLToolFieldMarks {
     /// The name of the root query type of an endpoint.
     private static let queryRoot = "Query"
 
-    /// The mutation fields of each group of this package, by their names in
-    /// the group, that only a person can select (Extras
-    /// `GraphQLFieldMark.personOnly`): none.
+    /// The mutation fields of each group of this package that only a person
+    /// can select (Extras `GraphQLFieldMark.personOnly`): none. A name is the
+    /// name of the field in the group (for example `add` of `files`) for a
+    /// mark that the group derives, and the name of the root field of the
+    /// endpoint (for example `startSession`) for a mark of a table
+    /// (``marks(_:tool:renamedParameters:selections:)``).
     ///
     /// The mark STATES the behavior of `main` before 2026-12-09, and changes
-    /// nothing (/tmp/sah-shared/model-change-rule.md; TestudoApp D100 (a):
-    /// "The agent can do everything"). Then no mark of this package was
+    /// nothing (the rule of the coordinator for `personOnly` and
+    /// `parentOnly`, 2026-12-09; TestudoApp D100 (a): "The agent can do
+    /// everything"). Then no mark of this package was
     /// person only, so a model could run each mutation of `files`,
     /// `snapshots`, `sessions` and `mcpServers` through `graphql`, with the
     /// rule gate. The rule gate, `UNKNOWN_CALLER` and a final denial at each
     /// door stay.
     static let personOnlyFields: Set<String> = []
 
-    /// The mutation fields of each group of this package, by their names in
-    /// the group, that a child agent run cannot select (Extras
-    /// `GraphQLFieldMark.parentOnly`): none.
+    /// The mutation fields of each group of this package that a child agent
+    /// run cannot select (Extras `GraphQLFieldMark.parentOnly`): none. A name
+    /// is as for ``personOnlyFields``.
     ///
     /// The mark STATES the behavior of `main` before 2026-12-09, as for
     /// ``personOnlyFields``: then no mark of this package was parent only, so
