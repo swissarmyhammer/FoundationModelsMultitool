@@ -14,7 +14,10 @@
 // mismatch) or a timeline conflict of its key, the check gives
 // `SNAPSHOTS_NOT_AVAILABLE` with its cause, and the read does not run: the
 // timeline of the key on disk can be the timeline of another work tree or of
-// another writer (card ^bybmrt0).
+// another writer (card ^bybmrt0). The check and the read are two calls of the
+// store, so the check runs again after the read of a timeline or of a diff,
+// and at each change of a subscription: a state that changed in between gives
+// the same refusal, and not what the read gave.
 
 import Foundation
 import FoundationModelsExtras
@@ -152,6 +155,11 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// The session of the call, or `nil` for none: `Query.snapshots` with no
     /// `sessionId` reads its timeline.
     let callSession: String?
+
+    /// Refuses a session whose snapshots are not available
+    /// (``SnapshotsGraphResolver/requireAvailable(_:)``), for a field of a
+    /// type, which has no resolver.
+    let requireAvailable: @Sendable (String) async throws -> Void
 }
 
 /// The root resolver of the `snapshots` endpoint over the store.
@@ -340,9 +348,9 @@ struct SnapshotsGraphResolver: Sendable {
 
     /// Reads the timeline of a session from disk. The read needs no owner, so
     /// it reads the timeline of an open key and of a closed key (for example
-    /// the key of a released session) alike. The owner check runs first
-    /// (``requireAvailable(_:key:)``): a session whose snapshots are not
-    /// available gets no snapshot.
+    /// the key of a released session) alike. The owner check runs before and
+    /// after the read (``requireAvailable(_:key:)``): a session whose
+    /// snapshots are not available gets no snapshot.
     ///
     /// - Parameter sessionId: The session ID.
     /// - Returns: The snapshots, oldest first, or `nil` for a session that
@@ -355,6 +363,23 @@ struct SnapshotsGraphResolver: Sendable {
             return nil
         }
         try await requireAvailable(sessionId, key: key)
+        let snapshots = try await storedTimeline(of: sessionId, key: key)
+        // The read takes the key again, so the state can change after the
+        // first check.
+        try await requireAvailable(sessionId, key: key)
+        return snapshots
+    }
+
+    /// Reads the timeline of a session key from disk, with no owner check:
+    /// ``timeline(of:)`` runs it.
+    ///
+    /// - Parameters:
+    ///   - sessionId: The session ID.
+    ///   - key: The session key of the session.
+    /// - Returns: The snapshots, oldest first, or `nil` for a key that has no
+    ///   timeline.
+    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    private func storedTimeline(of sessionId: String, key: String) async throws -> [SnapshotsGraphSnapshot]? {
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
             // A timeline has many snapshots of few owners.

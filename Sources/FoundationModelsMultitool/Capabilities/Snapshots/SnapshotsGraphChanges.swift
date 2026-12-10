@@ -273,6 +273,27 @@ struct SnapshotsGraphChangesArguments: Codable, Sendable {
     let sessionId: ToolkitID?
 }
 
+// MARK: - The subscriber
+
+extension SnapshotsGraphContext {
+    /// Refuses a subscription whose session has snapshots that are not
+    /// available. The session of a subscription is the session that
+    /// `sessionId` names, or else the session of the call; a subscription
+    /// with neither has no session to refuse.
+    ///
+    /// The start of a subscription runs it, and each change again: the state
+    /// of the session can change while the subscription runs.
+    ///
+    /// - Parameter arguments: The arguments of the subscription.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   are not available.
+    func requireSubscriber(of arguments: SnapshotsGraphChangesArguments) async throws {
+        if let session = arguments.sessionId?.text ?? callSession {
+            try await requireAvailable(session)
+        }
+    }
+}
+
 // MARK: - The resolvers
 
 extension SnapshotsGraphResolver {
@@ -296,10 +317,9 @@ extension SnapshotsGraphResolver {
     /// Resolves the source stream of `Subscription.changes`: the changes
     /// after the cursor, of the named session or of each session.
     ///
-    /// The session of the subscription is the session that `sessionId`
-    /// names, or else the session of the call. When the snapshots of that
-    /// session are not available (``requireAvailable(_:)``), the subscription
-    /// gives no change.
+    /// When the snapshots of the session of the subscription are not
+    /// available (``SnapshotsGraphContext/requireSubscriber(of:)``), the
+    /// subscription gives no change.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which holds the change feed and
@@ -312,9 +332,7 @@ extension SnapshotsGraphResolver {
     func changes(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments
     ) async throws -> SnapshotsGraphChangeLog.Changes {
-        if let session = arguments.sessionId?.text ?? context.callSession {
-            try await requireAvailable(session)
-        }
+        try await context.requireSubscriber(of: arguments)
         let limit = arguments.sessionId.map { named in
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
@@ -370,9 +388,10 @@ extension SnapshotsGraphAPI {
         SubscriptionField(
             "changes",
             at: { (entry: KeyedChangeLogEntry<SnapshotsGraphChangeEvent, SnapshotsGraphCheckpoint>) in
-                { (_: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws
+                { (context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments) async throws
                     -> SnapshotsGraphChange in
-                    SnapshotsGraphChange(entry)
+                    try await context.requireSubscriber(of: arguments)
+                    return SnapshotsGraphChange(entry)
                 }
             },
             atSub: SnapshotsGraphResolver.changes
