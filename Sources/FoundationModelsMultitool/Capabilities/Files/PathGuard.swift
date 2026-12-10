@@ -161,6 +161,12 @@ struct PathGuard: Sendable {
     /// path of a call leads to them (``FilesDeniedPaths``).
     let deniedPaths: FilesDeniedPaths
 
+    /// The absolute path of each denied path, sorted, decided one time when
+    /// the guard is made (see ``absoluteDeniedPath(_:root:)``). Thus a later
+    /// change of the folder of the process does not move a denied path. Each
+    /// call still resolves symbolic links on the disk as it is then.
+    let deniedAbsolutePaths: [String]
+
     /// The form of a path in a corrective message.
     enum PathForm: Sendable {
         /// The path as the caller gave it, or the absolute path.
@@ -297,6 +303,7 @@ struct PathGuard: Sendable {
         self.additionalWorkspaceRoots = additionalWorkspaceRoots
         self.allowSymlinks = allowSymlinks
         self.deniedPaths = deniedPaths
+        deniedAbsolutePaths = deniedPaths.urls.map { url in Self.absoluteDeniedPath(url, root: root) }.sorted()
     }
 
     // MARK: The paths of a message
@@ -452,7 +459,18 @@ struct PathGuard: Sendable {
     /// - Parameter path: the raw path string (absolute or relative to ``root``).
     /// - Returns: the absolute path, not canonicalized.
     private func absolutePath(of path: String) -> String {
-        path.hasPrefix("/") ? path : Self.join(root.path, path)
+        Self.absolutePath(of: path, root: root)
+    }
+
+    /// The absolute form of a raw path: an absolute path stays as it is, and
+    /// a relative path joins `root`.
+    ///
+    /// - Parameters:
+    ///   - path: the raw path string (absolute or relative to `root`).
+    ///   - root: the session working directory.
+    /// - Returns: the absolute path, not canonicalized.
+    private static func absolutePath(of path: String, root: URL) -> String {
+        path.hasPrefix("/") ? path : join(root.path, path)
     }
 
     /// A `.success` with the canonical path, or the errno-mapped canonicalization violation.
@@ -872,8 +890,8 @@ struct PathGuard: Sendable {
     ///
     /// - Returns: the resolved denied paths, in path order.
     func resolvedDeniedPaths() -> FilesDeniedPaths.Resolved {
-        guard !deniedPaths.urls.isEmpty else { return .none }
-        let entries = deniedPaths.urls.map(absoluteDeniedPath).sorted().map { deniedPath in
+        guard !deniedAbsolutePaths.isEmpty else { return .none }
+        let entries = deniedAbsolutePaths.map { deniedPath in
             let path = Self.trimmingTrailingSlashes(URL(fileURLWithPath: deniedPath).standardizedFileURL.path)
             let physical = physicalPath(of: path)
             let location = locationPath(of: path)
@@ -920,25 +938,24 @@ struct PathGuard: Sendable {
             kind: .denied)
     }
 
-    /// The absolute path of a denied URL.
+    /// The absolute path of a denied URL. The guard calls it one time for
+    /// each URL, when it is made.
     ///
     /// A URL with an explicit base resolves against that base, as Foundation
-    /// resolves it. A relative path with no base (`URL(string:)`), or with the
-    /// folder of the process as its base (what `URL(fileURLWithPath:)` makes
-    /// of a relative path), names a path relative to ``root``, the same as a
-    /// relative path of a call.
+    /// resolves it; a result that is still relative (a relative base) is
+    /// relative to `root`. A relative path with no base (`URL(string:)`), or
+    /// with the folder of the process as its base (what
+    /// `URL(fileURLWithPath:)` makes of a relative path), names a path
+    /// relative to `root`, the same as a relative path of a call.
     ///
-    /// - Parameter url: a denied URL that the host gave.
+    /// - Parameters:
+    ///   - url: a denied URL that the host gave.
+    ///   - root: the session working directory.
     /// - Returns: the absolute path, not canonicalized.
-    private func absoluteDeniedPath(_ url: URL) -> String {
-        guard let base = url.baseURL else {
-            return absolutePath(of: url.path)
-        }
+    private static func absoluteDeniedPath(_ url: URL, root: URL) -> String {
         let processFolder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-        guard base.standardizedFileURL.path == processFolder.standardizedFileURL.path else {
-            return url.path
-        }
-        return absolutePath(of: url.relativePath)
+        let isProcessFolderBase = url.baseURL?.standardizedFileURL.path == processFolder.standardizedFileURL.path
+        return absolutePath(of: isProcessFolderBase ? url.relativePath : url.path, root: root)
     }
 
     /// The physical path of a path: each symbolic link followed, and a part
