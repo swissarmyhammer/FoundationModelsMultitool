@@ -63,7 +63,7 @@ struct ShellOutputReadFailureTests {
         init(size: Int = ShellRunner.defaultMaxOutputSize) throws {
             root = TestSupport.makeTemporaryDirectory(named: "ShellOutputReadFailureTests")
             let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
-            var runner = ShellRunner(state: state, registry: ProcessRegistry())
+            var runner = ShellExecuteVerb.makeVerb(over: state).runner
             runner.maxOutputSize = size
             runner.defaultWorkingDirectory = root.path
             execute = Execute(runner: runner)
