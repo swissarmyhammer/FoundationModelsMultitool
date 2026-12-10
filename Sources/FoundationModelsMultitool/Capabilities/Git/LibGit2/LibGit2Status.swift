@@ -142,6 +142,7 @@ extension LibGit2Repository {
     func status() throws(LibGit2Error) -> LibGit2Status {
         let entries = try statusEntries(
             show: GIT_STATUS_SHOW_INDEX_AND_WORKDIR, flags: Self.statusFlags, copying: Self.statusEntry(of:))
+        noteReads(of: entries.flatMap { entry in [entry.path, entry.oldPath].compactMap(\.self) })
         return LibGit2Status(entries: entries)
     }
 

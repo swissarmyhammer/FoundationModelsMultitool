@@ -109,7 +109,9 @@ extension LibGit2Repository {
         defer { git_tree_free(newTree) }
         let diff = try treeDiff(from: oldTree, to: newTree, limitedTo: nil)
         defer { git_diff_free(diff) }
-        return try Self.newPaths(of: diff)
+        let paths = try Self.newPaths(of: diff)
+        noteReads(of: paths)
+        return paths
     }
 
     /// The new path of each delta of a diff, in path order, one time each.

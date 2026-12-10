@@ -276,6 +276,7 @@ struct SnapshotsGraphResolver: Sendable {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
             }
+            await store.noteReads(of: checkpoint.files, sessionKey: key)
             return SnapshotsGraphSnapshot(
                 checkpoint, sessionId: sessionId, sessionKey: key, owner: await hostOwner(of: checkpoint.owner))
         } catch {
@@ -392,6 +393,8 @@ struct SnapshotsGraphResolver: Sendable {
     private func storedTimeline(of sessionId: String, key: String) async throws -> [SnapshotsGraphSnapshot]? {
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
+            // Each snapshot names the files that changed, and a filter can select by them.
+            await store.noteReads(of: checkpoints.flatMap(\.files), sessionKey: key)
             // A timeline has many snapshots of few owners.
             var owners: [String: ToolkitID] = [:]
             for storeOwner in Set(checkpoints.map(\.owner)) {

@@ -36,7 +36,9 @@ struct SnapshotsContext: Sendable {
     /// - Parameter checkpoint: The snapshot of the store.
     /// - Returns: The snapshot for the model.
     func modelCheckpoint(_ checkpoint: Checkpoint) async -> SnapshotRecord {
-        SnapshotRecord(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
+        // The record names the files that changed, which depends on their content.
+        await store.noteReads(of: checkpoint.files, sessionKey: HookSession.current?.sessionKey)
+        return SnapshotRecord(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
     }
 
     /// The snapshot that the model reads, or `nil` for no snapshot.
@@ -97,6 +99,29 @@ struct SnapshotsContext: Sendable {
     /// - Returns: The correction that the model reads.
     private static func failureCorrection(for error: any Error) -> String {
         "The snapshot operation failed: \(error). Call tools.snapshots.list to see the checkpoints."
+    }
+}
+
+extension SnapshotStore {
+
+    /// Records files of the checkpoints of a session key that a result names or shows (`ReadReach`).
+    ///
+    /// The paths of a checkpoint are relative to the work tree of the working directory of its timeline. A timeline
+    /// with no such record cannot list the locations of the files.
+    ///
+    /// - Parameters:
+    ///   - files: The files, relative to the work tree.
+    ///   - sessionKey: The session key of the timeline, or `nil` when it is not known.
+    func noteReads(of files: [String], sessionKey: String?) async {
+        guard ReadReach.isOpen, !files.isEmpty else { return }
+        guard let sessionKey,
+            let workingDirectory = try? await timelineSummary(sessionKey: sessionKey).workingDirectory,
+            case .success(let location) = GitContext.locateRepository(containing: workingDirectory)
+        else {
+            ReadReach.noteUnlisted()
+            return
+        }
+        ReadReach.note(files.map { file in location.workDirectory.appendingPathComponent(file).path(percentEncoded: false) })
     }
 }
 

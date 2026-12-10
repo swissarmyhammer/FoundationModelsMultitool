@@ -64,6 +64,23 @@ final class LibGit2Repository {
         git_repository_workdir(handle).map { URL(fileURLWithPath: String(cString: $0), isDirectory: true) }
     }
 
+    /// Records files whose content a read of the repository reaches
+    /// (`ReadReach`). Each function of the `LibGit2` layer that gives the
+    /// content of files, or the list of the changed files, records them here,
+    /// thus each git read, diff and status asks the check of the host about
+    /// them.
+    ///
+    /// - Parameter paths: The files, relative to the work folder. A
+    ///   repository with no work folder cannot list their locations.
+    func noteReads(of paths: [String]) {
+        guard !paths.isEmpty else { return }
+        guard let workDirectory else {
+            ReadReach.noteUnlisted()
+            return
+        }
+        ReadReach.note(paths.map { path in workDirectory.appendingPathComponent(path).path(percentEncoded: false) })
+    }
+
     /// Opens the index of the repository, runs `body` with it, and frees it.
     ///
     /// Each function of the `LibGit2` layer that reads the index opens it

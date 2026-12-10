@@ -252,6 +252,7 @@ enum GroupDelegation: Sendable {
 
     /// The selection sends its package document to the endpoint of its package. The notice path of the selection
     /// (``GroupSelectionPlan/noticePath``) goes on each notice of the response of a query or a mutation. A feed keeps
-    /// no notice, so it does not read the path.
-    case package(PackageDocument, any GraphQLEndpoint, noticePath: String)
+    /// no notice, so it does not read the path. `reads` gets the second questions of the field checks about the files
+    /// that the document reaches (`ReadReach`), or `nil` when the gate has no field check.
+    case package(PackageDocument, any GraphQLEndpoint, noticePath: String, reads: ReadQuestions?)
 }

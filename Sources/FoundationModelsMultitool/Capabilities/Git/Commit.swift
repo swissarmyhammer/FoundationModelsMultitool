@@ -257,6 +257,10 @@ extension Commit {
                 let openFiles = context.deniedPathCheck(below: location.workDirectory).map { isDenied in
                     detail.files.filter { stat in ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied) }
                 } ?? detail.files
+                // The result names each file and counts its changed lines, which depend on its content.
+                ReadReach.note(
+                    openFiles.flatMap { stat in [stat.path, stat.oldPath].compactMap(\.self) }
+                        .map { path in location.workDirectory.appendingPathComponent(path).path(percentEncoded: false) })
                 return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
             }
         }
