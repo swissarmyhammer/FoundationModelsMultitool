@@ -82,7 +82,7 @@ struct FileContentMarksTests {
         await GraphQLGate.check(
             query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil,
             checks: [DenyingCheck(opString: opString, deniesUnresolved: deniesUnresolved)],
-            refusesUnknownCaller: false, nameHints: [:]
+            isChildRun: false, refusesUnknownCaller: false, nameHints: [:]
         )?.code
     }
 

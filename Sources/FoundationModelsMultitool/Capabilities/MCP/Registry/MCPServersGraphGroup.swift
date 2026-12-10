@@ -73,7 +73,7 @@ extension MCPServersGraph {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `mcpServers` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`,
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`,
     /// with ``markOperations`` and the standard selections of Extras), and the
     /// marks of ``readFields``.
     ///
@@ -82,7 +82,9 @@ extension MCPServersGraph {
     ///   - tool: The operation tool of the `mcpServers` tool.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
-        let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        let derived = group.derivedFieldMarks(
+            tool: tool, operations: markOperations,
+            personOnly: GraphQLToolFieldMarks.personOnlyFields, parentOnly: GraphQLToolFieldMarks.parentOnlyFields)
         return GraphQLFieldMarks(derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
     }
 

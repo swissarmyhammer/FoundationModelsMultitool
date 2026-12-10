@@ -18,7 +18,9 @@ extension GraphQLEndpoint {
     /// when the document can run.
     ///
     /// The door runs `GraphQLGate.check(…, refusesUnknownCaller: true)` for each call, with the viewer of the call
-    /// and no field check: the checks of a host stay with the gate of the host. Each denial is final, whatever its
+    /// and no field check: the checks of a host stay with the gate of the host. The door states `isChildRun` from the
+    /// `ToolContext` of the call, as the `graphql` tool of Extras and the composed surface do: a call in a run with a
+    /// parent session is a child run. Each denial is final, whatever its
     /// code: a mutation of a call with no viewer and no `ToolContext` gives `UNKNOWN_CALLER`, a document that does
     /// not parse gives `GRAPHQL_PARSE_FAILED`, a document that does not validate gives `GRAPHQL_VALIDATION_FAILED`
     /// (with the correction of a wrong name), and a document that cannot run gives `GATE_CANNOT_CHECK`. The door
@@ -39,7 +41,8 @@ extension GraphQLEndpoint {
     ) async throws -> String? {
         try await GraphQLGate.check(
             query: query, variables: variables, operationName: operationName, endpoint: self, viewer: viewer,
-            checks: [], refusesUnknownCaller: true, nameHints: nameHints
+            checks: [], isChildRun: ToolContext.current?.parentSessionID != nil, refusesUnknownCaller: true,
+            nameHints: nameHints
         )?.responseJSON()
     }
 

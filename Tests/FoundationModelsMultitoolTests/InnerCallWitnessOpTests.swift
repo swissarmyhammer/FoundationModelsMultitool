@@ -197,7 +197,7 @@ private struct WitnessedSession {
     let sessionID = ULID()
 
     /// The run plane of the session.
-    let runPlane = RunPlane()
+    let runPlane = RunPlane(userPresence: .interactive)
 
     /// The sink of the session.
     let sink = RecordingEventSink()

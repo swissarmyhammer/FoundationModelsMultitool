@@ -77,7 +77,9 @@ extension SnapshotsGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, store: SnapshotStore) -> GraphQLFieldMarks {
         let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: store) }
-        let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        let derived = group.derivedFieldMarks(
+            tool: tool, operations: markOperations,
+            personOnly: GraphQLToolFieldMarks.personOnlyFields, parentOnly: GraphQLToolFieldMarks.parentOnlyFields)
         let roots = GraphQLToolFieldMarks.marks(rootFieldOperations, tool: tool)
             .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
         let content = FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())

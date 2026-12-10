@@ -48,7 +48,7 @@ extension ModelTextBudget {
 /// - Returns: What `body` gives.
 /// - Throws: What `body` throws.
 nonisolated(nonsending) func withModelTextBudget<Result>(
-    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(),
+    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(userPresence: .interactive),
     _ body: nonisolated(nonsending) () async throws -> Result
 ) async throws -> Result {
     let context = ToolContext(
@@ -71,7 +71,7 @@ nonisolated(nonsending) func withModelTextBudget<Result>(
 func settledMail<Arguments>(
     of tool: some Tool<Arguments, String>, calledWith arguments: Arguments, budget: ModelTextBudget?
 ) async throws -> OperationEvent {
-    let runPlane = RunPlane()
+    let runPlane = RunPlane(userPresence: .interactive)
     let site = MountSite(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
         modelTextBudget: budget)

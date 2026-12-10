@@ -75,8 +75,9 @@ struct ShellLivenessHoldTests {
         /// - Returns: The context, with a new completion token.
         func makeContext() -> ToolContext {
             ToolContext(
-                sessionID: sessionID, runPlane: RunPlane(workRegistry: registry), sink: HoldingEventSink(holds: holds),
-                tool: "test", op: "test", completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+                sessionID: sessionID, runPlane: RunPlane(userPresence: .interactive, workRegistry: registry),
+                sink: HoldingEventSink(holds: holds), tool: "test", op: "test",
+                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
         }
 
         /// The state of ``holds``: open or not, and how many ends it had.

@@ -801,13 +801,14 @@ enum CompositionMarks {
 
     /// The marks of the `notes` package: each mutation runs its operation.
     static let notes = GraphQLFieldMarks([
-        "Mutation.addNote": GraphQLFieldMark(operations: [addNote]),
-        "Mutation.trashNote": GraphQLFieldMark(operations: [trashNote]),
-        "Mutation.pinNote": GraphQLFieldMark(operations: [pinNote]),
+        "Mutation.addNote": GraphQLFieldMark(operations: [addNote], parentOnly: false, personOnly: false),
+        "Mutation.trashNote": GraphQLFieldMark(operations: [trashNote], parentOnly: false, personOnly: false),
+        "Mutation.pinNote": GraphQLFieldMark(operations: [pinNote], parentOnly: false, personOnly: false),
     ])
 
     /// The marks of the `tags` package: `addTag` runs `add tag`.
     static let tags = GraphQLFieldMarks([
-        "Mutation.addTag": GraphQLFieldMark(operations: [operation("add", "tag", tool: tagsTool)])
+        "Mutation.addTag": GraphQLFieldMark(
+            operations: [operation("add", "tag", tool: tagsTool)], parentOnly: false, personOnly: false)
     ])
 }
