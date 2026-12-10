@@ -28,6 +28,9 @@ extension ComposedGraphQLSchema {
     /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`. A response has no
     /// `extensions.notice`: a subscription changes no item, so a package feed of Extras gives no notice.
     ///
+    /// A call with no viewer whose document or variables give a secret value gets a stream of one response with
+    /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``), before the parse and the pre-pass.
+    ///
     /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
     /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
     /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
@@ -61,6 +64,11 @@ extension ComposedGraphQLSchema {
             groups = try owner.openGroups()
         } catch {
             return .single(try Self.closedResponse(of: error, formattedWith: formatting))
+        }
+        if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
+            return .single(
+                try GraphQLResponse(result: GraphQLResult(errors: [GroupPrePass.responseError(of: secretRefusal)]))
+                    .json(formattedWith: formatting))
         }
         let document: Document
         do {

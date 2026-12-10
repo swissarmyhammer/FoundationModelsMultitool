@@ -132,8 +132,22 @@ struct MCPSecretValueRefusalTests {
         /// An add of an http server with a secret header value in a variable.
         case addHeaderInVariables
 
+        /// An add of an http server with a secret header value in a variable, beside a value of a wrong type, so
+        /// that the engine refuses the variable.
+        case addHeaderInBadVariables
+
+        /// An add of an http server with a secret header value in a document that does not parse.
+        case unparsedAddHeader
+
+        /// An add of a server with no secret, then an add of an http server with a secret header value, in one
+        /// mutation.
+        case plainAddThenAddHeader
+
         /// An add of an http server with a `keychain:` reference in `headers`, and no secret value.
         case addHeaderReference
+
+        /// An add of an http server with no secret, whose tag is the text `headerSecrets`.
+        case addTagNamedHeaderSecrets
 
         /// The name of the case in the test report.
         var testDescription: String {
@@ -141,7 +155,11 @@ struct MCPSecretValueRefusalTests {
             case .addHeader: "an add with headerSecrets"
             case .updateEnv: "an update with envSecrets"
             case .addHeaderInVariables: "an add with headerSecrets in a variable"
+            case .addHeaderInBadVariables: "an add with headerSecrets in a variable that the engine refuses"
+            case .unparsedAddHeader: "an add with headerSecrets in a document that does not parse"
+            case .plainAddThenAddHeader: "an add with no secret, then an add with headerSecrets"
             case .addHeaderReference: "an add with a keychain: reference in headers"
+            case .addTagNamedHeaderSecrets: "an add with no secret and the tag headerSecrets"
             }
         }
 
@@ -155,49 +173,77 @@ struct MCPSecretValueRefusalTests {
             "[{name: \"\(name)\", value: \"\(value)\"}]"
         }
 
+        /// The input object of an add of the http server with the secret header value.
+        private static var secretAddInput: String {
+            let test = MCPSecretValueRefusalTests.self
+            return "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", "
+                + "headerSecrets: \(setting(test.headerName, test.token))}"
+        }
+
+        /// The input object of an add of a stdio server with no secret.
+        private static let plainAddInput = "{id: \"plain\", command: \"/usr/local/bin/plain-mcp\"}"
+
         /// The input object of the change in the document, or the variable `$input`.
         private var input: String {
             let test = MCPSecretValueRefusalTests.self
-            let remote = "id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\""
             return switch self {
-            case .addHeader:
-                "{\(remote), headerSecrets: \(Self.setting(test.headerName, test.token))}"
+            case .addHeader, .unparsedAddHeader, .plainAddThenAddHeader:
+                Self.secretAddInput
             case .updateEnv:
                 "{id: \"\(test.github.name)\", envSecrets: \(Self.setting(test.envName, test.token))}"
-            case .addHeaderInVariables:
+            case .addHeaderInVariables, .addHeaderInBadVariables:
                 "$input"
             case .addHeaderReference:
-                "{\(remote), headers: \(Self.setting(test.headerName, test.reference))}"
+                "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", "
+                    + "headers: \(Self.setting(test.headerName, test.reference))}"
+            case .addTagNamedHeaderSecrets:
+                "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", "
+                    + "tags: [\"\(MCPServersGraph.headerSecretsField)\"]}"
             }
+        }
+
+        /// True when the change gives its input in the variable `$input`.
+        private var usesVariables: Bool {
+            self == .addHeaderInVariables || self == .addHeaderInBadVariables
         }
 
         /// The variable definitions of the operation.
         private var definitions: String {
-            self == .addHeaderInVariables ? "($input: AddMCPServerInput!)" : ""
+            usesVariables ? "($input: AddMCPServerInput!)" : ""
         }
 
         /// The values of the variables of the document.
         var variables: [String: Map] {
-            guard self == .addHeaderInVariables else {
+            guard usesVariables else {
                 return [:]
             }
             let test = MCPSecretValueRefusalTests.self
+            let secrets: Map = [["name": .string(test.headerName), "value": .string(test.token)]]
+            guard self == .addHeaderInBadVariables else {
+                return [
+                    "input": ["id": .string(test.remoteName), "url": .string(test.remoteURL), "headerSecrets": secrets]
+                ]
+            }
             return [
                 "input": [
-                    "id": .string(test.remoteName), "url": .string(test.remoteURL),
-                    "headerSecrets": [["name": .string(test.headerName), "value": .string(test.token)]],
+                    "id": .string(test.remoteName), "url": .string(test.remoteURL), "headerSecrets": secrets,
+                    "enabled": .string(Self.wrongBoolean),
                 ]
             ]
         }
 
+        /// The value of a wrong type for `enabled`, which the engine refuses.
+        private static let wrongBoolean = "yes"
+
         /// The JSON text of ``variables``, for a snippet.
         var variablesJSON: String {
-            guard self == .addHeaderInVariables else {
+            guard usesVariables else {
                 return "{}"
             }
             let test = MCPSecretValueRefusalTests.self
+            let wrong = self == .addHeaderInBadVariables ? ", \"enabled\": \"\(Self.wrongBoolean)\"" : ""
             return "{\"input\": {\"id\": \"\(test.remoteName)\", \"url\": \"\(test.remoteURL)\", "
-                + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))}}"
+                + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))\(wrong)}}"
         }
 
         /// The root field of the endpoint.
@@ -210,14 +256,32 @@ struct MCPSecretValueRefusalTests {
             self == .updateEnv ? "update" : "add"
         }
 
+        /// A mutation with these selections, cut at its end when the change has a document that does not parse.
+        ///
+        /// - Parameter selections: The selections of the mutation.
+        /// - Returns: The document.
+        private func mutation(_ selections: String) -> String {
+            let document = "mutation\(definitions) { \(selections) }"
+            return self == .unparsedAddHeader ? String(document.dropLast()) : document
+        }
+
         /// The mutation of the `mcpServers` endpoint.
         var endpointDocument: String {
-            "mutation\(definitions) { \(endpointField)(input: \(input)) { name } }"
+            guard self == .plainAddThenAddHeader else {
+                return mutation("\(endpointField)(input: \(input)) { name }")
+            }
+            return mutation(
+                "plain: addMCPServer(input: \(Self.plainAddInput)) { name } "
+                    + "secret: addMCPServer(input: \(input)) { name }")
         }
 
         /// The mutation of the group `mcpServers` of the composed endpoint.
         var composedDocument: String {
-            "mutation\(definitions) { mcpServers { \(groupField)(input: \(input)) { id } } }"
+            guard self == .plainAddThenAddHeader else {
+                return mutation("mcpServers { \(groupField)(input: \(input)) { id } }")
+            }
+            return mutation(
+                "mcpServers { plain: add(input: \(Self.plainAddInput)) { id } secret: add(input: \(input)) { id } }")
         }
 
         /// The snippet that runs ``composedDocument`` with `tools.graphql`, and returns the text of its error.
@@ -232,7 +296,8 @@ struct MCPSecretValueRefusalTests {
             return switch self {
             case .updateEnv:
                 "\"id\": \"\(test.github.name)\", \"envSecrets\": \(Self.secretJSON(named: test.envName))"
-            case .addHeader, .addHeaderInVariables, .addHeaderReference:
+            case .addHeader, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
+                .plainAddThenAddHeader, .addHeaderReference, .addTagNamedHeaderSecrets:
                 "\"id\": \"\(test.remoteName)\", \"url\": \"\(test.remoteURL)\", "
                     + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))"
             }
@@ -342,7 +407,13 @@ struct MCPSecretValueRefusalTests {
     typealias ModelCall = (door: Door, change: Change)
 
     /// The changes with a secret value.
-    static let secretChanges: [Change] = [.addHeader, .updateEnv, .addHeaderInVariables]
+    static let secretChanges: [Change] = [
+        .addHeader, .updateEnv, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
+        .plainAddThenAddHeader,
+    ]
+
+    /// The changes with a secret value in a document that parses and runs, for a person.
+    static let personChanges: [Change] = [.addHeader, .updateEnv, .addHeaderInVariables]
 
     /// Each GraphQL door with each change with a secret value.
     static let graphQLCalls: [ModelCall] = Door.graphQLDoors.flatMap { door in
@@ -473,16 +544,63 @@ struct MCPSecretValueRefusalTests {
         #expect(outcome.servers.map(\.name) == [Self.github.name, Self.remoteName], "answer: \(outcome.answer)")
     }
 
+    @Test(
+        "a model's text that only names a field of a secret value is not refused at each GraphQL door",
+        arguments: Door.graphQLDoors)
+    func aModelsTextThatNamesTheFieldRuns(_ door: Door) async throws {
+        let outcome = try await Self.outcome(of: (door, .addTagNamedHeaderSecrets))
+
+        #expect(outcome.servers.map(\.name) == [Self.github.name, Self.remoteName], "answer: \(outcome.answer)")
+    }
+
+    @Test(
+        "a model's secret value reaches no field check of the host at the composed endpoint",
+        arguments: secretChanges)
+    func noHostCheckSeesTheValue(_ change: Change) async throws {
+        let setup = try Setup()
+        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+        let composed = try ComposedGraphQLEndpoint(
+            groups: [try #require(setup.tool.graphQLGroups.first)], gate: .rootRun(checks: [check]))
+
+        _ = try await KeepingNoticeSink.withSession { _ in
+            try await composed.execute(
+                query: change.composedDocument, variables: change.variables, operationName: nil, viewer: nil)
+        }
+
+        #expect(!check.works.contains { work in work.argumentsJSON.contains(Self.token) })
+    }
+
+    @Test(
+        "a secret value in a field of the endpoint writes no Keychain item through the mcpServers tool",
+        arguments: [Door.mcpServersTool, .runCodeMCPServers], [Change.addHeader, .updateEnv])
+    func theToolWritesNoKeychainItem(_ door: Door, _ change: Change) async throws {
+        let outcome = try await Self.outcome(of: (door, change))
+
+        #expect(outcome.keychain.isEmpty, "answer: \(outcome.answer)")
+    }
+
     // MARK: - A person
 
     @Test(
         "a person's secret value goes to the Keychain at each door with a viewer",
-        arguments: Door.personDoors, secretChanges)
+        arguments: Door.personDoors, personChanges)
     func aPersonsSecretValueGoesToTheKeychain(_ door: Door, _ change: Change) async throws {
         let setup = try Setup()
 
         let answer = try await door.run(change, on: setup, viewer: .testClient)
 
         #expect(setup.keychain.values.contains(Self.token), "answer: \(answer)")
+    }
+
+    @Test(
+        "a person's secret value is in no answer and no stored server, only in the Keychain",
+        arguments: Door.personDoors, personChanges)
+    func aPersonsSecretValueStaysInTheKeychain(_ door: Door, _ change: Change) async throws {
+        let setup = try Setup()
+
+        let answer = try await door.run(change, on: setup, viewer: .testClient)
+        let stored = String(decoding: try JSONEncoder().encode(try await setup.servers()), as: UTF8.self)
+
+        #expect(!answer.contains(Self.token) && !stored.contains(Self.token), "answer: \(answer)")
     }
 }

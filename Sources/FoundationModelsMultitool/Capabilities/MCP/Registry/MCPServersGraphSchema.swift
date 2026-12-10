@@ -326,8 +326,9 @@ struct MCPServersGraphAPI: API {
             InputField("headers", at: \.headers)
                 .description(
                     "HTTP: the headers. Each value must be a keychain: reference. Give a token in headerSecrets.")
-            InputField("headerSecrets", at: \.headerSecrets).description("HTTP: \(secretDescription)")
-            InputField("envSecrets", at: \.envSecrets).description("STDIO: \(secretDescription)")
+            InputField(MCPServersGraph.headerSecretsField, at: \.headerSecrets)
+                .description("HTTP: \(secretDescription)")
+            InputField(MCPServersGraph.envSecretsField, at: \.envSecrets).description("STDIO: \(secretDescription)")
             InputField("enabled", at: \.enabled).defaultValue(true).description("True to connect the server.")
             InputField("tags", at: \.tags).description("The tags of the server.")
         }
@@ -347,8 +348,8 @@ struct MCPServersGraphAPI: API {
             InputField("env", at: \.env).description("The new plain env values: they replace the whole env.")
             InputField("url", at: \.url).description("The new url. On a STDIO server, it changes the server to HTTP.")
             InputField("headers", at: \.headers).description("The new headers: they replace all headers.")
-            InputField("headerSecrets", at: \.headerSecrets).description(secretDescription)
-            InputField("envSecrets", at: \.envSecrets).description(secretDescription)
+            InputField(MCPServersGraph.headerSecretsField, at: \.headerSecrets).description(secretDescription)
+            InputField(MCPServersGraph.envSecretsField, at: \.envSecrets).description(secretDescription)
             InputField("enabled", at: \.enabled)
                 .description(
                     "True turns the server on: the sessions that start after the change have it, and a session "

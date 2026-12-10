@@ -26,6 +26,16 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The version of the schema.
     public let version = "3"
 
+    /// The input field of the secret header values of `addMCPServer` and `updateMCPServer`.
+    static let headerSecretsField = "headerSecrets"
+
+    /// The input field of the secret env values of `addMCPServer` and `updateMCPServer`.
+    static let envSecretsField = "envSecrets"
+
+    /// The input fields that take a secret value. Only a person gives them: each door refuses them from a model
+    /// (``ModelSecretValueCheck``).
+    static let secretValueFields: Set = [headerSecretsField, envSecretsField]
+
     /// The scope: the host has one list of MCP servers.
     public let scope = GraphQLEndpointScope.server
 
