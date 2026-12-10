@@ -156,10 +156,9 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// `sessionId` reads its timeline.
     let callSession: String?
 
-    /// Refuses a session whose snapshots are not available
-    /// (``SnapshotsGraphResolver/requireAvailable(_:)``), for a field of a
-    /// type, which has no resolver.
-    let requireAvailable: @Sendable (String) async throws -> Void
+    /// The resolver of the endpoint, whose owner check a field of a type
+    /// runs: such a field has no resolver of its own.
+    let resolver: SnapshotsGraphResolver
 }
 
 /// The root resolver of the `snapshots` endpoint over the store.
@@ -311,7 +310,7 @@ struct SnapshotsGraphResolver: Sendable {
     ///   - key: The session key of the session.
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
-    private func requireAvailable(_ sessionId: String, key: String) async throws {
+    func requireAvailable(_ sessionId: String, key: String) async throws {
         do {
             _ = try await store.checkpoints(sessionKey: key, owner: await liveOwner(of: sessionId))
         } catch SnapshotError.unavailable {
@@ -322,16 +321,22 @@ struct SnapshotsGraphResolver: Sendable {
     }
 
     /// Refuses a session whose snapshots are not available
-    /// (``requireAvailable(_:key:)``). A session that the host does not know
-    /// has no key, and the check has nothing to refuse.
+    /// (``requireAvailable(_:key:)``), by its id alone.
     ///
-    /// - Parameter sessionId: The session.
+    /// The session of a call can be an owner of the store, for example the
+    /// Router session that a switch of the model put under a host session, so
+    /// the check maps it to its host session first. A session that the host
+    /// does not know has no key, and the check has nothing to refuse.
+    ///
+    /// - Parameter sessionId: The session: a host session, or an owner of the
+    ///   store.
     /// - Throws: The errors of ``requireAvailable(_:key:)``.
     func requireAvailable(_ sessionId: String) async throws {
-        guard let key = await sessionKey(sessionId) else {
+        let session = await hostSession(sessionId) ?? sessionId
+        guard let key = await sessionKey(session) else {
             return
         }
-        try await requireAvailable(sessionId, key: key)
+        try await requireAvailable(session, key: key)
     }
 
     /// One snapshot of a session.

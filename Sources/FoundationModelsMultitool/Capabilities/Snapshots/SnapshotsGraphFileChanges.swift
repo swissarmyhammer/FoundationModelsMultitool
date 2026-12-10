@@ -41,12 +41,13 @@ extension SnapshotsGraphSnapshot {
     /// are sorted by that offset, because the children finish in any order.
     ///
     /// A read of a diff needs no owner, so the owner check runs after the
-    /// reads: when the snapshots of the session are not available then, the
-    /// field gives no diff.
+    /// reads, for the session key that the diffs came from: when the
+    /// snapshots of the session are not available then, the field gives no
+    /// diff.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the diff provider
-    ///     and the owner check.
+    ///     and the resolver with the owner check.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the snapshot changed.
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
@@ -57,7 +58,7 @@ extension SnapshotsGraphSnapshot {
         -> [SnapshotsGraphFileChange]
     {
         let changes = try await readChanges(context: context)
-        try await context.requireAvailable(sessionId)
+        try await context.resolver.requireAvailable(sessionId, key: sessionKey)
         return changes
     }
 
