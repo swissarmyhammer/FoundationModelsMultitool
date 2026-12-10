@@ -78,8 +78,8 @@ final class GroupRunContext: Sendable {
     ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
     ///   - phase: What the resolver of the root field of a group does in this run.
     ///   - searches: The outcome of each selection of the root field `search`, by its response key, for a delegating
-    ///     run. The run gives each result, and the response gets the warnings and the notices of each one under its
-    ///     response key. The default has none.
+    ///     run. The run gives each result, and the response gets the warnings, the notices and the other `extensions`
+    ///     keys of each one under its response key. The default has none.
     init(
         viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
         searches: [String: UnifiedSearchOutcome] = [:]
@@ -90,7 +90,15 @@ final class GroupRunContext: Sendable {
         self.phase = phase
         searchResults = searches.mapValues(\.result)
         collected = Mutex(
-            searches.mapValues { outcome in Collected(warnings: outcome.warnings, notices: outcome.notices) })
+            Dictionary(
+                uniqueKeysWithValues: searches.map { key, outcome in
+                    (
+                        key,
+                        Collected(
+                            warnings: outcome.warnings, notices: outcome.notices,
+                            extensions: [(key, outcome.extensions)])
+                    )
+                }))
     }
 
     /// Keeps the request of one selection of the root field `search` of a planning run.

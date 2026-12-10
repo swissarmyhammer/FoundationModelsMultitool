@@ -16,7 +16,7 @@ struct GroupTypeMerge {
         /// The definition, as the package wrote it, with its description.
         let definition: any Node
 
-        /// The group that gave the definition first.
+        /// The group that gave the definition first, or the root field of a shared type that no package gave.
         let group: String
 
         /// The form of the definition with no description, which two equal
@@ -71,18 +71,26 @@ struct GroupTypeMerge {
         }
     }
 
-    /// Adds the types that the composed schema itself needs, after the types of the packages: each one merges with
-    /// the equal type of a package, as the types of two packages merge.
+    /// Adds the types that a root field of the composed schema needs, after the types of the packages: each one
+    /// merges with the equal type of a package, as the types of two packages merge.
     ///
     /// - Parameters:
     ///   - definitions: The definitions, for example the types of the unified search.
-    ///   - source: The name of what needs the types, for example the root field `search`. A clash names it in the
-    ///     place of a group.
-    /// - Throws: ``GraphQLCompositionError/typeClash(type:groups:)`` when a package gives a different definition of
-    ///   one of the names, and ``GraphQLCompositionError/reservedTypeName(type:group:)`` for a reserved name.
-    mutating func add(shared definitions: [any TypeDefinition], from source: String) throws(GraphQLCompositionError) {
+    ///   - rootField: The root field that needs the types, for example `search`.
+    /// - Throws: ``GraphQLCompositionError/sharedTypeClash(type:group:rootField:)`` when a package gives a different
+    ///   definition of one of the names.
+    mutating func add(shared definitions: [any TypeDefinition], for rootField: String) throws(GraphQLCompositionError) {
         for definition in definitions {
-            try add(definition, named: definition.name.value, shape: Self.shape(of: definition), from: source)
+            let name = definition.name.value
+            let shape = Self.shape(of: definition)
+            guard let index = indexes[name] else {
+                indexes[name] = entries.count
+                entries.append(Entry(definition: definition, group: rootField, shape: shape))
+                continue
+            }
+            guard entries[index].shape == shape else {
+                throw .sharedTypeClash(type: name, group: entries[index].group, rootField: rootField)
+            }
         }
     }
 

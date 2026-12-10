@@ -30,18 +30,16 @@ struct ComposedUnifiedSearchTests {
     /// Gives the `apples` group with two items and the `zebras` group with one item.
     ///
     /// - Parameters:
-    ///   - applesScope: The scope of the `apples` group. The default is ``GraphQLEndpointScope/server``.
-    ///   - applesMarks: The marks of the `apples` package. The default has none.
+    /// - Parameter apples: What the `apples` package does besides its rows. The default does nothing more.
     /// - Returns: The groups, the `zebras` group first, so that a case sees the order of the names.
     /// - Throws: An error of the schema builder of a package.
     func applesAndZebras(
-        applesScope: GraphQLEndpointScope = .server, applesMarks: GraphQLFieldMarks = .none
+        apples: UnifiedSearchThingOptions = UnifiedSearchThingOptions()
     ) throws -> [GraphQLCatalogGroup] {
         [
             try UnifiedSearchGroups.group("zebras", noun: "zebra", titles: ["Zed"], probe: probe),
             try UnifiedSearchGroups.group(
-                "apples", noun: "apple", titles: ["Fuji", "Gala"], probe: probe, scope: applesScope,
-                fieldMarks: applesMarks),
+                "apples", noun: "apple", titles: ["Fuji", "Gala"], probe: probe, options: apples),
         ]
     }
 
@@ -67,6 +65,44 @@ struct ComposedUnifiedSearchTests {
                 formattedWith: .sortedKeys)
         }
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
+    }
+
+    /// Gives the options of a test search package.
+    ///
+    /// - Parameter change: The change of the default options.
+    /// - Returns: The options.
+    static func options(_ change: (inout UnifiedSearchThingOptions) -> Void) -> UnifiedSearchThingOptions {
+        var options = UnifiedSearchThingOptions()
+        change(&options)
+        return options
+    }
+
+    /// Gives the options of a test search package with some values.
+    ///
+    /// - Parameters:
+    ///   - fails: `true` when the search fails. The default is `false`.
+    ///   - unknownKeys: The filter keys that no item has. The default has none.
+    ///   - scope: The scope of the group. The default is ``GraphQLEndpointScope/server``.
+    ///   - fieldMarks: The marks of the package. The default has none.
+    /// - Returns: The options.
+    static func options(
+        fails: Bool = false, unknownKeys: [String] = [], scope: GraphQLEndpointScope = .server,
+        fieldMarks: GraphQLFieldMarks = .none
+    ) -> UnifiedSearchThingOptions {
+        options { options in
+            options.fails = fails
+            options.unknownKeys = unknownKeys
+            options.scope = scope
+            options.fieldMarks = fieldMarks
+        }
+    }
+
+    /// Gives the code of each error of a response, in the order of the errors.
+    ///
+    /// - Parameter response: The response.
+    /// - Returns: The codes, or none when the response has no error.
+    static func codes(of response: Response) -> [String] {
+        (response.errors ?? []).map { error in error["extensions"]["code"].string ?? "" }
     }
 
     /// Gives the search document with some arguments and the selection of each case.
@@ -140,6 +176,118 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
+    @Test("a fragment on the types of the result reads their fields")
+    func fragmentsReadTheFieldsOfTheResult() async throws {
+        let response = try await run(
+            "{ search(query: \"fruit\") { ...result } } fragment result on SearchResult { sections { ...section } } "
+                + "fragment section on SearchSection { noun rows { ... on SearchRow { title } } }",
+            on: try applesAndZebras())
+
+        #expect(Self.shortForms(of: response) == ["apple:-:Fuji,Gala", "zebra:-:Zed"], "response: \(response)")
+    }
+
+    @Test("two aliased selections of search in one document each give their own sections")
+    func twoSearchSelectionsGiveTheirOwnSections() async throws {
+        let response = try await run(
+            "{ a: search(query: \"fruit\", nouns: [\"apple\"]) { sections { noun } } "
+                + "z: search(query: \"fruit\", nouns: [\"zebra\"]) { sections { noun } } }",
+            on: try applesAndZebras())
+
+        #expect(
+            [response.data?["a"]["sections"][0]["noun"].string, response.data?["z"]["sections"][0]["noun"].string]
+                == ["apple", "zebra"],
+            "response: \(response)")
+    }
+
+    @Test("a document with search and a group selection gives the data of both")
+    func searchAndAGroupSelectionRunTogether() async throws {
+        let response = try await run(
+            "{ search(query: \"fruit\", nouns: [\"zebra\"]) { sections { noun } } "
+                + "apples { search(query: \"fruit\") { total } } }",
+            on: try applesAndZebras())
+
+        let noun = response.data?["search"]["sections"][0]["noun"].string
+        let total = response.data?["apples"]["search"]["total"].int.map { total in String(total) }
+
+        #expect([noun, total] == ["zebra", "2"], "response: \(response)")
+    }
+
+    // MARK: - What a group gives besides its rows
+
+    @Test("a warning of the search of a group goes into the response")
+    func groupWarningReachesTheResponse() async throws {
+        let response = try await run(
+            Self.search("query: \"fruit\""),
+            on: try applesAndZebras(apples: Self.options { options in options.warning = "Fuji is late." }))
+
+        #expect(
+            response.extensions?["warnings"][0]["message"].string == "In the group `apples`: Fuji is late.",
+            "response: \(response)")
+    }
+
+    @Test("the other extensions keys of the search of a group go under the response key of search and the group")
+    func groupExtensionsReachTheResponse() async throws {
+        let response = try await run(
+            Self.search("query: \"fruit\""),
+            on: try applesAndZebras(apples: Self.options { options in options.transaction = "t1" }))
+
+        #expect(
+            response.extensions?["groups"]["search"]["apples"][CompositionContext.transactionKey].string == "t1",
+            "response: \(response)")
+    }
+
+    @Test("a search field that can be null and fails gives the code of its error in its section")
+    func nullableFailingSearchGivesItsCode() async throws {
+        let groups = try applesAndZebras(
+            apples: Self.options { options in
+                options.nullable = true
+                options.fails = true
+            })
+
+        let response = try await run(Self.search("query: \"fruit\""), on: groups)
+
+        #expect(
+            Self.shortForms(of: response) == ["apple:\(UnifiedSearchThingFailure.failureCode):", "zebra:-:Zed"],
+            "response: \(response)")
+    }
+
+    @Test("a close of the schema during a call gives ENDPOINT_CLOSED in each section")
+    func closeDuringACallGivesClosedSections() async throws {
+        let composed = try ComposedGraphQLSchema(
+            groups: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)))
+        let closing = ClosingCheck(schema: composed)
+
+        let json = try await composed.execute(
+            query: "{ search(query: \"fruit\", nouns: [\"zebra\"]) \(Self.selection) "
+                + "apples { search(query: \"fruit\") { total } } }",
+            viewer: ComposedGraphQLPrePassTests.person, session: Self.session, gate: .rootRun(checks: [closing]))
+        let response = try JSONDecoder().decode(Response.self, from: Data(json.utf8))
+
+        #expect(
+            Self.shortForms(of: response) == ["zebra:\(ComposedGraphQLEndpointClosed.closedCode):"],
+            "response: \(response)")
+    }
+
+    /// A check of the gate that closes the composed schema when it checks a field: so the close comes after the call
+    /// opened its groups and before the fan-out runs.
+    final class ClosingCheck: GraphQLFieldCheck {
+        /// The schema that the check closes.
+        let schema: ComposedGraphQLSchema
+
+        /// Makes the check.
+        ///
+        /// - Parameter schema: The schema that the check closes.
+        init(schema: ComposedGraphQLSchema) {
+            self.schema = schema
+        }
+
+        /// Closes the schema, and lets the field run.
+        func check(_: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            schema.close()
+            return nil
+        }
+    }
+
     // MARK: - The gate
 
     @Test("a group that the gate denies gives its section with the coded error and no rows")
@@ -147,7 +295,8 @@ struct ComposedUnifiedSearchTests {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)
 
         let response = try await run(
-            Self.search("query: \"fruit\""), on: try applesAndZebras(applesMarks: UnifiedSearchGroups.applesMarks),
+            Self.search("query: \"fruit\""),
+            on: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)),
             gate: .rootRun(checks: [check]))
 
         #expect(
@@ -160,7 +309,8 @@ struct ComposedUnifiedSearchTests {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)
 
         let response = try await run(
-            Self.search("query: \"fruit\""), on: try applesAndZebras(applesMarks: UnifiedSearchGroups.applesMarks),
+            Self.search("query: \"fruit\""),
+            on: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)),
             gate: .rootRun(checks: [check]))
 
         #expect(response.errors == nil, "response: \(response)")
@@ -169,7 +319,8 @@ struct ComposedUnifiedSearchTests {
     @Test("the error of the search of one group goes in its section, and the other sections stay")
     func packageErrorGoesInItsSection() async throws {
         let groups = [
-            try UnifiedSearchGroups.group("apples", noun: "apple", titles: ["Fuji"], probe: probe, fails: true),
+            try UnifiedSearchGroups.group(
+                "apples", noun: "apple", titles: ["Fuji"], probe: probe, options: Self.options(fails: true)),
             try UnifiedSearchGroups.group("zebras", noun: "zebra", titles: ["Zed"], probe: probe),
         ]
 
@@ -193,7 +344,8 @@ struct ComposedUnifiedSearchTests {
     @Test("with nouns null, a session folder group of a call with no session gives no section")
     func folderGroupWithNoSessionGivesNoSection() async throws {
         let response = try await run(
-            Self.search("query: \"fruit\""), on: try applesAndZebras(applesScope: .sessionFolder), session: nil)
+            Self.search("query: \"fruit\""), on: try applesAndZebras(apples: Self.options(scope: .sessionFolder)),
+            session: nil)
 
         #expect(Self.nouns(of: response) == ["zebra"], "response: \(response)")
     }
@@ -267,22 +419,20 @@ struct ComposedUnifiedSearchTests {
         #expect(Self.shortForms(of: more) == ["apple:-:Gala"], "response: \(more)")
     }
 
-    @Test("after with no noun gives INVALID_CURSOR one time", arguments: ["", ", nouns: [\"apple\", \"zebra\"]"])
+    @Test(
+        "after with not exactly one noun in nouns gives one error, INVALID_CURSOR",
+        arguments: ["", ", nouns: [\"apple\", \"zebra\"]"])
     func afterNeedsExactlyOneNoun(nouns: String) async throws {
         let response = try await run(Self.search("query: \"fruit\", after: \"1\"\(nouns)"), on: try applesAndZebras())
 
-        #expect(
-            response.errors?.count == 1 && response.firstCode == PageError.invalidCursor.code,
-            "response: \(response)")
+        #expect(Self.codes(of: response) == [PageError.invalidCursor.code], "response: \(response)")
     }
 
-    @Test("first below 1 gives INVALID_PAGE_SIZE one time")
+    @Test("first below 1 gives one error, INVALID_PAGE_SIZE")
     func firstBelowOneIsRefusedOneTime() async throws {
         let response = try await run(Self.search("query: \"fruit\", first: 0"), on: try applesAndZebras())
 
-        #expect(
-            response.errors?.count == 1 && response.firstCode == PageError.pageSizeBelowOne.code,
-            "response: \(response)")
+        #expect(Self.codes(of: response) == [PageError.pageSizeBelowOne.code], "response: \(response)")
     }
 
     // MARK: - The counts and the keys
@@ -298,8 +448,10 @@ struct ComposedUnifiedSearchTests {
     func unknownKeysAreTheKeysThatNoSectionKnows() async throws {
         let groups = [
             try UnifiedSearchGroups.group(
-                "apples", noun: "apple", titles: ["Fuji"], probe: probe, unknownKeys: ["color", "size"]),
-            try UnifiedSearchGroups.group("zebras", noun: "zebra", titles: [], probe: probe, unknownKeys: ["size"]),
+                "apples", noun: "apple", titles: ["Fuji"], probe: probe,
+                options: Self.options(unknownKeys: ["color", "size"])),
+            try UnifiedSearchGroups.group(
+                "zebras", noun: "zebra", titles: [], probe: probe, options: Self.options(unknownKeys: ["size"])),
         ]
 
         let response = try await run(Self.search("query: \"fruit\""), on: groups)
@@ -309,11 +461,20 @@ struct ComposedUnifiedSearchTests {
 
     // MARK: - The query
 
-    @Test("a query that does not parse gives INVALID_QUERY one time")
+    @Test("a query that does not parse gives one error, INVALID_QUERY")
     func badQueryIsRefusedOneTime() async throws {
         let response = try await run(Self.search("query: \") fuji\""), on: try applesAndZebras())
 
-        #expect(response.errors?.count == 1 && response.firstCode == SearchQueryError.code, "response: \(response)")
+        #expect(Self.codes(of: response) == [SearchQueryError.code], "response: \(response)")
+    }
+
+    @Test("the error of a query that does not parse gives the place of the problem")
+    func badQueryGivesThePlace() async throws {
+        let response = try await run(Self.search("query: \") fuji\""), on: try applesAndZebras())
+
+        let extensions = response.errors?.first?["extensions"]
+
+        #expect([extensions?["start"].int, extensions?["end"].int] == [0, 1], "response: \(response)")
     }
 
     @Test("a query that does not parse runs no group")
@@ -323,8 +484,15 @@ struct ComposedUnifiedSearchTests {
         #expect(probe.current.runs.isEmpty)
     }
 
-    @Test("a query that asks for the Trash is refused one time, with the corrective of each plural")
+    @Test("a query that asks for the Trash gives one error, INVALID_QUERY")
     func trashQueryIsRefusedOneTime() async throws {
+        let response = try await run(Self.search("query: \"is:trashed\""), on: try applesAndZebras())
+
+        #expect(Self.codes(of: response) == [SearchQueryError.code], "response: \(response)")
+    }
+
+    @Test("the refusal of a query that asks for the Trash gives the corrective of each plural")
+    func trashRefusalGivesEachCorrective() async throws {
         let response = try await run(Self.search("query: \"is:trashed\""), on: try applesAndZebras())
 
         #expect(
@@ -334,9 +502,16 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
+    @Test("a query that asks for the Trash runs no group")
+    func trashQueryRunsNoGroup() async throws {
+        _ = try await run(Self.search("query: \"is:trashed\""), on: try applesAndZebras())
+
+        #expect(probe.current.runs.isEmpty)
+    }
+
     // MARK: - The secret value door
 
-    @Test("a model's search call that gives a secret value gets SECRET_VALUE_REFUSED")
+    @Test("a model's search call whose variables give a secret value gets SECRET_VALUE_REFUSED before the fan-out")
     func secretValueIsRefused() async throws {
         let response = try await run(
             Self.search("query: \"fruit\""), variables: Self.secretVariables, on: try applesAndZebras(), viewer: nil)
@@ -344,7 +519,7 @@ struct ComposedUnifiedSearchTests {
         #expect(response.firstCode == MCPServersRefusal.secretValueRefused.code, "response: \(response)")
     }
 
-    @Test("a model's search call that gives a secret value runs no group")
+    @Test("a model's search call whose variables give a secret value runs no group")
     func secretValueRunsNoGroup() async throws {
         _ = try await run(
             Self.search("query: \"fruit\""), variables: Self.secretVariables, on: try applesAndZebras(), viewer: nil)
@@ -352,7 +527,19 @@ struct ComposedUnifiedSearchTests {
         #expect(probe.current.runs.isEmpty)
     }
 
-    /// The variables of a call that give a field of a secret value.
+    @Test("the search of each group runs with the viewer of the call: a model gets PERSON_ONLY in a section")
+    func eachSectionRunsWithTheViewerOfTheCall() async throws {
+        let groups = try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesPersonOnlyMarks))
+
+        let response = try await run(Self.search("query: \"fruit\""), on: groups, viewer: nil)
+
+        #expect(
+            Self.shortForms(of: response).first?.hasPrefix("apple:\(GraphQLFieldDenial.personOnlyCode):") == true,
+            "response: \(response)")
+    }
+
+    /// The variables of a call that give a field of a secret value. The search document does not declare them: a
+    /// search document has no input object, so a secret value can only come in an extra variable.
     static let secretVariables: [String: Map] = [
         "input": .dictionary(
             .init(
@@ -370,6 +557,55 @@ struct ComposedUnifiedSearchTests {
         #expect(throws: GraphQLCompositionError.reservedRootFieldName(group: "search")) {
             try ComposedGraphQLSchema(groups: [group])
         }
+    }
+
+    @Test("the composer refuses a package type with the name of a shared type of search and another definition")
+    func sharedTypeClashIsRefused() throws {
+        let group = UnifiedSearchGroups.staticGroup(
+            "labels", noun: "label", searchField: "labels: [String!]!", sharedTypes: "type SearchRow { id: ID! }")
+
+        #expect(
+            throws: GraphQLCompositionError.sharedTypeClash(
+                type: ComposedUnifiedSearch.rowTypeName, group: "labels", rootField: ComposedUnifiedSearch.fieldName)
+        ) {
+            try ComposedGraphQLSchema(groups: [group])
+        }
+    }
+
+    @Test(
+        "a group whose search field does not fit the unified search is not a search group",
+        arguments: [
+            "searchThings(query: String!, first: Int!, after: String): ThingSearchPage!",
+            "searchThings(query: ID!, first: Int, after: String): ThingSearchPage!",
+            "searchThings(query: String!, first: Int, after: String, folder: String!): ThingSearchPage!",
+            "searchThings(query: String!, first: Int): ThingSearchPage!",
+        ])
+    func unfitSearchFieldIsNotASearchGroup(searchField: String) throws {
+        let composed = try ComposedGraphQLSchema(
+            groups: [UnifiedSearchGroups.staticGroup("things", noun: "thing", searchField: searchField)])
+
+        #expect(composed.unifiedSearch.groups.isEmpty)
+    }
+
+    @Test("a group whose search page has a field of another type is not a search group")
+    func unfitSearchPageIsNotASearchGroup() throws {
+        let group = UnifiedSearchGroups.staticGroup(
+            "things", noun: "thing",
+            searchField: "searchThings(query: String!, first: Int, after: String): ThingSearchPage!",
+            pageDefinition: "type ThingSearchPage { rows: [SearchRow!]! nextCursor: String total: String "
+                + "unknownKeys: [String!]! }")
+
+        #expect(try ComposedGraphQLSchema(groups: [group]).unifiedSearch.groups.isEmpty)
+    }
+
+    @Test("a group whose search field fits the unified search is a search group")
+    func fitSearchFieldIsASearchGroup() throws {
+        let group = UnifiedSearchGroups.staticGroup(
+            "things", noun: "thing",
+            searchField: "searchThings(query: String!, first: Int = 10, after: String, folder: String): "
+                + "ThingSearchPage!")
+
+        #expect(try ComposedGraphQLSchema(groups: [group]).unifiedSearch.groups.map(\.name) == ["things"])
     }
 
     @Test("the composed Query has the root field search")

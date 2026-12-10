@@ -147,22 +147,38 @@ enum ComposedGraphQLResolvers {
     ///
     /// - In a planning run, it keeps the request of its selection, and gives an empty result: no group runs.
     /// - In a delegating run, it gives the result that the fan-out of the call made for its selection
-    ///   (``ComposedGraphQLSchema/searchOutcomes(of:viewer:session:gate:)``).
+    ///   (``ComposedGraphQLSchema/searchOutcomes(of:in:)``).
     static let searchResolve: GraphQLFieldResolve = { _, arguments, context, info in
-        guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
-            throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
-        }
+        let (run, key) = try runContext(of: context, info: info)
         switch run.phase {
         case .planning:
             run.keep(UnifiedSearchRequest(responseKey: key, arguments: arguments))
             return try FieldNamedValue(encoding: FoundationModelsExtras.SearchResult(sections: []))
         case .delegating:
             guard let result = run.searchResult(underKey: key) else {
-                throw GraphQLToolkitError.internalFailure(
-                    detail: "The fan-out of the unified search did not run the selection \(key).")
+                let message = "The fan-out of the unified search did not run the selection \(key)."
+                MultitoolTelemetry.logger.error("\(message)")
+                assertionFailure(message)
+                throw GraphQLToolkitError.internalFailure(detail: message)
             }
             return try FieldNamedValue(encoding: result)
         }
+    }
+
+    /// Gives the context of the run and the response key of a root field that the composer resolves.
+    ///
+    /// - Parameters:
+    ///   - context: The context that the engine gives the resolver.
+    ///   - info: The resolve info of the field.
+    /// - Returns: The context of the run, and the response key of the field.
+    /// - Throws: `INTERNAL` when the engine ran the composed schema with no run context.
+    private static func runContext(
+        of context: any Sendable, info: GraphQLResolveInfo
+    ) throws -> (run: GroupRunContext, key: String) {
+        guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
+            throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
+        }
+        return (run, key)
     }
 
     /// Gives the resolver of the root field of a group.
@@ -179,9 +195,7 @@ enum ComposedGraphQLResolvers {
     /// - Returns: The resolver.
     static func delegation(to group: GraphQLCatalogGroup, packageRootTypeName: String) -> GraphQLFieldResolve {
         { _, _, context, info in
-            guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
-                throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
-            }
+            let (run, key) = try runContext(of: context, info: info)
             switch run.phase {
             case .planning:
                 run.keep(

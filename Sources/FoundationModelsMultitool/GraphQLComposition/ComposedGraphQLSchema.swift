@@ -50,13 +50,14 @@ public struct ComposedGraphQLSchema: Sendable {
     /// compared, and the description of the group that comes first by name
     /// stays. The composition calls no endpoint resolver of a group.
     ///
-    /// - Parameter groups: The groups, in any order.
-    /// The root `Query` also has the field `search` of the unified search (``ComposedUnifiedSearch``), with the types of
-    /// `GraphQLUnifiedSearch`, which merge with the same types of each package.
+    /// The root `Query` also has the field `search` of the unified search (``ComposedUnifiedSearch``), with the
+    /// types of `GraphQLUnifiedSearch`, which merge with the same types of each package.
     ///
+    /// - Parameter groups: The groups, in any order.
     /// - Throws: ``GraphQLCompositionError/duplicateGroup(name:)`` for two groups of one name,
     ///   ``GraphQLCompositionError/reservedRootFieldName(group:)`` for a group with the name of a root field that is
-    ///   not a group field, for example `search`,
+    ///   not a group field, for example `search`, ``GraphQLCompositionError/sharedTypeClash(type:group:rootField:)``
+    ///   for a package type with the name of a shared type of the root field `search` and another definition,
     ///   ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` for a group SDL that does not build,
     ///   ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` for a standard field and an extra field
     ///   of one name with two package root fields,
@@ -83,7 +84,7 @@ public struct ComposedGraphQLSchema: Sendable {
         let rootNames = Set(OperationType.allCases.map(\.conventionalRootTypeName))
         var merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
         let searchTypes = try ComposedUnifiedSearch.typeDefinitions()
-        try merge.add(shared: searchTypes, from: ComposedUnifiedSearch.fieldName)
+        try merge.add(shared: searchTypes, for: ComposedUnifiedSearch.fieldName)
         let sdl = try ComposedGraphQLSDL(packages: packages, merge: merge).text
         do {
             schema = try buildSchema(source: sdl)
@@ -94,10 +95,7 @@ public struct ComposedGraphQLSchema: Sendable {
             uniqueKeysWithValues: packages.map { package in
                 (package.group.name, GraphQLGateSchema(schema: package.schema))
             })
-        unifiedSearch = UnifiedSearchCatalog(
-            packages: packages,
-            rowDefinition: searchTypes.compactMap { type in type as? ObjectTypeDefinition }
-                .first { type in type.name.value == ComposedUnifiedSearch.rowTypeName })
+        unifiedSearch = try UnifiedSearchCatalog(packages: packages, searchTypes: searchTypes)
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
         ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)

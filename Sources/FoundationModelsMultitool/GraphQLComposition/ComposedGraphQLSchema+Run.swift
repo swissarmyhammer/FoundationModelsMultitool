@@ -63,7 +63,7 @@ extension ComposedGraphQLSchema {
     /// The root field `search` (``ComposedUnifiedSearch``) runs after the gate pre-pass of the group selections: its
     /// root checks refuse the whole call one time, and then the standard `search` of each search group runs at the
     /// same time, each as one call on this schema with the viewer, the session and the gate of this call
-    /// (``searchOutcomes(of:viewer:session:gate:)``).
+    /// (``searchOutcomes(of:in:)``).
     ///
     /// A call with no viewer whose document or variables give a secret value gets `SECRET_VALUE_REFUSED` first
     /// (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the host, so no error text and no
@@ -100,6 +100,32 @@ extension ComposedGraphQLSchema {
         } catch {
             return try Self.closedResponse(of: error, formattedWith: formatting)
         }
+        return try await execute(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
+            gate: gate, groups: groups, formattedWith: formatting)
+    }
+
+    /// Runs one query or mutation document on the composed schema with the groups that a call opened already, as
+    /// ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)`` does after it opens them. The
+    /// fan-out of the unified search runs the search of each group with this entry, so the search of each group reads
+    /// the groups that the call of the caller opened, and does not open them again.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself.
+    ///   - session: The session of the call, or `nil`.
+    ///   - gate: The gate of the call.
+    ///   - groups: The groups that the call opened (`ComposedGraphQLOwner.openGroups()`).
+    ///   - formatting: The formatting of the JSON text.
+    /// - Returns: The response as JSON text.
+    /// - Throws: An error that is not a GraphQL error, for example an error from the JSON encoder.
+    func execute(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?, session: String?,
+        gate: ComposedGraphQLGate, groups: [GraphQLCatalogGroup],
+        formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
+    ) async throws -> String {
         let refusal = { (errors: [GraphQLError]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
         }
@@ -132,7 +158,8 @@ extension ComposedGraphQLSchema {
         let searches: [String: UnifiedSearchOutcome]
         do {
             searches = try await searchOutcomes(
-                of: planningRun.searchRequests(inOrderOf: planningKeys), viewer: viewer, session: session, gate: gate)
+                of: planningRun.searchRequests(inOrderOf: planningKeys),
+                in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate, groups: groups))
         } catch {
             return try refusal([GroupPrePass.responseError(of: error)])
         }

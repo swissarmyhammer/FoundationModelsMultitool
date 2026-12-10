@@ -46,19 +46,43 @@ struct UnifiedSearchThingFailure: CodedError {
     }
 }
 
+/// What a test search package does besides its rows.
+struct UnifiedSearchThingOptions: Sendable {
+    /// The filter keys that no item has.
+    var unknownKeys: [String] = []
+
+    /// `true` when the search fails with ``UnifiedSearchThingFailure``.
+    var fails = false
+
+    /// The text of a warning that each search adds to the response, or `nil` for none.
+    var warning: String?
+
+    /// The transaction of each call of the package in `extensions.txn`, or `nil` for none.
+    var transaction: String?
+
+    /// `true` when the search field of the package can be null.
+    var nullable = false
+
+    /// The scope of the group.
+    var scope = GraphQLEndpointScope.server
+
+    /// The marks of the package.
+    var fieldMarks = GraphQLFieldMarks.none
+}
+
 /// The resolver of a test search package: one row for each title, in the order of the titles, page by page.
 struct UnifiedSearchThingResolver: Sendable {
+    /// The code of the warning of a package with a warning.
+    static let warningCode = "SEARCH_WARNING"
+
     /// The singular noun of the rows, for example `apple`.
     let noun: String
 
     /// The title of each item, in the order of the search.
     let titles: [String]
 
-    /// The filter keys that no item has.
-    let unknownKeys: [String]
-
-    /// `true` when the search fails with ``UnifiedSearchThingFailure``.
-    let fails: Bool
+    /// What the package does besides its rows.
+    let options: UnifiedSearchThingOptions
 
     /// Resolves the search field: the rows after the cursor, up to `first`. The cursor is the index of the next row.
     ///
@@ -66,12 +90,15 @@ struct UnifiedSearchThingResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The arguments of the field.
     /// - Returns: The page.
-    /// - Throws: ``UnifiedSearchThingFailure`` when ``fails`` is `true`.
+    /// - Throws: ``UnifiedSearchThingFailure`` when the options say that the search fails.
     func search(
-        context _: CompositionContext, arguments: UnifiedSearchThingArguments
-    ) throws -> SearchRowPage<UnifiedSearchThing> {
-        guard !fails else {
+        context: CompositionContext, arguments: UnifiedSearchThingArguments
+    ) async throws -> SearchRowPage<UnifiedSearchThing> {
+        guard !options.fails else {
             throw UnifiedSearchThingFailure()
+        }
+        if let warning = options.warning {
+            await context.warnings.add(warning, code: Self.warningCode)
         }
         let start = arguments.after.flatMap { Int($0) } ?? 0
         let end = min(titles.count, start + (arguments.first ?? ListPaging.defaultSize))
@@ -79,8 +106,22 @@ struct UnifiedSearchThingResolver: Sendable {
         let page = Page(
             items: indexes.map { index in UnifiedSearchThing(id: "\(noun)-\(index)", title: titles[index]) },
             nextCursor: end < titles.count ? String(end) : nil, cursors: indexes.map { index in String(index + 1) },
-            unknownKeys: unknownKeys, total: titles.count)
+            unknownKeys: options.unknownKeys, total: titles.count)
         return SearchRowPage(page: page) { thing in SearchRow(id: ToolkitID(thing.id), noun: noun, title: thing.title) }
+    }
+
+    /// Resolves the search field of a package whose search field can be null: the page of
+    /// ``search(context:arguments:)``.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The arguments of the field.
+    /// - Returns: The page.
+    /// - Throws: ``UnifiedSearchThingFailure`` when the options say that the search fails: then the field is null.
+    func nullableSearch(
+        context: CompositionContext, arguments: UnifiedSearchThingArguments
+    ) async throws -> SearchRowPage<UnifiedSearchThing>? {
+        try await search(context: context, arguments: arguments)
     }
 }
 
@@ -89,8 +130,11 @@ struct UnifiedSearchThingAPI: API {
     /// The name of the search field of the package.
     static let searchField = "searchThings"
 
-    /// The schema, built once.
-    static let builtSchema = Result { try makeSchema() }
+    /// The schema whose search field cannot be null, built once.
+    static let builtSchema = Result { try makeSchema(nullable: false) }
+
+    /// The schema whose search field can be null, built once.
+    static let builtNullableSchema = Result { try makeSchema(nullable: true) }
 
     /// The root resolver.
     let resolver: UnifiedSearchThingResolver
@@ -100,10 +144,11 @@ struct UnifiedSearchThingAPI: API {
 
     /// Builds the schema of the package.
     ///
+    /// - Parameter nullable: `true` for a search field that can be null.
     /// - Returns: The schema.
     /// - Throws: An error of the schema builder.
-    private static func makeSchema() throws -> Schema<UnifiedSearchThingResolver, CompositionContext> {
-        try SchemaBuilder(UnifiedSearchThingResolver.self, CompositionContext.self)
+    private static func makeSchema(nullable: Bool) throws -> Schema<UnifiedSearchThingResolver, CompositionContext> {
+        let builder = SchemaBuilder(UnifiedSearchThingResolver.self, CompositionContext.self)
             .addToolkitIDScalar()
             .addUnifiedSearchTypes()
             .add {
@@ -112,14 +157,24 @@ struct UnifiedSearchThingAPI: API {
                 }
                 GraphQLPage.searchObjectType(of: UnifiedSearchThing.self, itemType: "Thing")
             }
-            .addQuery {
+        if nullable {
+            builder.addQuery {
+                Field(searchField, at: UnifiedSearchThingResolver.nullableSearch) {
+                    Argument("query", at: \.query)
+                    Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                    Argument(GraphQLPage.afterArgument, at: \.after)
+                }
+            }
+        } else {
+            builder.addQuery {
                 Field(searchField, at: UnifiedSearchThingResolver.search) {
                     Argument("query", at: \.query)
                     Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
                     Argument(GraphQLPage.afterArgument, at: \.after)
                 }
             }
-            .build()
+        }
+        return try builder.build()
     }
 }
 
@@ -132,27 +187,55 @@ enum UnifiedSearchGroups {
     ///   - noun: The singular noun of the group, for example `apple`.
     ///   - titles: The title of each item, in the order of the search.
     ///   - probe: The probe of the case.
-    ///   - unknownKeys: The filter keys that no item has. The default has none.
-    ///   - fails: `true` when the search of the package fails. The default is `false`.
-    ///   - scope: The scope of the group. The default is ``GraphQLEndpointScope/server``.
-    ///   - fieldMarks: The marks of the package. The default has none.
+    ///   - options: What the package does besides its rows. The default does nothing more.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func group(
-        _ name: String, noun: String, titles: [String], probe: CompositionProbe, unknownKeys: [String] = [],
-        fails: Bool = false, scope: GraphQLEndpointScope = .server, fieldMarks: GraphQLFieldMarks = .none
+        _ name: String, noun: String, titles: [String], probe: CompositionProbe,
+        options: UnifiedSearchThingOptions = UnifiedSearchThingOptions()
     ) throws -> GraphQLCatalogGroup {
+        let built = options.nullable ? UnifiedSearchThingAPI.builtNullableSchema : UnifiedSearchThingAPI.builtSchema
         let endpoint = CompositionEndpoint(
             name: name,
             engine: UnifiedSearchThingAPI(
-                resolver: UnifiedSearchThingResolver(noun: noun, titles: titles, unknownKeys: unknownKeys, fails: fails),
-                schema: try UnifiedSearchThingAPI.builtSchema.get()),
-            probe: probe, transaction: nil, fieldMarks: fieldMarks)
+                resolver: UnifiedSearchThingResolver(noun: noun, titles: titles, options: options),
+                schema: try built.get()),
+            probe: probe, transaction: options.transaction, fieldMarks: options.fieldMarks)
         return GraphQLCatalogGroup(
-            name: name, noun: NounAliasTable(singular: noun, plural: name), scope: scope, sdl: endpoint.schema,
+            name: name, noun: NounAliasTable(singular: noun, plural: name), scope: options.scope,
+            sdl: endpoint.schema,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: [GraphQLCatalogGroup.Standard.search: UnifiedSearchThingAPI.searchField]),
-            feeds: [:], fieldMarks: fieldMarks, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
+            feeds: [:], fieldMarks: options.fieldMarks,
+            descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name), endpoint: { _ in endpoint })
+    }
+
+    /// A search group over a stub endpoint that runs no document, from the SDL of a search field: the shared types
+    /// of the unified search, the type `Thing`, its search page, and the root field of the text.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the group.
+    ///   - noun: The singular noun of the group.
+    ///   - searchField: The SDL of the search field of the root `Query`, for example
+    ///     `searchThings(query: String!): ThingSearchPage!`.
+    ///   - pageDefinition: The SDL of the search page type. The default is the search page of Extras.
+    ///   - sharedTypes: The SDL of the shared types of the unified search. The default is the SDL of Extras.
+    /// - Returns: The group.
+    static func staticGroup(
+        _ name: String, noun: String, searchField: String,
+        pageDefinition: String = GraphQLPage.searchTypeDefinition(itemType: "Thing"),
+        sharedTypes: String = GraphQLUnifiedSearch.typeDefinitions()
+    ) -> GraphQLCatalogGroup {
+        let sdl = [
+            sharedTypes, "type Thing { id: String! }", pageDefinition,
+            "type Query { \(searchField) }",
+        ].joined(separator: "\n")
+        let endpoint = ComposedGraphQLSchemaFixtures.StubEndpoint(name: name, version: "1", scope: .server)
+        return GraphQLCatalogGroup(
+            name: name, noun: NounAliasTable(singular: noun, plural: name), scope: .server, sdl: sdl,
+            standardFields: GraphQLCatalogGroup.Fields(
+                query: [GraphQLCatalogGroup.Standard.search: UnifiedSearchThingAPI.searchField]),
+            feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { _ in endpoint })
     }
 
@@ -167,5 +250,11 @@ enum UnifiedSearchGroups {
     /// The marks of the `apples` package of the cases where the gate checks its search field.
     static let applesMarks = GraphQLFieldMarks([
         "Query.\(UnifiedSearchThingAPI.searchField)": GraphQLFieldMark.query(operations: [searchApples])
+    ])
+
+    /// The marks of the `apples` package of the cases where only a person can select its search field.
+    static let applesPersonOnlyMarks = GraphQLFieldMarks([
+        "Query.\(UnifiedSearchThingAPI.searchField)": GraphQLFieldMark(
+            operations: [searchApples], parentOnly: false, personOnly: true)
     ])
 }

@@ -149,6 +149,20 @@ struct PackageResponse: Sendable {
         }
     }
 
+    /// Gives the other `extensions` keys of one group selection of a composed response: the value of
+    /// `groups.<response key>` (``groupsExtension(of:)``).
+    ///
+    /// - Parameters:
+    ///   - responseKey: The response key of the group selection, for example `notes`.
+    ///   - extensions: The other `extensions` keys of the composed response (``extensions``).
+    /// - Returns: The keys of the selection, or `nil` when it has none.
+    static func groupKeys(of responseKey: String, in extensions: [String: Map]) -> Map? {
+        guard let keys = extensions[Key.groups]?[responseKey], keys.dictionary != nil else {
+            return nil
+        }
+        return keys
+    }
+
     /// Gives the code of an error of a response: its `extensions.code`.
     ///
     /// - Parameter error: The error.

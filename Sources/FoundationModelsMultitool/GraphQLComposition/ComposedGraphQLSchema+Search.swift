@@ -6,43 +6,73 @@
 //   whole response, and no group runs.
 // - The root then runs the standard `search` of each group AT THE SAME TIME.
 //   Each one is ONE call on this composed schema, with the viewer, the
-//   session and the gate of the call. So each section gets the door check of
-//   a secret value, the scope check, the gate and the folder hook as any
-//   call does, and a denial of one group goes in the error of its section.
+//   session, the gate and the open groups of the call. So each section gets
+//   the door check of a secret value, the scope check, the gate and the
+//   folder hook as any call does, and a denial of one group goes in the error
+//   of its section.
 // - The sections come in the order of the names of the groups, then the
 //   sections of the unknown nouns, sorted. A noun with no row and no error has
 //   no section.
+// - The warnings, the notices and the other `extensions` keys of the search
+//   of each group go into the response under the response key of the
+//   selection of `search`.
 
 import Foundation
 import FoundationModelsExtras
 import GraphQL
 
-/// What one selection of the root field `search` gave: the result, and the warnings and the notices of the calls of
-/// its groups.
+/// What the fan-out of one call reads: the viewer, the session, the gate and the groups that the call opened.
+struct UnifiedSearchCall: Sendable {
+    /// The client of the call, or `nil` for a model.
+    let viewer: GraphQLViewer?
+
+    /// The session of the call, or `nil`.
+    let session: String?
+
+    /// The gate of the call.
+    let gate: ComposedGraphQLGate
+
+    /// The groups that the call opened. The search of each group runs on them, and does not open them again.
+    let groups: [GraphQLCatalogGroup]
+}
+
+/// What one selection of the root field `search` gave: the result, and the warnings, the notices and the other
+/// `extensions` keys of the searches of its groups.
 struct UnifiedSearchOutcome: Sendable {
     /// The result of the selection.
     let result: FoundationModelsExtras.SearchResult
 
-    /// The warnings of the calls of the groups, each message after the name of its group.
+    /// The warnings of the searches of the groups, each message after the name of its group.
     let warnings: [ResponseWarning]
 
-    /// The notices of the calls of the groups for the person, each with the path of its selection.
+    /// The notices of the searches of the groups for the person, each in the path of the selection of `search`, for
+    /// example `query.search`.
     let notices: [PersonNotice]
+
+    /// The other `extensions` keys of the search of each group, by the name of the group. The response gives them
+    /// under `extensions.groups.<response key of search>.<group>`.
+    let extensions: [String: Map]
 }
 
-/// What the call of the search of one group gave.
+/// What the search of one group gave.
 private struct UnifiedSearchSectionRun: Sendable {
+    /// The name of the group.
+    let group: String
+
     /// The section, with its rows or its error.
     let section: SearchSection
 
     /// The filter keys that the group does not know, or `nil` when its search failed.
     let unknownKeys: Set<String>?
 
-    /// The warnings of the call.
+    /// The warnings of the search.
     let warnings: [ResponseWarning]
 
-    /// The notices of the call.
+    /// The notices of the search, each in the path of the search of the group.
     let notices: [PersonNotice]
+
+    /// The other `extensions` keys of the search of the group, or `nil` when it has none.
+    let extensions: Map?
 
     /// `true` when the section has a row or an error.
     var isShown: Bool {
@@ -50,10 +80,11 @@ private struct UnifiedSearchSectionRun: Sendable {
     }
 }
 
-/// The `data` of the search document of one group: the page of the search under the group.
+/// The `data` of the search document of one group: the page of the search under the group. The group and the page
+/// can each be null, for example when a package search field that can be null fails.
 private struct UnifiedSearchSectionData: Decodable {
     /// The page of the search of the group, by the name of the group, then by the name of the search field.
-    let data: [String: [String: UnifiedSearchPageData]?]?
+    let data: [String: [String: UnifiedSearchPageData?]?]?
 }
 
 /// The page of the search of one group, with the fields that the unified search reads.
@@ -72,22 +103,22 @@ private struct UnifiedSearchPageData: Decodable {
 }
 
 extension ComposedGraphQLSchema {
+    /// The message of a section whose search gave a response that the fan-out cannot read. The log has the cause.
+    private static let unreadableSectionMessage = "The search of this noun gave a response that cannot be read."
+
     /// Runs each selection of the root field `search` of a call, in the order of the document.
     ///
     /// - Parameters:
     ///   - requests: The selections, in the order of the document.
-    ///   - viewer: The client of the call, or `nil` for a model.
-    ///   - session: The session of the call, or `nil`.
-    ///   - gate: The gate of the call.
+    ///   - call: The viewer, the session, the gate and the open groups of the call.
     /// - Returns: The outcome of each selection, by its response key.
     /// - Throws: The first ``UnifiedSearchRefusal`` of a selection. Then no group runs for a later selection.
     func searchOutcomes(
-        of requests: [UnifiedSearchRequest], viewer: GraphQLViewer?, session: String?, gate: ComposedGraphQLGate
+        of requests: [UnifiedSearchRequest], in call: UnifiedSearchCall
     ) async throws(UnifiedSearchRefusal) -> [String: UnifiedSearchOutcome] {
         var outcomes: [String: UnifiedSearchOutcome] = [:]
         for request in requests {
-            outcomes[request.responseKey] = try await searchOutcome(
-                of: request, viewer: viewer, session: session, gate: gate)
+            outcomes[request.responseKey] = try await searchOutcome(of: request, in: call)
         }
         return outcomes
     }
@@ -97,62 +128,64 @@ extension ComposedGraphQLSchema {
     ///
     /// - Parameters:
     ///   - request: The selection.
-    ///   - viewer: The client of the call, or `nil` for a model.
-    ///   - session: The session of the call, or `nil`.
-    ///   - gate: The gate of the call.
+    ///   - call: The viewer, the session, the gate and the open groups of the call.
     /// - Returns: The outcome.
     /// - Throws: ``UnifiedSearchRefusal`` for a refusal of the root.
     private func searchOutcome(
-        of request: UnifiedSearchRequest, viewer: GraphQLViewer?, session: String?, gate: ComposedGraphQLGate
+        of request: UnifiedSearchRequest, in call: UnifiedSearchCall
     ) async throws(UnifiedSearchRefusal) -> UnifiedSearchOutcome {
         let query = try request.checked()
-        let targets = request.targets(in: unifiedSearch.groups, session: session, sessionGroups: gate.sessionGroups)
+        let targets = request.targets(
+            in: unifiedSearch.groups, session: call.session, sessionGroups: call.gate.sessionGroups)
         if query.asksForTrash {
             throw .trash(plurals: targets.groups.map(\.plural))
         }
         let runs = await withTaskGroup(of: (Int, UnifiedSearchSectionRun).self) { tasks in
             for (index, group) in targets.groups.enumerated() {
-                tasks.addTask {
-                    (index, await sectionRun(of: group, for: request, viewer: viewer, session: session, gate: gate))
-                }
+                tasks.addTask { (index, await sectionRun(of: group, for: request, in: call)) }
             }
-            var runs: [(Int, UnifiedSearchSectionRun)] = []
-            for await run in tasks {
-                runs.append(run)
-            }
-            return runs.sorted { first, second in first.0 < second.0 }.map(\.1)
+            return await tasks.reduce(into: []) { runs, run in runs.append(run) }
+                .sorted { first, second in first.0 < second.0 }.map(\.1)
         }
         let known = runs.compactMap(\.unknownKeys)
         let unknownKeys = known.first.map { first in known.reduce(first) { all, keys in all.intersection(keys) } }
+        let noticePath = OperationType.query.rawValue + "." + request.responseKey
         return UnifiedSearchOutcome(
             result: FoundationModelsExtras.SearchResult(
                 sections: runs.filter(\.isShown).map(\.section)
-                    + targets.unknownNouns.map { noun in unknownNounSection(noun) },
+                    + targets.unknownNouns.map { noun in unknownNounSection(noun, in: call) },
                 unknownKeys: (unknownKeys ?? []).sorted()),
-            warnings: runs.flatMap(\.warnings), notices: runs.flatMap(\.notices))
+            warnings: runs.flatMap(\.warnings),
+            notices: runs.flatMap(\.notices).map { notice in notice.inGroup(noticePath) },
+            extensions: Dictionary(
+                runs.compactMap { run in run.extensions.map { extensions in (run.group, extensions) } }
+            ) { first, _ in first })
     }
 
-    /// Runs the standard `search` of one group as one call on this schema, and gives its section.
+    /// Runs the standard `search` of one group as one call on this schema, with the open groups of the call, and
+    /// gives its section.
     ///
     /// - Parameters:
     ///   - group: The group.
     ///   - request: The selection of the root field.
-    ///   - viewer: The client of the call, or `nil` for a model.
-    ///   - session: The session of the call, or `nil`.
-    ///   - gate: The gate of the call.
-    /// - Returns: The section and what else the call gave.
+    ///   - call: The viewer, the session, the gate and the open groups of the call.
+    /// - Returns: The section and what else the search gave.
     private func sectionRun(
-        of group: UnifiedSearchGroup, for request: UnifiedSearchRequest, viewer: GraphQLViewer?, session: String?,
-        gate: ComposedGraphQLGate
+        of group: UnifiedSearchGroup, for request: UnifiedSearchRequest, in call: UnifiedSearchCall
     ) async -> UnifiedSearchSectionRun {
         do {
             let json = try await execute(
-                query: sectionDocument(of: group), variables: request.variables, viewer: viewer, session: session,
-                gate: gate)
+                query: sectionDocument(of: group), variables: request.variables, operationName: nil,
+                viewer: call.viewer, session: call.session, gate: call.gate, groups: call.groups, formattedWith: [])
             return try Self.sectionRun(of: group, json: json)
         } catch {
+            let message = "The search of the group \(group.name) gave a response that cannot be read: \(error)"
+            MultitoolTelemetry.logger.error("\(message)")
+            assertionFailure(message)
             return Self.failedRun(
-                of: group, error: Self.sectionError(of: GraphQLToolkitError.internalFailure(detail: "\(error)")))
+                of: group,
+                error: Self.sectionError(
+                    of: GraphQLToolkitError.internalFailure(detail: Self.unreadableSectionMessage)))
         }
     }
 
@@ -162,18 +195,18 @@ extension ComposedGraphQLSchema {
     /// - Parameter group: The group.
     /// - Returns: The document.
     private func sectionDocument(of group: UnifiedSearchGroup) -> String {
-        let query = ComposedUnifiedSearch.queryArgument
-        let first = GraphQLPage.firstArgument
-        let after = GraphQLPage.afterArgument
+        let variables = ComposedUnifiedSearch.variableTypes.sorted { first, second in first.key < second.key }
+        let declarations = variables.map { name, type in "$\(name): \(type)" }.joined(separator: ", ")
+        let arguments = variables.map { name, _ in "\(name): $\(name)" }.joined(separator: ", ")
         let rows = GraphQLPage.rowsField + " { " + unifiedSearch.rowFields.joined(separator: " ") + " }"
         let page = [rows, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField]
             .joined(separator: " ")
-        return "query($\(query): String!, $\(first): Int, $\(after): String) { \(group.name) { "
-            + "\(GraphQLCatalogGroup.Standard.search)(\(query): $\(query), \(first): $\(first), \(after): $\(after)) "
-            + "{ \(page) } } }"
+        return "query(\(declarations)) { \(group.name) { "
+            + "\(GraphQLCatalogGroup.Standard.search)(\(arguments)) { \(page) } } }"
     }
 
-    /// Reads the response of the search document of one group.
+    /// Reads the response of the search document of one group. The errors of the response come first: the page is
+    /// read only when the response has no error.
     ///
     /// - Parameters:
     ///   - group: The group.
@@ -182,20 +215,26 @@ extension ComposedGraphQLSchema {
     /// - Throws: An error of the JSON decoder.
     private static func sectionRun(of group: UnifiedSearchGroup, json: String) throws -> UnifiedSearchSectionRun {
         let response = try PackageResponse(json: json)
-        let data = try JSONDecoder().decode(UnifiedSearchSectionData.self, from: Data(json.utf8))
-        let page = data.data?[group.name]??[GraphQLCatalogGroup.Standard.search]
-        guard response.errors.isEmpty, let page else {
-            let missing = sectionError(of: GroupDataMissing(group: group.name, responseKey: group.name))
-            let error = response.errors.first.map { error in
-                SectionError(code: PackageResponse.code(of: error) ?? missing.code, message: error.message)
-            }
+        let extensions = PackageResponse.groupKeys(of: group.name, in: response.extensions)
+        let missing = sectionError(of: GroupDataMissing(group: group.name, responseKey: group.name))
+        if let error = response.errors.first {
             return failedRun(
-                of: group, error: error ?? missing, warnings: response.warnings, notices: response.notices)
+                of: group,
+                error: SectionError(code: PackageResponse.code(of: error) ?? missing.code, message: error.message),
+                warnings: response.warnings, notices: response.notices, extensions: extensions)
+        }
+        let data = try JSONDecoder().decode(UnifiedSearchSectionData.self, from: Data(json.utf8))
+        let groupData = data.data?[group.name] ?? nil
+        guard let page = groupData?[GraphQLCatalogGroup.Standard.search] ?? nil else {
+            return failedRun(
+                of: group, error: missing, warnings: response.warnings, notices: response.notices,
+                extensions: extensions)
         }
         return UnifiedSearchSectionRun(
-            section: SearchSection(
-                noun: group.noun, rows: page.rows, nextCursor: page.nextCursor, total: page.total),
-            unknownKeys: Set(page.unknownKeys), warnings: response.warnings, notices: response.notices)
+            group: group.name,
+            section: SearchSection(noun: group.noun, rows: page.rows, nextCursor: page.nextCursor, total: page.total),
+            unknownKeys: Set(page.unknownKeys), warnings: response.warnings, notices: response.notices,
+            extensions: extensions)
     }
 
     /// Gives the error of a section for a coded error.
@@ -211,25 +250,33 @@ extension ComposedGraphQLSchema {
     /// - Parameters:
     ///   - group: The group.
     ///   - error: The error of the section.
-    ///   - warnings: The warnings of the call. The default has none.
-    ///   - notices: The notices of the call. The default has none.
+    ///   - warnings: The warnings of the search. The default has none.
+    ///   - notices: The notices of the search. The default has none.
+    ///   - extensions: The other `extensions` keys of the search. The default has none.
     /// - Returns: The run.
     private static func failedRun(
         of group: UnifiedSearchGroup, error: SectionError, warnings: [ResponseWarning] = [],
-        notices: [PersonNotice] = []
+        notices: [PersonNotice] = [], extensions: Map? = nil
     ) -> UnifiedSearchSectionRun {
         UnifiedSearchSectionRun(
-            section: SearchSection(noun: group.noun, rows: [], error: error), unknownKeys: nil, warnings: warnings,
-            notices: notices)
+            group: group.name, section: SearchSection(noun: group.noun, rows: [], error: error), unknownKeys: nil,
+            warnings: warnings, notices: notices, extensions: extensions)
     }
 
-    /// Gives the section of a noun that the caller names and that no search group has.
+    /// Gives the section of a noun that the caller names and that no search group has. Its message names the nouns
+    /// of the search groups that the session of the call has.
     ///
-    /// - Parameter noun: The noun.
+    /// - Parameters:
+    ///   - noun: The noun.
+    ///   - call: The session and the gate of the call.
     /// - Returns: The section, with the error ``ComposedUnifiedSearch/unknownNounCode`` and no row.
-    private func unknownNounSection(_ noun: String) -> SearchSection {
-        let nouns = unifiedSearch.groups.map(\.noun)
-        let known = nouns.isEmpty ? "The search has no noun now." : "Its nouns are: \(nouns.joined(separator: ", "))."
+    private func unknownNounSection(_ noun: String, in call: UnifiedSearchCall) -> SearchSection {
+        let nouns = unifiedSearch.groups
+            .filter { group in group.isInSession(call.session, sessionGroups: call.gate.sessionGroups) }
+            .map(\.noun)
+        let known =
+            nouns.isEmpty
+            ? "This session has no noun to search." : "The nouns to search are: \(nouns.joined(separator: ", "))."
         return SearchSection(
             noun: noun, rows: [],
             error: SectionError(

@@ -37,6 +37,22 @@ public enum ComposedUnifiedSearch {
     /// The argument of the singular nouns of the root field.
     static let nounsArgument = "nouns"
 
+    /// The type of each variable of the search document of a group, by the name of the variable and of its argument:
+    /// the types of the arguments of the root field. A group joins the search only when its search field takes each
+    /// one.
+    static let variableTypes = [
+        queryArgument: queryType, GraphQLPage.firstArgument: firstType, GraphQLPage.afterArgument: afterType,
+    ]
+
+    /// The type of the argument `query`: a text that each call gives.
+    static let queryType = "String!"
+
+    /// The type of the argument `first`: a number that a call can leave out.
+    static let firstType = "Int"
+
+    /// The type of the argument `after`: a cursor that a call can leave out.
+    static let afterType = "String"
+
     /// The name of the type of the root field: `SearchResult` of ``GraphQLUnifiedSearch``.
     static let resultTypeName = "SearchResult"
 
@@ -74,10 +90,10 @@ public enum ComposedUnifiedSearch {
     /// The SDL text of the root field in the composed `Query`.
     static var fieldDefinitionText: String {
         let arguments = [
-            (queryText, "\(queryArgument): String!"),
-            (firstText, "\(GraphQLPage.firstArgument): Int = \(ListPaging.defaultSize)"),
+            (queryText, "\(queryArgument): \(queryType)"),
+            (firstText, "\(GraphQLPage.firstArgument): \(firstType) = \(ListPaging.defaultSize)"),
             (nounsText, "\(nounsArgument): [String!]"),
-            (afterText, "\(GraphQLPage.afterArgument): String"),
+            (afterText, "\(GraphQLPage.afterArgument): \(afterType)"),
         ].map { text, argument in ComposedGraphQLSDL.quoted(text) + " " + argument }
         return ComposedGraphQLSDL.quoted(fieldText) + "\n" + fieldName + "("
             + arguments.joined(separator: ", ") + "): " + resultTypeName + "!"
@@ -115,32 +131,28 @@ struct UnifiedSearchGroup: Sendable, Hashable {
     /// The scope of the group.
     let scope: GraphQLEndpointScope
 
-    /// The fields of a search page of a group that the unified search reads.
-    static let pageFields = [
-        GraphQLPage.rowsField, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField,
-    ]
-
-    /// The arguments of the search field of a group that the unified search sends.
-    static let searchArguments = [
-        ComposedUnifiedSearch.queryArgument, GraphQLPage.firstArgument, GraphQLPage.afterArgument,
-    ]
-
-    /// Makes the search group of a package, or gives `nil` when the unified search does not search it: a group with
-    /// no noun table, with no standard `search` field, or with a search field whose arguments or page are not those
-    /// of the unified search.
+    /// Makes the search group of a package, or gives `nil` when the unified search does not search it. The unified
+    /// search searches a group that has a noun table and a standard `search` field, when the field:
+    /// - takes each variable of the section document (``ComposedUnifiedSearch/variableTypes``) in an argument of a
+    ///   type that the variable can go into;
+    /// - has no other argument that needs a value;
+    /// - gives a page whose fields `rows`, `nextCursor`, `total` and `unknownKeys` have the types of the search page
+    ///   of Extras (``UnifiedSearchCatalog/pageFieldTypes``).
     ///
-    /// - Parameter package: The package of the group.
-    init?(package: GroupPackageSchema) {
+    /// So each call of a search group can validate, and its page can decode.
+    ///
+    /// - Parameters:
+    ///   - package: The package of the group.
+    ///   - pageFieldTypes: The type of each page field that the unified search reads, as SDL, by the field name.
+    init?(package: GroupPackageSchema, pageFieldTypes: [String: String]) {
         let group = package.group
         guard let noun = group.noun,
             let packageField = group.standardFields.query[GraphQLCatalogGroup.Standard.search],
-            let field = (try? package.schema.queryType?.fields())?[packageField],
-            Set(field.args.keys).isSuperset(of: Self.searchArguments),
-            let page = getNamedType(type: field.type) as? GraphQLObjectType,
-            let pageFields = try? page.fields(),
-            Set(pageFields.keys).isSuperset(of: Self.pageFields),
-            let rows = pageFields[GraphQLPage.rowsField],
-            getNamedType(type: rows.type)?.name == ComposedUnifiedSearch.rowTypeName
+            let field = try? package.rootField(
+                named: packageField, of: .query, forGroupField: ComposedUnifiedSearch.fieldName),
+            Self.takesTheVariables(field.arguments),
+            let page = package.objectTypeDefinition(named: Self.namedType(of: GraphQL.print(ast: field.type))),
+            Self.hasThePageFields(page, types: pageFieldTypes)
         else {
             return nil
         }
@@ -148,6 +160,51 @@ struct UnifiedSearchGroup: Sendable, Hashable {
         self.noun = noun.singular
         self.plural = noun.plural
         self.scope = group.scope
+    }
+
+    /// Tells if the arguments of a search field take each variable of the section document, and need no other value.
+    ///
+    /// - Parameter arguments: The argument definitions of the field.
+    /// - Returns: `true` when each variable goes into its argument, and each other argument can be left out.
+    private static func takesTheVariables(_ arguments: [InputValueDefinition]) -> Bool {
+        let types = Dictionary(
+            arguments.map { argument in (argument.name.value, GraphQL.print(ast: argument.type)) }
+        ) { first, _ in first }
+        let takesEachVariable = ComposedUnifiedSearch.variableTypes.allSatisfy { name, variableType in
+            types[name].map { type in type == variableType || variableType == type + nonNullMark } ?? false
+        }
+        let needsNoOtherValue = arguments.allSatisfy { argument in
+            ComposedUnifiedSearch.variableTypes[argument.name.value] != nil || argument.defaultValue != nil
+                || !GraphQL.print(ast: argument.type).hasSuffix(nonNullMark)
+        }
+        return takesEachVariable && needsNoOtherValue
+    }
+
+    /// Tells if a page type has each page field that the unified search reads, with its type.
+    ///
+    /// - Parameters:
+    ///   - page: The definition of the page type.
+    ///   - types: The type of each page field, as SDL, by the name of the field.
+    /// - Returns: `true` when each field is there with its type.
+    private static func hasThePageFields(_ page: ObjectTypeDefinition, types: [String: String]) -> Bool {
+        let fields = Dictionary(
+            page.fields.map { field in (field.name.value, GraphQL.print(ast: field.type)) }
+        ) { first, _ in first }
+        return !types.isEmpty && types.allSatisfy { name, type in fields[name] == type }
+    }
+
+    /// The mark of a non-null type in SDL.
+    static let nonNullMark = "!"
+
+    /// The marks of a list type and of a non-null type in SDL, around a named type.
+    private static let wrappingMarks: Set<Character> = ["[", "]", Character(nonNullMark)]
+
+    /// Gives the named type of a type in SDL, for example `ThingSearchPage` of `ThingSearchPage!`.
+    ///
+    /// - Parameter type: The type, as SDL.
+    /// - Returns: The named type.
+    static func namedType(of type: String) -> String {
+        type.filter { character in !wrappingMarks.contains(character) }
     }
 
     /// Tells if a call with no `nouns` searches this group: the session has the group, and a `sessionFolder` group
@@ -164,6 +221,9 @@ struct UnifiedSearchGroup: Sendable, Hashable {
 
 /// What the composed schema knows of the unified search: its groups and the fields of a row.
 struct UnifiedSearchCatalog: Sendable {
+    /// The item type of the reference search page of Extras, whose field types ``pageFieldTypes`` reads.
+    private static let referenceItemType = "Item"
+
     /// The search groups, in the order of their names.
     let groups: [UnifiedSearchGroup]
 
@@ -174,10 +234,44 @@ struct UnifiedSearchCatalog: Sendable {
     ///
     /// - Parameters:
     ///   - packages: The packages, in the order of the names of their groups.
-    ///   - rowDefinition: The definition of `SearchRow` of ``GraphQLUnifiedSearch``.
-    init(packages: [GroupPackageSchema], rowDefinition: ObjectTypeDefinition?) {
-        groups = packages.compactMap(UnifiedSearchGroup.init(package:))
-        rowFields = rowDefinition?.fields.map(\.name.value) ?? []
+    ///   - searchTypes: The type definitions of ``GraphQLUnifiedSearch``
+    ///     (``ComposedUnifiedSearch/typeDefinitions()``).
+    /// - Throws: ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the types of Extras have no
+    ///   `SearchRow` with a field, or when the search page of Extras does not parse.
+    init(packages: [GroupPackageSchema], searchTypes: [any TypeDefinition]) throws(GraphQLCompositionError) {
+        let row = searchTypes.compactMap { type in type as? ObjectTypeDefinition }
+            .first { type in type.name.value == ComposedUnifiedSearch.rowTypeName }
+        guard let row, !row.fields.isEmpty else {
+            throw .invalidComposedSchema(
+                reason: "The shared types of the unified search have no \(ComposedUnifiedSearch.rowTypeName) "
+                    + "with a field.")
+        }
+        let pageFieldTypes = try Self.pageFieldTypes()
+        groups = packages.compactMap { package in
+            UnifiedSearchGroup(package: package, pageFieldTypes: pageFieldTypes)
+        }
+        rowFields = row.fields.map(\.name.value)
+    }
+
+    /// Gives the type of each page field that the unified search reads, from the search page of Extras
+    /// (`GraphQLPage.searchTypeDefinition(itemType:)`).
+    ///
+    /// - Returns: The type of `rows`, `nextCursor`, `total` and `unknownKeys`, as SDL, by the name of the field.
+    /// - Throws: ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the SDL of Extras does not parse.
+    static func pageFieldTypes() throws(GraphQLCompositionError) -> [String: String] {
+        let names: Set = [
+            GraphQLPage.rowsField, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField,
+        ]
+        do {
+            let page = try parse(source: GraphQLPage.searchTypeDefinition(itemType: referenceItemType)).definitions
+                .compactMap { definition in definition as? ObjectTypeDefinition }.first
+            return Dictionary(
+                (page?.fields ?? []).filter { field in names.contains(field.name.value) }
+                    .map { field in (field.name.value, GraphQL.print(ast: field.type)) }
+            ) { first, _ in first }
+        } catch {
+            throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
+        }
     }
 }
 
@@ -292,7 +386,7 @@ enum UnifiedSearchRefusal: CodedError {
     var message: String {
         switch self {
         case .page(let error): error.message
-        case .cursorNeedsOneNoun: PageError.invalidCursor.message
+        case .cursorNeedsOneNoun: "More results come from one kind of item at a time."
         case .query(let error): error.message
         case .trash: Trash.searchMessage
         }
@@ -308,7 +402,8 @@ enum UnifiedSearchRefusal: CodedError {
         case .query(let error):
             error.correction
         case .trash(let plurals):
-            plurals.isEmpty ? nil : plurals.map { plural in Trash.searchCorrective(nouns: plural) }.joined(separator: " ")
+            plurals.isEmpty
+                ? nil : plurals.map { plural in Trash.searchCorrective(nouns: plural) }.joined(separator: " ")
         }
     }
 
