@@ -163,6 +163,6 @@ struct SessionsInboxRuleTests {
     func theMarkOfAMessageIsAChange() throws {
         let operations = try #require(SessionsGraph.endpointFieldMarks["Mutation.updateMessage"]).operations
 
-        #expect(operations.map(\.facts) == [[.change]])
+        #expect(operations.map(\.facts) == [[.read, .change]])
     }
 }
