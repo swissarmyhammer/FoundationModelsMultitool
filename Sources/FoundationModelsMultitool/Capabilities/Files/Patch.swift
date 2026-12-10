@@ -178,7 +178,7 @@ extension Patch {
     /// - Parameter arguments: The patch envelope to apply.
     /// - Returns: The patch status with its per-file results, or the correction.
     func call(arguments: PatchArguments) async throws -> PatchResult {
-        await apply(arguments)
+        try await apply(arguments)
     }
 
     /// Does the work of ``call(arguments:)``. The `files` GraphQL endpoint
@@ -188,20 +188,38 @@ extension Patch {
     ///   - arguments: The patch envelope to apply.
     ///   - steps: The file system calls of the renames.
     /// - Returns: The patch status with its per-file results, or the correction.
+    /// - Throws: The denial of a check of the host about the files of the patch.
     func apply(
         _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
-    ) async -> PatchResult {
+    ) async throws -> PatchResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
+        let parsed = PatchParser.parse(arguments.patch)
+        // The files of a patch are in its text, which is no path for a check. Ask about them before the patch reads
+        // or writes one.
+        if case .success(let hunks) = parsed {
+            try await ReadReach.require(hunks.flatMap(\.paths).map(location(of:)))
+        }
 
-        return await PatchParser.parse(arguments.patch)
-            .resolveAsync(corrective: Self.corrective) { hunks in
-                let capturingContent = context.changes.capturesChanges(through: toolContext)
-                return await answer(
-                    to: PatchEngine.apply(
-                        hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
-                    through: toolContext)
-            }
+        return await parsed.resolveAsync(corrective: Self.corrective) { hunks in
+            let capturingContent = context.changes.capturesChanges(through: toolContext)
+            return await answer(
+                to: PatchEngine.apply(
+                    hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
+                through: toolContext)
+        }
+    }
+
+    /// The absolute location of a path of a patch, or the path as it is when the guard refuses it: the engine then
+    /// refuses the patch.
+    ///
+    /// - Parameter path: The path of a section of the patch.
+    /// - Returns: The location.
+    private func location(of path: String) -> String {
+        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
+        case .success(let url): url.path(percentEncoded: false)
+        case .failure: path
+        }
     }
 
     /// Commits the files that an engine result changed to the journal, and

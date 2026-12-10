@@ -63,6 +63,7 @@ extension LibGit2Repository {
     ///   that it names does not peel to a commit, or when a libgit2 call fails
     ///   for another reason.
     func blob(atPath path: String, revision: String) throws(LibGit2Error) -> LibGit2BlobLookup {
+        noteReads(of: [path])
         guard let commit = try commit(forRevision: revision) else { return .unknownRevision }
         defer { git_commit_free(commit) }
         let entry: OpaquePointer

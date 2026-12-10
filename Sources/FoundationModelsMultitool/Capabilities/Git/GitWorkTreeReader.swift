@@ -62,6 +62,7 @@ extension GitContext {
         else {
             return .failure(pathRejection(outsideWorkFolderDescription, path: path))
         }
+        ReadReach.note([url.path(percentEncoded: false)])
         return PathCorrective.readData(at: url, path: path)
             .mapError { failure in CorrectiveRejection(correctiveMessage: failure.correctiveMessage) }
             .flatMap { data in

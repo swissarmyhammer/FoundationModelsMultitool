@@ -4,12 +4,14 @@
 // The rule gate of ACPAgent (FoundationModelsRules) selects a call by the
 // facts of the call (the `actions` of the rule) and by the `folders` of the
 // rule. This package does not link Rules. Thus this fixture does the same two
-// steps on the `InnerCall` that the check of the host gets: the rule selects a
-// call when the call has one of its actions and, when the rule names folders,
-// when the arguments have an absolute path and each absolute path is in one of
-// the folders. As in Rules, a text that does not start with `/` is not a path,
-// and a call with no path is not in a folder. The check of the rule denies
-// each call that the rule selects.
+// steps on the `InnerCall` that the check of the host gets, and on the field
+// that the field check of the host gets: the rule selects a call when the call
+// has one of its actions and, when the rule names folders, when one absolute
+// path of the arguments is in one of the folders (Rules 23ec378: ANY path). As
+// in Rules, a call with no path is not in a folder. The check of the rule
+// denies each call that the rule selects. A relative path is a path in Rules
+// too; this fixture does not read it, so a case of it must give an absolute
+// path.
 //
 // The action `first-read` is a fact of Rules only: `OperationFact` does not
 // have it. A host gives it to an unresolved call (`InnerCall.isUnresolved`),
@@ -72,17 +74,52 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///
     /// - Parameter call: The call that the check of the host gets.
     /// - Returns: `true` when the call has one of the actions and, for a rule
-    ///   with folders, its arguments have an absolute path and each absolute
-    ///   path is in one of the folders.
+    ///   with folders, one absolute path of its arguments is in one of the
+    ///   folders.
     func selects(_ call: InnerCall) -> Bool {
         guard !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
             return false
         }
+        return namesAFolder(call.argumentsJSON)
+    }
+
+    /// The field check of the host with this rule: it denies each field that
+    /// the rule selects, and allows each other field.
+    var fieldCheck: any GraphQLFieldCheck {
+        FieldCheck(rule: self)
+    }
+
+    /// The rule as the field check of a host.
+    private struct FieldCheck: GraphQLFieldCheck {
+        /// The rule.
+        let rule: PersonRule
+
+        /// Denies a field that has one of the actions of the rule and, for a
+        /// rule with folders, a path in one of them.
+        ///
+        /// - Parameter work: The field.
+        /// - Returns: The denial, or `nil`.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            let facts = work.operations.flatMap(\.facts)
+            guard !rule.actions.isDisjoint(with: facts), rule.namesAFolder(work.argumentsJSON) else {
+                return nil
+            }
+            return GraphQLFieldDenial(code: PersonRule.deniedCode, message: PersonRule.deniedMessage)
+        }
+    }
+
+    /// Tells whether arguments are in the folders of the rule.
+    ///
+    /// - Parameter argumentsJSON: The arguments as JSON text.
+    /// - Returns: `true` for a rule with no folder, or when one absolute path
+    ///   of the arguments is in one of the folders.
+    private func namesAFolder(_ argumentsJSON: String) -> Bool {
         guard !folders.isEmpty else {
             return true
         }
-        let paths = Self.texts(inJSON: call.argumentsJSON).filter { $0.hasPrefix("/") }
-        return !paths.isEmpty && paths.allSatisfy { path in folders.contains { path.hasPrefix($0) } }
+        return Self.texts(inJSON: argumentsJSON).contains { path in
+            path.hasPrefix("/") && folders.contains { path.hasPrefix($0) }
+        }
     }
 
     /// Gives each text value of a JSON document, at each depth.

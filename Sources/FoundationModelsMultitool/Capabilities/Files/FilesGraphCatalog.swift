@@ -334,6 +334,7 @@ extension FilesGraphFile {
         guard kind == .file else {
             return nil
         }
+        ReadReach.note([url.path(percentEncoded: false)])
         let data: Data
         do {
             data = try Data(contentsOf: url)

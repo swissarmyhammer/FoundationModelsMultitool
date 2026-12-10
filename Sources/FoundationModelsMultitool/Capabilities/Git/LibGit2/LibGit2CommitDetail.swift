@@ -180,6 +180,7 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
+        try noteReads(ofCommit: commit, limitedTo: path, omitting: isOmitted)
         guard let isOmitted, path != nil else { return try Self.patchText(of: diff, omitting: isOmitted) }
         let renamedFromOmitted = try newPathsOfRenames(of: commit, omitting: isOmitted)
         return try Self.patchText(of: diff) { path in isOmitted(path) || renamedFromOmitted.contains(path) }

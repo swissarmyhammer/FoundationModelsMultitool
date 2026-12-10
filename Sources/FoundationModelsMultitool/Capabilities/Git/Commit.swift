@@ -37,6 +37,7 @@
 
 import Foundation
 import FoundationModels
+import libgit2
 import FoundationModelsExtras
 
 /// The arguments of `commit` of the group `git`: the ref of the commit to show, the
@@ -247,7 +248,14 @@ extension Commit {
         context.repository.flatMap { location in
             GitContext.read(at: ref, in: location, failedDescription: Self.failedCommitDescription) {
                 repository throws(LibGit2Error) in
-                try repository.commitDetail(forRevision: ref)
+                // The result tells of each file whether the commit changed it, and counts the changed lines.
+                if let commit = try repository.commit(forRevision: ref) {
+                    defer { git_commit_free(commit) }
+                    try repository.noteReads(
+                        ofCommit: commit, limitedTo: nil,
+                        omitting: context.deniedPathCheck(below: location.workDirectory))
+                }
+                return try repository.commitDetail(forRevision: ref)
             }
             .map { detail in
                 // The check reads the paths of the repository, before the root

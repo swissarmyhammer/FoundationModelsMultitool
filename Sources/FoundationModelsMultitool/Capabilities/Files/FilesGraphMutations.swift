@@ -336,7 +336,7 @@ extension FilesGraphResolver {
             for path in (try? PatchParser.parse(patch).get())?.flatMap(\.paths) ?? [] {
                 _ = try guardedURL(of: path)
             }
-            let result = await Patch(context: self.context)
+            let result = try await Patch(context: self.context)
                 .apply(PatchArguments(patch: patch), steps: steps)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])

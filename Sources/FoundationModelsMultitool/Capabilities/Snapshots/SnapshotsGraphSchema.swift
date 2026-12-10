@@ -244,6 +244,8 @@ struct SnapshotsGraphResolver: Sendable {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
         }
         let owner = await liveOwner(of: sessionId)
+        // Before the change, so that a denied change does not occur.
+        try await store.requireReadsOfTimeline(sessionKey: key)
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
@@ -435,7 +437,7 @@ struct SnapshotsGraphAPI: API {
                                 + "baseline.")
                     Field("toolCallId", at: \.toolCallId)
                         .description("The tool call that took the snapshot, or null when no tool call took it.")
-                    Field("files", at: \.files)
+                    Field("files", at: SnapshotsGraphSnapshot.changedFiles)
                         .description("The files that the snapshot changed. Null for the baseline.")
                     Field("at", at: \.at).description("The time of the snapshot. Null for the baseline.")
                     Field("owner", at: \.owner)

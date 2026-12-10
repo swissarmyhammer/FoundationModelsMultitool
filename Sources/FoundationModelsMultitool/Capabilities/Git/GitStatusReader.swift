@@ -125,15 +125,25 @@ extension GitContext {
     ///     out, or `nil` to keep each path: each list leaves out the file at that path, and each staged
     ///     rename from or to that path (``LibGit2Status/omitting(_:)``). The
     ///     verbs give the denied paths of the host (card `^n6fen6w`).
+    ///   - reachingWorkTree: Whether the result tells of each file of the work
+    ///     tree whether it changed (`ReadReach`). The default is `true`. A
+    ///     caller that gives only one file of the status gives `false`, and
+    ///     records that file.
     /// - Returns: The status, with each path relative to the root.
     /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
     ///   text can have a path of the disk.
     static func readStatus(
         in location: GitRepositoryLocation,
-        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?,
+        reachingWorkTree: Bool = true
     ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
         let read = try repository.status()
+        if reachingWorkTree {
+            try repository.noteReadsOfWorkTree(
+                changed: read.entries.flatMap { entry in [entry.path, entry.oldPath].compactMap(\.self) },
+                omitting: isOmitted)
+        }
         let status = isOmitted.map(read.omitting) ?? read
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))

@@ -67,6 +67,8 @@ struct FilesGraphFile: Codable, Sendable {
         case .folder:
             return nil
         case .file:
+            // The size depends on the content of the file.
+            ReadReach.note([url.path(percentEncoded: false)])
             return Double(try readSize(of: url))
         case .package:
             return Double(try readPackageSize())
@@ -85,7 +87,9 @@ struct FilesGraphFile: Codable, Sendable {
             walkFailure = error
             return false
         }
-        let sizes = try (files?.allObjects ?? []).compactMap { $0 as? URL }.map { file in try readSize(of: file) }
+        let inside = (files?.allObjects ?? []).compactMap { $0 as? URL }
+        ReadReach.note(([url] + inside).map { file in file.path(percentEncoded: false) })
+        let sizes = try inside.map { file in try readSize(of: file) }
         if let walkFailure {
             throw FilesGraphError.unreadableFile(path: path, reason: walkFailure.localizedDescription)
         }
@@ -289,7 +293,7 @@ struct FilesGraphResolver: Sendable {
     ///   call is cancelled (the toolkit gives it the code `INTERNAL`).
     func diff(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphDiff? {
         let path = clientPath(of: try guardedURL(of: arguments.path))
-        let diff = try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+        let diff = try FilesGraphDiffReader(root: root).diff(ofChangedPath: path)
         if let diff, let violation = deniedViolation(of: diff) {
             throw FilesGraphError.refusing(violation)
         }
