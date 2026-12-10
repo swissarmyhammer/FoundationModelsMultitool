@@ -117,7 +117,7 @@ struct UnknownCallerTests {
     /// - Throws: An error of the tool.
     private static func mcpServersProbe() throws -> Probe {
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+            storage: InMemoryMCPServerStorage([]), secrets: MCPSecretFixtures.RecordingSecrets(),
             connections: MCPServersCatalogTests.RecordingConnections())
         let endpoint = MCPServersGraph.endpoint(of: registry)
         let input = #"{id: "probe", url: "https://example.com/mcp", enabled: false}"#

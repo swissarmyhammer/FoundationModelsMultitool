@@ -117,7 +117,7 @@ struct PackageDoorGateTests {
         switch door {
         case .mcpServers:
             let registry = MCPServerRegistry(
-                storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+                storage: InMemoryMCPServerStorage([]), secrets: MCPSecretFixtures.RecordingSecrets(),
                 connections: MCPServersCatalogTests.RecordingConnections())
             return Probe(
                 endpoint: MCPServersGraph.endpoint(of: registry),

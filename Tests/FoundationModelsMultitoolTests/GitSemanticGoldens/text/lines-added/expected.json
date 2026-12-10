@@ -5,24 +5,15 @@
     "modified": 0,
     "deleted": 0,
     "moved": 0,
-    "renamed": 1
+    "renamed": 0
   },
   "changes": [
     {
-      "changeType": "renamed",
-      "entityType": "chunk",
-      "entityName": "lines 4-6",
-      "filePath": "inline.txt",
-      "entityId": "inline.txt::chunk::lines 4-6",
-      "beforeContent": "Beta one.\nBeta two.",
-      "afterContent": "Beta one.\nBeta two.\n"
-    },
-    {
       "changeType": "added",
       "entityType": "chunk",
-      "entityName": "lines 7-8",
+      "entityName": "Gamma one.",
       "filePath": "inline.txt",
-      "entityId": "inline.txt::chunk::lines 7-8",
+      "entityId": "inline.txt::chunk::Gamma one.",
       "afterContent": "Gamma one.\nGamma two."
     }
   ]

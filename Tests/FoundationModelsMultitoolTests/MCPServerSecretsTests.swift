@@ -16,40 +16,7 @@ struct MCPServerSecretsTests {
     // MARK: - Fixtures
 
     /// A secret value that no stored text may hold.
-    private static let token = "s3cr3t-t0ken-value"
-
-    /// The Keychain port of a test: it records each stored value, and
-    /// answers each request with a fixed answer.
-    final class RecordingSecrets: MCPServerSecrets {
-        /// The value of each stored Keychain item, by its name.
-        let stored = Mutex<[String: String]>([:])
-
-        /// True when the user gives each requested secret.
-        let userGives: Bool
-
-        /// Makes a port.
-        ///
-        /// - Parameter userGives: True when the user gives each requested
-        ///   secret.
-        init(userGives: Bool = true) {
-            self.userGives = userGives
-        }
-
-        /// Records the value and gives the reference of the name scheme.
-        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
-            stored.withLock { $0[key.keychainItemName(server: server)] = value }
-            return key.keychainReference(server: server)
-        }
-
-        /// Gives the reference of the name scheme, or `nil` for a decline.
-        func request(server: String, key: MCPSecretKey) async throws -> String? {
-            guard userGives else {
-                return nil
-            }
-            stored.withLock { $0[key.keychainItemName(server: server)] = MCPServerSecretsTests.token }
-            return key.keychainReference(server: server)
-        }
-    }
+    private static let token = MCPSecretFixtures.token
 
     /// An http server with no header.
     private static let remote = MCPServerEntry(
@@ -78,7 +45,7 @@ struct MCPServerSecretsTests {
     @Test("add with a header secret stores the value in the port, and only the reference in the storage and event")
     func addStoresTheSecretInThePort() async throws {
         let storage = InMemoryMCPServerStorage()
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: storage, secrets: secrets)
         var events = registry.changes().makeAsyncIterator()
 
@@ -95,7 +62,7 @@ struct MCPServerSecretsTests {
     @Test("update with an env secret keeps the other env values and stores only the reference")
     func updateStoresTheSecretInThePort() async throws {
         let storage = InMemoryMCPServerStorage([Self.local])
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: storage, secrets: secrets)
 
         let updated = try await registry.update(
@@ -109,7 +76,7 @@ struct MCPServerSecretsTests {
 
     @Test("a refused add stores no secret")
     func aRefusedAddStoresNoSecret() async throws {
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage([Self.remote]), secrets: secrets)
 
         await #expect(throws: MCPServerRegistryError.duplicateName("remote")) {
@@ -120,7 +87,7 @@ struct MCPServerSecretsTests {
 
     @Test("a header secret for a stdio server is conflictingTransport, and stores nothing")
     func aSecretOfTheOtherTransport() async throws {
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage(), secrets: secrets)
 
         await #expect(throws: MCPServerRegistryError.conflictingTransport(server: "local")) {
@@ -146,7 +113,8 @@ struct MCPServerSecretsTests {
 
     @Test("requestSecrets gives a reference for each key that the user gives")
     func requestSecretsGivesReferences() async throws {
-        let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage(), secrets: RecordingSecrets())
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(), secrets: MCPSecretFixtures.RecordingSecrets())
 
         let references = try await registry.requestSecrets([.header("Authorization")], server: "remote")
 
@@ -156,10 +124,33 @@ struct MCPServerSecretsTests {
     @Test("requestSecrets of a declined key is secretDeclined")
     func requestSecretsOfADeclinedKey() async throws {
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage(), secrets: RecordingSecrets(userGives: false))
+            storage: InMemoryMCPServerStorage(), secrets: MCPSecretFixtures.RecordingSecrets(userGives: false))
 
         await #expect(throws: MCPServerRegistryError.secretDeclined(server: "remote", key: .header("Authorization"))) {
             try await registry.requestSecrets([.header("Authorization")], server: "remote")
         }
+    }
+
+    @Test("requestSecrets that the user declines after one given secret is secretDeclinedAfterWrites with that key")
+    func requestSecretsDeclinedAfterAGivenSecret() async throws {
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(),
+            secrets: MCPSecretFixtures.OneAnswerSecrets(keeping: MCPSecretFixtures.RecordingSecrets()))
+
+        await #expect(throws: MCPServerRegistryError.secretDeclinedAfterWrites(
+            server: "remote", key: .header("X-Second"), written: [.header("Authorization")])
+        ) {
+            try await registry.requestSecrets([.header("Authorization"), .header("X-Second")], server: "remote")
+        }
+    }
+
+    @Test("the text of a decline after two given secrets names the two keys with and, before the decline")
+    func theTextOfADeclineAfterTwoGivenSecrets() {
+        let error = MCPServerRegistryError.secretDeclinedAfterWrites(
+            server: "remote", key: .header("X-Third"), written: [.header("Authorization"), .header("X-Second")])
+
+        #expect(error.description.contains(
+            "The user gave the header Authorization and the header X-Second of MCP server \"remote\" before "
+                + "the decline"))
     }
 }

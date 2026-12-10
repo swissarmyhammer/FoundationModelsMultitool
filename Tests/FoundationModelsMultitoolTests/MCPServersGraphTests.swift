@@ -49,7 +49,7 @@ struct MCPServersGraphTests {
         let storage: InMemoryMCPServerStorage
 
         /// The Keychain port.
-        let secrets = MCPServerSecretsTests.RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
 
         /// The registry.
         let registry: MCPServerRegistry
