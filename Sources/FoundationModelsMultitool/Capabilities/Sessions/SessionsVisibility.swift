@@ -137,11 +137,12 @@ extension SessionsVisibility {
         return deleted
     }
 
-    /// The name of the session `id`, for the notice of a change of the agent. The id names a session that the
-    /// directory does not hold.
+    /// The name of the session `id`, for the notice of a change of the agent. A session that the directory does not
+    /// hold has its id as its name.
     ///
     /// - Parameter id: The id of the session.
-    /// - Returns: The name of the session, or `nil` for a client, whose change gives no notice.
+    /// - Returns: The name of the session, its id when the directory does not hold it, or `nil` for a client, whose
+    ///   change gives no notice.
     /// - Throws: Each error of the directory.
     private func sessionNameForNotice(of id: ULID) async throws -> String? {
         guard viewer == nil else {

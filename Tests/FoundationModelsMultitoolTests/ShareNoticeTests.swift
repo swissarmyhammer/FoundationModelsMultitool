@@ -29,6 +29,12 @@ struct ShareNoticeTests {
     /// The error of the failing sharer.
     private static let failure = SessionSharerFailure(description: "iCloud is not available")
 
+    /// The code of a write of the sharer that fails.
+    private static let shareFailedCode = "SHARE_FAILED"
+
+    /// The item of each notice in the text for the person: the share of the target session.
+    private static let sharedItem = "the share of the session \u{201C}\(NoticeCases.sessionTitle)\u{201D}"
+
     // MARK: - The cases
 
     /// One change of a share, as a tool op and as a mutation of the endpoint.
@@ -41,6 +47,9 @@ struct ShareNoticeTests {
 
         /// True when the target session has a share before the call.
         let startsShared: Bool
+
+        /// The step of the sharer that writes the change.
+        let step: SessionSharerStep
 
         /// The kind of the notice.
         let kind: PersonNotice.Kind
@@ -73,17 +82,13 @@ struct ShareNoticeTests {
     static let cases = [
         ShareCase(
             op: "add share", mutation: "mutation($id: ID!) { addShare(input: {id: $id}) { id } }",
-            startsShared: false, kind: .added,
-            text: "The agent added the share of the session \u{201C}\(NoticeCases.sessionTitle)\u{201D}."),
+            startsShared: false, step: .share, kind: .added, text: "The agent added \(sharedItem)."),
         ShareCase(
             op: "edit share", mutation: "mutation($id: ID!) { updateShare(input: {id: $id}) { id } }",
-            startsShared: true, kind: .changed,
-            text: "The agent changed the share of the session \u{201C}\(NoticeCases.sessionTitle)\u{201D}."),
+            startsShared: true, step: .update, kind: .changed, text: "The agent changed \(sharedItem)."),
         ShareCase(
             op: "remove share", mutation: "mutation($id: ID!) { removeShare(input: {id: $id}) { id } }",
-            startsShared: true, kind: .deletedForGood,
-            text:
-                "The agent deleted the share of the session \u{201C}\(NoticeCases.sessionTitle)\u{201D} for good."),
+            startsShared: true, step: .stop, kind: .deletedForGood, text: "The agent deleted \(sharedItem) for good."),
     ]
 
     // MARK: - Helpers
@@ -93,18 +98,17 @@ struct ShareNoticeTests {
     /// - Parameters:
     ///   - shareCase: The case.
     ///   - sharer: The sharer of the tool, given the shares of the case.
-    /// - Returns: The posts, and the target session.
+    /// - Returns: The posts, the target session, and the answer of the tool.
     /// - Throws: An error of the call.
     private static func toolPosts(
         of shareCase: ShareCase, sharer: ([ULID: SessionShare]) -> any SessionSharer
-    ) async throws -> (posted: [PersonNotice], target: ULID) {
+    ) async throws -> (posted: [PersonNotice], target: ULID, answer: String) {
         let (directory, target) = try await NoticeCases.sessionDirectory()
         let tool = try SessionsTool(directory: directory, sharer: sharer(shareCase.shares(of: target.id)))
-        let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            _ = try await tool.call(arguments: try shareCase.payload(target: target.id))
-            return sink.notices
+        return try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
+            let answer = try await tool.call(arguments: try shareCase.payload(target: target.id))
+            return (sink.notices, target.id, answer)
         }
-        return (posted, target.id)
     }
 
     /// Runs the mutation of a case on the endpoint, as the agent of a caller session or as a person, and gives the
@@ -114,20 +118,18 @@ struct ShareNoticeTests {
     ///   - shareCase: The case.
     ///   - viewer: The viewer of the call: `nil` for a model, a client for a person.
     ///   - sharer: The sharer of the endpoint, given the shares of the case.
-    /// - Returns: The posts, and the target session.
+    /// - Returns: The posts, the target session, and the codes of the errors of the response.
     /// - Throws: An error of the call.
     private static func mutationPosts(
         of shareCase: ShareCase, viewer: GraphQLViewer?, sharer: ([ULID: SessionShare]) -> any SessionSharer
-    ) async throws -> (posted: [PersonNotice], target: ULID) {
+    ) async throws -> (posted: [PersonNotice], target: ULID, codes: [String]) {
         let (directory, target) = try await NoticeCases.sessionDirectory()
         let graph = SessionsGraph.endpoint(of: directory, sharer: sharer(shareCase.shares(of: target.id)))
-        let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            _ = try await graph.execute(
-                query: shareCase.mutation, variables: ["id": .string(target.id.ulidString)], operationName: nil,
-                viewer: viewer)
-            return sink.notices
+        return try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
+            let reply = try await GraphQLReply.run(
+                shareCase.mutation, variables: ["id": .string(target.id.ulidString)], viewer: viewer, on: graph)
+            return (sink.notices, target.id, reply.codes)
         }
-        return (posted, target.id)
     }
 
     /// Gives a sharer that keeps the shares of a case.
@@ -150,21 +152,22 @@ struct ShareNoticeTests {
 
     @Test("each share operation of the sessions tool posts one notice with its kind", arguments: cases)
     func eachToolOperationPostsOneNotice(_ shareCase: ShareCase) async throws {
-        let (posted, target) = try await Self.toolPosts(of: shareCase, sharer: Self.recording)
+        let (posted, target, _) = try await Self.toolPosts(of: shareCase, sharer: Self.recording)
 
         #expect(posted == [NoticeCases.shareNotice(target, as: shareCase.kind)])
     }
 
     @Test("the notice of each share operation of the sessions tool has the text for the person", arguments: cases)
     func eachToolNoticeHasTheText(_ shareCase: ShareCase) async throws {
-        let (posted, _) = try await Self.toolPosts(of: shareCase, sharer: Self.recording)
+        let (posted, _, _) = try await Self.toolPosts(of: shareCase, sharer: Self.recording)
 
         #expect(posted.map(\.text) == [shareCase.text])
     }
 
     @Test("a share operation of the sessions tool whose write fails posts no notice", arguments: cases)
     func aFailedToolOperationPostsNoNotice(_ shareCase: ShareCase) async throws {
-        let (posted, _) = try await Self.toolPosts(of: shareCase, sharer: Self.failing)
+        let (posted, target, answer) = try await Self.toolPosts(of: shareCase, sharer: Self.failing)
+        try #require(answer == SessionsToolText.shareFailed(target, step: shareCase.step, error: Self.failure))
 
         #expect(posted.isEmpty)
     }
@@ -173,29 +176,31 @@ struct ShareNoticeTests {
 
     @Test("each model's share mutation of the sessions endpoint posts one notice with its kind", arguments: cases)
     func eachMutationPostsOneNotice(_ shareCase: ShareCase) async throws {
-        let (posted, target) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.recording)
+        let (posted, target, _) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.recording)
 
         #expect(posted == [NoticeCases.shareNotice(target, as: shareCase.kind)])
     }
 
     @Test("the notice of each model's share mutation has the text for the person", arguments: cases)
     func eachMutationNoticeHasTheText(_ shareCase: ShareCase) async throws {
-        let (posted, _) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.recording)
+        let (posted, _, _) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.recording)
 
         #expect(posted.map(\.text) == [shareCase.text])
     }
 
     @Test("a model's share mutation whose write fails posts no notice", arguments: cases)
     func aFailedMutationPostsNoNotice(_ shareCase: ShareCase) async throws {
-        let (posted, _) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.failing)
+        let (posted, _, codes) = try await Self.mutationPosts(of: shareCase, viewer: nil, sharer: Self.failing)
+        try #require(codes == [Self.shareFailedCode])
 
         #expect(posted.isEmpty)
     }
 
     @Test("a person's own share mutation posts no notice", arguments: cases)
     func aPersonsMutationPostsNoNotice(_ shareCase: ShareCase) async throws {
-        let (posted, _) = try await Self.mutationPosts(
+        let (posted, _, codes) = try await Self.mutationPosts(
             of: shareCase, viewer: NoticeCases.person, sharer: Self.recording)
+        try #require(codes.isEmpty)
 
         #expect(posted.isEmpty)
     }
