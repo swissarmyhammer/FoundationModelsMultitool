@@ -151,7 +151,8 @@ struct AskToolTests {
     func aDirectCallGivesTheJSONTextOfTheAnswer() async throws {
         try await withStubRun { stub in
             try await withScriptedElicitationSink(run: stub, answering: .accept(content: [askAnswerField: .boolean(true)])) { _ in
-                let arguments = try GeneratedContent(json: #"{ "op": "\#(ConfirmAsk.opString)", "message": "Proceed?" }"#)
+                let op = askModelName(ConfirmAsk.self).op
+                let arguments = try GeneratedContent(json: #"{ "op": "\#(op)", "message": "Proceed?" }"#)
                 let text = try await ToolContext.$current.withValue(stub.context) {
                     try await AskTool().call(arguments: arguments)
                 }
@@ -358,12 +359,22 @@ private let askOperationTypes: [any OperationDefinition.Type] = [
     TextAsk.self, NumberAsk.self, ConfirmAsk.self, ChooseAsk.self, ChooseManyAsk.self, FormAsk.self,
 ]
 
-/// The `<noun>.<verb>` path of one operation, from its op string.
+/// The `<noun>.<verb>` path of one operation: the snippet name of its model
+/// name.
 ///
 /// - Parameter operation: the operation type.
-/// - Returns: the path, for example `ask.confirmAsk`.
+/// - Returns: the path, for example `ask.confirm`.
 private func askPath(_ operation: any OperationDefinition.Type) -> String {
-    "\(AskTool.toolName).\(OperationVerbTool.verbName(for: operation.opString))"
+    "\(AskTool.toolName).\(askModelName(operation).snippet)"
+}
+
+/// The model name of one operation in the tool (`ModelOperationName` of
+/// Extras): the `op` of a direct call and the snippet name.
+///
+/// - Parameter operation: the operation type.
+/// - Returns: the model name, for example `confirm`.
+private func askModelName(_ operation: any OperationDefinition.Type) -> ModelOperationName {
+    ModelOperationName.of(verb: operation.verb, noun: operation.noun, toolNoun: AskTool.toolName)
 }
 
 /// The JS expression of one call of an operation.
@@ -371,7 +382,7 @@ private func askPath(_ operation: any OperationDefinition.Type) -> String {
 /// - Parameters:
 ///   - operation: the operation type.
 ///   - arguments: the JS literal of the argument object.
-/// - Returns: the call, for example `tools.ask.confirmAsk({ message: "?" })`.
+/// - Returns: the call, for example `tools.ask.confirm({ message: "?" })`.
 private func askCall(_ operation: any OperationDefinition.Type, _ arguments: String) -> String {
     "tools.\(askPath(operation))(\(arguments))"
 }
@@ -619,6 +630,9 @@ private func makeAskContext(userPresence: UserPresence) -> ToolContext {
         tool: "runCode",
         op: "runCode",
         completionToken: ToolContext.makeCompletionToken(),
-        isCancelled: { false }
+        isCancelled: { false },
+        inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+        correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink()
     )
 }

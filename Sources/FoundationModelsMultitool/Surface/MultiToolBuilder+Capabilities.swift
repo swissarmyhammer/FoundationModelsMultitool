@@ -389,7 +389,7 @@ extension MultiTool.Builder {
 
     /// Queues the `ask` tool of the session under the noun `ask`: each
     /// operation of `tool` becomes one verb, for example
-    /// `tools.ask.confirmAsk` for `confirm ask`.
+    /// `tools.ask.confirm` for `confirm ask`.
     ///
     /// **Ask is OFF by default, and a host turns it on only when a person is
     /// present.** Call this only when the user presence of the session is not

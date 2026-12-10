@@ -1315,17 +1315,19 @@ text then gives the same pending text that each pending result gives.
 A model asks the user a question with the `ask` tool, not with a global: a
 direct tool of the session, and `tools.ask.<verb>` in a snippet. A host mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
 and gives the same `AskTool` as a direct tool only when the user presence of the
-session is not `.headless`. The tool has six operations. Each one is tool only,
-and the snippet name of each verb is the camelCase of its op string:
+session is not `.headless`. The tool has six operations. Each one is tool only.
+The noun `ask` is the noun of the tool, thus the `op` of a direct call is the
+verb alone (`ask({ op: "confirm", message })`), and the snippet name is the
+camelCase of the verb:
 
 | Op | Snippet call | `content` of an accept |
 |---|---|---|
-| `text ask` | `await tools.ask.textAsk({ message, format, pattern })` | the text |
-| `number ask` | `await tools.ask.numberAsk({ message, min, max, integer })` | the number |
-| `confirm ask` | `await tools.ask.confirmAsk({ message })` | `true` or `false` |
-| `choose ask` | `await tools.ask.chooseAsk({ message, options })` | the chosen string |
-| `choose many ask` | `await tools.ask.chooseManyAsk({ message, options, min, max })` | the array of the chosen strings |
-| `form ask` | `await tools.ask.formAsk({ message, requestedSchema, sensitive })` | the object of the fields |
+| `text` | `await tools.ask.text({ message, format, pattern })` | the text |
+| `number` | `await tools.ask.number({ message, min, max, integer })` | the number |
+| `confirm` | `await tools.ask.confirm({ message })` | `true` or `false` |
+| `choose` | `await tools.ask.choose({ message, options })` | the chosen string |
+| `choose many` | `await tools.ask.chooseMany({ message, options, min, max })` | the array of the chosen strings |
+| `form` | `await tools.ask.form({ message, requestedSchema, sensitive })` | the object of the fields |
 
 Each operation goes to `ToolContext.elicit`, and each question has the `source`
 `model`. Each answer is `{ action, content, reason }`. `action` is `"accept"`,
@@ -1333,7 +1335,7 @@ Each operation goes to `ToolContext.elicit`, and each question has the `source`
 user accepted. `reason` is the reason of a decline or a cancel, and `null` when
 there is no reason. An accept that is not a valid answer to the form becomes a
 decline with a reason. Arguments that are not a question that the form can hold
-give a corrective text, and no question goes to the user. `form ask` has no
+give a corrective text, and no question goes to the user. `form` has no
 `url`: a model has no URL flow to complete.
 
 A `tools.ask` call in a headless session fails with the hint

@@ -30,7 +30,7 @@ import Operations
 /// let ask = try AskTool()
 /// builder.withAsk(ask)        // tools.ask.<verb> in a runCode snippet
 /// // and give `ask` as a direct tool of the session.
-/// // The model calls: ask({ op: "confirm ask", message: "Delete the branch?" })
+/// // The model calls: ask({ op: "confirm", message: "Delete the branch?" })
 /// ```
 ///
 /// Each answer is the JSON text of `{ action, content, reason }`: `action` is
