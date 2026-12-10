@@ -2068,7 +2068,10 @@ struct MCPElicitationTests {
             named: Self.twiceElicitingToolName, messages: questions,
             requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
             beforeSecond: { [weak loopback] in
-                await sendReporter.transport?.waitUntilSent()
+                let reporter = try #require(
+                    sendReporter.transport, "the loopback did not make the send-reporting double")
+                await reporter.waitUntilSent()
+                try #require(await reporter.hasSent, "the first question did not go out before the transport closed")
                 eventStreamRelease.open()
                 await loopback?.waitUntilServingEventStream()
             })

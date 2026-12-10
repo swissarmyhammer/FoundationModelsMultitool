@@ -8,8 +8,10 @@
 // here.
 //
 // The wait also ends when the transport closes, or when the task of the
-// caller is cancelled. A send that does not come, for example after a change
-// of the sdk, thus makes the test fail and not hang.
+// caller is cancelled. The transport closes on the disconnect of this double,
+// on the end of the receive stream of the wrapped transport, or when the
+// reader of the relayed stream stops. A send that does not come, for example
+// after a change of the sdk, thus makes the test fail and not hang.
 //
 // Test support — see the header of `ScriptedServer.swift`. It is public, for
 // the unit test target of this package and for the tests of other packages
@@ -39,11 +41,13 @@ public actor SendReportingTransport: WrappingTransport, HTTPContextProviding {
     /// Whether a send of a message of the method returned.
     public private(set) var hasSent = false
 
-    /// Whether the transport closed: the disconnect of this double, or the
-    /// end of the receive stream of the wrapped transport.
+    /// Whether the transport closed: the disconnect of this double, the end
+    /// of the receive stream of the wrapped transport, or the stop of the
+    /// reader of the relayed stream.
     private var isClosed = false
 
-    /// Each caller of ``waitUntilSent()`` that waits for the send.
+    /// Each caller of ``waitUntilSent(afterStoring:)`` that waits for the
+    /// send.
     private let sendWaiters = WaitList<Void>()
 
     /// The logger of this double — a no-op.
@@ -63,11 +67,24 @@ public actor SendReportingTransport: WrappingTransport, HTTPContextProviding {
     ///
     /// Returns at once when ``hasSent`` is already `true`. The wait also
     /// ends on the first of two other events: the transport closed, or the
-    /// task of the caller is cancelled. Thus a send that never comes does
-    /// not make the wait stay. The caller reads ``hasSent`` when it must
-    /// know which event came.
-    public func waitUntilSent() async {
-        await sendWaiters.wait(for: (), unless: { hasSent || isClosed })
+    /// task of the caller is cancelled. The transport closes on the
+    /// disconnect of this double, on the end of the receive stream of the
+    /// wrapped transport, or when the reader of the relayed stream stops.
+    /// Thus a send that never comes does not make the wait stay. The caller
+    /// reads ``hasSent`` when it must know which event came.
+    ///
+    /// This double knows of the end of the wrapped transport only through
+    /// the stream of ``receive()``. Thus a close that is not the disconnect
+    /// of this double ends the wait only after a caller got that stream
+    /// after a successful connect. A server that starts on this double does
+    /// so. A disconnect of the wrapped transport alone, for example by
+    /// `LoopbackHTTPServer.stop()`, reaches the wait through that stream.
+    ///
+    /// - Parameter afterStoring: Runs when the wait is stored, before it
+    ///   suspends. It does not run when the wait ends at once. A test that
+    ///   must know that the wait waits opens a gate here.
+    public func waitUntilSent(afterStoring: () -> Void = {}) async {
+        await sendWaiters.wait(for: (), unless: { hasSent || isClosed }, afterStoring: afterStoring)
     }
 
     /// Delegates to the wrapped transport.
@@ -78,7 +95,7 @@ public actor SendReportingTransport: WrappingTransport, HTTPContextProviding {
     }
 
     /// Delegates the disconnect, and then ends each wait of
-    /// ``waitUntilSent()``.
+    /// ``waitUntilSent(afterStoring:)``.
     public func disconnect() async {
         await wrapped.disconnect()
         close()
@@ -98,10 +115,12 @@ public actor SendReportingTransport: WrappingTransport, HTTPContextProviding {
     }
 
     /// The receive stream of the wrapped transport, through a relay that
-    /// ends each wait of ``waitUntilSent()`` when the wrapped stream ends.
+    /// ends each wait of ``waitUntilSent(afterStoring:)`` when the relay
+    /// ends: the wrapped stream ended, or the reader of this stream stopped.
     ///
     /// - Returns: The relayed stream, or a finished empty stream when no
-    ///   connect succeeded yet.
+    ///   connect succeeded yet. The finished empty stream does not close
+    ///   this double.
     public func receive() -> AsyncThrowingStream<Data, Swift.Error> {
         relayWrappedReceive(observing: { _ in }, ending: { await self.close() })
     }
@@ -116,7 +135,7 @@ public actor SendReportingTransport: WrappingTransport, HTTPContextProviding {
     }
 
     /// Records that the transport closed, and ends each wait of
-    /// ``waitUntilSent()``: no send comes after the close.
+    /// ``waitUntilSent(afterStoring:)``: no send comes after the close.
     private func close() {
         isClosed = true
         sendWaiters.endAll()
