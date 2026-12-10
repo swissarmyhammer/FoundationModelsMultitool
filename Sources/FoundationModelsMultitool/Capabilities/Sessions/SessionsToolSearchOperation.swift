@@ -252,6 +252,11 @@ extension SessionsVisibility {
         var page = try await SessionsToolContext.page(after: request.cursor) {
             try await searcher.search(request)
         }
+        // A search of one session gives that session only, also when the searcher gives more: the rules of the
+        // endpoint take the session of the search as the session of each hit (`NestedFieldProof`).
+        if let only = request.session {
+            page.sessions.removeAll { result in result.session != only }
+        }
         // The request also has the keys of the folder and the trashed
         // arguments, which the caller did not write in the query or the filter.
         page.unknownKeys.removeAll { key in !query.names(key: key) && !(filter?.names(key: key) ?? false) }

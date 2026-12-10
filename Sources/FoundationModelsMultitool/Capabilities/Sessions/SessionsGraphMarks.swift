@@ -5,12 +5,17 @@
 // The group `sessions` (`SessionsGraphGroup.swift`) gives the same marks.
 //
 // The content of a transcript (`Session.messages` and each other field that
-// gives the text of the transcript) runs `read session`, the text of a message
+// gives the text of the transcript) runs `read session`, and `read message`
+// too when it can hold a message, the text of a message
 // to a session runs `read message` and `read session`, and the content of the
 // session of another agent runs `read external session`. Thus a rule on one
 // of these operations stops a read of that content through the endpoint, at
-// each depth of a document and in a fragment. The facts of a session (its id,
-// its title, its state and its dates) run no read.
+// each depth of a document and in a fragment. A read of the messages to a
+// session runs its operation also with no text: the id, the sender and the
+// date of a message are data too. `inbox` and `messages` run `read inbox`,
+// and `message` runs `read message`. The facts of a session (its id, its
+// title, its state and its dates) run no read of their own: each root field
+// that gives a session runs one.
 
 import FoundationModelsExtras
 
@@ -26,6 +31,9 @@ extension SessionsGraph {
     /// part of the answer of `list sessions`. `messages` reads the content of
     /// the messages to a session, and its filter reads their text, so it runs
     /// `read session`, with its `sessionId` as the `id` of that operation.
+    /// `addShare` and `updateShare` give the link of a share, `addShare` also
+    /// in its error for a share that exists, so each one runs `show share`
+    /// too.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
@@ -49,16 +57,22 @@ extension SessionsGraph {
         "Mutation.sendMessage": [SendMessage.opString],
         "Mutation.replyMessage": [ReplyMessage.opString],
         "Mutation.updateMessage": [ReadInbox.opString],
-        "Mutation.addShare": [AddShare.opString],
-        "Mutation.updateShare": [EditShare.opString],
+        "Mutation.addShare": [AddShare.opString, ShowShare.opString],
+        "Mutation.updateShare": [EditShare.opString, ShowShare.opString],
         "Mutation.removeShare": [RemoveShare.opString],
         "Mutation.continueExternalSession": [ContinueExternalSession.opString],
         "Mutation.rebuildExternalSessionIndex": [RebuildExternalSessionIndex.opString],
         "Subscription.externalSessionUpdates": [ReadExternalSession.opString],
     ]
 
-    /// The nested fields that give content, each with the operation that
-    /// reads that content, by the coordinate of the field.
+    /// The operations of a field that gives content of a transcript: `read
+    /// session`, and `read message`, because a transcript holds the messages
+    /// to and from a session. The content decides, not the field that gives
+    /// it (the coordinator).
+    private static let transcriptContent = [ReadSession.opString, ReadMessage.opString]
+
+    /// The nested fields that give content, each with the operations that
+    /// read that content, by the coordinate of the field.
     ///
     /// - The transcript of a session: its messages, its export, its last
     ///   final message, its recap, the title and the text of a message of the
@@ -67,32 +81,36 @@ extension SessionsGraph {
     ///   which is the text of the best hit: `read session`. The `ranges` of a
     ///   hit are places in the snippet, not text, so they run no read. The
     ///   `matchedKeys` of a hit and of a row are the names of metadata keys,
-    ///   not text of the transcript, so they run no read.
-    /// - The text of a message to a session, from `inbox`, `message` and
-    ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
-    ///   a read of the text marks no message read, and `read session`, so that
-    ///   a rule on the read of the sessions stops the text too. `read inbox`
-    ///   marks the messages read, so its `change` fact is not true here.
+    ///   not text of the transcript, so they run no read. The transcript, its
+    ///   export, the text of a message and the text of a hit run `read
+    ///   message` too (``transcriptContent``). The last final message and the
+    ///   recap are texts of the agent, so they run `read session` only.
+    /// - The text of a message to a session, from `inbox`, `message`,
+    ///   `messages` and `updateMessage`: the GraphQL-only, read-only `read
+    ///   message`, because a read of the text marks no message read, and
+    ///   `read session`, so that a rule on the read of the sessions stops the
+    ///   text too.
     /// - The prompts and the entries of the session of another agent: `read
-    ///   external session`.
-    /// - The share of a session, below a session: `show share`, as
-    ///   `Query.share`. It reads iCloud, so a rule about the network sees it.
+    ///   external session`. So do the title that an import found, which can be
+    ///   the first prompt, and the matches of a search in those sessions,
+    ///   which tell what a prompt says.
     static let contentFieldOperations: [String: [String]] = [
-        "Session.messages": [ReadSession.opString],
-        "Session.export": [ReadSession.opString],
+        "Session.messages": transcriptContent,
+        "Session.export": transcriptContent,
         "Session.lastSummary": [ReadSession.opString],
         "Session.recap": [ReadSession.opString],
-        "Session.share": [ShowShare.opString],
-        "TranscriptMessage.title": [ReadSession.opString],
-        "TranscriptMessage.text": [ReadSession.opString],
-        "SessionSearchHit.snippet": [ReadSession.opString],
-        "SessionSearchHit.terms": [ReadSession.opString],
-        "SearchRow.snippet": [ReadSession.opString],
+        "TranscriptMessage.title": transcriptContent,
+        "TranscriptMessage.text": transcriptContent,
+        "SessionSearchHit.snippet": transcriptContent,
+        "SessionSearchHit.terms": transcriptContent,
+        "SearchRow.snippet": transcriptContent,
         "Message.text": [ReadMessage.opString, ReadSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],
         "ExternalSession.displayText": [ReadExternalSession.opString],
         "ExternalSessionEntry.payload": [ReadExternalSession.opString],
+        "SessionImportProvenance.sourceTitle": [ReadExternalSession.opString],
+        "SessionSearchConnection.externalSessions": [ReadExternalSession.opString],
     ]
 
     /// The name in the tool, then the name in the endpoint, of each
@@ -114,16 +132,32 @@ extension SessionsGraph {
         "SearchRow.snippet": ["id": "session"],
     ]
 
-    /// The root fields that read and run no operation of the tool, each as
-    /// `Type.field`: the cursor of the newest change, the feeds, and the
-    /// messages to a session. `inbox` and `message` mark no message read.
-    /// Only `updateMessage` does the work of `read inbox`. The text of a
-    /// message is the nested field `Message.text`. Each one gets a mark with
-    /// no operation.
-    static let readFields = [
-        "Query.cursor", "Query.inbox", "Query.message", "Subscription.changes",
-        "Subscription.externalSessionChanges",
+    /// The fields that read under the name of an operation and are not its
+    /// field, each with that operation, by the coordinate of the field
+    /// (``GraphQLToolFieldMarks/addingReads(_:tool:renamedParameters:to:)``).
+    ///
+    /// - `inbox` and `messages` give the messages to a session: `read inbox`.
+    ///   They mark no message read, so they have the fact `read` only. Only
+    ///   `updateMessage` does the change of `read inbox`.
+    /// - The filter of `messages` reads the text of each message, so a page
+    ///   with no text tells what a message says: `read message` too.
+    /// - `message` gives one message: `read message`.
+    /// - The share of a session, below a session: `show share`, as
+    ///   `Query.share`.
+    /// - The two feeds of changes give the ids and the facts that the lists
+    ///   give: `list sessions` and `list external sessions`.
+    static let otherReadOperations: [String: [String]] = [
+        "Query.inbox": [ReadInbox.opString],
+        "Query.message": [ReadMessage.opString],
+        "Query.\(SessionNames.messagesField)": [ReadInbox.opString, ReadMessage.opString],
+        "Session.share": [ShowShare.opString],
+        "Subscription.changes": [ListSessions.opString],
+        "Subscription.externalSessionChanges": [ListExternalSessions.opString],
     ]
+
+    /// The root fields that give no data, each as `Type.field`: the cursor of
+    /// the newest change. Each one gets a mark with no operation.
+    static let readFields = ["Query.cursor"]
 
     /// The marks of each endpoint and of its group (``marks(of:tool:)``).
     /// The marks read only the static declarations of the operations of the
@@ -144,9 +178,9 @@ extension SessionsGraph {
     }()
 
     /// The marks of the endpoint and of its group: the marks of
-    /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
-    /// ``readFields``, and the marks that the group derives from the
-    /// operations of the tool
+    /// ``rootFieldOperations``, of ``contentFieldOperations``, of
+    /// ``otherReadOperations`` and of ``readFields``, and the marks that the
+    /// group derives from the operations of the tool
     /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`)
     /// for each field that the table does not mark. Now the table marks each root
     /// field and each feed, so a derived mark goes only to a field of the
@@ -172,6 +206,8 @@ extension SessionsGraph {
             operations, tool: tool, renamedParameters: renamedParameters, selections: selections
         )
         .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
-        return GraphQLFieldMarks(table.merging(derived) { table, _ in table })
+        let reads = GraphQLToolFieldMarks.addingReads(
+            otherReadOperations, tool: tool, renamedParameters: renamedParameters, to: table)
+        return GraphQLFieldMarks(reads.merging(derived) { table, _ in table })
     }
 }

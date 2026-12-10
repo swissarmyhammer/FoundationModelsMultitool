@@ -53,7 +53,7 @@ struct GraphQLFieldMarksCoverageTests {
     ///
     /// - Parameter group: The group.
     /// - Returns: The endpoint, the marks and the catalog group.
-    private static func endpoint(
+    static func endpoint(
         _ group: Group
     ) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks, catalogGroup: GraphQLCatalogGroup) {
         switch group {
@@ -179,7 +179,7 @@ struct GraphQLFieldMarksCoverageTests {
         ],
         .sessions: [
             openChange("addSession", in: .sessions, "add session"),
-            openChange("addShare", in: .sessions, "add share"),
+            openChange("addShare", in: .sessions, "add share, show share"),
             openChange("continueExternalSession", in: .sessions, "continue external session"),
             openChange("emptyTrash", in: .sessions, "empty trash"),
             openChange("forkSession", in: .sessions, "fork session"),
@@ -194,7 +194,7 @@ struct GraphQLFieldMarksCoverageTests {
             openChange("untagSession", in: .sessions, "untag session"),
             openChange("updateMessage", in: .sessions, "read inbox"),
             openChange("updateSession", in: .sessions, "edit session, tag session, untag session"),
-            openChange("updateShare", in: .sessions, "edit share"),
+            openChange("updateShare", in: .sessions, "edit share, show share"),
         ],
         .mcpServers: [
             openChange("addMCPServer", in: .mcpServers, "add mcp server"),
@@ -272,7 +272,8 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
             "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
             "Query.session": read("show session"), "Query.share": (["show share"], [.read, .network]),
-            "Query.inbox": noOperation, "Query.message": noOperation, "Query.messages": read("read session"),
+            "Query.inbox": read("read inbox"), "Query.message": read("read message"),
+            "Query.messages": (["read session", "read inbox", "read message"], [.read]),
             "Query.cursor": noOperation,
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
@@ -288,12 +289,13 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.sendMessage": (["send message"], [.read, .change, .send, .delegate]),
             "Mutation.replyMessage": (["reply message"], [.read, .change, .send, .delegate]),
             "Mutation.updateMessage": (["read inbox"], [.read, .change]),
-            "Mutation.addShare": (["add share"], [.read, .change, .send, .network]),
-            "Mutation.updateShare": (["edit share"], [.read, .change, .send, .network]),
+            "Mutation.addShare": (["add share", "show share"], [.read, .change, .send, .network]),
+            "Mutation.updateShare": (["edit share", "show share"], [.read, .change, .send, .network]),
             "Mutation.removeShare": (["remove share"], [.read, .change, .delete, .network]),
             "Mutation.continueExternalSession": (["continue external session"], [.read, .change, .delegate]),
             "Mutation.rebuildExternalSessionIndex": (["rebuild external session index"], [.change, .delete]),
-            "Subscription.changes": noOperation, "Subscription.externalSessionChanges": noOperation,
+            "Subscription.changes": read("list sessions"),
+            "Subscription.externalSessionChanges": read("list external sessions"),
             "Subscription.externalSessionUpdates": read("read external session"),
         ])
 
@@ -312,15 +314,15 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.trashMCPServer": (["trash mcp server"], [.read, .change, .network]),
             "Mutation.restoreMCPServer": (["restore mcp server"], Set(OperationFact.allCases)),
             "Mutation.emptyTrash": (["empty trash"], [.read, .change, .delete]),
-            "Subscription.changes": noOperation,
+            "Subscription.changes": read("list mcp servers"),
         ])
 
     /// The marks of the root fields of `files`.
     static let filesMarks = marks(
         of: .files,
         [
-            "Query.files": read("list files"), "Query.file": noOperation, "Query.diffs": noOperation,
-            "Query.diff": noOperation, "Query.search": read("search files"), "Query.glob": read("search files"),
+            "Query.files": read("list files"), "Query.file": read("list files"), "Query.diffs": read("list files"),
+            "Query.diff": read("list files"), "Query.search": read("search files"), "Query.glob": read("search files"),
             "Query.grep": read("search files"), "Query.cursor": noOperation,
             "Mutation.addFile": (["write file"], [.read, .change]),
             "Mutation.updateFile": (["edit file"], [.read, .change, .delete]),
@@ -329,35 +331,45 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.addFolder": (["write file"], [.read, .change]),
             "Mutation.removeFolder": (["trash file"], [.read, .change]),
             "Mutation.trashFile": (["trash file"], [.read, .change]),
-            "Subscription.changes": noOperation,
+            "Subscription.changes": read("list files"),
         ])
 
     /// The marks of the root fields of `snapshots`.
     static let snapshotsMarks = marks(
         of: .snapshots,
         [
-            "Query.checkpoints": noOperation, "Query.checkpoint": noOperation, "Query.snapshots": noOperation,
-            "Query.snapshot": noOperation, "Query.cursor": noOperation,
+            "Query.checkpoints": read("list snapshots"), "Query.checkpoint": read("list snapshots"),
+            "Query.snapshots": read("list snapshots"), "Query.snapshot": read("list snapshots"),
+            "Query.cursor": noOperation,
             "Mutation.takeSnapshot": (["take snapshot"], [.read, .change]),
             "Mutation.rollbackSnapshot": (["rollback snapshot"], [.read, .change, .delete]),
             "Mutation.rollbackTimeline": (["rollback snapshot"], [.read, .change, .delete]),
-            "Subscription.changes": noOperation,
+            "Subscription.changes": read("list snapshots"),
         ])
 
-    /// The marks of the root fields of `git` and `environment`: each one reads
-    /// with no operation.
-    static let graphMarks =
-        marks(
-            of: .git,
-            Dictionary(
-                uniqueKeysWithValues: GitGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
-        + marks(
-            of: .environment,
-            Dictionary(
-                uniqueKeysWithValues: EnvironmentGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
+    /// The marks of the root fields of `git`: each one runs the read of the
+    /// verb of a snippet that does the same work.
+    static let gitMarks = marks(
+        of: .git,
+        [
+            "Query.status": read("status git"), "Query.branches": read("branches git"),
+            "Query.branch": read("branches git"), "Query.commit": read("commit git"),
+            "Query.commits": read("log git"), "Query.changes": read("changes git"),
+            "Query.blame": read("blame git"), "Query.diff": read("diff git"),
+        ])
+
+    /// The marks of the root fields of `environment`: each one runs the read
+    /// of the verb of a snippet that does the same work.
+    static let environmentMarks = marks(
+        of: .environment,
+        [
+            "Query.now": read("now environment"), "Query.os": read("os environment"),
+            "Query.variables": read("variables environment"),
+        ])
 
     /// The marks of each root field of each group.
-    static let rootFieldMarks = sessionsMarks + serversMarks + filesMarks + snapshotsMarks + graphMarks
+    static let rootFieldMarks =
+        sessionsMarks + serversMarks + filesMarks + snapshotsMarks + gitMarks + environmentMarks
 
     @Test("each root field has the operations of its mark", arguments: rootFieldMarks)
     func eachRootFieldHasItsOperations(_ field: RootFieldMark) {

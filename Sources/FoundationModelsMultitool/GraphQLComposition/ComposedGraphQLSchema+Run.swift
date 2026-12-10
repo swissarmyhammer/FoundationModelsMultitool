@@ -124,7 +124,8 @@ extension ComposedGraphQLSchema {
         let planningKeys = planning.data?.dictionary.map { data in Array(data.keys) } ?? []
         let delegations: [String: GroupDelegation]
         do {
-            let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
+            let prePass = GroupPrePass(
+                viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
             delegations = try await prePass.delegations(of: planningRun.plans(inOrderOf: planningKeys))
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
