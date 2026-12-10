@@ -1524,7 +1524,7 @@ public struct MultiTool: GraphQLEndpointTool {
                     metadata: toolName.merging(MultitoolTelemetry.durationMetadata(since: start)) { $1 })
                 return value
             } catch let denied as InnerCallDenied {
-                // The gate wrote the one record of a denial; a denial is not a failure of the tool.
+                // A denial is not a failure of the tool. The gate wrote the one record of its denial.
                 throw denied
             } catch {
                 logInvocationFailure(tool: tool, error: error, to: logger)
@@ -1643,10 +1643,13 @@ public struct MultiTool: GraphQLEndpointTool {
                     of: ArgumentMarshaler.notAnObjectExample,
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
-        let beforeCall = gate.map { gate in
-            { @Sendable (content: GeneratedContent) in
-                try await gate.pass(tool, arguments: content, argumentsJSON: content.jsonString)
+        let beforeCall = { @Sendable (content: GeneratedContent) in
+            // A secret value is refused before the check of the host gets the arguments, and before the field
+            // checks of a GraphQL tool get them, also in a registry with no check of the calls.
+            if let refusal = ModelSecretValueCheck.refusal(ofSnippetCall: tool, arguments: content) {
+                throw InnerCallDenied(code: refusal.code, message: refusal.correction ?? refusal.message)
             }
+            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString)
         }
         let invoke: @Sendable () async throws -> (value: InterpreterValue, notes: [String]) = {
             let (output, notes) = try await ToolInvoker.invokeNoting(

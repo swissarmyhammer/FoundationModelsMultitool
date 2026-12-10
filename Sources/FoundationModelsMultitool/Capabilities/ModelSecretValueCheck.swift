@@ -41,7 +41,9 @@
 // the tool refuses it (`givesSecretValue(toolArguments:)`).
 //
 // The doors of the `mcpServers` endpoint and of the composed endpoint run the
-// check. No other endpoint of this package has such a field.
+// check. No other endpoint of this package has such a field. A call inside a
+// `runCode` snippet is refused before a check of the host gets it
+// (`ModelSecretValueCheck+HostChecks.swift`).
 
 import Foundation
 import FoundationModels

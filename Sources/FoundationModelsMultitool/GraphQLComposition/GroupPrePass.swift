@@ -120,7 +120,8 @@ struct GroupPrePass {
 
     /// Gives the checks of the call for one package document: each check of the gate, behind the proof of the ids
     /// of the document. A group with no package schema proves no id, and gets no second question, so a read of its
-    /// files is refused.
+    /// files is refused. Each check gets the arguments with no secret value (``SecretFreeArgumentsCheck``), also in
+    /// the second question: a call of a device of the user can give one.
     ///
     /// - Parameters:
     ///   - document: The package document.
@@ -130,11 +131,14 @@ struct GroupPrePass {
     private func checks(
         of document: PackageDocument, in plan: GroupSelectionPlan, reads: ReadQuestions?
     ) -> [any GraphQLFieldCheck] {
+        let hostChecks: [any GraphQLFieldCheck] = gate.checks.map { check in
+            SecretFreeArgumentsCheck(hostCheck: check)
+        }
         guard let reads, let packageSchema = packageSchemas[plan.group.name] else {
-            return gate.checks
+            return hostChecks
         }
         let proof = NestedFieldProof(document: document.text, schema: packageSchema, fieldPaths: plan.fieldPaths)
-        return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof, reads: reads) }
+        return hostChecks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof, reads: reads) }
     }
 
     /// Runs the folder hook of the host for a call that has a session, one time for each group of the call, in their

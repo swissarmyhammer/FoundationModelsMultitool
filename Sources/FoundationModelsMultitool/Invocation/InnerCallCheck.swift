@@ -9,6 +9,9 @@
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
+// No call that gives a secret value reaches the check: it is refused first
+// (`ModelSecretValueCheck.refusal(ofSnippetCall:arguments:)`).
+//
 // Each binding of a snippet passes the check: a tool checks the arguments that
 // it runs with, in `ToolInvoker.invokeNoting`, after the merge of positional
 // values, the renames and the joins, and just before the call. The sandbox
