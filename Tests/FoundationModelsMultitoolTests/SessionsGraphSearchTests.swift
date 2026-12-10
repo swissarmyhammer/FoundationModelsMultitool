@@ -126,6 +126,13 @@ struct SessionsGraphSearchTests {
         }
         """
 
+    /// The document that reads the session ids of a search of one session.
+    private static let oneSessionIDsQuery = """
+        query($query: String!, $session: ID!) {
+          searchSessions(query: $query, session: $session) { items { session { id } } }
+        }
+        """
+
     /// The document that names the folder of the tab and a cursor.
     private static let folderQuery = """
         query($query: String!, $folder: String!, $after: String!) {
@@ -177,6 +184,17 @@ struct SessionsGraphSearchTests {
           searchSessions(query: $query) { items { hitCount } nextCursor unknownKeys total }
         }
         """
+
+    /// The document that reads each field of the rows of the unified search.
+    private static let rowsQuery = """
+        query($query: String!) {
+          searchSessions(query: $query) { items { session { id } } rows { id noun title snippet matchedKeys } }
+        }
+        """
+
+    /// The matched keys of the row of a found session: the keys of its hits,
+    /// sorted.
+    private static let rowMatchedKeys = ["tag", "title"]
 
     /// The filter of the filter cases.
     private static let filterText = "agent:codex"
@@ -332,6 +350,16 @@ struct SessionsGraphSearchTests {
         let reply = try await setup.run(Self.scoreQuery)
 
         #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
+    }
+
+    @Test("a search of one session gives only that session, also when the searcher gives another")
+    func aSearchOfOneSessionGivesOnlyThatSession() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(
+            Self.oneSessionIDsQuery, variables: ["session": .string(setup.other.id.ulidString)])
+
+        #expect(try Self.resultIDs(of: reply) == [setup.other.id.ulidString])
     }
 
     @Test("searchSessions gives the hit count of each result")
@@ -598,6 +626,62 @@ struct SessionsGraphSearchTests {
         #expect(page["total"] as? Int == Self.total)
     }
 
+    // MARK: - The rows of the unified search
+
+    /// The rows of a response of ``rowsQuery``.
+    ///
+    /// - Parameter reply: The response.
+    /// - Returns: The rows, in the order of the page.
+    /// - Throws: An error when the response has no row list.
+    private static func rows(of reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("searchSessions")["rows"] as? [[String: Any]], "errors: \(reply.messages)")
+    }
+
+    @Test("searchSessions gives one row for each item, with the id of its session, in the order of the items")
+    func searchSessionsGivesARowForEachItem() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(Self.rowsQuery)
+
+        #expect(try Self.rows(of: reply).compactMap { $0["id"] as? String } == Self.resultIDs(of: reply))
+    }
+
+    @Test("the row of a session has the noun session")
+    func theRowOfASessionHasTheNounSession() async throws {
+        let setup = Setup()
+
+        let rows = try Self.rows(of: try await setup.run(Self.rowsQuery))
+
+        #expect(Set(rows.compactMap { $0["noun"] as? String }) == [SessionNames.session.singular])
+    }
+
+    @Test("the row of a session has its title as title, and its slug when it has no title")
+    func theRowOfASessionHasTheNameOfTheSession() async throws {
+        let setup = Setup()
+
+        let rows = try Self.rows(of: try await setup.run(Self.rowsQuery))
+
+        #expect(rows.compactMap { $0["title"] as? String } == [Self.foundTitle, setup.other.slug])
+    }
+
+    @Test("the row of a session has the snippet of its best hit")
+    func theRowOfASessionHasTheSnippetOfTheBestHit() async throws {
+        let setup = Setup()
+
+        let rows = try Self.rows(of: try await setup.run(Self.rowsQuery))
+
+        #expect(rows.first?["snippet"] as? String == Self.snippet)
+    }
+
+    @Test("the row of a session has the matched keys of each of its hits, sorted")
+    func theRowOfASessionHasTheMatchedKeysOfItsHits() async throws {
+        let setup = Setup()
+
+        let rows = try Self.rows(of: try await setup.run(Self.rowsQuery))
+
+        #expect(rows.first?["matchedKeys"] as? [String] == Self.rowMatchedKeys)
+    }
+
     // MARK: - The refusals
 
     @Test("searchSessions on an endpoint with no searcher gives MISSING_SEARCHER with the corrective of the tool")
@@ -649,7 +733,7 @@ struct SessionsGraphSearchTests {
             "searchSessions(", "type SessionSearchConnection", "type SessionSearchResult", "type SessionSearchHit",
             "type TextRange", "enum SessionSearchHitKind", "type ExternalSessionSearchResult",
             "externalSessions: [ExternalSessionSearchResult!]!", "items: [SessionSearchResult!]!",
-            "trashed: Boolean = false", "first: Int = 10", "filter: String",
+            "trashed: Boolean = false", "first: Int = 10", "filter: String", "rows: [SearchRow!]!", "type SearchRow",
         ])
     func theSchemaHasTheSearchTypes(part: String) {
         let graph = SessionsGraph.endpoint(of: InMemorySessionDirectory())

@@ -27,7 +27,7 @@ import Operations
         each file that did not exist at that point. The rollback is a new checkpoint at the end of the list, and \
         the later checkpoints stay. When the work tree already equals that point, no checkpoint is made and \
         isUnchanged is true. An index that is not valid gives a correction, not an error.
-        """, facts: [.change, .delete], exposure: .graphQL)
+        """, facts: [.read, .change, .delete], exposure: .graphQL)
 struct RollbackSnapshotOperation {
 
     /// The guide of the index.

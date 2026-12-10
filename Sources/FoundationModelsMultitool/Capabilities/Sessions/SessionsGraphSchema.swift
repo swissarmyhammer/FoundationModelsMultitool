@@ -301,6 +301,7 @@ struct SessionsGraphAPI: API {
         try SchemaBuilder(SessionsGraphResolver.self, SessionsGraphContext.self)
             .addToolkitScalars()
             .addToolkitIDScalar()
+            .addUnifiedSearchTypes()
             .add {
                 kindEnum()
                 stateEnum()

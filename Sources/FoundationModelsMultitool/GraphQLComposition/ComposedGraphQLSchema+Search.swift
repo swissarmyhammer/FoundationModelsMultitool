@@ -136,7 +136,7 @@ extension ComposedGraphQLSchema {
         let targets = request.targets(
             in: unifiedSearch.groups, session: call.session, sessionGroups: call.gate.sessionGroups)
         if query.asksForTrash {
-            throw .trash(plurals: targets.groups.map(\.plural))
+            throw .trash(groups: targets.groups.map(\.name))
         }
         let runs = await withTaskGroup(of: (Int, UnifiedSearchSectionRun).self) { tasks in
             for (index, group) in targets.groups.enumerated() {

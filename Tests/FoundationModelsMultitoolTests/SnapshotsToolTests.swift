@@ -145,17 +145,17 @@ struct SnapshotsToolTests {
         #expect(rollback?.exposure == .graphQL)
     }
 
-    @Test("rollback snapshot is a change and a delete for the deny rules")
-    func rollbackIsAChangeAndADelete() throws {
+    @Test("rollback snapshot is a read, a change and a delete for the deny rules")
+    func rollbackIsAReadAChangeAndADelete() throws {
         let tool = try Self.makeTool()
         let rollback = tool.operationDescriptors.first { $0.opString == Self.rollbackOp }
-        #expect(rollback?.facts == [.change, .delete])
+        #expect(rollback?.facts == [.read, .change, .delete])
     }
 
-    @Test("take snapshot is a change for the deny rules")
-    func takeIsAChange() throws {
+    @Test("take snapshot is a read and a change for the deny rules")
+    func takeIsAReadAndAChange() throws {
         let tool = try Self.makeTool()
-        #expect(tool.operationDescriptors.first?.facts == [.change])
+        #expect(tool.operationDescriptors.first?.facts == [.read, .change])
     }
 
     // MARK: - take snapshot

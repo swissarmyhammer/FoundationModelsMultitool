@@ -40,17 +40,38 @@ extension SnapshotsGraphSnapshot {
     /// at once. Each child carries the offset of its file, and the changes
     /// are sorted by that offset, because the children finish in any order.
     ///
+    /// A read of a diff needs no owner, so the owner check runs after the
+    /// reads, for the session key that the diffs came from: when the
+    /// snapshots of the session are not available then, the field gives no
+    /// diff.
+    ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the diff provider.
+    ///   - context: The context of the call, which gives the diff provider
+    ///     and the resolver with the owner check.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the snapshot changed, or
     ///   `nil` for the baseline, which is no change.
-    /// - Throws: A ``SnapshotsGraphError`` for each store error, and the
-    ///   `INTERNAL` of the toolkit for each other error, for example a libgit2
-    ///   failure.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
+    ///   not available, a ``SnapshotsGraphError`` for each store error, and
+    ///   the `INTERNAL` of the toolkit for each other error, for example a
+    ///   libgit2 failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
         -> [SnapshotsGraphFileChange]?
     {
+        let changes = try await readChanges(context: context)
+        try await context.resolver.requireAvailable(sessionId, key: sessionKey)
+        return changes
+    }
+
+    /// Reads the diff of each file of ``files``, in the same order, with no
+    /// owner check: ``changes(context:arguments:)`` runs it.
+    ///
+    /// - Parameter context: The context of the call, which gives the diff
+    ///   provider.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change.
+    /// - Throws: A coded error for each error of a read.
+    private func readChanges(context: SnapshotsGraphContext) async throws -> [SnapshotsGraphFileChange]? {
         guard let files else {
             return nil
         }

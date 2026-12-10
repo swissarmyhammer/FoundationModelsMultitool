@@ -36,6 +36,10 @@ public struct ComposedGraphQLSchema: Sendable {
     /// package schema holds no group, so it stays after ``close()``.
     let gateSchemas: [String: GraphQLGateSchema]
 
+    /// The same schema of the package of each group, by the name of the group, for the walk of a package document
+    /// that proves the ids of its nested fields (``NestedFieldProof``).
+    let packageSchemas: [String: GraphQLSchema]
+
     /// The search groups of the root field `search`, and the fields of a row (``ComposedUnifiedSearch``). They hold
     /// no group, so they stay after ``close()``.
     let unifiedSearch: UnifiedSearchCatalog
@@ -91,10 +95,10 @@ public struct ComposedGraphQLSchema: Sendable {
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
-        gateSchemas = Dictionary(
-            uniqueKeysWithValues: packages.map { package in
-                (package.group.name, GraphQLGateSchema(schema: package.schema))
-            })
+        let packageSchemas = Dictionary(
+            uniqueKeysWithValues: packages.map { package in (package.group.name, package.schema) })
+        self.packageSchemas = packageSchemas
+        gateSchemas = packageSchemas.mapValues { schema in GraphQLGateSchema(schema: schema) }
         unifiedSearch = try UnifiedSearchCatalog(packages: packages, searchTypes: searchTypes)
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))

@@ -39,9 +39,9 @@ extension FilesGraph: SchemaOnlyGroupSource {
     /// The operations of the fields of the group whose set is not the set of
     /// the catalog contract, by the name of the field in the group: the
     /// operation of the `files` tool that does the work of the field
-    /// (``FileNames/toolOperationVerbs``). `show` has none: a selection of the
-    /// item runs no read, and the content of a file is the nested field
-    /// `File.text`. `addFolder` runs `write file`: no operation of the tool
+    /// (``FileNames/toolOperationVerbs``). `show` is not here: it runs `list
+    /// files` (``otherReadOperations``), and the content of a file is the
+    /// nested field `File.text`. `addFolder` runs `write file`: no operation of the tool
     /// makes a folder alone, but `write file` makes each folder of its path,
     /// so a folder is a part of the work of `write file`.
     static let markOperations: [String: [String]] = [
@@ -61,28 +61,38 @@ extension FilesGraph: SchemaOnlyGroupSource {
         "File.text", "FileDiff.diff", "GrepLine.text", "FileSearchHit.text", "SearchRow.snippet",
     ]
 
-    /// The root fields of the endpoint that read and run no operation of the
-    /// tool, each as `Type.field`: the item (its content is the nested field
-    /// `File.text`), the diffs (the content of each one is the nested field
-    /// `FileDiff.diff`) and the cursor. Each one gets a mark with no
-    /// operation.
-    static let readFields = ["Query.file", "Query.diffs", "Query.diff", "Query.cursor"]
+    /// The fields that give the facts of files and are not the field of an
+    /// operation, each with the operation that they read under, by the
+    /// coordinate of the field: the item, the diffs and the feed give the
+    /// paths and the facts that `list files` gives. The content is the nested
+    /// field `File.text` and `FileDiff.diff`.
+    static let otherReadOperations: [String: [String]] = [
+        "Query.file": [ListFiles.opString],
+        "Query.diffs": [ListFiles.opString],
+        "Query.diff": [ListFiles.opString],
+        "Subscription.changes": [ListFiles.opString],
+    ]
+
+    /// The root fields of the endpoint that give no data, each as
+    /// `Type.field`: the cursor. Each one gets a mark with no operation.
+    static let readFields = ["Query.cursor"]
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `files` tool
     /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`),
-    /// the marks of ``readFields``, and the mark `read file` of each field of
-    /// ``contentFields``.
+    /// the marks of ``otherReadOperations`` and of ``readFields``, and the
+    /// mark `read file` of each field of ``contentFields``.
     ///
     /// - Parameter group: The group of the endpoint with no marks.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
         let tool = FileContentMarks.describingTool()
         let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
-        let reads = GraphQLToolFieldMarks.readMarks(of: readFields)
+        let roots = GraphQLToolFieldMarks.addingReads(
+            otherReadOperations, tool: tool,
+            to: derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
         return GraphQLFieldMarks(
-            derived.merging(reads) { group, _ in group }
-                .merging(FileContentMarks.marks(of: contentFields, tool: tool)) { root, _ in root })
+            roots.merging(FileContentMarks.marks(of: contentFields, tool: tool)) { root, _ in root })
     }
 
     /// The marks of the group (``marks(of:)``). They read only static values.

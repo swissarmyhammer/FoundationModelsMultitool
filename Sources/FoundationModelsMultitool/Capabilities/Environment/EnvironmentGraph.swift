@@ -105,11 +105,15 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// `environment` with the same name.
     static let queryFields = ["now", "os", "variables"]
 
-    /// The marks of the fields: a mark with no operation on each root field
-    /// (``queryFields``). Each one reads, and no tool has an operation of the
-    /// environment. The group gives the same.
+    /// The marks of the fields: each root field reads as the verb of
+    /// `tools.environment` with the same name. No operation tool has an
+    /// operation of the environment
+    /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``). The group gives the
+    /// same.
     static let endpointFieldMarks = GraphQLFieldMarks(
-        GraphQLToolFieldMarks.queryReadMarks(of: queryFields))
+        GraphQLToolFieldMarks.verbReadMarks(
+            Dictionary(uniqueKeysWithValues: queryFields.map { field in ("Query.\(field)", field) }),
+            noun: endpointName))
 
     /// The marks of the fields (``endpointFieldMarks``). The group gives the
     /// same.

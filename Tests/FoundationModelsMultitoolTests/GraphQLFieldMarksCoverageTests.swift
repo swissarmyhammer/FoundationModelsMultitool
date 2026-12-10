@@ -53,7 +53,7 @@ struct GraphQLFieldMarksCoverageTests {
     ///
     /// - Parameter group: The group.
     /// - Returns: The endpoint, the marks and the catalog group.
-    private static func endpoint(
+    static func endpoint(
         _ group: Group
     ) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks, catalogGroup: GraphQLCatalogGroup) {
         switch group {
@@ -178,7 +178,7 @@ struct GraphQLFieldMarksCoverageTests {
         ],
         .sessions: [
             openChange("addSession", in: .sessions, "add session"),
-            openChange("addShare", in: .sessions, "add share"),
+            openChange("addShare", in: .sessions, "add share, show share"),
             openChange("continueExternalSession", in: .sessions, "continue external session"),
             openChange("emptyTrash", in: .sessions, "empty trash"),
             openChange("forkSession", in: .sessions, "fork session"),
@@ -192,7 +192,7 @@ struct GraphQLFieldMarksCoverageTests {
             openChange("untagSession", in: .sessions, "untag session"),
             openChange("updateMessage", in: .sessions, "read inbox"),
             openChange("updateSession", in: .sessions, "edit session, tag session, untag session"),
-            openChange("updateShare", in: .sessions, "edit share"),
+            openChange("updateShare", in: .sessions, "edit share, show share"),
         ],
         .mcpServers: [
             openChange("addMCPServer", in: .mcpServers, "add mcp server"),
@@ -269,28 +269,30 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.sessions": read("list sessions"),
             "Query.pinnedSessions": read("list sessions"), "Query.recentSessions": read("list sessions"),
             "Query.unreadableFolders": read("list sessions"), "Query.searchSessions": read("search sessions"),
-            "Query.session": read("show session"), "Query.share": read("show share"),
-            "Query.inbox": noOperation, "Query.message": noOperation, "Query.messages": read("read session"),
+            "Query.session": read("show session"), "Query.share": (["show share"], [.read, .network]),
+            "Query.inbox": read("read inbox"), "Query.message": read("read message"),
+            "Query.messages": (["read session", "read inbox", "read message"], [.read]),
             "Query.cursor": noOperation,
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
-            "Mutation.addSession": (["add session"], [.change, .delegate]),
-            "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.change]),
-            "Mutation.tagSession": (["tag session"], [.change]),
-            "Mutation.untagSession": (["untag session"], [.change]),
-            "Mutation.trashSession": (["trash session"], [.change]),
-            "Mutation.restoreSession": (["restore session"], [.change]),
-            "Mutation.emptyTrash": (["empty trash"], [.delete]),
-            "Mutation.forkSession": (["fork session"], [.change, .delegate]),
-            "Mutation.sendMessage": (["send message"], [.send, .delegate]),
-            "Mutation.replyMessage": (["reply message"], [.send, .delegate]),
-            "Mutation.updateMessage": (["read inbox"], [.change]),
-            "Mutation.addShare": (["add share"], [.change, .send]),
-            "Mutation.updateShare": (["edit share"], [.change, .send]),
-            "Mutation.removeShare": (["remove share"], [.change, .delete]),
-            "Mutation.continueExternalSession": (["continue external session"], [.change, .delegate]),
+            "Mutation.addSession": (["add session"], [.read, .change, .delegate]),
+            "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.read, .change]),
+            "Mutation.tagSession": (["tag session"], [.read, .change]),
+            "Mutation.untagSession": (["untag session"], [.read, .change]),
+            "Mutation.trashSession": (["trash session"], [.read, .change]),
+            "Mutation.restoreSession": (["restore session"], [.read, .change]),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
+            "Mutation.forkSession": (["fork session"], [.read, .change, .delegate]),
+            "Mutation.sendMessage": (["send message"], [.read, .send, .delegate]),
+            "Mutation.replyMessage": (["reply message"], [.read, .send, .delegate]),
+            "Mutation.updateMessage": (["read inbox"], [.read, .change]),
+            "Mutation.addShare": (["add share", "show share"], [.read, .change, .send, .network]),
+            "Mutation.updateShare": (["edit share", "show share"], [.read, .change, .send, .network]),
+            "Mutation.removeShare": (["remove share"], [.read, .change, .delete, .network]),
+            "Mutation.continueExternalSession": (["continue external session"], [.read, .change, .delegate]),
             "Mutation.rebuildExternalSessionIndex": (["rebuild external session index"], [.change, .delete]),
-            "Subscription.changes": noOperation, "Subscription.externalSessionChanges": noOperation,
+            "Subscription.changes": read("list sessions"),
+            "Subscription.externalSessionChanges": read("list external sessions"),
             "Subscription.externalSessionUpdates": read("read external session"),
         ])
 
@@ -301,57 +303,69 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.mcpServers": read("list mcp servers"), "Query.mcpServer": read("show mcp server"),
             "Query.searchMCPServers": read("search mcp servers"), "Query.diagnostics": read("list diagnostics"),
             "Query.cursor": noOperation,
-            "Mutation.addMCPServer": (["add mcp server"], [.change, .network]),
+            "Mutation.addMCPServer": (["add mcp server"], [.read, .change, .network]),
             "Mutation.updateMCPServer": (
                 ["edit mcp server", "enable mcp server", "disable mcp server", "tag mcp server", "untag mcp server"],
-                [.change, .delete, .network]
+                [.read, .change, .delete, .network]
             ),
-            "Mutation.trashMCPServer": (["trash mcp server"], [.change, .network]),
-            "Mutation.restoreMCPServer": (["restore mcp server"], [.change, .network]),
-            "Mutation.emptyTrash": (["empty trash"], [.delete]),
-            "Subscription.changes": noOperation,
+            "Mutation.trashMCPServer": (["trash mcp server"], [.read, .change, .network]),
+            "Mutation.restoreMCPServer": (["restore mcp server"], [.read, .change, .network]),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
+            "Subscription.changes": read("list mcp servers"),
         ])
 
     /// The marks of the root fields of `files`.
     static let filesMarks = marks(
         of: .files,
         [
-            "Query.files": read("list files"), "Query.file": noOperation, "Query.diffs": noOperation,
-            "Query.diff": noOperation, "Query.search": read("search files"), "Query.glob": read("search files"),
+            "Query.files": read("list files"), "Query.file": read("list files"), "Query.diffs": read("list files"),
+            "Query.diff": read("list files"), "Query.search": read("search files"), "Query.glob": read("search files"),
             "Query.grep": read("search files"), "Query.cursor": noOperation,
-            "Mutation.addFile": (["write file"], [.change]), "Mutation.updateFile": (["edit file"], [.change]),
-            "Mutation.removeFile": (["trash file"], [.change]), "Mutation.patchFiles": (["edit file"], [.change]),
-            "Mutation.addFolder": (["write file"], [.change]),
-            "Mutation.removeFolder": (["trash file"], [.change]),
-            "Mutation.trashFile": (["trash file"], [.change]),
-            "Subscription.changes": noOperation,
+            "Mutation.addFile": (["write file"], [.read, .change]),
+            "Mutation.updateFile": (["edit file"], [.read, .change, .delete]),
+            "Mutation.removeFile": (["trash file"], [.read, .change]),
+            "Mutation.patchFiles": (["edit file"], [.read, .change, .delete]),
+            "Mutation.addFolder": (["write file"], [.read, .change]),
+            "Mutation.removeFolder": (["trash file"], [.read, .change]),
+            "Mutation.trashFile": (["trash file"], [.read, .change]),
+            "Subscription.changes": read("list files"),
         ])
 
     /// The marks of the root fields of `snapshots`.
     static let snapshotsMarks = marks(
         of: .snapshots,
         [
-            "Query.checkpoints": noOperation, "Query.checkpoint": noOperation, "Query.snapshots": noOperation,
-            "Query.snapshot": noOperation, "Query.cursor": noOperation,
-            "Mutation.takeSnapshot": (["take snapshot"], [.change]),
-            "Mutation.rollbackSnapshot": (["rollback snapshot"], [.change, .delete]),
-            "Subscription.changes": noOperation,
+            "Query.checkpoints": read("list snapshots"), "Query.checkpoint": read("list snapshots"),
+            "Query.snapshots": read("list snapshots"), "Query.snapshot": read("list snapshots"),
+            "Query.cursor": noOperation,
+            "Mutation.takeSnapshot": (["take snapshot"], [.read, .change]),
+            "Mutation.rollbackSnapshot": (["rollback snapshot"], [.read, .change, .delete]),
+            "Subscription.changes": read("list snapshots"),
         ])
 
-    /// The marks of the root fields of `git` and `environment`: each one reads
-    /// with no operation.
-    static let graphMarks =
-        marks(
-            of: .git,
-            Dictionary(
-                uniqueKeysWithValues: GitGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
-        + marks(
-            of: .environment,
-            Dictionary(
-                uniqueKeysWithValues: EnvironmentGraph.queryFields.map { field in ("Query.\(field)", noOperation) }))
+    /// The marks of the root fields of `git`: each one runs the read of the
+    /// verb of a snippet that does the same work.
+    static let gitMarks = marks(
+        of: .git,
+        [
+            "Query.status": read("status git"), "Query.branches": read("branches git"),
+            "Query.branch": read("branches git"), "Query.commit": read("commit git"),
+            "Query.commits": read("log git"), "Query.changes": read("changes git"),
+            "Query.blame": read("blame git"), "Query.diff": read("diff git"),
+        ])
+
+    /// The marks of the root fields of `environment`: each one runs the read
+    /// of the verb of a snippet that does the same work.
+    static let environmentMarks = marks(
+        of: .environment,
+        [
+            "Query.now": read("now environment"), "Query.os": read("os environment"),
+            "Query.variables": read("variables environment"),
+        ])
 
     /// The marks of each root field of each group.
-    static let rootFieldMarks = sessionsMarks + serversMarks + filesMarks + snapshotsMarks + graphMarks
+    static let rootFieldMarks =
+        sessionsMarks + serversMarks + filesMarks + snapshotsMarks + gitMarks + environmentMarks
 
     @Test("each root field has the operations of its mark", arguments: rootFieldMarks)
     func eachRootFieldHasItsOperations(_ field: RootFieldMark) {
@@ -476,14 +490,16 @@ struct GraphQLFieldMarksCoverageTests {
     }
 
     @Test(
-        "a rename, a pin and a tag of a session have the fact change only",
+        "a rename, a pin and a tag of a session have the facts read and change only",
         arguments: [
             #"mutation { updateSession(input: { id: "s", title: "t" }) { id } }"#,
             #"mutation { updateSession(input: { id: "s", pinned: true }) { id } }"#,
             #"mutation { tagSession(input: { id: "s", tags: ["a"] }) { id } }"#,
         ])
-    func aPlainEditOfASessionIsAChangeOnly(_ document: String) async {
-        #expect(await Self.work(of: document, in: .sessions)?.code == OperationFact.change.rawValue)
+    func aPlainEditOfASessionIsAReadAndAChangeOnly(_ document: String) async {
+        let facts = await Self.work(of: document, in: .sessions)?.code.split(separator: ",")
+
+        #expect(Set(facts ?? []) == [Substring(OperationFact.read.rawValue), Substring(OperationFact.change.rawValue)])
     }
 
     @Test("an edit of the url of an MCP server has the fact network")

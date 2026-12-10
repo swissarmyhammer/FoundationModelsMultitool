@@ -495,7 +495,7 @@ extension ReadExternalSession {
         Make a new session of this server from a copy of a session of another agent, which does not change. The \
         other agent is for example Claude Code or Codex. The new session gets the full history. Each call makes a \
         new session, also when the session was continued before.
-        """, facts: [.change, .delegate], exposure: .graphQL)
+        """, facts: [.read, .change, .delegate], exposure: .graphQL)
 struct ContinueExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)

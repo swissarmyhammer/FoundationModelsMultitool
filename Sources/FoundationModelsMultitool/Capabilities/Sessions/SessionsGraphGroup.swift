@@ -25,6 +25,7 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
     /// with a verb and a noun declares the operation of the tool that does
     /// its work. Each other field is not a verb and a noun, and keeps its
     /// name: `inbox`, `message` and `messages` read messages and mark none read.
+    /// Their marks are in `SessionsGraphMarks.swift`.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox"),

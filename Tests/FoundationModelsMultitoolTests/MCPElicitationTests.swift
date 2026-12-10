@@ -1517,45 +1517,6 @@ struct MCPElicitationTests {
 
     // MARK: - Two calls in flight: helpers
 
-    /// A sink that answers each question of its run at once, on the run
-    /// plane of the run, and records each question it got.
-    ///
-    /// The answer comes from the sink, thus a question that reaches the run
-    /// ends with no step of the test. A question that does not reach the run
-    /// ends some other way, for example with a cancel. Thus the test only
-    /// awaits the call, and no wait of the test can stay open.
-    private actor AnsweringEventSink: OperationEventSink {
-        /// The run plane the sink answers on.
-        private let runPlane: RunPlane
-
-        /// The answer each question gets.
-        private let response: ElicitationResponse
-
-        /// Each question this sink got, in arrival order.
-        private(set) var questions: [ElicitationRequest] = []
-
-        /// Makes a sink that answers each question on `runPlane` with
-        /// `response`.
-        ///
-        /// - Parameters:
-        ///   - runPlane: The run plane of the run of the sink.
-        ///   - response: The answer each question gets.
-        init(answeringOn runPlane: RunPlane, with response: ElicitationResponse) {
-            self.runPlane = runPlane
-            self.response = response
-        }
-
-        /// Records the question that `event` carries, and answers it. An
-        /// event that carries no question is ignored.
-        ///
-        /// - Parameter event: The posted event.
-        func post(event: OperationEvent) async {
-            guard let question = event.elicitation else { return }
-            questions.append(question)
-            _ = await runPlane.respond(elicitationId: question.elicitationId, response)
-        }
-    }
-
     /// One run of a case of two calls in flight: the context the test binds
     /// around a call, and the sink that answers the questions of the run.
     private struct AnsweringRun {
@@ -2631,6 +2592,65 @@ struct MCPElicitationTests {
             #expect(await probe.requests.count == Self.noHandlerCalls)
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    /// An interactive server in a headless session asks no one: the question
+    /// goes through the bound context, and the headless run plane of the
+    /// context cancels it before an event goes out. The sink accepts each
+    /// question that it gets, thus a question that went out ends, and no wait
+    /// of the test stays open.
+    @Test("under a headless context, elicitEcho posts no elicitation event")
+    func aHeadlessContextPostsNoElicitationEvent() async throws {
+        let sink = try await Self.answeringSinkAfterElicitEcho(
+            serverPresence: .interactive, contextPresence: .headless)
+
+        #expect(await sink.questions.isEmpty)
+    }
+
+    /// An interactive server in a headless session opens no Needs Input item
+    /// on the run plane of the bound context.
+    @Test("under a headless context, elicitEcho opens no Needs Input item")
+    func aHeadlessContextOpensNoNeedsInputItem() async throws {
+        let sink = try await Self.answeringSinkAfterElicitEcho(
+            serverPresence: .interactive, contextPresence: .headless)
+
+        #expect(await sink.itemsAtQuestions.isEmpty)
+    }
+
+    /// A headless server cancels each question before it reaches a bound
+    /// context, also the context of an interactive session.
+    @Test("a headless server under an interactive context posts no elicitation event")
+    func aHeadlessServerPostsNoElicitationEvent() async throws {
+        let sink = try await Self.answeringSinkAfterElicitEcho(
+            serverPresence: .headless, contextPresence: .interactive)
+
+        #expect(await sink.questions.isEmpty)
+    }
+
+    /// Calls `elicitEcho` on a server with the user presence `serverPresence`,
+    /// under a context whose run plane has the user presence
+    /// `contextPresence`, and gives the sink of that context.
+    ///
+    /// The sink accepts each question that it gets with ``scriptedAccept``.
+    ///
+    /// - Parameters:
+    ///   - serverPresence: The user presence of the server.
+    ///   - contextPresence: The user presence of the run plane of the
+    ///     context.
+    /// - Returns: The sink of the context, after the call ended.
+    /// - Throws: What the connect or the call throws.
+    private static func answeringSinkAfterElicitEcho(
+        serverPresence: UserPresence, contextPresence: UserPresence
+    ) async throws -> AnsweringEventSink {
+        let runPlane = RunPlane(userPresence: contextPresence)
+        let sink = AnsweringEventSink(answeringOn: runPlane, with: scriptedAccept)
+        let (scripted, server) = try await connected(over: .inMemory, userPresence: serverPresence)
+        try await MCPTestSupport.withConnection(of: server) {
+            _ = try await callTool(
+                ScriptedServer.elicitEchoToolName, on: server, under: relayContext(on: runPlane, sink: sink))
+        }
+        withExtendedLifetime(scripted) {}
+        return sink
     }
 
     // MARK: - The restricted form schema

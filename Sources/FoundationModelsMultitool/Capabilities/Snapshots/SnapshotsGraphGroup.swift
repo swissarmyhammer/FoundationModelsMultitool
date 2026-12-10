@@ -46,12 +46,21 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         rollbackSnapshotField: [RollbackSnapshotOperation.opString],
     ]
 
-    /// The root fields of the endpoint that read and run no operation of a
-    /// tool, each as `Type.field`: the `snapshots` tool has no list and no
-    /// show. Each one gets a mark with no operation.
-    static let readFields = [
-        "Query.checkpoints", "Query.checkpoint", "Query.snapshots", "Query.snapshot", "Query.cursor",
+    /// The fields that give snapshots, each with the verb of a snippet that
+    /// reads them, by the coordinate of the field: the `snapshots` tool has no
+    /// list and no show, so each one reads as `tools.snapshots.list` does
+    /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
+    static let readVerbs = [
+        "Query.checkpoints": listVerb, "Query.checkpoint": listVerb, "Query.snapshots": listVerb,
+        "Query.snapshot": listVerb, "Subscription.changes": listVerb,
     ]
+
+    /// The name of the verb that lists the snapshots.
+    private static let listVerb = "list"
+
+    /// The root fields of the endpoint that give no data, each as
+    /// `Type.field`: the cursor. Each one gets a mark with no operation.
+    static let readFields = ["Query.cursor"]
 
     /// The fields of the endpoint that give the content of a file, each as
     /// `Type.field`: the diffs of a snapshot. Each one runs `read file` of the
@@ -62,8 +71,8 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `snapshots` tool, the marks of
-    /// ``readFields``, and the mark `read file` of each field of
-    /// ``contentFields``.
+    /// ``readVerbs`` and ``readFields``, and the mark `read file` of each
+    /// field of ``contentFields``.
     ///
     /// - Parameter group: The group of the endpoint with no marks.
     /// - Returns: The marks.
@@ -71,9 +80,12 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: describingStore()) }
         let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         let roots = GraphQLToolFieldMarks.readMarks(of: readFields)
+        let reads = GraphQLToolFieldMarks.verbReadMarks(readVerbs, noun: SnapshotsCapability.nounName)
         let content = FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())
         return GraphQLFieldMarks(
-            derived.merging(roots) { group, _ in group }.merging(content) { root, _ in root })
+            derived.merging(roots) { group, _ in group }
+                .merging(reads) { _, read in read }
+                .merging(content) { root, _ in root })
     }
 
     /// The store that the `snapshots` tool of the marks describes. The tool

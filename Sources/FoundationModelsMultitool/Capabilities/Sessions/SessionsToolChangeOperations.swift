@@ -33,7 +33,7 @@ import ULID
     description: """
         Start a new session of an agent, which does the work of your first message in the background and can change \
         files. Its reply comes to you as a message. The user sees it in the Sessions window; no tab opens.
-        """, facts: [.change, .delegate], exposure: .graphQL)
+        """, facts: [.read, .change, .delegate], exposure: .graphQL)
 struct AddSession {
     /// The agent id of the new session.
     @Guide(
@@ -143,7 +143,7 @@ struct SessionStartArguments: Codable, Sendable {
     description: """
         Add tags to a session, so that a message to one of these tags can reach it. Gives the tags that the \
         session has after the call.
-        """, facts: [.change], exposure: .graphQL)
+        """, facts: [.read, .change], exposure: .graphQL)
 struct TagSession {
     /// The session to tag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)
@@ -171,7 +171,7 @@ extension TagSession {
     description: """
         Remove tags from a session, so that a message to one of these tags does not reach it. Gives the tags that \
         the session has after the call.
-        """, facts: [.change], exposure: .graphQL)
+        """, facts: [.read, .change], exposure: .graphQL)
 struct UntagSession {
     /// The session to untag: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

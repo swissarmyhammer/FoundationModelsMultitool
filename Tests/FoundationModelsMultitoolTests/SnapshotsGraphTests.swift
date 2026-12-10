@@ -48,10 +48,6 @@ struct SnapshotsGraphTests {
     /// for its snapshots.
     private static let invalidSessionKey = "lineage/one"
 
-    /// The index of the checkpoint that another store adds after the two
-    /// checkpoints of a fixture.
-    private static let thirdIndex = 3
-
     /// The file that the base commit holds.
     static let baseFile = "base.txt"
 
@@ -811,18 +807,17 @@ struct SnapshotsGraphTests {
     }
 
     /// After a timeline conflict stopped the snapshots of the session, the
-    /// queries still read the timeline of the key from disk, with the
-    /// checkpoint that the other store added.
-    @Test("after a timeline conflict, checkpoints reads the timeline from disk")
-    func aConflictedTimelineIsStillRead() async throws {
+    /// queries give `SNAPSHOTS_NOT_AVAILABLE`, and not the timeline of the
+    /// key from disk with the checkpoint that the other store added (card
+    /// ^bybmrt0).
+    @Test("after a timeline conflict, checkpoints gives SNAPSHOTS_NOT_AVAILABLE")
+    func aConflictedTimelineIsNotRead() async throws {
         let fixture = try await Self.makeConflictedFixture()
         _ = try await Self.rollback(to: Self.firstIndex, on: fixture.graph)
 
         let reply = try await Self.checkpoints(on: fixture.graph)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let indexes = try reply.list("checkpoints").map { $0["index"] as? Int }
-        #expect(indexes == [Self.firstIndex, Self.secondIndex, Self.thirdIndex])
+        #expect(reply.codes == ["SNAPSHOTS_NOT_AVAILABLE"], "data: \(String(describing: reply.data))")
     }
 
     // MARK: - Unknown and closed sessions

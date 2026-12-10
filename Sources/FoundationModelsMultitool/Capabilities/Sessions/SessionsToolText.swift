@@ -63,17 +63,8 @@ enum SessionsToolText {
         and its slug. With no ids, each session in the Trash.
         """
 
-    /// The name of the `cwd` argument of `list sessions`.
-    static let cwdParameter = "cwd"
-
-    /// The name of the `folder` argument of each other operation.
+    /// The name of the `folder` argument.
     static let folderParameter = "folder"
-
-    /// The name of the `parent` argument of `list sessions`.
-    static let parentParameter = "parent"
-
-    /// The name of the `startedBy` argument of `list sessions`.
-    static let startedByParameter = "startedBy"
 
     /// The name of the `sessionId` argument of the endpoint.
     static let sessionIDParameter = "sessionId"
@@ -83,12 +74,6 @@ enum SessionsToolText {
 
     /// The name of the `to` argument of `send message`.
     static let toParameter = "to"
-
-    /// The name of the `kind` argument of `list sessions`.
-    static let kindParameter = "kind"
-
-    /// The name of the `state` argument of `list sessions`.
-    static let stateParameter = "state"
 
     /// The answer of a `list sessions` call that matches no session.
     static let noMatchingSessions = "No sessions match."
@@ -144,14 +129,17 @@ enum SessionsToolText {
     ///   - summaries: The sessions, in the order of the list.
     ///   - callerID: The caller session, which gets ``callerMark``.
     ///   - next: The cursor of the next page, or `nil` when no session follows.
+    ///   - unknownKeys: The keys of the filter that no session has, which an
+    ///     empty listing names.
     /// - Returns: The listing.
     static func listing(
-        of summaries: some Collection<SessionSummary>, callerID: ULID?, next: SessionListCursor?
+        of summaries: some Collection<SessionSummary>, callerID: ULID?, next: String?, unknownKeys: [String] = []
     ) -> SessionsToolPageText {
         guard !summaries.isEmpty else {
-            return SessionsToolPageText(text: noMatchingSessions, next: nil)
+            let lines = [noMatchingSessions, Self.unknownKeys(unknownKeys)].compactMap(\.self)
+            return SessionsToolPageText(text: lines.joined(separator: "\n"), next: nil)
         }
-        let nextSentence = next.map { moreSessions(op: ListSessions.opString, cursor: $0.text) }
+        let nextSentence = next.map { moreSessions(op: ListSessions.opString, cursor: $0) }
         let lines = summaries.map { line(for: $0, callerID: callerID) } + [nextSentence].compactMap(\.self)
         return SessionsToolPageText(text: lines.joined(separator: "\n"), next: nextSentence)
     }
@@ -470,13 +458,12 @@ enum SessionsToolText {
             """
             \(text) names no session in the Trash that you can see. Give the id or the short id of a session in the \
             Trash, with or without @, or @ and its slug. Call \(own: listSessionsVerb) \
-            (op `\(own: ListSessions.opString)`) with the state trashed to find one.
+            (op `\(own: ListSessions.opString)`) with the filter is:trashed to find one.
             """)
     }
 
     /// The corrective of a text that is not a full session id, for an
-    /// argument that takes only a full id: a filter of `list sessions`, and
-    /// each id of the `sessions` endpoint.
+    /// argument that takes only a full id: each id of the `sessions` endpoint.
     ///
     /// - Parameters:
     ///   - text: The text.

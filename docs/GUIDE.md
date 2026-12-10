@@ -990,6 +990,12 @@ corrective `GRAPHQL_ONLY_OPERATION`.
 - `find` is the universal alias of a search in the tool: `find sessions`
   searches the transcripts, as `search sessions` does. The endpoint takes
   `searchSessions` only.
+- The page of `searchSessions` also gives `rows`, the shared `SearchRow` of
+  the unified search, one row for each item: the session id, the noun
+  `session`, the title (else the slug), the snippet of the best hit, and the
+  sorted matched keys of the hits. The snippet runs `read session`. Thus
+  `sessions` is a section of the root `search` of `sah`. It is a `server`
+  group, so it gives its section also for a call with no session.
 
 The `path` of `export session` takes the names of a file of the files that it
 has not already, in the tool: `filePath` and `pathname`, after `file` and
@@ -1014,10 +1020,10 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` |
 | `reply message` | none | `Mutation.replyMessage` |
 | `read inbox` | none | `Mutation.updateMessage` |
-| none | none | `Query.inbox` |
+| `read inbox`, as a read | none | `Query.inbox` |
 | `read message` (GraphQL only) | none | `Message.text` |
-| none | none | `Query.message` |
-| `read session` | none | `Query.messages` |
+| `read message` (GraphQL only) | none | `Query.message` |
+| `read session`, and `read inbox` and `read message` as reads | none | `Query.messages` |
 | none | none | `Query.pinnedSessions` |
 | none | none | `Query.recentSessions` |
 | none | none | `Query.unreadableFolders` |
@@ -1033,7 +1039,9 @@ These are the operations that only a session has:
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
-  marks nothing.
+  marks nothing. It runs `read inbox` as a read: the same name, so a rule on
+  `read inbox` stops it, with the fact `read` only, so no rule reads the query
+  as a change. `Query.messages` runs it too, with `read session` and `read message`.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1043,10 +1051,9 @@ These are the operations that only a session has:
   messages of any session. `updateMessage` gives the messages that the call marked
   read; a message that was read already is not in the list.
 - `read message` is an operation of GraphQL only, and only reads: a model does
-  not see it in the tool. It is the identity of `Message.text` for the rules,
-  with `read session`, because a read of the text of a message marks nothing
-  read. `read inbox` marks the messages read, so it is the identity of
-  `updateMessage` only. `Query.inbox` runs no operation.
+  not see it in the tool. It is the identity of `Query.message` for the rules,
+  and of `Message.text` with `read session`, because a read of the text of a
+  message marks nothing read.
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.
@@ -1093,7 +1100,7 @@ each argument and input field alone:
 | a session and its share | `id` | `sessionId`, `sessionID`, `session` |
 | a session | `title` | `name` |
 | a session | `folder` | `cwd` |
-| a session | `agent`, `parent`, `startedBy` | `agentId`, `parentId`, `startedById` |
+| a session | `agent` | `agentId` |
 | a session | `thoughts`, `toolOutput` | `includeThoughts`, `includeToolOutput` |
 | a session | `query` | `text`, `q` |
 | a session | `entry` | `entryId`, `entryID` |
@@ -1118,10 +1125,14 @@ each argument and input field alone:
 | a page of a list or a read of sessions in the tool | `cursor` | `after` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
-- The filters of `list sessions` are parameters of the tool. The `filter` of
-  `Query.sessions` is the one query text of the metadata registry, with the keys
-  of `SearchableSession` of the registry: for example `kind:subagent`,
-  `parentID:<id>`, `startedBy:<id>`, `tags:<tag>` and `is:trashed`.
+- `list sessions` and `Query.sessions` have one `filter`: the query text of the
+  metadata registry, with the keys of `SearchableSession` of the registry, for
+  example `agent:<id>`, `workingDirectory:<path>`, `kind:subagent`,
+  `state:working`, `parentID:<id>`, `startedBy:<id>`, `#<tag>` and
+  `is:trashed`. The tool has no other filter. A call with a field that it had
+  (`cwd`, `agent`, `tag`, `kind`, `state`, `parent`, `startedBy` or
+  `includeRecorded`) lists nothing, and its corrective names the term. Both give
+  the same sessions in the same order, with the same cursors.
 - `Query.sessions(first:after:filter:)` gives one `SessionPage` (`items`,
   `nextCursor`, `unknownKeys`, `total`): the sessions, live and recorded, the
   newest first. With no `first`, a page has 10 sessions. A `first` below 1 gives
@@ -1209,7 +1220,8 @@ whole snippet. With no check, each call runs as before.
   call gives a corrective, runs nothing, and no check sees it.
 - The check gets an `InnerCall`: the `path` (for example `shell.run`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  Extras), `isReadOnly`, `isUnresolved`, and `operation`
+  (`OperationDescriptor` of Extras).
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
@@ -1219,20 +1231,84 @@ whole snippet. With no check, each call runs as before.
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
 - The facts: `searchTools` reads; an operation verb has the facts of its
-  `@Operation` (`trash file` has `change`, `read web` reads, `run shell` has
-  each fact, `send message` has `send` and
-  `delegate`, `add session` and `fork session` have `delegate`, `remove share`
-  has `delete`, `add share` has `send`); an MCP tool has the facts of its hints,
-  with the defaults of the MCP specification (no hint means `delete` and
-  `network`); a GraphQL document with only queries reads; each other call has
-  `change`. `isReadOnly` is true only for facts that are `read` or `network`; a
+  `@Operation` (`trash file` has `read` and `change`, `read web` has `read`,
+  `network` and `send`, `run shell` has each fact, `send message` has `send`
+  and `delegate`, `add session` and `fork session` have `delegate`,
+  `remove share` has `delete`, `add share` has `send`); a GraphQL document
+  with only queries reads; each other call has each
+  fact. `isReadOnly` is true only for facts that are `read` or `network`; a
   host that must stop each network call reads `facts`.
+- A call that changes something and shows data in its answer has `read` too:
+  `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
+  `rollback` of `snapshots`, the file operations, the snapshot operations, and
+  each change operation of `sessions` and `mcpServers` but
+  `rebuild external session index`.
+- `edit file` has `delete`, because a patch can delete a file. The four share
+  operations of `sessions` have `network`, because the share is in iCloud.
+- A web call (`web.search`, `web.fetch`, and `search web` and `read web` of
+  `WebTool`) has `read`, `network` and `send`: the text of the model goes out
+  with it, as the query of a search and as the url of a read.
+- Each tool of an MCP server has each fact, with or without hints. A hint is
+  the claim of the server that the rules check, so it removes no fact. Thus a
+  host that asks a judge asks it for each MCP call that a rule can select.
+- `isUnresolved` is true for a call that has each fact of `OperationFact`: a
+  tool of an MCP server, a tool of no known kind (also a tool inside a
+  wrapper), a GraphQL document that is not only queries, and a shell command.
+  A host with more facts than `OperationFact` gives them to such a call too:
+  with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
+  `first-read`.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
   text is the code, the message, and the sentence that a retry of the same call
   gives the same result. The log has one `tools invocation denied` record with
   the tool name and the code, and no argument.
+
+### The rules on a read through `graphql`
+
+The gate of `graphql` gives a field to the checks of the host only when the
+field names an operation. Thus each field of the groups of this package that
+gives data names one, also in a document that only reads and when it selects no
+content. A root mutation field names the operation that does its work, and a
+field that gives the content of a file or of a transcript names its read
+(`read file`, `read session`, `read message`, `read external session`). The
+content decides, not the field: a transcript holds the messages to and from a
+session, so `Session.messages`, `Session.export` and the text of a search hit
+run `read session` and `read message`. These reads name an operation of a tool,
+or a verb of a snippet when no tool has the operation:
+
+| Group | Fields | Operation |
+|---|---|---|
+| `sessions` | `inbox` | `read inbox`, as a read |
+| `sessions` | `messages` | `read session`, and `read inbox` and `read message` as reads: its filter reads the text |
+| `sessions` | `message` | `read message` |
+| `sessions` | `addShare`, `updateShare` | their change, and `show share`: they give the link |
+| `sessions` | `importedFrom { sourceTitle }`, the external matches of a search | `read external session` |
+| `sessions` | `Session.share` | `show share` |
+| `sessions` | the feed of `changes` | `list sessions` |
+| `sessions` | the feed of `externalSessionChanges` | `list external sessions` |
+| `files` | `file`, `diffs`, `diff`, the feed of `changes` | `list files` |
+| `mcpServers` | `MCPServer.diagnostics` | `list diagnostics` |
+| `mcpServers` | the feed of `changes` | `list mcp servers` |
+| `snapshots` | `snapshots`, `snapshot`, `checkpoints`, `checkpoint`, the feed of `changes` | `list snapshots` |
+| `git` | `status`, `branches`, `branch`, `changes`, `blame`, `diff` | `status git`, `branches git`, `branches git`, `changes git`, `blame git`, `diff git` |
+| `git` | `commit`, `commits` | `commit git`, `log git` |
+| `git` | `GitCommit.blame`, `GitBranch.changes` | `blame git`, `changes git` |
+| `environment` | `now`, `os`, `variables` | `now environment`, `os environment`, `variables environment` |
+
+Thus one rule stops a verb in a snippet and the field of `graphql` that does the
+same work. Only `cursor` names no operation: it gives a position in a feed of
+changes. A test walks each schema and fails for a new field that names no
+operation and is not on its list of reasons (`GraphQLReadCoverageTests`).
+
+A check of a nested field gets the arguments of its root field, but an argument
+that names an item (`id`, `sessionId`, `session`) only when the document shows
+that the nested field is on that item, for example
+`session(id:) { messages }`. Below `parent`, `children`, `startedBy`, the
+sender of a message, or the result of `forkSession`, the check gets no id, so a
+rule that is scoped to one item selects the call (`NestedFieldProof`). The
+composed endpoint does this: a host that runs `GraphQLGate` on a package
+endpoint itself gets the arguments as the gate gives them.
 
 ### Injected globals
 

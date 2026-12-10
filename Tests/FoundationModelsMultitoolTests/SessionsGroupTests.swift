@@ -185,11 +185,18 @@ struct SessionsGroupTests {
         #expect(Self.delegatedCoordinates(of: group).filter { group.fieldMarks[$0] == nil } == [])
     }
 
-    @Test("the marks of the group keep the content marks: the messages of a session run read session")
+    @Test("the marks of the group keep the content marks: the messages of a session run read session and read message")
     func theMarksKeepTheContentMarks() throws {
         let mark = try Setup().group.fieldMarks["Session.messages"]
 
-        #expect(mark?.operations.map(\.op) == [ReadSession.opString])
+        #expect(mark?.operations.map(\.op) == [ReadSession.opString, ReadMessage.opString])
+    }
+
+    @Test("the snippet of a row of the unified search, which is transcript text, runs read session and read message")
+    func theSnippetOfARowRunsReadSession() throws {
+        let mark = try Setup().group.fieldMarks["SearchRow.snippet"]
+
+        #expect(mark?.operations.map(\.op) == [ReadSession.opString, ReadMessage.opString])
     }
 
     @Test("a declared field that the table does not mark gets the derived mark of its operation")
