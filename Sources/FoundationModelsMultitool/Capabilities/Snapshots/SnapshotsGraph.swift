@@ -103,9 +103,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint, which the gate at its door checks each document against. The initializer builds
-    /// it one time, at its end (`GraphQLGateSchema(endpoint: self)`), so the gate builds no schema for a call.
-    private(set) var gateSchema: GraphQLGateSchema
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``SnapshotsGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SnapshotsGraphAPI.builtSchema)
 
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
@@ -182,10 +182,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = .none
         groupNameHints = .none
-        gateSchema = .beforeInit
         fieldMarks = Self.marks(of: group(marks: .none), store: store)
         groupNameHints = GroupNameHints(of: group(marks: fieldMarks))
-        gateSchema = GraphQLGateSchema(endpoint: self)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -224,7 +222,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedRun(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -256,7 +254,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedFeed(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

@@ -100,6 +100,11 @@ struct InlineSettleGraceTests {
         #expect(MultiTool(registry: registry).inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
     }
 
+    @Test("the stock wait is the former settle period of Extras, its named source")
+    func theStockWaitIsTheFormerSettlePeriod() {
+        #expect(MultiToolConfiguration.defaultInlineSettleGrace == FormerDefaults.inlineSettleGrace)
+    }
+
     @Test("a negative wait is clamped to no wait at all")
     func negativeWaitIsClamped() {
         #expect(MultiToolConfiguration(inlineSettleGrace: -1).inlineSettleGrace == 0)

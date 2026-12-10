@@ -34,12 +34,9 @@ extension MultiTool {
         init(registry: Registry) {
             let groups = registry.graphQLGroups
             description = UnifiedGraphQLTool.description(of: groups)
+            endpoint = Self.endpoint(of: groups)
             sessionGroups = Set(groups.map(\.name))
             checks = registry.graphQLFieldChecks
-            endpoint = Self.endpoint(
-                of: groups,
-                gate: ComposedGraphQLGate(
-                    checks: checks, isChildRun: false, sessionGroups: sessionGroups, folderCheck: Self.folderCheck))
         }
 
         /// The folder hook of the gate: none. The caller of the tool is the agent of the session, and the session
@@ -48,20 +45,20 @@ extension MultiTool {
 
         /// Composes the one endpoint of the groups.
         ///
-        /// - Parameters:
-        ///   - groups: The groups of the registry.
-        ///   - gate: The gate of the endpoint: the gate of a root run. Each call replaces it with the gate of the
-        ///     call (``ComposedGraphQLEndpoint/with(session:gate:)``).
+        /// The endpoint has the gate ``ComposedGraphQLGate/refusingEachGroup``: each call states the gate of the call
+        /// (``ComposedGraphQLEndpoint/with(session:gate:)``).
+        ///
+        /// - Parameter groups: The groups of the registry.
         /// - Returns: The endpoint, ``UnifiedGraphQLRefusal/noGroup`` for no group, or
         ///   ``UnifiedGraphQLRefusal/compositionFailed(_:)`` for groups that do not compose.
         private static func endpoint(
-            of groups: [GraphQLCatalogGroup], gate: ComposedGraphQLGate
+            of groups: [GraphQLCatalogGroup]
         ) -> Result<ComposedGraphQLEndpoint, UnifiedGraphQLRefusal> {
             guard !groups.isEmpty else {
                 return .failure(.noGroup)
             }
             do {
-                return .success(try ComposedGraphQLEndpoint(groups: groups, gate: gate))
+                return .success(try ComposedGraphQLEndpoint(groups: groups, gate: .refusingEachGroup))
             } catch {
                 return .failure(.compositionFailed(error))
             }

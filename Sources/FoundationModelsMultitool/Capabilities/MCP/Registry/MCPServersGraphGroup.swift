@@ -104,16 +104,9 @@ extension MCPServersGraph {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint that the gate at its door checks each document against (``endpointGateSchema``).
-    var gateSchema: GraphQLGateSchema {
-        Self.endpointGateSchema
-    }
-
-    /// The schema of each endpoint, built one time (`GraphQLGateSchema(endpoint:)`), so the gate builds no schema
-    /// for a call. The SDL of the endpoint is static, the same for each registry, so the process builds it one time,
-    /// over an empty registry in memory, as ``endpointNameHints``.
-    static let endpointGateSchema = GraphQLGateSchema(
-        endpoint: endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())))
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``MCPServersGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: MCPServersGraphAPI.builtSchema)
 
     /// The name hints of the group and of each endpoint, from the noun
     /// table of the `mcpServers` tool (``GroupNameHints``). They read only

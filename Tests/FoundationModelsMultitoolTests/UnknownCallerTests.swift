@@ -196,8 +196,7 @@ struct UnknownCallerTests {
                 try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule)
                     .with(
                         session: session,
-                        gate: ComposedGraphQLGate(
-                            checks: [], isChildRun: origin == .childRun, sessionGroups: nil, folderCheck: nil)
+                        gate: origin == .childRun ? .childRunWithNoHostRule : .rootRunWithNoHostRule
                     )
                     .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: viewer)
             }
@@ -381,7 +380,7 @@ struct UnknownCallerTests {
         let json = try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule)
             .with(
                 session: Self.session,
-                gate: ComposedGraphQLGate(checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil)
+                gate: .childRunWithNoHostRule
             )
             .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: nil)
 

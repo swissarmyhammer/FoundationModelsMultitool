@@ -54,6 +54,13 @@ public struct ComposedGraphQLGate: Sendable {
         self.sessionGroups = sessionGroups
         self.folderCheck = folderCheck
     }
+
+    /// The gate of a composed endpoint that runs no call on its own gate: the endpoint that the doctor composes, and
+    /// the endpoint of the `graphql` tool, whose each call states the gate of the call
+    /// (``ComposedGraphQLEndpoint/with(session:gate:)``). It fails closed if a call ever ran on it: the session has
+    /// no group, so each group selection gives `UNKNOWN_GROUP`.
+    static let refusingEachGroup = ComposedGraphQLGate(
+        checks: [], isChildRun: false, sessionGroups: [], folderCheck: nil)
 }
 
 /// The hook of a host that checks the folder of a `sessionFolder` group before any group of a call runs, for

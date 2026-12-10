@@ -67,10 +67,13 @@ struct GroupPrePass {
     /// - Parameter group: The name of the group.
     /// - Returns: The schema.
     /// - Throws: `INTERNAL` when ``gateSchemas`` has no schema of the group: the gate fails closed, and no group runs.
+    ///   That is a fault of the code: it is logged, and a debug build stops.
     private func gateSchema(of group: String) throws -> GraphQLGateSchema {
         guard let schema = gateSchemas[group] else {
-            throw GraphQLToolkitError.internalFailure(
-                detail: "The composed schema has no package schema of the group \(group).")
+            let message = "The composed schema has no package schema of the group \(group)."
+            MultitoolTelemetry.logger.error("\(message)")
+            assertionFailure(message)
+            throw GraphQLToolkitError.internalFailure(detail: message)
         }
         return schema
     }

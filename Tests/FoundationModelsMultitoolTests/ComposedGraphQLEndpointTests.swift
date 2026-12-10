@@ -176,7 +176,7 @@ struct ComposedGraphQLEndpointTests {
     func executeRunsTheGate() async throws {
         let response = try await run(
             "{ notes { cursor } }",
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }
@@ -192,7 +192,7 @@ struct ComposedGraphQLEndpointTests {
     func subscribeRunsTheGate() async throws {
         let response = try await firstEvent(
             of: Self.notesFeed,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }

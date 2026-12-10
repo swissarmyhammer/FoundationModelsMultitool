@@ -826,4 +826,33 @@ extension ComposedGraphQLGate {
     /// schema, and no folder hook. The gate has no default, so a test states this one by its name.
     static let rootRunWithNoHostRule = ComposedGraphQLGate(
         checks: [], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+
+    /// The gate of a test call in a child run with no rule of a host: no check, each group of the schema, and no
+    /// folder hook.
+    static let childRunWithNoHostRule = ComposedGraphQLGate(
+        checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil)
+
+    /// Gives the gate of a test call in a root run with some checks: each group of the schema, and no folder hook.
+    ///
+    /// - Parameter checks: The checks of the gate.
+    /// - Returns: The gate.
+    static func rootRun(checks: [any GraphQLFieldCheck]) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run of a session with some groups: no check, and no folder hook.
+    ///
+    /// - Parameter sessionGroups: The groups of the session.
+    /// - Returns: The gate.
+    static func rootRun(sessionGroups: Set<String>) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: sessionGroups, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run with a folder hook: no check, and each group of the schema.
+    ///
+    /// - Parameter folderCheck: The folder hook.
+    /// - Returns: The gate.
+    static func rootRun(folderCheck: any GroupFolderCheck) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: folderCheck)
+    }
 }

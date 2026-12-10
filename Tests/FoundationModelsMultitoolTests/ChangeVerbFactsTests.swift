@@ -265,7 +265,7 @@ struct ChangeVerbFactsTests {
                 ], gate: .rootRunWithNoHostRule
             ).with(
                 session: ComposedGraphQLPrePassTests.session,
-                gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+                gate: .rootRun(checks: [check]))
         }
     }
 

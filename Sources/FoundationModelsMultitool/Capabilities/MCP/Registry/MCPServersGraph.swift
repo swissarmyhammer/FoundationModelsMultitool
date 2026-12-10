@@ -150,7 +150,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedRun(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -179,7 +179,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedFeed(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

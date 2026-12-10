@@ -91,18 +91,13 @@ public struct ComposedGraphQLDoctor: Doctorable {
     private static func compositionChecks(of groups: [GraphQLCatalogGroup]) -> [HealthCheck] {
         let endpoint: ComposedGraphQLEndpoint
         do {
-            endpoint = try ComposedGraphQLEndpoint(groups: groups, gate: compositionGate)
+            endpoint = try ComposedGraphQLEndpoint(groups: groups, gate: .refusingEachGroup)
         } catch {
             return [compositionErrorCheck(of: error)]
         }
         defer { endpoint.close() }
         return endpoint.wireGroups.map(passCheck(of:))
     }
-
-    /// The gate of the endpoint that the doctor composes. The doctor runs no document on it, and the gate fails
-    /// closed if a call ever did: the session has no group, so each group selection gives `UNKNOWN_GROUP`.
-    private static let compositionGate = ComposedGraphQLGate(
-        checks: [], isChildRun: false, sessionGroups: [], folderCheck: nil)
 
     /// Gives the error row of a composition that fails.
     ///

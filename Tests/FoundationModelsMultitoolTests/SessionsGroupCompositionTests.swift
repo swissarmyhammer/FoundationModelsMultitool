@@ -84,7 +84,7 @@ struct SessionsGroupCompositionTests {
             query,
             on: endpoint.with(
                 session: session,
-                gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil)))
+                gate: .rootRun(checks: [check])))
     }
 
     /// The value of the field `sessions` of the `data` of a response.

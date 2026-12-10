@@ -22,6 +22,7 @@
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Graphiti
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -409,5 +410,23 @@ struct PackageDoorGateTests {
         let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
 
         #expect(runs == 1 && responses == [engineResponse])
+    }
+
+    // MARK: - A schema that did not build
+
+    /// The fault of a schema build that failed.
+    private struct SchemaBuildFault: Error {}
+
+    @Test("the gate schema of an endpoint whose schema did not build refuses each call with GATE_CANNOT_CHECK")
+    func aSchemaThatDidNotBuildCannotBeChecked() async {
+        let failed = Result<Schema<EnvironmentGraphResolver, EnvironmentGraphContext>, any Error>.failure(
+            SchemaBuildFault())
+
+        let denial = await GraphQLGate.check(
+            query: "{ now }", variables: [:], operationName: nil, endpoint: EnvironmentGraph(),
+            schema: .package(named: EnvironmentGraph.endpointName, built: failed), viewer: .testClient, checks: [],
+            isChildRun: false, refusesUnknownCaller: true, nameHints: [:])
+
+        #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
     }
 }

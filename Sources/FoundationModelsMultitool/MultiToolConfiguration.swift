@@ -76,7 +76,7 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// c18a9aa ("a background call goes to the background only when it takes
     /// longer than its settle period"), which stated it as
     /// `ToolMount.defaultInlineSettleGrace`. Extras removed that constant
-    /// (numbers-required, 2ba803a): each host now states the settle period of
+    /// (numbers-required, b87da43): each host now states the settle period of
     /// its session on its `MountSite`. ACPAgent keeps the same 6 s with the
     /// same source (the coordinator's decision of 2026-12-09). A host that
     /// states another period on its `MountSite` gives the same value here, so

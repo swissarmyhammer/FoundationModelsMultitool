@@ -12,6 +12,7 @@
 
 import FoundationModelsExtras
 import GraphQL
+import Graphiti
 
 extension GraphQLEndpoint {
     /// Gives the response of the gate for a document that the gate denies at the door of this endpoint, or `nil`
@@ -123,19 +124,34 @@ extension GraphQLEndpoint {
 }
 
 extension GraphQLGateSchema {
-    /// The schema that a package endpoint of this package holds in its initializer before the endpoint is whole.
+    /// Gives the gate schema of a package endpoint of this package from the schema that the process built one time
+    /// for the type of the endpoint (its `builtSchema`). The gate then builds no schema for a call, and the endpoint
+    /// does not print its schema and parse it again.
     ///
-    /// `GraphQLGateSchema(endpoint: self)` reads the whole endpoint, so the initializer sets this value first and
-    /// replaces it before it returns, as it does with its marks and its name hints (``GroupNameHints/none``). No
-    /// call sees it. It fails closed: it is the schema of an endpoint with no SDL, which does not build, so the gate
-    /// refuses each call on it with `GATE_CANNOT_CHECK`.
-    static let beforeInit = GraphQLGateSchema(endpoint: SchemaBeforeInitEndpoint())
+    /// A schema that did not build gives the schema of an endpoint with no SDL, which does not build either. So the
+    /// gate refuses each call with `GATE_CANNOT_CHECK`: it fails closed.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the endpoint, which the denial of a schema that did not build names.
+    ///   - built: The schema that the process built for the type of the endpoint, or the error of the build.
+    /// - Returns: The gate schema.
+    static func package<Resolver, Context>(
+        named name: String, built: Result<Schema<Resolver, Context>, any Error>
+    ) -> GraphQLGateSchema {
+        switch built {
+        case .success(let built):
+            GraphQLGateSchema(schema: built.schema)
+        case .failure:
+            GraphQLGateSchema(endpoint: UnbuiltSchemaEndpoint(name: name))
+        }
+    }
 }
 
-/// The endpoint of ``GraphQLGateSchema/beforeInit``: an endpoint with no SDL, which runs no document.
-private struct SchemaBeforeInitEndpoint: GraphQLEndpoint {
-    /// The name of the endpoint, which the denial of the gate names.
-    let name = "schemaBeforeInit"
+/// The stand-in of a package endpoint whose schema did not build (``GraphQLGateSchema/package(named:built:)``): an
+/// endpoint with no SDL, which runs no document.
+private struct UnbuiltSchemaEndpoint: GraphQLEndpoint {
+    /// The name of the package endpoint, which the denial of the gate names.
+    let name: String
 
     /// The version of the schema.
     let version = "0"
@@ -180,5 +196,5 @@ private struct SchemaBeforeInitEndpoint: GraphQLEndpoint {
     }
 
     /// The detail of the failure of a run on this endpoint.
-    private static let noRunDetail = "The endpoint of the schema before the init of a package endpoint runs nothing."
+    private static let noRunDetail = "The stand-in of a package endpoint whose schema did not build runs nothing."
 }

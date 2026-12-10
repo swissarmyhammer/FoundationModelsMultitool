@@ -82,15 +82,9 @@ extension SessionsGraph {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint that the gate at its door checks each document against (``endpointGateSchema``).
-    var gateSchema: GraphQLGateSchema {
-        Self.endpointGateSchema
-    }
-
-    /// The schema of each endpoint, built one time (`GraphQLGateSchema(endpoint:)`), so the gate builds no schema
-    /// for a call. The SDL of the endpoint is static, the same for each directory, so the process builds it one time,
-    /// over an empty directory in memory, as ``endpointNameHints``.
-    static let endpointGateSchema = GraphQLGateSchema(endpoint: endpoint(of: InMemorySessionDirectory()))
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``SessionsGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SessionsGraphAPI.builtSchema)
 
     /// The name hints of the group and of each endpoint, from the noun
     /// tables of the `sessions` tool (``GroupNameHints``). They read only the

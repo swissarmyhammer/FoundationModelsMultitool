@@ -83,9 +83,9 @@ public struct GitGraph: GraphQLEndpoint {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint, which the gate at its door checks each document against. The initializer builds
-    /// it one time, at its end (`GraphQLGateSchema(endpoint: self)`), so the gate builds no schema for a call.
-    private(set) var gateSchema: GraphQLGateSchema
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``GitGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: GitGraphAPI.builtSchema)
 
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
@@ -129,9 +129,7 @@ public struct GitGraph: GraphQLEndpoint {
     init(context: GitContext) {
         resolver = GitGraphResolver(git: context)
         groupNameHints = .none
-        gateSchema = .beforeInit
         groupNameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
-        gateSchema = GraphQLGateSchema(endpoint: self)
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -178,7 +176,7 @@ public struct GitGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedRun(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -209,7 +207,7 @@ public struct GitGraph: GraphQLEndpoint {
         let hints = nameHints
         return try await gatedFeed(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: gateSchema
+            gateSchema: Self.gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

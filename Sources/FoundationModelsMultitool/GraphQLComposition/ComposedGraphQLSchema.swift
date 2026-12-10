@@ -75,8 +75,9 @@ public struct ComposedGraphQLSchema: Sendable {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
         gateSchemas = Dictionary(
-            packages.map { package in (package.group.name, GraphQLGateSchema(schema: package.schema)) }
-        ) { first, _ in first }
+            uniqueKeysWithValues: packages.map { package in
+                (package.group.name, GraphQLGateSchema(schema: package.schema))
+            })
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
         ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)

@@ -210,7 +210,7 @@ struct ComposedGraphQLPrePassTests {
         let check = RecordingCheck(denial: Self.denial, deniedOp: CompositionMarks.trashNote.op)
         _ = try await run(
             Self.tagThenTrash,
-            gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [check]))
 
         #expect(probe.current.runs.isEmpty)
     }
@@ -219,8 +219,7 @@ struct ComposedGraphQLPrePassTests {
     func denialIsTheResponse() async throws {
         let response = try await run(
             Self.tagThenTrash,
-            gate: ComposedGraphQLGate(
-                checks: [RecordingCheck(denial: Self.denial)], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [RecordingCheck(denial: Self.denial)]))
 
         #expect(response.firstCode == Self.ruleDeniedCode)
     }
@@ -229,8 +228,7 @@ struct ComposedGraphQLPrePassTests {
     func callWithNoDenialRunsEachGroup() async throws {
         _ = try await run(
             Self.tagThenTrash,
-            gate: ComposedGraphQLGate(
-                checks: [RecordingCheck()], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [RecordingCheck()]))
 
         #expect(probe.current.runs.map(\.package) == ["tags", "notes"])
     }
@@ -242,7 +240,7 @@ struct ComposedGraphQLPrePassTests {
         let check = RecordingCheck()
         _ = try await run(
             #"mutation { notes { trash(input: {id: "n1"}) { id } } }"#,
-            gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [check]))
 
         #expect(check.works.map(\.groupPath) == ["mutation.notes.trash"])
     }
@@ -252,7 +250,7 @@ struct ComposedGraphQLPrePassTests {
         let check = RecordingCheck()
         _ = try await run(
             #"mutation { mine: notes { gone: trash(input: {id: "n1"}) { id } } }"#,
-            gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [check]))
 
         #expect(check.works.map(\.groupPath) == ["mutation.notes.trash"])
     }
@@ -279,7 +277,7 @@ struct ComposedGraphQLPrePassTests {
     func parentOnlyFieldInAChildRunGivesChildRun() async throws {
         let response = try await run(
             #"mutation { notes { add(input: {title: "a"}) { id } } }"#,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil))
+            gate: .childRunWithNoHostRule)
 
         #expect(response.firstCode == GraphQLFieldDenial.childRunCode)
     }
@@ -290,7 +288,7 @@ struct ComposedGraphQLPrePassTests {
     func groupThatTheSessionDoesNotHaveGivesUnknownGroup() async throws {
         let response = try await run(
             "{ notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }
@@ -299,7 +297,7 @@ struct ComposedGraphQLPrePassTests {
     func unknownGroupNamesTheGroupAndTheSessionGroups() async throws {
         let response = try await run(
             "{ notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(
             response.firstMessage
@@ -310,7 +308,7 @@ struct ComposedGraphQLPrePassTests {
     func unknownGroupRunsNoGroup() async throws {
         _ = try await run(
             "{ tags { list { name } } notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(probe.current.runs.isEmpty)
     }
@@ -343,7 +341,7 @@ struct ComposedGraphQLPrePassTests {
         let hook = RecordingFolderCheck()
         _ = try await run(
             "{ notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: hook),
+            gate: .rootRun(folderCheck: hook),
             notesScope: .sessionFolder)
 
         #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
@@ -354,7 +352,7 @@ struct ComposedGraphQLPrePassTests {
         let hook = RecordingFolderCheck()
         _ = try await run(
             "{ notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: hook))
+            gate: .rootRun(folderCheck: hook))
 
         #expect(hook.calls.isEmpty)
     }
@@ -363,9 +361,7 @@ struct ComposedGraphQLPrePassTests {
     func folderHookDenialRunsNoGroup() async throws {
         _ = try await run(
             "{ tags { list { name } } notes { cursor } }", session: Self.session,
-            gate: ComposedGraphQLGate(
-                checks: [], isChildRun: false, sessionGroups: nil,
-                folderCheck: RecordingFolderCheck(denial: Self.denial)),
+            gate: .rootRun(folderCheck: RecordingFolderCheck(denial: Self.denial)),
             notesScope: .sessionFolder)
 
         #expect(probe.current.runs.isEmpty)
@@ -377,7 +373,7 @@ struct ComposedGraphQLPrePassTests {
     func feedOfAnUnknownGroupGivesUnknownGroup() async throws {
         let response = try await firstEvent(
             of: Self.notesFeed, session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: ["tags"], folderCheck: nil))
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }
@@ -395,8 +391,7 @@ struct ComposedGraphQLPrePassTests {
     func gateDenialOfAFeedStartsNoPackageFeed() async throws {
         _ = try await firstEvent(
             of: Self.notesFeed,
-            gate: ComposedGraphQLGate(
-                checks: [RecordingCheck(denial: Self.denial)], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [RecordingCheck(denial: Self.denial)]))
 
         #expect(probe.current.runs.isEmpty)
     }
@@ -405,8 +400,7 @@ struct ComposedGraphQLPrePassTests {
     func gateDenialOfAFeedIsTheResponse() async throws {
         let response = try await firstEvent(
             of: Self.notesFeed,
-            gate: ComposedGraphQLGate(
-                checks: [RecordingCheck(denial: Self.denial)], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [RecordingCheck(denial: Self.denial)]))
 
         #expect(response.firstCode == Self.ruleDeniedCode)
     }
@@ -416,7 +410,7 @@ struct ComposedGraphQLPrePassTests {
         let check = RecordingCheck()
         _ = try await firstEvent(
             of: Self.notesFeed,
-            gate: ComposedGraphQLGate(checks: [check], isChildRun: false, sessionGroups: nil, folderCheck: nil))
+            gate: .rootRun(checks: [check]))
 
         #expect(check.works.map(\.groupPath) == ["subscription.notesChanged"])
     }
@@ -426,7 +420,7 @@ struct ComposedGraphQLPrePassTests {
         let hook = RecordingFolderCheck()
         _ = try await firstEvent(
             of: Self.notesFeed, session: Self.session,
-            gate: ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: hook),
+            gate: .rootRun(folderCheck: hook),
             notesScope: .sessionFolder)
 
         #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
@@ -436,9 +430,7 @@ struct ComposedGraphQLPrePassTests {
     func folderHookDenialOfAFeedStartsNoPackageFeed() async throws {
         _ = try await firstEvent(
             of: Self.notesFeed, session: Self.session,
-            gate: ComposedGraphQLGate(
-                checks: [], isChildRun: false, sessionGroups: nil,
-                folderCheck: RecordingFolderCheck(denial: Self.denial)),
+            gate: .rootRun(folderCheck: RecordingFolderCheck(denial: Self.denial)),
             notesScope: .sessionFolder)
 
         #expect(probe.current.runs.isEmpty)
