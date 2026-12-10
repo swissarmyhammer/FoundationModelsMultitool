@@ -337,7 +337,8 @@ struct FilesGraphAPI: API {
 
     /// The text of the description of the `path` argument.
     static let pathDescription =
-        "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED."
+        "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, "
+        + "and a path that the host denies gives PATH_DENIED."
 
     /// The root resolver.
     let resolver: FilesGraphResolver
@@ -416,8 +417,9 @@ struct FilesGraphAPI: API {
             Argument("path", at: \.path)
                 .description(
                     "The folder whose items to give, relative to the session folder. None: the session folder. A "
-                        + "path outside the folders of the session gives PATH_REFUSED. The path of each item in the "
-                        + "session folder stays relative to it; the path of each other item is absolute.")
+                        + "path outside the folders of the session gives PATH_REFUSED, and a path that the host denies "
+                        + "gives PATH_DENIED. The path of each item in the session folder stays relative to it; the "
+                        + "path of each other item is absolute.")
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most items of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
@@ -445,7 +447,7 @@ struct FilesGraphAPI: API {
             Argument("id", at: \.id)
                 .description(
                     "The id of the item: its path, relative to the session folder. A path outside the folders of "
-                        + "the session gives PATH_REFUSED.")
+                        + "the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.")
         }
         .description(
             "One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read "
