@@ -231,7 +231,8 @@ final class AmbientRecordingTool: Tool, Sendable {
 ///
 /// - Parameters:
 ///   - workingDirectory: the working directory of the session: the root
-///     folder of its tools, or `nil` when the tools have no folder.
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///   - runClock: the run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
 ///   - body: the work that uses the outer run's ambient context.

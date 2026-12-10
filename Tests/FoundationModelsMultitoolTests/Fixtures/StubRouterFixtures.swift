@@ -417,7 +417,8 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 ///
 /// - Parameters:
 ///   - workingDirectory: The working directory of the session: the root
-///     folder of its tools, or `nil` when the tools have no folder.
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///     `directory` is the folder of the router, never of the session.
 ///   - tools: The tools the session mounts.
 ///   - loader: The loader the router loads its models through. The default
@@ -514,7 +515,8 @@ func makeStubProfile(
 ///
 /// - Parameters:
 ///   - workingDirectory: The working directory of the session: the root
-///     folder of its tools, or `nil` when the tools have no folder.
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///     `directory` is the folder of the router, never of the session.
 ///   - directory: Where the router caches and records. A fresh temporary
 ///     directory per call keeps runs of one suite apart.
@@ -604,7 +606,8 @@ func ensuring<Result>(
 ///
 /// - Parameters:
 ///   - workingDirectory: The working directory of the session: the root
-///     folder of its tools, or `nil` when the tools have no folder.
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///     `directory` is the folder of the router, never of the session.
 ///   - directory: Where the router caches and records. See
 ///     ``makeStubRun(workingDirectory:in:runClock:)``.
@@ -627,7 +630,8 @@ func withStubRun<Result>(
 ///
 /// - Parameters:
 ///   - workingDirectory: The working directory of the session: the root
-///     folder of its tools, or `nil` when the tools have no folder.
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///     `directory` is the folder of the router, never of the session.
 ///   - tools: The tools the session mounts.
 ///   - loader: The loader the router loads its models through.
