@@ -57,6 +57,9 @@ struct UnifiedSearchThingOptions: Sendable {
     /// The text of a warning that each search adds to the response, or `nil` for none.
     var warning: String?
 
+    /// `true` when each search of a model notes a change for the person, so that a case sees the path of the notice.
+    var notesAChange = false
+
     /// The transaction of each call of the package in `extensions.txn`, or `nil` for none.
     var transaction: String?
 
@@ -99,6 +102,11 @@ struct UnifiedSearchThingResolver: Sendable {
         }
         if let warning = options.warning {
             await context.warnings.add(warning, code: Self.warningCode)
+        }
+        if options.notesAChange, let title = titles.first {
+            ResolverNotices.noteModelChange(
+                viewer: context.viewer,
+                PersonNotice(noun: noun, itemID: "\(noun)-0", itemName: title, kind: .movedToTrash))
         }
         let start = arguments.after.flatMap { Int($0) } ?? 0
         let end = min(titles.count, start + (arguments.first ?? ListPaging.defaultSize))

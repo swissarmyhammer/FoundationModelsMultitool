@@ -190,7 +190,7 @@ struct UnifiedSearchGroup: Sendable, Hashable {
         let fields = Dictionary(
             page.fields.map { field in (field.name.value, GraphQL.print(ast: field.type)) }
         ) { first, _ in first }
-        return !types.isEmpty && types.allSatisfy { name, type in fields[name] == type }
+        return types.allSatisfy { name, type in fields[name] == type }
     }
 
     /// The mark of a non-null type in SDL.
@@ -257,21 +257,29 @@ struct UnifiedSearchCatalog: Sendable {
     /// (`GraphQLPage.searchTypeDefinition(itemType:)`).
     ///
     /// - Returns: The type of `rows`, `nextCursor`, `total` and `unknownKeys`, as SDL, by the name of the field.
-    /// - Throws: ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the SDL of Extras does not parse.
+    /// - Throws: ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the SDL of Extras does not parse, or
+    ///   when its search page has no field of one of the four names.
     static func pageFieldTypes() throws(GraphQLCompositionError) -> [String: String] {
         let names: Set = [
             GraphQLPage.rowsField, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField,
         ]
+        let page: ObjectTypeDefinition?
         do {
-            let page = try parse(source: GraphQLPage.searchTypeDefinition(itemType: referenceItemType)).definitions
+            page = try parse(source: GraphQLPage.searchTypeDefinition(itemType: referenceItemType)).definitions
                 .compactMap { definition in definition as? ObjectTypeDefinition }.first
-            return Dictionary(
-                (page?.fields ?? []).filter { field in names.contains(field.name.value) }
-                    .map { field in (field.name.value, GraphQL.print(ast: field.type)) }
-            ) { first, _ in first }
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
+        let types = Dictionary(
+            (page?.fields ?? []).filter { field in names.contains(field.name.value) }
+                .map { field in (field.name.value, GraphQL.print(ast: field.type)) }
+        ) { first, _ in first }
+        guard Set(types.keys) == names else {
+            throw .invalidComposedSchema(
+                reason: "The search page of Extras has no field "
+                    + names.subtracting(types.keys).sorted().joined(separator: ", ") + ".")
+        }
+        return types
     }
 }
 

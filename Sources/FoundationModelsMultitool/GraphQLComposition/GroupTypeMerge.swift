@@ -82,14 +82,8 @@ struct GroupTypeMerge {
     mutating func add(shared definitions: [any TypeDefinition], for rootField: String) throws(GraphQLCompositionError) {
         for definition in definitions {
             let name = definition.name.value
-            let shape = Self.shape(of: definition)
-            guard let index = indexes[name] else {
-                indexes[name] = entries.count
-                entries.append(Entry(definition: definition, group: rootField, shape: shape))
-                continue
-            }
-            guard entries[index].shape == shape else {
-                throw .sharedTypeClash(type: name, group: entries[index].group, rootField: rootField)
+            if let existing = merge(definition, named: name, shape: Self.shape(of: definition), from: rootField) {
+                throw .sharedTypeClash(type: name, group: existing.group, rootField: rootField)
             }
         }
     }
@@ -114,15 +108,29 @@ struct GroupTypeMerge {
             throw owner == group
                 ? .reservedTypeName(type: name, group: group) : .typeClash(type: name, groups: [owner, group].sorted())
         }
-        guard let index = indexes[name] else {
-            indexes[name] = entries.count
-            entries.append(Entry(definition: definition, group: group, shape: shape))
-            return
-        }
-        let existing = entries[index]
-        guard existing.shape == shape else {
+        if let existing = merge(definition, named: name, shape: shape, from: group) {
             throw .typeClash(type: name, groups: [existing.group, group])
         }
+    }
+
+    /// Adds one definition when its name is new, or finds the definition of its name.
+    ///
+    /// - Parameters:
+    ///   - definition: The definition.
+    ///   - name: The key of the definition.
+    ///   - shape: The form of the definition with no description.
+    ///   - source: The group or the root field of the definition.
+    /// - Returns: The entry of the name when its definition is different, so that the caller gives its clash; `nil`
+    ///   when the definition is new or equal.
+    private mutating func merge(
+        _ definition: any Node, named name: String, shape: String, from source: String
+    ) -> Entry? {
+        guard let index = indexes[name] else {
+            indexes[name] = entries.count
+            entries.append(Entry(definition: definition, group: source, shape: shape))
+            return nil
+        }
+        return entries[index].shape == shape ? nil : entries[index]
     }
 
     // MARK: - The shape of a definition

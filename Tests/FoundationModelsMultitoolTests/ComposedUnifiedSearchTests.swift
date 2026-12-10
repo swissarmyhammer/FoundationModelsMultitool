@@ -225,6 +225,19 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
+    @Test("a notice of the search of a group goes into the response in the path query.search, also under an alias")
+    func groupNoticeHasThePathOfSearch() async throws {
+        let groups = try applesAndZebras(apples: Self.options { options in options.notesAChange = true })
+
+        let json = try await asRootModel {
+            try await ComposedGraphQLSchema(groups: groups).execute(
+                query: "{ found: search(query: \"fruit\") { sections { noun } } }", viewer: nil,
+                session: Self.session, gate: .rootRunWithNoHostRule)
+        }
+
+        #expect(try PersonNotice.notices(inResponse: json).map(\.groupPath) == ["query.search"], "response: \(json)")
+    }
+
     @Test("the other extensions keys of the search of a group go under the response key of search and the group")
     func groupExtensionsReachTheResponse() async throws {
         let response = try await run(
@@ -251,7 +264,7 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
-    @Test("a close of the schema during a call gives ENDPOINT_CLOSED in each section")
+    @Test("a close of the schema during a call gives ENDPOINT_CLOSED in each section and in each group selection")
     func closeDuringACallGivesClosedSections() async throws {
         let composed = try ComposedGraphQLSchema(
             groups: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)))
@@ -264,7 +277,8 @@ struct ComposedUnifiedSearchTests {
         let response = try JSONDecoder().decode(Response.self, from: Data(json.utf8))
 
         #expect(
-            Self.shortForms(of: response) == ["zebra:\(ComposedGraphQLEndpointClosed.closedCode):"],
+            Self.shortForms(of: response) + Self.codes(of: response)
+                == ["zebra:\(ComposedGraphQLEndpointClosed.closedCode):", ComposedGraphQLEndpointClosed.closedCode],
             "response: \(response)")
     }
 
@@ -367,6 +381,18 @@ struct ComposedUnifiedSearchTests {
 
         #expect(
             Self.shortForms(of: response) == ["pear:\(ComposedUnifiedSearch.unknownNounCode):"],
+            "response: \(response)")
+    }
+
+    @Test("the error of an unknown noun names only the nouns of the session")
+    func unknownNounNamesTheNounsOfTheSession() async throws {
+        let response = try await run(
+            Self.search("query: \"fruit\", nouns: [\"pear\"]"), on: try applesAndZebras(),
+            gate: .rootRun(sessionGroups: ["zebras"]))
+
+        #expect(
+            Self.sections(of: response).first?["error"]["message"].string
+                == "The search has no noun pear. The nouns to search are: zebra.",
             "response: \(response)")
     }
 
@@ -534,7 +560,7 @@ struct ComposedUnifiedSearchTests {
         let response = try await run(Self.search("query: \"fruit\""), on: groups, viewer: nil)
 
         #expect(
-            Self.shortForms(of: response).first?.hasPrefix("apple:\(GraphQLFieldDenial.personOnlyCode):") == true,
+            Self.shortForms(of: response) == ["apple:\(GraphQLFieldDenial.personOnlyCode):", "zebra:-:Zed"],
             "response: \(response)")
     }
 

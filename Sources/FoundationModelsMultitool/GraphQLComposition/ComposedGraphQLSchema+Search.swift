@@ -6,10 +6,11 @@
 //   whole response, and no group runs.
 // - The root then runs the standard `search` of each group AT THE SAME TIME.
 //   Each one is ONE call on this composed schema, with the viewer, the
-//   session, the gate and the open groups of the call. So each section gets
-//   the door check of a secret value, the scope check, the gate and the
-//   folder hook as any call does, and a denial of one group goes in the error
-//   of its section.
+//   session and the gate of the call. So each section gets the door check of
+//   a secret value, the scope check, the gate and the folder hook as any call
+//   does, and a denial of one group goes in the error of its section. After a
+//   close of the schema, each section gets ENDPOINT_CLOSED, as each group
+//   selection of the call does.
 // - The sections come in the order of the names of the groups, then the
 //   sections of the unknown nouns, sorted. A noun with no row and no error has
 //   no section.
@@ -21,7 +22,7 @@ import Foundation
 import FoundationModelsExtras
 import GraphQL
 
-/// What the fan-out of one call reads: the viewer, the session, the gate and the groups that the call opened.
+/// What the fan-out of one call reads: the viewer, the session and the gate of the call.
 struct UnifiedSearchCall: Sendable {
     /// The client of the call, or `nil` for a model.
     let viewer: GraphQLViewer?
@@ -31,9 +32,6 @@ struct UnifiedSearchCall: Sendable {
 
     /// The gate of the call.
     let gate: ComposedGraphQLGate
-
-    /// The groups that the call opened. The search of each group runs on them, and does not open them again.
-    let groups: [GraphQLCatalogGroup]
 }
 
 /// What one selection of the root field `search` gave: the result, and the warnings, the notices and the other
@@ -45,8 +43,8 @@ struct UnifiedSearchOutcome: Sendable {
     /// The warnings of the searches of the groups, each message after the name of its group.
     let warnings: [ResponseWarning]
 
-    /// The notices of the searches of the groups for the person, each in the path of the selection of `search`, for
-    /// example `query.search`.
+    /// The notices of the searches of the groups for the person, each in the path of the root field `search`:
+    /// `query.search`, also under an alias, as the path of a group selection names the group and not its alias.
     let notices: [PersonNotice]
 
     /// The other `extensions` keys of the search of each group, by the name of the group. The response gives them
@@ -110,7 +108,7 @@ extension ComposedGraphQLSchema {
     ///
     /// - Parameters:
     ///   - requests: The selections, in the order of the document.
-    ///   - call: The viewer, the session, the gate and the open groups of the call.
+    ///   - call: The viewer, the session and the gate of the call.
     /// - Returns: The outcome of each selection, by its response key.
     /// - Throws: The first ``UnifiedSearchRefusal`` of a selection. Then no group runs for a later selection.
     func searchOutcomes(
@@ -128,7 +126,7 @@ extension ComposedGraphQLSchema {
     ///
     /// - Parameters:
     ///   - request: The selection.
-    ///   - call: The viewer, the session, the gate and the open groups of the call.
+    ///   - call: The viewer, the session and the gate of the call.
     /// - Returns: The outcome.
     /// - Throws: ``UnifiedSearchRefusal`` for a refusal of the root.
     private func searchOutcome(
@@ -149,7 +147,7 @@ extension ComposedGraphQLSchema {
         }
         let known = runs.compactMap(\.unknownKeys)
         let unknownKeys = known.first.map { first in known.reduce(first) { all, keys in all.intersection(keys) } }
-        let noticePath = OperationType.query.rawValue + "." + request.responseKey
+        let noticePath = OperationType.query.rawValue + "." + ComposedUnifiedSearch.fieldName
         return UnifiedSearchOutcome(
             result: FoundationModelsExtras.SearchResult(
                 sections: runs.filter(\.isShown).map(\.section)
@@ -162,21 +160,20 @@ extension ComposedGraphQLSchema {
             ) { first, _ in first })
     }
 
-    /// Runs the standard `search` of one group as one call on this schema, with the open groups of the call, and
-    /// gives its section.
+    /// Runs the standard `search` of one group as one call on this schema, and gives its section.
     ///
     /// - Parameters:
     ///   - group: The group.
     ///   - request: The selection of the root field.
-    ///   - call: The viewer, the session, the gate and the open groups of the call.
+    ///   - call: The viewer, the session and the gate of the call.
     /// - Returns: The section and what else the search gave.
     private func sectionRun(
         of group: UnifiedSearchGroup, for request: UnifiedSearchRequest, in call: UnifiedSearchCall
     ) async -> UnifiedSearchSectionRun {
         do {
             let json = try await execute(
-                query: sectionDocument(of: group), variables: request.variables, operationName: nil,
-                viewer: call.viewer, session: call.session, gate: call.gate, groups: call.groups, formattedWith: [])
+                query: sectionDocument(of: group), variables: request.variables, viewer: call.viewer,
+                session: call.session, gate: call.gate)
             return try Self.sectionRun(of: group, json: json)
         } catch {
             let message = "The search of the group \(group.name) gave a response that cannot be read: \(error)"
