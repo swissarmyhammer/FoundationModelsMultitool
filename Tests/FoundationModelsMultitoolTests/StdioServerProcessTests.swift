@@ -196,6 +196,8 @@ struct StdioServerProcessTests {
     ///     pid. A no-op by default.
     ///   - onRespawnStep: Awaited at each step of a `respawn()` call. A
     ///     no-op by default.
+    ///   - onTeardownJoin: Awaited when a teardown path waits for a teardown
+    ///     that another path started. A no-op by default.
     ///   - didReleaseEnvironment: Called when no object holds the env any
     ///     more. A no-op by default.
     /// - Returns: The process, not yet spawned.
@@ -204,11 +206,13 @@ struct StdioServerProcessTests {
         named name: String, env: [StdioServerProcess.EnvVariable] = [],
         didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
         onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in },
+        onTeardownJoin: @escaping @Sendable () async -> Void = {},
         didReleaseEnvironment: @escaping @Sendable () -> Void = {}
     ) throws -> StdioServerProcess {
         try StdioServerProcess(
             command: Self.holdCommand, args: holdArguments, env: env, name: name, registry: Self.sharedRegistry,
-            didReap: didReap, onRespawnStep: onRespawnStep, didReleaseEnvironment: didReleaseEnvironment)
+            didReap: didReap, onRespawnStep: onRespawnStep, onTeardownJoin: onTeardownJoin,
+            didReleaseEnvironment: didReleaseEnvironment)
     }
 
     /// Whether `pid` names no live process and no zombie — see
@@ -375,8 +379,15 @@ struct StdioServerProcessTests {
     /// transport. Thus the server owns the transport, and the connect waits for
     /// its close. A cancel during the factory is a case of `ConnectCancelTests`:
     /// the connect then does not wait for the close.
+    ///
+    /// The close of a stdio transport reaps its process, thus the `didReap`
+    /// event of the pid came before the end of the connect. The test checks
+    /// the event at that end, and does not wait for it: a wait would also pass
+    /// when the connect ended before the reap.
     @Test func aCancelledConnectKillsAndReapsTheProcess() async throws {
-        let stdio = try makeHeldChild(named: "cancelled-connect-test")
+        let reaped = Mutex<[pid_t]>([])
+        let stdio = try makeHeldChild(
+            named: "cancelled-connect-test", didReap: { pid in reaped.withLock { $0.append(pid) } })
         let attemptClock = GatedClock()
         let server = MCPTestSupport.makeServer(name: "cancelled-connect-test", connectAttemptClock: attemptClock)
 
@@ -395,6 +406,77 @@ struct StdioServerProcessTests {
             let outcome = await connecting.result
 
             #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(reaped.withLock { $0 } == [pid], "the connect ended before the reap of its process")
+            #expect(Self.isGone(pid))
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// A second `disconnect()` of one transport can come while the first one
+    /// reaps the pid: `DropObservingTransport` closes its transport again when
+    /// a close came during its connect. The second call then finds an empty
+    /// slot. It must still return only after the teardown of the first call
+    /// ended. Else a server that waits for the close of its transport sees
+    /// the process before its reap — the cause of a failure of
+    /// `aCancelledConnectKillsAndReapsTheProcess()` in a full run.
+    ///
+    /// `didReap` holds the teardown of the first call until the second call
+    /// waits for it.
+    @Test func aSecondDisconnectReturnsOnlyAfterTheTeardownOfTheFirstOneEnded() async throws {
+        let reap = HeldReap()
+        let joined = TestGate()
+        let stdio = try makeHeldChild(
+            named: "second-disconnect-test", didReap: reap.hold, onTeardownJoin: { joined.open() })
+
+        try await ensuring({
+            reap.release()
+            await stdio.shutdown()
+        }) {
+            let transport = try await stdio.respawn()
+            let pid = try #require(stdio.currentPid)
+            let first = try await EventRace.watch(
+                { await transport.disconnect() }, untilOpen: reap.arrival,
+                orFail: "the first disconnect ended before its reap")
+            let second = try await EventRace.watch(
+                { await transport.disconnect() }, untilOpen: joined,
+                orFail: "the second disconnect returned before the teardown of the first one ended")
+            reap.release()
+            _ = await second.task.result
+            _ = await first.task.result
+
+            #expect(Self.isGone(pid))
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// A `shutdown()` that comes while the `disconnect()` of a transport reaps
+    /// the pid finds an empty slot. It must still return only after that
+    /// teardown ended: a host that shut the process down must not see it.
+    ///
+    /// `didReap` holds the teardown of the disconnect until the shutdown
+    /// waits for it.
+    @Test func aShutdownReturnsOnlyAfterTheTeardownOfADisconnectEnded() async throws {
+        let reap = HeldReap()
+        let joined = TestGate()
+        let stdio = try makeHeldChild(
+            named: "shutdown-during-disconnect-test", didReap: reap.hold, onTeardownJoin: { joined.open() })
+
+        try await ensuring({
+            reap.release()
+            await stdio.shutdown()
+        }) {
+            let transport = try await stdio.respawn()
+            let pid = try #require(stdio.currentPid)
+            let disconnecting = try await EventRace.watch(
+                { await transport.disconnect() }, untilOpen: reap.arrival,
+                orFail: "the disconnect ended before its reap")
+            let shuttingDown = try await EventRace.watch(
+                { await stdio.shutdown() }, untilOpen: joined,
+                orFail: "the shutdown returned before the teardown of the disconnect ended")
+            reap.release()
+            _ = await shuttingDown.task.result
+            _ = await disconnecting.task.result
+
             #expect(Self.isGone(pid))
         }
         Self.confirmNoLeaks()
@@ -1494,5 +1576,34 @@ struct StdioServerProcessTests {
     private static func isReleased(_ held: HeldDescriptor) -> Bool {
         guard let now = heldDescriptor(held.descriptor) else { return errno == EBADF }
         return now.device != held.device || now.inode != held.inode
+    }
+}
+
+/// Holds a teardown at its `didReap` event until the test releases it. The
+/// pid is then reaped, and the teardown has not ended.
+///
+/// `didReap` runs on a thread of its own (`DedicatedThread`), and not on a
+/// thread of the Swift cooperative pool. Thus the hold blocks that thread
+/// only.
+private final class HeldReap: Sendable {
+    /// The gate that the first `didReap` event opens.
+    let arrival = TestGate()
+
+    /// What holds the thread of the teardown until ``release()``.
+    private let held = DispatchSemaphore(value: 0)
+
+    /// The `didReap` event: opens ``arrival``, and holds the thread until
+    /// ``release()``.
+    ///
+    /// - Parameter pid: The reaped pid.
+    func hold(_ pid: pid_t) {
+        arrival.open()
+        held.wait()
+    }
+
+    /// Lets the held teardown continue. A second call lets a later `didReap`
+    /// event pass at once.
+    func release() {
+        held.signal()
     }
 }
