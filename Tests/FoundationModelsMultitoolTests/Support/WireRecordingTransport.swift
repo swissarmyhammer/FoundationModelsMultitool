@@ -18,6 +18,7 @@
 import Foundation
 import Logging
 import MCP
+import MCPTestServer
 
 /// A `Transport` over a real, connectible transport, which records each send
 /// by method and the disconnect in one ordered ledger.

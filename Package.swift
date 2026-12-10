@@ -707,10 +707,14 @@ let package = Package(
         // The scripted MCP test server — see `testServerTargetName`. Links
         // `mcpProducts` for the sdk's `Server`, which is what it wraps.
         // `FlakyConnectTransport` names `Logging.Logger` because the
-        // `Transport` protocol requires the property.
+        // `Transport` protocol requires the property. The transport doubles
+        // `WrappingTransport`, `SendReportingTransport` and
+        // `ReceiveRecordingTransport` stand here too, and not in the unit
+        // test target, because ACPAgent writes its MCP HTTP tests over them.
         //
         // It links `testConcurrencyTargetName` for the one gate
-        // `LoopbackHTTPServer` holds the loopbacks of the process with.
+        // `LoopbackHTTPServer` holds the loopbacks of the process with, and
+        // for the `WaitList` that ends each wait of `SendReportingTransport`.
         //
         // It links the library target above for one file:
         // `LargeCatalogSurface.swift` mounts the large catalog through
