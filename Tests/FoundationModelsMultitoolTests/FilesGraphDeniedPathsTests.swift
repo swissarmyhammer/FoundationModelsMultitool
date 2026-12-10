@@ -166,16 +166,17 @@ struct FilesGraphDeniedPathsTests {
         #expect(try reply.list("diffs").compactMap { $0["path"] as? String } == [DeniedPathsFixture.openFile])
     }
 
-    @Test("the diffs give no diff of a symlink to the denied file")
+    @Test("the diffs give a symlink to an open file, and no symlink to the denied file")
     func theDiffsGiveNoLinkToTheDeniedFile() async throws {
         let repository = try TemporaryGitRepository()
         let fixture = try DeniedPathsFixture(in: TestSupport.canonicalDirectory(repository.workDirectory))
         try repository.commit(message: "first")
         try fixture.link("leak.json", to: DeniedPathsFixture.deniedFile)
+        try fixture.link("open-link.txt", to: DeniedPathsFixture.openFile)
 
         let reply = try await FilesGraphTests.Setup(denying: fixture).run("{ diffs { path } }")
 
-        #expect(try reply.list("diffs").compactMap { $0["path"] as? String } == [])
+        #expect(try reply.list("diffs").compactMap { $0["path"] as? String } == ["open-link.txt"])
     }
 
     @Test("diff of a staged rename from the denied file refuses it with PATH_DENIED")

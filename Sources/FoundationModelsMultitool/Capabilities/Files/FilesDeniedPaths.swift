@@ -46,11 +46,11 @@ public struct FilesDeniedPaths: Sendable, Equatable {
     /// Makes the set of the denied paths.
     ///
     /// - Parameter urls: The file URLs of the denied files and folders. Give
-    ///   absolute file URLs. A URL with no absolute path (a relative
-    ///   `URL(string:)`, or a `URL(fileURLWithPath:)` of a relative path)
-    ///   names a path relative to the session root, the same as a relative
-    ///   path of a call, and never a path relative to the folder of the
-    ///   process.
+    ///   absolute file URLs. A URL with an explicit base resolves against that
+    ///   base. A relative path with no base (a relative `URL(string:)`), or
+    ///   with the folder of the process as its base (a `URL(fileURLWithPath:)`
+    ///   of a relative path), names a path relative to the session root, the
+    ///   same as a relative path of a call.
     public init(_ urls: Set<URL>) {
         self.urls = urls
     }

@@ -292,6 +292,16 @@ import Testing
         #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
     }
 
+    @Test("a relative URL with an explicit base names the path in that base")
+    func aRelativeURLWithABaseIsInItsBase() async throws {
+        let (fixture, _) = try Self.session()
+        let base = fixture.root.appendingPathComponent(DeniedPathsFixture.secretsFolder, isDirectory: true)
+        let url = URL(fileURLWithPath: "addresses.json", relativeTo: base)
+        let context = FileContext(root: fixture.root, deniedPaths: FilesDeniedPaths([url]))
+        let result = try await Read(context: context).call(arguments: ReadArguments(path: DeniedPathsFixture.deniedFile))
+        #expect(DeniedPathsFixture.isDenied(result.correction), "the correction was: \(result.correction ?? "")")
+    }
+
     // MARK: The paths next to a denied path
 
     @Test("read gives the file next to the denied file")

@@ -920,16 +920,25 @@ struct PathGuard: Sendable {
             kind: .denied)
     }
 
-    /// The absolute path of a denied URL. A URL with no absolute path (no
-    /// scheme and a relative path, or a file URL relative to the folder of
-    /// the process) names a path relative to ``root``, the same as a
+    /// The absolute path of a denied URL.
+    ///
+    /// A URL with an explicit base resolves against that base, as Foundation
+    /// resolves it. A relative path with no base (`URL(string:)`), or with the
+    /// folder of the process as its base (what `URL(fileURLWithPath:)` makes
+    /// of a relative path), names a path relative to ``root``, the same as a
     /// relative path of a call.
     ///
     /// - Parameter url: a denied URL that the host gave.
     /// - Returns: the absolute path, not canonicalized.
     private func absoluteDeniedPath(_ url: URL) -> String {
-        let isRelative = url.baseURL != nil || !url.path.hasPrefix("/")
-        return isRelative ? absolutePath(of: url.relativePath) : url.path
+        guard let base = url.baseURL else {
+            return absolutePath(of: url.path)
+        }
+        let processFolder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        guard base.standardizedFileURL.path == processFolder.standardizedFileURL.path else {
+            return url.path
+        }
+        return absolutePath(of: url.relativePath)
     }
 
     /// The physical path of a path: each symbolic link followed, and a part

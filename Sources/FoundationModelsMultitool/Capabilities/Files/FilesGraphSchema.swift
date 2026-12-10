@@ -271,7 +271,7 @@ struct FilesGraphResolver: Sendable {
     /// - Returns: The violation of the first denied path of the diff.
     private func deniedViolation(of diff: FilesGraphDiff) -> PathViolation? {
         [diff.path, diff.oldPath].compactMap(\.self).lazy
-            .compactMap { path in context.pathGuard.deniedViolation(root.appendingPathComponent(path).path) }
+            .compactMap { path in context.pathGuard.deniedViolation(root.appendingPathComponent(path, isDirectory: false).path) }
             .first
     }
 

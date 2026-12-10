@@ -290,7 +290,7 @@ struct FilesGraphTreeRoot: Sendable {
     /// - Parameter path: The path of the item, relative to the root.
     /// - Returns: The physical path of the denied path.
     func denial(of path: String) -> String? {
-        deniedPaths.isEmpty ? nil : deniedPaths.denial(of: url.appendingPathComponent(path).path)
+        deniedPaths.isEmpty ? nil : deniedPaths.denial(of: url.appendingPathComponent(path, isDirectory: false).path)
     }
 }
 

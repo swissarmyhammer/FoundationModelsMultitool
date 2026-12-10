@@ -187,9 +187,11 @@ These are the rules of denied paths:
   gives no diff of a denied file, and the change feed gives no change of one.
 - A denied path does not have to exist. The guard resolves the paths again at
   each call, so a file that the host makes later is denied too.
-- Give absolute file URLs. A URL with no absolute path names a path relative
-  to `root`, the same as a relative path of a call, and never a path relative
-  to the folder of the process.
+- Give absolute file URLs. A URL with an explicit base
+  (`URL(fileURLWithPath:relativeTo:)`) resolves against that base. A relative
+  path with no base (`URL(string:)`), or with the folder of the process as its
+  base (`URL(fileURLWithPath:)` of a relative path), names a path relative to
+  `root`, the same as a relative path of a call.
 - The denied paths guard the files capability only. `tools.shell`, `runCode`
   and the git capability do not read them.
 
