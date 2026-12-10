@@ -814,17 +814,41 @@ endpoint takes the name of each field alone:
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
 - A model never gives a secret value. The tool takes the NAMES of the secrets in
   `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
-  values. The endpoint takes the VALUES from a person (a client with a viewer)
-  in `headerSecrets` and `envSecrets`, and its `headers` hold only `keychain:`
-  references. A call with no viewer (a model) that gives a value in
-  `headerSecrets` or `envSecrets` gets `SECRET_VALUE_REFUSED` at each door (the
-  endpoint, the composed endpoint, `graphql` and `tools.graphql`), before the
-  gate, the checks of the host and the engine read the document, so the value
-  goes to no Keychain item, no stored server, no notice and no error text (the
-  user's D100 (d)). A model can still give a `keychain:` reference in `headers`
-  or `env`, or an empty or left-out secret input. The tool takes
-  `env` as a list of `NAME=value` texts, because the operation macro takes no list
-  of objects; the endpoint takes a list of `{name value}`.
+  values. The endpoint takes the VALUES from a person on a device of the user
+  (a viewer with the trust `.userDevice`) in `headerSecrets` and `envSecrets`,
+  and its `headers` hold only `keychain:` references. A call with no viewer (a
+  model), or with a viewer with the trust `.external` (a client that is not a
+  device of the user), that gives a value in `headerSecrets` or `envSecrets`
+  gets `SECRET_VALUE_REFUSED` at each door (the endpoint, the composed endpoint,
+  `graphql` and `tools.graphql`), before the gate, the checks of the host and
+  the engine read the document, so the value goes to no Keychain item, no
+  stored server, no notice and no error text (the user's D100 (d)). The
+  resolvers of `addMCPServer` and `updateMCPServer` apply the same rule. A
+  model can still give a `keychain:` reference in `headers` or `env`, or an
+  empty or left-out secret input. The tool takes `env` as a list of
+  `NAME=value` texts, because the operation macro takes no list of objects; the
+  endpoint takes a list of `{name value}`.
+- The check has a limit that we accept. It guards only `headerSecrets` and
+  `envSecrets`. A token in a plain `env` value, in `url` or in `args` is not
+  guarded, because no rule can tell a token from a plain value by how it looks.
+  Such a value is then only a value that the model had already. The answers of
+  the `mcpServers` tool name each env variable and each header, and do not show
+  a value. A GraphQL read of `env` shows a plain value as it is; `headers` and
+  each secret show only the `keychain:` reference.
+- A host that records the arguments of a call, for example in a hook, a
+  transcript or telemetry, reads the paths of a secret value from
+  `SecretArgumentPaths.paths`, and removes their values with
+  `SecretArgumentPaths.redact(_:)`. The list and the check have one source, so
+  the host applies the rule of this package and keeps no copy of it. The paths
+  name the mutations of the `mcpServers` endpoint; the fields `add` and
+  `update` of the composed group `mcpServers` take the same input objects, and
+  `redact` finds a field of a secret value by its name at any depth, so it
+  covers both. The check of the host for each call inside a `runCode` snippet
+  (`InnerCall.argumentsJSON`) gets the arguments with each secret value
+  removed. `redact` cannot read a snippet that builds the name of a field of a
+  secret value in its code (for example `"header" + "Secrets"`): a host reads
+  the arguments of each call of the snippet from its inner call check, not
+  from the code of the snippet.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -856,7 +880,7 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `SECRET_VALUE_REFUSED` | A call with no viewer (a model) gave a value in `headerSecrets` or `envSecrets`. Only a person gives a secret value. |
+| `SECRET_VALUE_REFUSED` | A call with no viewer (a model), or with an `.external` viewer, gave a value in `headerSecrets` or `envSecrets`. Only a person on a device of the user gives a secret value. A token in a plain `env` value, `url` or `args` is not guarded (see the limit above). |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server

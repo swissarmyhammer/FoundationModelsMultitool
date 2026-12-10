@@ -485,7 +485,7 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
-        /// A call with no viewer (a model) gave a secret value (the user's D100 (d)).
+        /// A call with no viewer (a model), or with an `.external` viewer, gave a secret value (the user's D100 (d)).
         case secretValueRefused
 
         /// The code of the kind.
@@ -504,9 +504,10 @@ struct MCPServersRefusal: CodedError {
     /// The code of each refusal, for the conformance check.
     static let codes = Kind.allCases.map(\.code)
 
-    /// The refusal of a secret value from a call with no viewer, that is, from a model (the user's D100 (d): "No
-    /// secret value goes through the endpoint or the tool: the user types a secret in the Settings scene, and the
-    /// agent asks the user with an elicitation"). The text does not hold the value.
+    /// The refusal of a secret value from a call with no viewer, that is, from a model, or from a viewer with the
+    /// trust `.external` (the user's D100 (d): "No secret value goes through the endpoint or the tool: the user types
+    /// a secret in the Settings scene, and the agent asks the user with an elicitation"). The text does not hold the
+    /// value.
     static let secretValueRefused = MCPServersRefusal(
         kind: .secretValueRefused,
         message: "Only a person can give the value of a secret, in the app. Nothing changed.",

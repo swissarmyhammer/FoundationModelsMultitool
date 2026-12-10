@@ -53,6 +53,15 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
     /// version.
     case invalidVersionPart(group: String, text: String)
 
+    /// A group has the name of a root field of the composed `Query` that is not a group field, for example `search`
+    /// (``ComposedUnifiedSearch/fieldName``). The root field and the group cannot both have that name.
+    case reservedRootFieldName(group: String)
+
+    /// The package of a group gives a type with the name of a shared type of a root field that is not a group field,
+    /// and with another definition: for example a `SearchRow` that is not the `SearchRow` of the root field `search`
+    /// (``ComposedUnifiedSearch``). Each package must give the shared definition.
+    case sharedTypeClash(type: String, group: String, rootField: String)
+
     /// The text of the refusal, for a log or a doctor row.
     public var description: String {
         switch self {
@@ -79,6 +88,13 @@ public enum GraphQLCompositionError: Error, Sendable, Equatable, CustomStringCon
                 + "\"\(GraphQLCatalogGroup.versionNameSeparator)\" or "
                 + "\"\(GraphQLCatalogGroup.versionGroupSeparator)\". The version of the one endpoint joins each "
                 + "group as <name>:<version> with commas, so a group name or version must not hold these characters."
+        case .reservedRootFieldName(let group):
+            "The GraphQL catalog group \(group) has the name of a root field of the endpoint "
+                + "\(ComposedGraphQLEndpoint.oneEndpointName) that is not a group. Give the group another name."
+        case .sharedTypeClash(let type, let group, let rootField):
+            "The GraphQL catalog group \(group) gives a definition of the type \(type) that is not the shared "
+                + "definition of the root field \(rootField). Give the shared definition, or give the type another "
+                + "name."
         }
     }
 }

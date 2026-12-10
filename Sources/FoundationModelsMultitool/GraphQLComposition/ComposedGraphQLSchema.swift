@@ -36,6 +36,10 @@ public struct ComposedGraphQLSchema: Sendable {
     /// package schema holds no group, so it stays after ``close()``.
     let gateSchemas: [String: GraphQLGateSchema]
 
+    /// The search groups of the root field `search`, and the fields of a row (``ComposedUnifiedSearch``). They hold
+    /// no group, so they stay after ``close()``.
+    let unifiedSearch: UnifiedSearchCatalog
+
     /// The one owner of the groups and of the resolvers of their root fields. Each resolver on a type of ``schema``
     /// holds it weakly, so the release of the last copy of this schema releases each group.
     let owner: ComposedGraphQLOwner
@@ -46,8 +50,14 @@ public struct ComposedGraphQLSchema: Sendable {
     /// compared, and the description of the group that comes first by name
     /// stays. The composition calls no endpoint resolver of a group.
     ///
+    /// The root `Query` also has the field `search` of the unified search (``ComposedUnifiedSearch``), with the
+    /// types of `GraphQLUnifiedSearch`, which merge with the same types of each package.
+    ///
     /// - Parameter groups: The groups, in any order.
     /// - Throws: ``GraphQLCompositionError/duplicateGroup(name:)`` for two groups of one name,
+    ///   ``GraphQLCompositionError/reservedRootFieldName(group:)`` for a group with the name of a root field that is
+    ///   not a group field, for example `search`, ``GraphQLCompositionError/sharedTypeClash(type:group:rootField:)``
+    ///   for a package type with the name of a shared type of the root field `search` and another definition,
     ///   ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` for a group SDL that does not build,
     ///   ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` for a standard field and an extra field
     ///   of one name with two package root fields,
@@ -60,6 +70,11 @@ public struct ComposedGraphQLSchema: Sendable {
         if let duplicate = zip(sortedGroups, sortedGroups.dropFirst()).first(where: { $0.name == $1.name }) {
             throw .duplicateGroup(name: duplicate.0.name)
         }
+        if let reserved = sortedGroups.first(where: { group in
+            ComposedUnifiedSearch.reservedRootFieldNames.contains(group.name)
+        }) {
+            throw .reservedRootFieldName(group: reserved.name)
+        }
         let packages = try sortedGroups.map { group throws(GraphQLCompositionError) in
             try GroupPackageSchema(group: group)
         }
@@ -67,7 +82,9 @@ public struct ComposedGraphQLSchema: Sendable {
             sortedGroups.flatMap { group in [(group.queryTypeName, group.name), (group.mutationTypeName, group.name)] }
         ) { first, _ in first }
         let rootNames = Set(OperationType.allCases.map(\.conventionalRootTypeName))
-        let merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
+        var merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
+        let searchTypes = try ComposedUnifiedSearch.typeDefinitions()
+        try merge.add(shared: searchTypes, for: ComposedUnifiedSearch.fieldName)
         let sdl = try ComposedGraphQLSDL(packages: packages, merge: merge).text
         do {
             schema = try buildSchema(source: sdl)
@@ -78,6 +95,7 @@ public struct ComposedGraphQLSchema: Sendable {
             uniqueKeysWithValues: packages.map { package in
                 (package.group.name, GraphQLGateSchema(schema: package.schema))
             })
+        unifiedSearch = try UnifiedSearchCatalog(packages: packages, searchTypes: searchTypes)
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
         ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)

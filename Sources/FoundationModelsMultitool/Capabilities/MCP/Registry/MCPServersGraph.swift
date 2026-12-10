@@ -4,7 +4,8 @@
 //
 // Each client and the agent read and change the servers: there is one kind of
 // connection, and a client with a valid token has full access. Only a person
-// (a call with a viewer) gives a secret value: a call with no viewer (a model)
+// on a device of the user (a viewer with the trust `.userDevice`) gives a
+// secret value: a call with no viewer (a model) or with an `.external` viewer
 // that gives one gets `SECRET_VALUE_REFUSED` (the user's D100 (d)). A secret
 // value of a mutation goes only to the Keychain port of the registry, and each
 // response shows only the `keychain:` reference.
@@ -38,6 +39,19 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The input fields that take a secret value. Only a person gives them: each door refuses them from a model
     /// (``ModelSecretValueCheck``).
     static let secretValueFields: Set = [headerSecretsField, envSecretsField]
+
+    /// The mutation that adds a server. Its input takes the fields of a secret value.
+    static let addServerMutation = "addMCPServer"
+
+    /// The mutation that changes a server. Its input takes the fields of a secret value.
+    static let updateServerMutation = "updateMCPServer"
+
+    /// The argument of ``addServerMutation`` and ``updateServerMutation`` that holds the input object.
+    static let mutationInputArgument = "input"
+
+    /// The mutations whose input takes the fields of a secret value (``secretValueFields``). The paths of
+    /// ``SecretArgumentPaths`` come from these names.
+    static let secretValueMutations = [addServerMutation, updateServerMutation]
 
     /// The scope: the host has one list of MCP servers.
     static let endpointScope = GraphQLEndpointScope.server
@@ -260,16 +274,18 @@ struct MCPServersGraphContext: GraphQLRunContext {
         ResolverNotices.noteModelChange(viewer: viewer, entry.personNotice(as: kind))
     }
 
-    /// Refuses the secret values of a call with no viewer, that is, of a model (the user's D100 (d)). A person (a
-    /// viewer) gives a secret value in the Settings scene of the app. A model names the secret in the `mcpServers`
+    /// Refuses the secret values of a call that may not give one (the user's D100 (d)): a call with no viewer, that
+    /// is, of a model, and a call of a viewer with the trust `.external`
+    /// (``ModelSecretValueCheck/mayGiveSecretValue(_:)``). A person on a device of the user gives a secret value in
+    /// the Settings scene of the app. A model names the secret in the `mcpServers`
     /// tool, and the user gives the value, or it gives the `keychain:` reference of a stored secret. The check comes
     /// before each other step of the mutation, so the value goes to no Keychain item, no stored server, no notice
     /// and no error text.
     ///
     /// - Parameter secrets: The secret value of each key of the input.
-    /// - Throws: ``MCPServersRefusal/secretValueRefused`` for a call with no viewer that gives a secret value.
-    func refuseSecretValuesOfAModel(_ secrets: [MCPSecretKey: String]) throws(MCPServersRefusal) {
-        guard viewer != nil || secrets.isEmpty else {
+    /// - Throws: ``MCPServersRefusal/secretValueRefused`` for a call that may not give a secret value and gives one.
+    func refuseSecretValuesOfAnUntrustedCall(_ secrets: [MCPSecretKey: String]) throws(MCPServersRefusal) {
+        guard ModelSecretValueCheck.mayGiveSecretValue(viewer) || secrets.isEmpty else {
             throw .secretValueRefused
         }
     }
@@ -390,7 +406,7 @@ struct MCPServersGraphResolver: Sendable {
     ///   - arguments: The input.
     /// - Returns: The new server.
     /// - Throws: `SECRET_VALUE_REFUSED` for a secret value of a call with no
-    ///   viewer, a coded refusal of the registry, and an error of the
+    ///   viewer or an `.external` viewer, a coded refusal of the registry, and an error of the
     ///   storage.
     func addMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphAddInput>
@@ -398,7 +414,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            try context.refuseSecretValuesOfAModel(secrets)
+            try context.refuseSecretValuesOfAnUntrustedCall(secrets)
             let entry = try await context.registry.add(try input.entry(), secrets: secrets)
             context.noteChange(of: entry, as: .added)
             return try await context.server(entry)
@@ -415,7 +431,7 @@ struct MCPServersGraphResolver: Sendable {
     ///   - arguments: The input.
     /// - Returns: The server after the change.
     /// - Throws: `SECRET_VALUE_REFUSED` for a secret value of a call with no
-    ///   viewer, a coded refusal of the registry, and an error of the
+    ///   viewer or an `.external` viewer, a coded refusal of the registry, and an error of the
     ///   storage.
     func updateMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphUpdateInput>
@@ -423,7 +439,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            try context.refuseSecretValuesOfAModel(secrets)
+            try context.refuseSecretValuesOfAnUntrustedCall(secrets)
             let entry = try await context.registry.update(named: input.id, with: input.update, secrets: secrets)
             context.noteChange(of: entry, as: input.noticeKind)
             return try await context.server(entry)

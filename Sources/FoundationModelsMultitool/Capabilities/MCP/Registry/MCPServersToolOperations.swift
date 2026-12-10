@@ -19,7 +19,6 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
-import FoundationModelsMetadataRegistry
 import Operations
 
 // MARK: - The shared texts
@@ -198,7 +197,7 @@ extension ShowMCPServer {
     isReadOnly: true, exposure: .both)
 struct SearchMCPServers {
     /// The query.
-    @Guide(description: FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+    @Guide(description: MCPServerSearch.queryText)
     var query: String
 
     /// A query that only tests, or `nil` for none.

@@ -149,6 +149,28 @@ struct PackageResponse: Sendable {
         }
     }
 
+    /// Gives the other `extensions` keys of one group selection of a composed response: the value of
+    /// `groups.<response key>` (``groupsExtension(of:)``).
+    ///
+    /// - Parameters:
+    ///   - responseKey: The response key of the group selection, for example `notes`.
+    ///   - extensions: The other `extensions` keys of the composed response (``extensions``).
+    /// - Returns: The keys of the selection, or `nil` when it has none.
+    static func groupKeys(of responseKey: String, in extensions: [String: Map]) -> Map? {
+        guard let keys = extensions[Key.groups]?[responseKey], keys.dictionary != nil else {
+            return nil
+        }
+        return keys
+    }
+
+    /// Gives the code of an error of a response: its `extensions.code`.
+    ///
+    /// - Parameter error: The error.
+    /// - Returns: The code, or `nil` when the error has none.
+    static func code(of error: GraphQLError) -> String? {
+        error.extensions[Key.code]?.string
+    }
+
     /// Gives one error of the response, with its message, its path and its extensions, and no location: a
     /// location of the package document is not a place in the document of the caller.
     ///

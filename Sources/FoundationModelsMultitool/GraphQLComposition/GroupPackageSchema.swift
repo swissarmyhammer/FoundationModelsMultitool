@@ -109,6 +109,15 @@ struct GroupPackageSchema {
         return field
     }
 
+    /// Gives the definition of an object type of the SDL.
+    ///
+    /// - Parameter name: The name of the type, for example `NotePage`.
+    /// - Returns: The definition, or `nil` when the SDL has no object type of that name.
+    func objectTypeDefinition(named name: String) -> ObjectTypeDefinition? {
+        document.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
+            .first { definition in definition.name.value == name }
+    }
+
     /// The root type of an operation in the schema of the SDL.
     ///
     /// - Parameter operation: The operation.

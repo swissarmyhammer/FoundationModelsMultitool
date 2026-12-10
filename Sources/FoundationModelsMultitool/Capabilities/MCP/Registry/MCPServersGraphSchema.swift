@@ -2,7 +2,6 @@
 
 import Foundation
 import FoundationModelsExtras
-import FoundationModelsMetadataRegistry
 import Graphiti
 import GraphQL
 
@@ -83,7 +82,7 @@ struct MCPServersGraphAPI: API {
                 .description("One MCP server, or null when no server has the id.")
                 Field(MCPServerSearch.name, at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
-                        .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+                        .description(MCPServerSearch.queryText)
                     Argument(PageList.filterArgument, at: \.filter).description(MCPServerSearch.filterText)
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)
@@ -97,12 +96,13 @@ struct MCPServersGraphAPI: API {
                     .description(GraphQLChangeFeedText.cursor)
             }
             .addMutation {
-                Field("addMCPServer", at: MCPServersGraphResolver.addMCPServer) {
-                    Argument("input", at: \.input).description("The new server.")
+                Field(MCPServersGraph.addServerMutation, at: MCPServersGraphResolver.addMCPServer) {
+                    Argument(MCPServersGraph.mutationInputArgument, at: \.input).description("The new server.")
                 }
                 .description("Adds one MCP server after the others. Gives the server.")
-                Field("updateMCPServer", at: MCPServersGraphResolver.updateMCPServer) {
-                    Argument("input", at: \.input).description("The server and the fields to change.")
+                Field(MCPServersGraph.updateServerMutation, at: MCPServersGraphResolver.updateMCPServer) {
+                    Argument(MCPServersGraph.mutationInputArgument, at: \.input)
+                        .description("The server and the fields to change.")
                 }
                 .description(
                     "Changes the given fields of one MCP server in its place: a rename, the command, the url, the "

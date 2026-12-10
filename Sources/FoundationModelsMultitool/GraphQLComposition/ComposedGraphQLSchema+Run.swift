@@ -15,6 +15,9 @@
 //   package document.
 // - A feed `<group>Changed` or `<group><Feed>` runs as ONE package
 //   subscription, whose one root field has the name of the composed field.
+// - The root field `search` of the unified search fans out to the standard
+//   `search` of each search group, after the pre-pass
+//   (`ComposedGraphQLSchema+Search.swift`).
 // - All or nothing (M3b): a planning run writes the package document of each
 //   group selection and runs no package. The gate pre-pass (`GroupPrePass`)
 //   checks each one. Only when nothing denies does the delegating run send the
@@ -57,9 +60,14 @@ extension ComposedGraphQLSchema {
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
     ///
-    /// A call with no viewer whose document or variables give a secret value gets `SECRET_VALUE_REFUSED` first
-    /// (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the host, so no error text and no
-    /// check holds the value.
+    /// The root field `search` (``ComposedUnifiedSearch``) runs after the gate pre-pass of the group selections: its
+    /// root checks refuse the whole call one time, and then the standard `search` of each search group runs at the
+    /// same time, each as one call on this schema with the viewer, the session and the gate of this call
+    /// (``searchOutcomes(of:in:)``).
+    ///
+    /// A call with no viewer or with an `.external` viewer whose document or variables give a secret value gets
+    /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
+    /// host, so no error text and no check holds the value.
     ///
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
@@ -113,16 +121,25 @@ extension ComposedGraphQLSchema {
         guard planning.errors.isEmpty else {
             return try refusal(coded(GraphQLResult(errors: planning.errors), groups: groups).errors)
         }
+        let planningKeys = planning.data?.dictionary.map { data in Array(data.keys) } ?? []
         let delegations: [String: GroupDelegation]
         do {
             let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
-            delegations = try await prePass.delegations(
-                of: planningRun.plans(inOrderOf: planning.data?.dictionary.map { data in Array(data.keys) } ?? []))
+            delegations = try await prePass.delegations(of: planningRun.plans(inOrderOf: planningKeys))
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
+        let searches: [String: UnifiedSearchOutcome]
+        do {
+            searches = try await searchOutcomes(
+                of: planningRun.searchRequests(inOrderOf: planningKeys),
+                in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
+        } catch {
+            return try refusal([GroupPrePass.responseError(of: error)])
+        }
         let run = GroupRunContext(
-            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
+            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
+            searches: searches)
         let engineResult: GraphQLResult
         do {
             engineResult = try await self.engineResult(of: request, in: run)
