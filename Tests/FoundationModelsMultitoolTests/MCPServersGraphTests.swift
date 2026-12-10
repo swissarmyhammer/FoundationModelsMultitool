@@ -144,14 +144,14 @@ struct MCPServersGraphTests {
 
     // MARK: - Mutations
 
-    @Test("addMCPServer with a header secret stores the value in the Keychain port and shows only the reference")
+    @Test("a person's addMCPServer with a header secret stores the value in the Keychain and shows its reference")
     func addWithASecret() async throws {
         let setup = Setup([])
 
         let reply = try await GraphQLReply.run(
             "mutation { addMCPServer(input: {name: \"remote\", url: \"https://example.com/mcp\", "
                 + "headerSecrets: [{name: \"Authorization\", value: \"\(Self.token)\"}]}) \(Self.selection) }",
-            on: setup.graph)
+            viewer: .testClient, on: setup.graph)
         let stored = String(decoding: try JSONEncoder().encode(try await setup.storage.loadServers()), as: UTF8.self)
 
         #expect(reply.codes.isEmpty, "messages: \(reply.messages)")

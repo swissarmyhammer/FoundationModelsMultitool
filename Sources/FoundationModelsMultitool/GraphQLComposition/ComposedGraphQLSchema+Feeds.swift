@@ -33,6 +33,9 @@ extension ComposedGraphQLSchema {
     /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
     /// stream of one response with the error, and no package feed starts.
     ///
+    /// A call with no viewer, or with an `.external` viewer, that gives a secret value of an MCP server gets a stream
+    /// of one response with `SECRET_VALUE_REFUSED`, and no package feed starts.
+    ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
     ///
@@ -63,10 +66,19 @@ extension ComposedGraphQLSchema {
         } catch {
             return .single(try Self.closedResponse(of: error, formattedWith: formatting))
         }
+        let rules = Self.nameRules(of: groups)
+        if let secretRefusal = try ModelSecretValueCheck.refusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, schema: schema,
+            rules: rules)
+        {
+            return .single(
+                try GraphQLResponse(result: GraphQLResult(errors: [GroupPrePass.responseError(of: secretRefusal)]))
+                    .json(formattedWith: formatting))
+        }
         let rewritten: RewrittenDocument
         let document: Document
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
+            rewritten = try DocumentRewriter(for: schema, rules: rules)
                 .rewrittenDocument(from: query, variables: variables, operationName: operationName)
             document = try parse(source: rewritten.text)
         } catch let error as GraphQLError {

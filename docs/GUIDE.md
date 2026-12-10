@@ -668,8 +668,18 @@ contract, and the two read one table of names (`MCPServerNames`):
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
 - A model never gives a secret value. The tool takes the NAMES of the secrets in
   `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
-  values. The endpoint takes the VALUES from a client in `headerSecrets` and
-  `envSecrets`, and its `headers` hold only `keychain:` references. The tool takes
+  values. The endpoint takes the VALUES only from a person, that is, from a
+  viewer with the trust `userDevice`, in `headerSecrets` and `envSecrets`, and
+  its `headers` hold only `keychain:` references. A call with no viewer (a
+  model) or with an `external` viewer that gives such a value gets
+  `SECRET_VALUE_REFUSED` at each door (the endpoint, the composed endpoint,
+  `graphql` and `tools.graphql`), before the checks of the host and the engine
+  read the document, so the value goes to no Keychain item, no stored server and
+  no error text (the user's D100 (d)). The `mcpServers` tool has no input for a
+  value, and it refuses `headerSecrets` and `envSecrets` with the same code,
+  also in another spelling, in a wrapper object or in JSON text, before it asks
+  the user anything. A model can still give a `keychain:` reference in `headers`
+  or `env`, or an empty or left-out secret input. The tool takes
   `env` as a list of `NAME=value` texts, because the operation macro takes no list
   of objects; the endpoint takes a list of `{name value}`.
 - A client that follows the servers does three steps. First it queries `cursor`,
@@ -703,6 +713,7 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
+| `SECRET_VALUE_REFUSED` | A call with no viewer (a model) or with an `external` viewer gave a value in `headerSecrets` or `envSecrets`. Only a person gives a secret value. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server

@@ -478,6 +478,9 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
+        /// A call with no viewer (a model), or with an `.external` viewer, gave a secret value (the user's D100 (d)).
+        case secretValueRefused
+
         /// The code of the kind.
         var code: String {
             switch self {
@@ -486,6 +489,7 @@ struct MCPServersRefusal: CodedError {
             case .secretDeclined: "SECRET_DECLINED"
             case .noSecretStore: "NO_SECRET_STORE"
             case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
+            case .secretValueRefused: "SECRET_VALUE_REFUSED"
             }
         }
     }
@@ -493,11 +497,32 @@ struct MCPServersRefusal: CodedError {
     /// The code of each refusal, for the conformance check.
     static let codes = Kind.allCases.map(\.code)
 
+    /// The refusal of a secret value from a call with no viewer, that is, from a model, or from a viewer with the
+    /// trust `.external` (the user's D100 (d): "No secret value goes through the endpoint or the tool: the user types
+    /// a secret in the Settings scene, and the agent asks the user with an elicitation"). The text does not hold the
+    /// value.
+    static let secretValueRefused = MCPServersRefusal(
+        kind: .secretValueRefused,
+        message: "Only a person can give the value of a secret, in the app. Nothing changed.",
+        correction: secretValueCorrection)
+
+    /// The text for a model of ``secretValueRefused``.
+    private static let secretValueCorrection = """
+        Do not give the value of a secret in headerSecrets or envSecrets. Use the mcpServers tool (add mcp server or \
+        edit mcp server), and give the NAME of each secret in secretHeaderNames or secretEnvNames: then the user types \
+        each value outside this conversation. Or give the \(MCPSecretKey.keychainPrefix)<name> reference of a secret \
+        that the Keychain has already, in headers or env. Nothing changed. Do not ask the user to type the secret in \
+        this conversation.
+        """
+
     /// The kind.
     let kind: Kind
 
-    /// The text.
+    /// The text for a person, or, with no ``correction``, the one text of the refusal.
     let message: String
+
+    /// The text for a model, or `nil` for none.
+    let correction: String?
 
     /// The code in `extensions.code`.
     var code: String {
@@ -526,6 +551,6 @@ struct MCPServersRefusal: CodedError {
         case .noTrash:
             kind = .unavailable
         }
-        return MCPServersRefusal(kind: kind, message: error.description)
+        return MCPServersRefusal(kind: kind, message: error.description, correction: nil)
     }
 }

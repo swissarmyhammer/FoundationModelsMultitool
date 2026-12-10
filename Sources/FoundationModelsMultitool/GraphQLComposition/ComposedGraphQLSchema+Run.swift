@@ -62,6 +62,9 @@ extension ComposedGraphQLSchema {
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
     ///
+    /// A call with no viewer, or with an `.external` viewer, that gives a secret value of an MCP server gets
+    /// `SECRET_VALUE_REFUSED` first, and no group runs.
+    ///
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
     /// group. The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a
@@ -97,9 +100,18 @@ extension ComposedGraphQLSchema {
             try GraphQLResponse(result: GraphQLResult(errors: errors), rewrites: rewrites, warnings: warnings)
                 .json(formattedWith: formatting)
         }
+        // A secret value of a model is refused before the pre-pass gives the arguments to the checks of the host, and
+        // before the engine can show a value in an error text.
+        let rules = Self.nameRules(of: groups)
+        if let secretRefusal = try ModelSecretValueCheck.refusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, schema: schema,
+            rules: rules)
+        {
+            return try refusal([GroupPrePass.responseError(of: secretRefusal)], [], [])
+        }
         let rewritten: RewrittenDocument
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: Self.nameRules(of: groups))
+            rewritten = try DocumentRewriter(for: schema, rules: rules)
                 .rewrittenDocument(from: query, variables: variables, operationName: operationName)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], [], [])
