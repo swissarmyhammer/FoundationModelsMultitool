@@ -143,7 +143,7 @@ type SnapshotChange {
 
 type Query {
   """
-  The snapshots of a session, oldest first. An unknown session gives none.
+  The snapshots of a session after the baseline, oldest first. The baseline is not in the list: snapshots gives it. An unknown session gives none.
   """
   checkpoints(
     """The id of the session."""
@@ -151,7 +151,7 @@ type Query {
   ): [Snapshot!]!
 
   """
-  One snapshot of a session, or null when the session has no such snapshot.
+  One snapshot of a session after the baseline, or null when the session has no such snapshot. The index 0 gives null: snapshot(id:) gives the baseline.
   """
   checkpoint(
     """The id of the session."""
@@ -202,7 +202,7 @@ type Mutation {
   ): Snapshot
 
   """
-  Makes the work tree of the session of a snapshot equal to the tree after it. The id of the baseline gives the state when the session opened. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown id gives NOT_FOUND.
+  Makes the work tree of the session of a snapshot equal to the tree after it. The id of the baseline gives the state when the session opened. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An id of an unknown session gives NOT_FOUND. An id of an unknown index gives INVALID_CHECKPOINT.
   """
   rollbackSnapshot(
     """The snapshot to restore."""

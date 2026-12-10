@@ -22,9 +22,11 @@ import GraphQL
 /// gives a resolver that maps a session ID to its session key, and the session
 /// ID is the owner.
 ///
-/// - `Query.checkpoints(sessionId:)` gives the snapshots of a session, oldest
-///   first, and `Query.checkpoint(sessionId:index:)` gives one snapshot, or
-///   `null`. The `id` of a snapshot is `<sessionId>:<index>`, and its
+/// - `Query.checkpoints(sessionId:)` gives the snapshots after the baseline,
+///   oldest first, and `Query.checkpoint(sessionId:index:)` gives one
+///   snapshot after the baseline, or `null`. These two fields do not give the
+///   baseline: the index 0 gives `null`. The `id` of a snapshot is
+///   `<sessionId>:<index>`, and its
 ///   `changes` give the unified diff of each file that it changed, read only
 ///   when a query selects them.
 /// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the

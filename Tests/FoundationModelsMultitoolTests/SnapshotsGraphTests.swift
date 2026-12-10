@@ -53,7 +53,7 @@ struct SnapshotsGraphTests {
     private static let thirdIndex = 3
 
     /// The file that the base commit holds.
-    private static let baseFile = "base.txt"
+    static let baseFile = "base.txt"
 
     /// The file that the first checkpoint adds.
     static let firstFile = "first.txt"

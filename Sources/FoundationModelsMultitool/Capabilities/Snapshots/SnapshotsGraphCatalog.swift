@@ -133,7 +133,7 @@ struct SnapshotMetadata: SearchableMetadata {
     init(_ snapshot: SnapshotsGraphSnapshot) {
         self.snapshot = snapshot
         id = snapshot.id.text
-        var values: [String: MetadataValue] = [Self.kindKey: .text(snapshot.kind.rawValue.lowercased())]
+        var values: [String: MetadataValue] = [Self.kindKey: .text(snapshot.kind.filterValue)]
         values[SearchMetadata.Key.name] = snapshot.trigger.map(MetadataValue.text)
         values[Self.filesKey] = snapshot.files.map { files in .list(files.map(MetadataValue.text)) }
         searchMetadata = SearchMetadata(values)
@@ -144,7 +144,7 @@ struct SnapshotMetadata: SearchableMetadata {
     ///
     /// - Returns: The text.
     func renderBlock() -> String {
-        ([snapshot.kind.rawValue.lowercased()] + [snapshot.trigger].compactMap(\.self) + (snapshot.files ?? []))
+        ([snapshot.kind.filterValue] + [snapshot.trigger].compactMap(\.self) + (snapshot.files ?? []))
             .joined(separator: "\n")
     }
 }
@@ -264,7 +264,8 @@ extension SnapshotsGraphAPI {
     /// keys of ``SnapshotMetadata``.
     static let filterText =
         "Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of "
-        + "the snapshot, `files` is each file that it changed, and `kind` is baseline or change. "
+        + "the snapshot, `files` is each file that it changed, and `kind` is "
+        + SnapshotsGraphKind.allCases.map(\.filterValue).joined(separator: " or ") + ". "
         + CatalogListFilter.refusalText
         + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [
             SearchMetadata.Key.name, SnapshotMetadata.filesKey, SnapshotMetadata.kindKey,
@@ -357,6 +358,7 @@ extension SnapshotsGraphAPI {
             "Makes the work tree of the session of a snapshot equal to the tree after it. The id of the baseline "
                 + "gives the state when the session opened. The rollback is a new snapshot at the end of the "
                 + "timeline, which this gives, and the later snapshots stay. Null when the work tree already equals "
-                + "that snapshot. An unknown id gives NOT_FOUND.")
+                + "that snapshot. An id of an unknown session gives NOT_FOUND. An id of an unknown index gives "
+                + "INVALID_CHECKPOINT.")
     }
 }

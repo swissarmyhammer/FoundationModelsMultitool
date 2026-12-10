@@ -58,7 +58,15 @@ struct SnapshotsBaselineTests {
     }
 
     /// The file that the work tree holds when the session opens.
-    private static let baselineFiles: Set<String> = ["base.txt"]
+    private static let baselineFiles: Set<String> = [Base.baseFile]
+
+    /// The size of a page when a test reads the list one item at a time.
+    private static let onePerPage = 1
+
+    /// The `snapshots` query of one page of the session of the fixture.
+    private static let pageQuery =
+        "query($sessionId: ID, $first: Int, $after: String) { snapshots(sessionId: $sessionId, first: $first, "
+        + "after: $after) { items { index kind } nextCursor } }"
 
     // MARK: - Helpers
 
@@ -94,6 +102,31 @@ struct SnapshotsBaselineTests {
     /// - Throws: An error when the list has no baseline.
     private static func baselineItem(of fixture: Base.Fixture) async throws -> [String: Any] {
         try #require(try await listedItems(of: fixture).first { $0["kind"] as? String == baselineKind })
+    }
+
+    /// Reads the list of the session of the fixture one item for each page,
+    /// from the first page to the last.
+    ///
+    /// - Parameter fixture: The fixture whose endpoint runs the queries.
+    /// - Returns: The pages, each with its items and its next cursor.
+    /// - Throws: An error when a response has no page.
+    private static func pagesOfOne(of fixture: Base.Fixture) async throws
+        -> [(items: [[String: Any]], nextCursor: String?)]
+    {
+        var pages: [(items: [[String: Any]], nextCursor: String?)] = []
+        var after: String?
+        repeat {
+            let variables: [String: Map] = [
+                "sessionId": .string(Base.sessionId), "first": .number(Number(onePerPage)),
+                "after": after.map(Map.string) ?? .null,
+            ]
+            let reply = try await GraphQLReply.run(pageQuery, variables: variables, on: fixture.graph)
+            let page = try reply.object("snapshots")
+            let items = try #require(page["items"] as? [[String: Any]], "\(reply.messages)")
+            after = page["nextCursor"] as? String
+            pages.append((items, after))
+        } while after != nil
+        return pages
     }
 
     /// The tool `graphql` of a registry with the group `snapshots` of a
@@ -228,6 +261,27 @@ struct SnapshotsBaselineTests {
         let indexes = try await Self.listedItems(filter: "kind:baseline", of: fixture).map { $0["index"] as? Int }
 
         #expect(indexes == [0])
+    }
+
+    /// The filter `kind:change` gives the changes, and not the baseline.
+    @Test("the filter kind:change gives the changes and not the baseline")
+    func theKindFilterGivesTheChanges() async throws {
+        let fixture = try await Self.fixtureWithTwoCheckpoints()
+
+        let indexes = try await Self.listedItems(filter: "kind:change", of: fixture).map { $0["index"] as? Int }
+
+        #expect(indexes == [Base.secondIndex, Base.firstIndex])
+    }
+
+    /// A list read one item for each page gives the baseline as the one
+    /// item of the last page, which has no next cursor.
+    @Test("the baseline is the item of the last page")
+    func theBaselineIsOnTheLastPage() async throws {
+        let fixture = try await Self.fixtureWithTwoCheckpoints()
+
+        let lastPage = try #require(try await Self.pagesOfOne(of: fixture).last)
+
+        #expect(lastPage.items.map { $0["kind"] as? String } == [Self.baselineKind])
     }
 
     // MARK: - show

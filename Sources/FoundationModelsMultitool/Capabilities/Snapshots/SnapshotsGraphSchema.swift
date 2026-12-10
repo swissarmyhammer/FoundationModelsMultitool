@@ -24,6 +24,12 @@ enum SnapshotsGraphKind: String, Codable, CaseIterable, Sendable {
 
     /// A recorded change of the work tree, from the index 1.
     case change = "CHANGE"
+
+    /// The value of the kind for the key `kind` of the list filter: the raw
+    /// value in lower case, for example `baseline`.
+    var filterValue: String {
+        rawValue.lowercased()
+    }
 }
 
 /// The `Snapshot` object: one snapshot of the timeline of a session.
@@ -428,12 +434,16 @@ struct SnapshotsGraphAPI: API {
                 Field("checkpoints", at: SnapshotsGraphResolver.checkpoints) {
                     Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
                 }
-                .description("The snapshots of a session, oldest first. An unknown session gives none.")
+                .description(
+                    "The snapshots of a session after the baseline, oldest first. The baseline is not in the list: "
+                        + "snapshots gives it. An unknown session gives none.")
                 Field("checkpoint", at: SnapshotsGraphResolver.checkpoint) {
                     Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
                     Argument("index", at: \.index).description("The index of the snapshot, from 1.")
                 }
-                .description("One snapshot of a session, or null when the session has no such snapshot.")
+                .description(
+                    "One snapshot of a session after the baseline, or null when the session has no such snapshot. "
+                        + "The index 0 gives null: snapshot(id:) gives the baseline.")
                 listField()
                 showField()
                 cursorField()
