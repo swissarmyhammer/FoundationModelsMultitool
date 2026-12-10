@@ -162,8 +162,8 @@ struct MCPServerHostRefusalTests {
             case .keychain:
                 refusal.toolAnswer
             case .storage:
-                [refusal.toolAnswer, MCPServerRegistryError.keptSecretsText([change.write], before: "the failure")]
-                    .compactMap { $0 }.joined(separator: " ")
+                "\(refusal.toolAnswer) The user gave \(change.writtenSecret) before the failure, and the Keychain "
+                    + "keeps each new value now. If a server uses one of these secrets already, it uses the new value."
             }
         }
     }
@@ -213,15 +213,12 @@ struct MCPServerHostRefusalTests {
             }
         }
 
-        /// The Keychain write of the secret of the change.
-        var write: KeychainWrite {
+        /// The words of the secret that the change writes to the Keychain,
+        /// as the answer of the tool names it.
+        var writtenSecret: String {
             switch self {
-            case .add:
-                KeychainWrite(
-                    server: MCPServerHostRefusalTests.remoteName, key: .header(MCPServerHostRefusalTests.headerName))
-            case .update:
-                KeychainWrite(
-                    server: MCPServerHostRefusalTests.github.name, key: .env(MCPServerHostRefusalTests.envName))
+            case .add: "the header Authorization of MCP server \"remote\""
+            case .update: "the env TOKEN of MCP server \"github\""
             }
         }
 
