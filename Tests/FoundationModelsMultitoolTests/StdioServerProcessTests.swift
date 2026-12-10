@@ -296,7 +296,7 @@ struct StdioServerProcessTests {
     /// parallel: another suite can open a descriptor for good between the two
     /// readings, so an exact comparison is a race. The spawn fails
     /// `failedSpawnCount` times instead, and the test asserts that the count
-    /// grew by less than the leak those spawns would cause together. A leak
+    /// grew by less than the leak of those spawns together if each one leaks. A leak
     /// is `pipeFdsPerSpawn` descriptors on every attempt, and no sibling
     /// suite opens that many in the same instant.
     @Test func respawnFailingToSpawnDoesNotLeakPipeFileDescriptors() async throws {
@@ -523,7 +523,7 @@ struct StdioServerProcessTests {
 
     /// A posix_spawn file action refuses a descriptor of `OPEN_MAX` or more
     /// with `EBADF`. `respawn()` must then throw that `errno`, start no child
-    /// (the child would have the stdin and the stdout of the host), and close
+    /// (such a child has the stdin and the stdout of the host), and close
     /// each pipe descriptor.
     ///
     /// The descriptor limit and the open descriptors belong to the whole
@@ -631,7 +631,7 @@ struct StdioServerProcessTests {
     /// the next call, and never as a `SIGPIPE` that ends the host process.
     ///
     /// The test changes no process-wide state: a change of the `SIGPIPE`
-    /// disposition would reach each test that runs at the same time. The
+    /// disposition reaches each test that runs at the same time. The
     /// per-descriptor mitigation that keeps the `SIGPIPE` away
     /// (`F_SETNOSIGPIPE`) has its own check in
     /// `theRequestPipeOfTheChildRaisesNoSIGPIPE`, which reads the flag of
@@ -655,9 +655,9 @@ struct StdioServerProcessTests {
                 // A real, unscripted death. The test waits until the child is a
                 // zombie, thus the fds of the child are closed before the call below
                 // writes to them. It does NOT reap the child: the product owns the
-                // reap. When the test reaped, the teardown below (`disconnect()`,
-                // `shutdown()`) sent `killpg` and `waitpid` to a pid that the kernel
-                // could already give to an unrelated process.
+                // reap. If the test reaps the child, the teardown below
+                // (`disconnect()`, `shutdown()`) sends `killpg` and `waitpid` to a
+                // pid that the kernel can give to an unrelated process.
                 // The wait below ends only on the exit of the child. Thus the
                 // test first makes sure that the signal went to the child;
                 // when it did not, the test fails here and does not wait.
@@ -769,9 +769,9 @@ struct StdioServerProcessTests {
                 }
 
                 // The test waits until the child is a zombie and does NOT reap it:
-                // the teardown of `respawn()` reaps it. When the test reaped, that
-                // teardown sent `killpg` and `waitpid` to a pid that the kernel could
-                // already give to an unrelated process.
+                // the teardown of `respawn()` reaps it. If the test reaps the child,
+                // that teardown sends `killpg` and `waitpid` to a pid that the kernel
+                // can give to an unrelated process.
                 // The wait below ends only on the exit of the child. Thus the
                 // test first makes sure that the signal went to the child;
                 // when it did not, the test fails here and does not wait.
@@ -864,7 +864,7 @@ struct StdioServerProcessTests {
     /// Two `respawn()` calls on one instance can run at the same time — a
     /// connect attempt that a timeout abandoned is not cancelled, so a retry
     /// can spawn beside it. Whichever `recordSpawn` runs second must not
-    /// overwrite the first pid in silence: that would leave a live child
+    /// overwrite the first pid in silence: that leaves a live child
     /// registered but unreachable by every teardown path of the type.
     @Test func concurrentRespawnCallsNeverOrphanTheLosingPid() async throws {
         let stdio = try makeHeldChild(named: "concurrent-respawn-test")
@@ -1158,8 +1158,9 @@ struct StdioServerProcessTests {
     // MARK: - DisposableTransport conformance: dispose() reaps a never-connected spawn
 
     /// A `respawn()` that lost the race against a newer connect attempt has
-    /// already spawned a real child by the time it returns, and nothing else
-    /// would tear that child down. `dispose()` on the never-connected
+    /// already spawned a real child by the time it returns. While its pid is
+    /// current, no other path tears that child down until a later `respawn()`
+    /// or `shutdown()` evicts it. `dispose()` on the never-connected
     /// transport must release it.
     @Test func disposeTerminatesAndReapsANeverConnectedSpawn() async throws {
         let stdio = try makeHeldChild(named: "dispose-test")

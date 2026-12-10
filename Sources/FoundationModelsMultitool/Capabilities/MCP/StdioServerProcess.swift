@@ -78,7 +78,7 @@
 // The process teardowns above end the child, and they do not touch the two
 // pipe ends the host keeps. The vended transport owns them: its first
 // `disconnect()` or `dispose()` closes them. A close while the sdk transport
-// can still read or write them could let it use a later descriptor that took
+// can still read or write them can let it use a later descriptor that took
 // the same number, thus the close waits until no call into the sdk transport
 // can use them. A transport that a host releases with no teardown closes
 // them in its `deinit`: at once when the sdk transport never connected, else
@@ -119,7 +119,7 @@ import System
 /// at most one live child at a time (see ``respawn()``, which tears down what
 /// it fronted before it spawns again), and a host that wants two sessions to
 /// each have their own server constructs two values. To share one child across
-/// sessions would couple their lifetimes and make "session close" ambiguous.
+/// sessions couples their lifetimes and makes "session close" ambiguous.
 /// A host that wants pooling can layer it on top of this type.
 public struct StdioServerProcess: Sendable {
     /// One environment variable to layer onto the inherited environment of
@@ -160,18 +160,18 @@ public struct StdioServerProcess: Sendable {
         /// given a `command` that is not an absolute path.
         ///
         /// This package requires an absolute path and resolves nothing through
-        /// `PATH`. A relative lookup would have to pick WHICH `PATH` — the
+        /// `PATH`. A relative lookup must pick WHICH `PATH` — the
         /// spawning process's, a shell's, a host's configured one — and an
         /// absolute path removes the question. A caller that holds a bare
         /// command name resolves it itself before it constructs this type.
         case commandNotAbsolute(String)
 
-        /// The stdin or the stdout pipe could not be created; carries the C
+        /// `pipe(_:)` failed for the stdin or the stdout pipe; carries the C
         /// `errno`.
         case pipeCreationFailed(errno: Int32)
 
-        /// `posix_spawn` itself failed, or one of its file actions or spawn
-        /// attributes could not be made; carries the offending `command` path —
+        /// `posix_spawn` itself failed, or the call that makes one of its file
+        /// actions or spawn attributes failed; carries the offending `command` path —
         /// which is what lets a host say WHICH server is misconfigured — and
         /// the error number the call returned directly (unlike most POSIX
         /// calls, these return the number instead of setting `errno`).
@@ -280,7 +280,7 @@ public struct StdioServerProcess: Sendable {
     ///     **Augments, never replaces**, the parent environment: MCP servers
     ///     commonly need inherited variables (`PATH`, `HOME`, a locale, the
     ///     credential helpers a server shells out to) that an environment
-    ///     built from nothing would drop in silence. An entry here wins over
+    ///     built from nothing drops in silence. An entry here wins over
     ///     an inherited variable of the same name; when `env` itself repeats
     ///     a name, the later entry wins. The value keeps `env` privately for
     ///     each ``respawn()``, and a shutdown drops it.
@@ -452,8 +452,9 @@ public struct StdioServerProcess: Sendable {
     /// Group-terminates and reaps whatever subprocess this value fronts
     /// (teardown path 1) — it kills nothing when nothing is live. In each
     /// case it returns only after each teardown in flight ended, for example
-    /// the reap of a transport that a host disconnected. Thus no process of
-    /// this value is alive after the return.
+    /// the reap of a transport that a host disconnected. Thus, after the
+    /// return, the pid that the slot held at the call is reaped, and so is
+    /// each pid whose teardown started before the call.
     ///
     /// A host calls this once it is done with the server for good, beside or
     /// in place of a disconnect of the server built over it, so the
@@ -539,7 +540,7 @@ public struct StdioServerProcess: Sendable {
     /// public way to put a child in its own group before it execs), so that
     /// `POSIX_SPAWN_SETPGROUP` sets the group atomically as part of the spawn
     /// — no race against a fast-forking child, which a `setpgid` from the
-    /// parent after the fact would have. The stderr of the child goes to
+    /// parent after the fact has. The stderr of the child goes to
     /// `/dev/null`.
     ///
     /// - Parameters:
@@ -595,7 +596,8 @@ public struct StdioServerProcess: Sendable {
             // `spawnChild` failed before any child inherited these fds
             // (`posix_spawn_file_actions` takes effect only inside a spawned
             // child), so all four fds this call created are still ours to
-            // close — each one would otherwise leak on every failed attempt.
+            // close — if this call does not close them, each one leaks on every
+            // failed attempt.
             closeAll([stdinReadFd, stdinWriteFd, stdoutReadFd, stdoutWriteFd])
             throw error
         }
@@ -642,7 +644,7 @@ public struct StdioServerProcess: Sendable {
     /// also calls it, thus it is `fileprivate`.
     ///
     /// An error of `close` is not retried: Darwin releases the number also
-    /// when `close` reports an error, and a second close could close a later
+    /// when `close` reports an error, and a second close can close a later
     /// descriptor that took the same number.
     ///
     /// - Parameter fds: The fds to close.
@@ -689,8 +691,8 @@ public struct StdioServerProcess: Sendable {
     /// refused: it starts the child without that action, and the child then
     /// has the stdin or the stdout of the host. Darwin refuses a descriptor of
     /// `OPEN_MAX` or more with `EBADF`, also when the limit of the process
-    /// permits it. Without the process group attribute, the child would stay
-    /// in the group of the host, and no group kill would reach it.
+    /// permits it. Without the process group attribute, the child stays in
+    /// the group of the host, and no group kill reaches it.
     ///
     /// - Parameters:
     ///   - command: The absolute path to the executable.
@@ -1215,7 +1217,8 @@ private final class ProcessState: Sendable {
 /// `StdioTransport.disconnect()` does not close its descriptors, thus the
 /// first teardown of this actor (`disconnect()` or `dispose()`) closes them,
 /// one time. When no teardown ran, the `deinit` of this actor closes them.
-/// Else each spawn would leak two descriptors for the life of the host.
+/// If this actor does not close them, each spawn leaks two descriptors for
+/// the life of the host.
 ///
 /// Internal and not private, thus a test can read ``requestDescriptor`` and
 /// ``responseDescriptor``.
@@ -1342,15 +1345,16 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     ///
     /// It returns only after each teardown in flight of `state` ended. Thus a
     /// second call that comes while the first one reaps `pid` (for example
-    /// the close again of `DropObservingTransport.connect()` after a close
-    /// during its connect) finds an empty slot, and still returns only after
-    /// that reap.
+    /// the second close that `DropObservingTransport.connect()` sends when a
+    /// close came during its connect) finds an empty slot, and still returns
+    /// only after that reap.
     ///
     /// `MCPServer` makes a new client for each connect attempt, and tears an
     /// old client down in a task of its own. Thus the `disconnect()` of an
     /// old transport can come after a newer `respawn()` spawned the current
-    /// process. "Whatever is current now" would then kill that wanted
-    /// process. The pid of this transport was already killed and reaped when
+    /// process. If a teardown kills the pid that is current at that time, it
+    /// kills that wanted process. This transport tears down only its own
+    /// `pid`. The pid of this transport was already killed and reaped when
     /// the newer spawn evicted it, thus nothing stays alive.
     ///
     /// The read loop of `inner` reads only while `inner` is connected, and it
@@ -1411,7 +1415,7 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// call that can use them is in flight. A no-op otherwise.
     ///
     /// The state goes to `.closed` before the close, thus no path closes a
-    /// descriptor two times. A second close could close a later descriptor
+    /// descriptor two times. A second close can close a later descriptor
     /// that took the same number.
     private func closeDescriptorsWhenIdle() {
         guard descriptorLifecycle == .retired, descriptorUsers == 0 else { return }
@@ -1454,13 +1458,14 @@ actor StdioServerTransport: ChildProcessTransport, DisposableTransport {
     /// in flight of `state` ended.
     ///
     /// A `respawn()` that lost the race against a newer connect attempt has
-    /// already spawned a real child by the time it returns, and nothing else
-    /// would tear it down. This calls `terminateIfCurrent(pid:)` — a compare
+    /// already spawned a real child by the time it returns. While its pid is
+    /// current, no other path tears it down until a later `respawn()` or
+    /// `shutdown()` evicts it. This calls `terminateIfCurrent(pid:)` — a compare
     /// and clear on this transport's own `pid` — and not the unconditional
     /// `terminateCurrent(ticket:)`: a fresher concurrent `respawn()` can already have
-    /// evicted this pid and installed its own, wanted pid as current, and
-    /// "whatever is current now" would then kill that live process in place of
-    /// the dead one this instance owns.
+    /// evicted this pid and installed its own, wanted pid as current. If a
+    /// teardown kills the pid that is current at that time, it kills that live
+    /// process in place of the dead one this instance owns.
     ///
     /// Then it closes the two host descriptors. `inner` never connected, thus
     /// no read loop of `inner` can read them.
