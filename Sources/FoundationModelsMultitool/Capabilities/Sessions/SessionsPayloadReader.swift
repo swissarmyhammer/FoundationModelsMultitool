@@ -3,7 +3,7 @@
 //
 // It reads the payload one time, and gives one field for each parameter of the
 // operation, under the name of the parameter. Each operation reads only this
-// result. It has five rules:
+// result. It has six rules:
 //
 // - A key with no value never hides a key with a value. The resolver takes the
 //   name of a parameter before its aliases, also when the name has no value.
@@ -17,6 +17,10 @@
 //   corrective that names `edit session` with that field. No alias can add a
 //   fixed field, and a hidden operation is not permitted, so the call changes
 //   nothing (TestudoApp D250).
+// - A filter field that `list sessions` had, for example `tag`, gives a
+//   corrective that names its term of the query text in `filter`. The
+//   operation tool would ignore the field, and the list would hold each
+//   session.
 // - A bare verb, for example `show` or `start`, names the operation of a
 //   session, as it did before the share was a noun (D86).
 // - An alias of a whole op, for example `unshare session` for `remove share`,
@@ -116,6 +120,59 @@ struct SessionsPayloadReader: Sendable {
         }
         return opString(of: given)
     }
+
+    // MARK: - The retired forms
+
+    /// The corrective of a call in a form that the tool had before: an
+    /// operation that is now a field of `edit session`, or a `list sessions`
+    /// with an old filter field.
+    ///
+    /// - Parameter arguments: The payload of the model.
+    /// - Returns: The corrective, or `nil` for each other call.
+    func retiredFormCorrective(of arguments: GeneratedContent) -> String? {
+        retiredOpCorrective(of: arguments) ?? retiredListFilterCorrective(of: arguments)
+    }
+
+    /// The corrective of a `list sessions` call with an old filter field that
+    /// has a value, or `nil` for each other call.
+    ///
+    /// - Parameter arguments: The payload of the model.
+    /// - Returns: The corrective, or `nil`.
+    private func retiredListFilterCorrective(of arguments: GeneratedContent) -> String? {
+        guard namedOpString(of: arguments) == ListSessions.opString,
+            case .structure(let given, _) = ParameterReader.payload(of: arguments).kind
+        else {
+            return nil
+        }
+        let fields = given.keys.sorted().compactMap { key -> (name: String, queryForm: String)? in
+            guard let value = given[key], !Self.isBlank(value),
+                let queryForm = Self.retiredListFilters[OperationKeys.normalized(key)]
+            else {
+                return nil
+            }
+            return (key, queryForm)
+        }
+        guard !fields.isEmpty else {
+            return nil
+        }
+        return SessionsToolText.corrective(
+            for: SessionsRefusal(.invalidQuery, SessionsToolText.retiredListFilters(fields)))
+    }
+
+    /// The filter fields that `list sessions` had, each with each name that a
+    /// call could write and the query form that takes its place, by the
+    /// normalized name.
+    private static let retiredListFilters: [String: String] = Dictionary(
+        uniqueKeysWithValues: [
+            (["cwd"], "filter workingDirectory:<absolute path>"),
+            (["agent", "agentId"], "filter agent:<id>"),
+            (["tag"], "filter #<tag>"),
+            (["kind"], "filter kind:<root, subagent or fork>"),
+            (["state"], "filter state:<working, needsInput or idle>, or filter is:trashed for the Trash"),
+            (["parent", "parentId"], "filter parentID:<id>"),
+            (["startedBy", "startedById"], "filter startedBy:<id>"),
+            (["includeRecorded"], "no filter: the list holds each session, live and recorded"),
+        ].flatMap { names, queryForm in names.map { (OperationKeys.normalized($0), queryForm) } })
 
     // MARK: - The retired operations
 
