@@ -279,25 +279,42 @@ extension SnapshotsGraphResolver {
     /// Resolves `Query.cursor`: the cursor of the newest change.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed.
+    ///   - context: The context of the call, which holds the change feed and
+    ///     the session of the call.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   of the call are not available (``requireAvailable(_:)``), and the
+    ///   error of the cursor of the log.
     func cursor(context: SnapshotsGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.changes.readyLog.cursor(for: .trusted)
+        if let session = context.callSession {
+            try await requireAvailable(session)
+        }
+        return try await context.changes.readyLog.cursor(for: .trusted)
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
     /// after the cursor, of the named session or of each session.
     ///
+    /// The session of the subscription is the session that `sessionId`
+    /// names, or else the session of the call. When the snapshots of that
+    /// session are not available (``requireAvailable(_:)``), the subscription
+    /// gives no change.
+    ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed.
+    ///   - context: The context of the call, which holds the change feed and
+    ///     the session of the call.
     ///   - arguments: The cursor to resume after, and the session.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
     ///   when the log cannot resume after the cursor.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   are not available.
     func changes(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments
-    ) async -> SnapshotsGraphChangeLog.Changes {
+    ) async throws -> SnapshotsGraphChangeLog.Changes {
+        if let session = arguments.sessionId?.text ?? context.callSession {
+            try await requireAvailable(session)
+        }
         let limit = arguments.sessionId.map { named in
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
