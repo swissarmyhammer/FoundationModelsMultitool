@@ -36,8 +36,9 @@ import GraphQL
 
 /// The check of a secret value from a model, on the raw document and variables of a GraphQL call.
 enum ModelSecretValueCheck {
-    /// The input fields of this package that take a secret value. Only a person gives them.
-    static let fieldNames = MCPServersGraph.secretValueFields
+    /// The input fields of this package that take a secret value. Only a person gives them. The names come from the
+    /// public list of the paths (``SecretArgumentPaths/inputFieldNames``), so the check and the list are the same.
+    static let fieldNames = SecretArgumentPaths.inputFieldNames
 
     /// Gives the refusal of a call that gives a secret value and may not give one, or `nil` when the call can go on.
     ///
@@ -103,7 +104,7 @@ enum ModelSecretValueCheck {
     ///
     /// - Parameter value: The variable value.
     /// - Returns: True when it gives a value.
-    fileprivate static func isGiven(_ value: Map) -> Bool {
+    static func isGiven(_ value: Map) -> Bool {
         switch value {
         case .undefined, .null:
             false
@@ -119,7 +120,7 @@ enum ModelSecretValueCheck {
     ///
     /// - Parameter query: The document.
     /// - Returns: True when the document names such a field.
-    private static func names(_ query: String) -> Bool {
+    static func names(_ query: String) -> Bool {
         fieldNames.contains { name in
             query.ranges(of: name).contains { range in
                 !isNameCharacter(before: range.lowerBound, in: query)
@@ -150,6 +151,106 @@ enum ModelSecretValueCheck {
         }
         let character = text[index]
         return character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
+    }
+}
+
+/// The walk of a parsed document that finds the value of each field of a secret value: in an argument of a field,
+/// in an argument of a directive, in a default of a variable and in a fragment, at any depth of an input object or a
+/// list. The check (``DocumentScan``) and the redaction (``SecretValueRedaction``) read the same walk.
+enum SecretFieldWalk {
+    /// The value of each field of a secret value of a document, in the order of the document. A value in a field of
+    /// a secret value that is in the value of another such field is in the list too.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The values.
+    static func values(in document: Document) -> [any GraphQL.Value] {
+        document.definitions.flatMap(definitionValues)
+    }
+
+    /// Tells if a value of a document that is not a variable gives a value: it is not null and not an empty list.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when it gives a value. A variable gives false.
+    static func isGivenLiteral(_ value: any GraphQL.Value) -> Bool {
+        if value is NullValue || value is GraphQL.Variable {
+            return false
+        }
+        if let list = value as? ListValue {
+            return !list.values.isEmpty
+        }
+        return true
+    }
+
+    /// The values of the fields of a secret value of a definition: in a default of a variable, in a directive or in
+    /// a selection.
+    ///
+    /// - Parameter definition: The definition.
+    /// - Returns: The values.
+    private static func definitionValues(_ definition: any GraphQL.Definition) -> [any GraphQL.Value] {
+        if let operation = definition as? OperationDefinition {
+            let variables = operation.variableDefinitions.flatMap { variable in
+                (variable.defaultValue.map(valueValues) ?? []) + directiveValues(variable.directives)
+            }
+            return variables + directiveValues(operation.directives) + selectionValues(operation.selectionSet)
+        }
+        if let fragment = definition as? FragmentDefinition {
+            return directiveValues(fragment.directives) + selectionValues(fragment.selectionSet)
+        }
+        return []
+    }
+
+    /// The values of the fields of a secret value of a selection set, in an argument of a field or of a directive,
+    /// at any depth.
+    ///
+    /// - Parameter selectionSet: The selection set.
+    /// - Returns: The values.
+    private static func selectionValues(_ selectionSet: SelectionSet) -> [any GraphQL.Value] {
+        selectionSet.selections.flatMap { selection -> [any GraphQL.Value] in
+            if let field = selection as? GraphQL.Field {
+                return argumentValues(field.arguments) + directiveValues(field.directives)
+                    + (field.selectionSet.map(selectionValues) ?? [])
+            }
+            if let fragment = selection as? InlineFragment {
+                return directiveValues(fragment.directives) + selectionValues(fragment.selectionSet)
+            }
+            if let spread = selection as? FragmentSpread {
+                return directiveValues(spread.directives)
+            }
+            return []
+        }
+    }
+
+    /// The values of the fields of a secret value of the arguments of directives.
+    ///
+    /// - Parameter directives: The directives.
+    /// - Returns: The values.
+    private static func directiveValues(_ directives: [GraphQL.Directive]) -> [any GraphQL.Value] {
+        directives.flatMap { directive in argumentValues(directive.arguments) }
+    }
+
+    /// The values of the fields of a secret value of arguments.
+    ///
+    /// - Parameter arguments: The arguments.
+    /// - Returns: The values.
+    private static func argumentValues(_ arguments: [GraphQL.Argument]) -> [any GraphQL.Value] {
+        arguments.flatMap { argument in valueValues(argument.value) }
+    }
+
+    /// The values of the fields of a secret value of a value of a document, at any depth.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The values.
+    private static func valueValues(_ value: any GraphQL.Value) -> [any GraphQL.Value] {
+        if let object = value as? ObjectValue {
+            return object.fields.flatMap { field in
+                (ModelSecretValueCheck.fieldNames.contains(field.name.value) ? [field.value] : [])
+                    + valueValues(field.value)
+            }
+        }
+        if let list = value as? ListValue {
+            return list.values.flatMap(valueValues)
+        }
+        return []
     }
 }
 
@@ -185,80 +286,7 @@ private struct DocumentScan {
     /// - Parameter document: The document.
     /// - Returns: True when it gives such a field.
     func givesSecretValue(_ document: Document) -> Bool {
-        document.definitions.contains { definition in definitionGivesSecretValue(definition) }
-    }
-
-    /// Tells if a definition gives a field of a secret value: in a default of a variable, in a directive or in a
-    /// selection.
-    ///
-    /// - Parameter definition: The definition.
-    /// - Returns: True when it gives such a field.
-    private func definitionGivesSecretValue(_ definition: any GraphQL.Definition) -> Bool {
-        if let operation = definition as? OperationDefinition {
-            return operation.variableDefinitions.contains { variable in
-                (variable.defaultValue.map(valueHoldsSecretValue) ?? false)
-                    || directivesGiveSecretValue(variable.directives)
-            } || directivesGiveSecretValue(operation.directives) || selectionsGiveSecretValue(operation.selectionSet)
-        }
-        if let fragment = definition as? FragmentDefinition {
-            return directivesGiveSecretValue(fragment.directives) || selectionsGiveSecretValue(fragment.selectionSet)
-        }
-        return false
-    }
-
-    /// Tells if a selection set gives a field of a secret value in an argument of a field or of a directive, at any
-    /// depth.
-    ///
-    /// - Parameter selectionSet: The selection set.
-    /// - Returns: True when it gives such a field.
-    private func selectionsGiveSecretValue(_ selectionSet: SelectionSet) -> Bool {
-        selectionSet.selections.contains { selection in
-            if let field = selection as? GraphQL.Field {
-                return argumentsGiveSecretValue(field.arguments) || directivesGiveSecretValue(field.directives)
-                    || (field.selectionSet.map(selectionsGiveSecretValue) ?? false)
-            }
-            if let fragment = selection as? InlineFragment {
-                return directivesGiveSecretValue(fragment.directives)
-                    || selectionsGiveSecretValue(fragment.selectionSet)
-            }
-            if let spread = selection as? FragmentSpread {
-                return directivesGiveSecretValue(spread.directives)
-            }
-            return false
-        }
-    }
-
-    /// Tells if the arguments of directives give a field of a secret value.
-    ///
-    /// - Parameter directives: The directives.
-    /// - Returns: True when one gives such a field.
-    private func directivesGiveSecretValue(_ directives: [GraphQL.Directive]) -> Bool {
-        directives.contains { directive in argumentsGiveSecretValue(directive.arguments) }
-    }
-
-    /// Tells if arguments give a field of a secret value.
-    ///
-    /// - Parameter arguments: The arguments.
-    /// - Returns: True when one gives such a field.
-    private func argumentsGiveSecretValue(_ arguments: [GraphQL.Argument]) -> Bool {
-        arguments.contains { argument in valueHoldsSecretValue(argument.value) }
-    }
-
-    /// Tells if a value of a document holds a field of a secret value with a value, at any depth.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: True when it holds such a field.
-    private func valueHoldsSecretValue(_ value: any GraphQL.Value) -> Bool {
-        if let object = value as? ObjectValue {
-            return object.fields.contains { field in
-                (ModelSecretValueCheck.fieldNames.contains(field.name.value) && isGiven(field.value))
-                    || valueHoldsSecretValue(field.value)
-            }
-        }
-        if let list = value as? ListValue {
-            return list.values.contains { item in valueHoldsSecretValue(item) }
-        }
-        return false
+        SecretFieldWalk.values(in: document).contains { value in isGiven(value) }
     }
 
     /// Tells if the value of a field of a secret value gives a value: it is not null, not an empty list, and not a
@@ -268,12 +296,6 @@ private struct DocumentScan {
     /// - Parameter value: The value of the field.
     /// - Returns: True when it gives a value.
     private func isGiven(_ value: any GraphQL.Value) -> Bool {
-        if value is NullValue {
-            return false
-        }
-        if let list = value as? ListValue {
-            return !list.values.isEmpty
-        }
         if let variable = value as? GraphQL.Variable {
             let name = variable.name.value
             guard let given = variables[name], !given.isUndefined else {
@@ -281,6 +303,6 @@ private struct DocumentScan {
             }
             return ModelSecretValueCheck.isGiven(given)
         }
-        return true
+        return SecretFieldWalk.isGivenLiteral(value)
     }
 }

@@ -3,6 +3,17 @@
 //
 // Each field of the group delegates to a root field of the `mcpServers`
 // endpoint, thus the endpoint, its resolvers and its goldens do not change.
+//
+// Only a person on a device of the user gives a secret value, in
+// `headerSecrets` and `envSecrets` (`SecretArgumentPaths`): each door refuses
+// a value there from a model or an `.external` viewer with
+// `SECRET_VALUE_REFUSED`. The check has a limit that we accept: a token in a
+// plain `env` value, in `url` or in `args` is not guarded, because no rule can
+// tell a token from a plain value by how it looks. Such a value is then only a
+// value that the model had already. The answers of the `mcpServers` tool name
+// each env variable and each header and do not show a value; a GraphQL read of
+// `env` and `headers` shows a plain value as it is, and a secret only as its
+// `keychain:` reference.
 
 import FoundationModelsExtras
 

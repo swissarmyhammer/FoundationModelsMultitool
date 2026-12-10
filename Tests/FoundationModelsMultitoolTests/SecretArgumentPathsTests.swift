@@ -1,0 +1,265 @@
+// `SecretArgumentPathsTests` — the public list of the argument paths that
+// carry a secret value, and the redaction of their values, for a host such as
+// ACPAgent: its hooks, its transcript and its telemetry must not hold a
+// secret value that a model gave (the user's D100 (d)).
+//
+// The list comes from the same source as `ModelSecretValueCheck`, so the
+// paths that the list names are the paths that the check refuses. The
+// redaction replaces each value at those paths with a fixed mark: in a
+// literal of a document, in a default of a variable, in a variable that such a
+// field names, in the variables at each depth, and in the text of a JSON
+// object. It keeps each other value. No case reads a clock or waits for a time.
+
+import FoundationModelsExtras
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+
+/// Behavioral tests for the list of the argument paths of a secret value and their redaction.
+@Suite("SecretArgumentPathsTests")
+struct SecretArgumentPathsTests {
+
+    // MARK: - Fixtures
+
+    /// The secret value. No redacted value may hold it.
+    static let token = MCPSecretFixtures.token
+
+    /// The mark of a redacted value, as a GraphQL string literal.
+    static let markLiteral = "\"\(SecretArgumentPaths.mark)\""
+
+    /// The variable value of one secret setting.
+    static let secretSettings: Map = [["name": "Authorization", "value": .string(token)]]
+
+    /// The GraphQL list of one secret setting.
+    static let secretSettingsLiteral = "[{name: \"Authorization\", value: \"\(token)\"}]"
+
+    /// A document whose add takes its input in the variable `$input`.
+    static let inputDocument = "mutation($input: AddMCPServerInput!) { addMCPServer(input: $input) { name } }"
+
+    /// The text of the document of an add with this input object.
+    ///
+    /// - Parameter input: The input object.
+    /// - Returns: The document.
+    static func addDocument(_ input: String) -> String {
+        "mutation { addMCPServer(input: \(input)) { name } }"
+    }
+
+    /// Each `(mutation, argument, input field)` of the `mcpServers` schema that the check refuses for a call of a
+    /// model that gives a value in that input field.
+    ///
+    /// - Returns: The refused paths.
+    /// - Throws: An error of the parse of the SDL.
+    static func refusedPathsOfTheSchema() throws -> Set<SecretArgumentPath> {
+        let sdl = try parse(source: MCPServersGraph.sdl)
+        let inputs = Dictionary(
+            uniqueKeysWithValues: sdl.definitions.compactMap { definition in definition as? InputObjectTypeDefinition }
+                .map { input in (input.name.value, input.fields.map(\.name.value)) })
+        let mutation = sdl.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
+            .filter { object in object.name.value == "Mutation" }
+            .flatMap(\.fields)
+        return Set(
+            mutation.flatMap { field in
+                field.arguments.flatMap { argument in
+                    inputs[namedType(argument.type), default: []].map { inputField in
+                        SecretArgumentPath(
+                            endpoint: MCPServersGraph.endpointName, mutation: field.name.value,
+                            argument: argument.name.value, inputField: inputField)
+                    }
+                }
+            }
+            .filter { path in
+                let query =
+                    "mutation { \(path.mutation)(\(path.argument): {\(path.inputField): \"value\"}) { __typename } }"
+                return ModelSecretValueCheck.refusal(query: query, variables: [:], viewer: nil) != nil
+            })
+    }
+
+    /// The name of the named type of a type of the SDL.
+    ///
+    /// - Parameter type: The type.
+    /// - Returns: The name.
+    static func namedType(_ type: any GraphQL.`Type`) -> String {
+        if let nonNull = type as? NonNullType {
+            return namedType(nonNull.type)
+        }
+        if let list = type as? ListType {
+            return namedType(list.type)
+        }
+        return (type as? NamedType)?.name.value ?? ""
+    }
+
+    // MARK: - The list
+
+    @Test("the list of the paths equals the paths that the check refuses")
+    func theListEqualsWhatTheCheckRefuses() throws {
+        #expect(Set(SecretArgumentPaths.paths) == (try Self.refusedPathsOfTheSchema()))
+    }
+
+    @Test("the input field names are the input fields of the paths")
+    func theNamesAreTheInputFieldsOfThePaths() {
+        #expect(SecretArgumentPaths.inputFieldNames == Set(SecretArgumentPaths.paths.map(\.inputField)))
+    }
+
+    // MARK: - A document
+
+    @Test("redact replaces a secret literal of a document with the mark and keeps each other text")
+    func redactReplacesALiteral() {
+        let input = "{id: \"sërver\", url: \"https://example.com/mcp\", headerSecrets: \(Self.secretSettingsLiteral)}"
+        let kept = "{id: \"sërver\", url: \"https://example.com/mcp\", headerSecrets: \(Self.markLiteral)}"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.addDocument(input)))
+
+        #expect(redacted.query == Self.addDocument(kept))
+    }
+
+    @Test("redact replaces a secret literal of a nested list of a document")
+    func redactReplacesALiteralInANestedList() {
+        let query = "mutation { a: addMCPServer(input: [[{id: \"r\", envSecrets: \(Self.secretSettingsLiteral)}]]) }"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(!redacted.query.contains(Self.token), "query: \(redacted.query)")
+    }
+
+    @Test("redact replaces a secret literal of a directive argument")
+    func redactReplacesADirectiveArgument() {
+        let query = "mutation { addMCPServer(input: {id: \"r\"}) @skip(if: {headerSecrets: "
+            + "\(Self.secretSettingsLiteral)}) { name } }"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(!redacted.query.contains(Self.token), "query: \(redacted.query)")
+    }
+
+    @Test("redact replaces the default of a variable that a secret field names")
+    func redactReplacesTheDefaultOfAVariable() {
+        let query = "mutation($s: [MCPServerSettingInput!] = \(Self.secretSettingsLiteral)) "
+            + "{ addMCPServer(input: {id: \"r\", headerSecrets: $s}) { name } }"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(!redacted.query.contains(Self.token), "query: \(redacted.query)")
+    }
+
+    @Test("redact replaces each variable that a secret field names")
+    func redactReplacesANamedVariable() {
+        let query = "mutation($s: [MCPServerSettingInput!]) { addMCPServer(input: {id: \"r\", headerSecrets: $s}) "
+            + "{ name } }"
+
+        let arguments = GraphQLArguments(query: query, variables: ["s": Self.secretSettings])
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(redacted.variables == ["s": .string(SecretArgumentPaths.mark)])
+    }
+
+    @Test("redact replaces a document that does not parse and names a secret field")
+    func redactReplacesADocumentThatDoesNotParse() {
+        let query = String(Self.addDocument("{id: \"r\", headerSecrets: \(Self.secretSettingsLiteral)}").dropLast())
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(redacted.query == SecretArgumentPaths.mark)
+    }
+
+    @Test("redact replaces each variable of a document that does not parse and names a secret field")
+    func redactReplacesTheVariablesOfADocumentThatDoesNotParse() {
+        let query = "mutation($s: [MCPServerSettingInput!]) { addMCPServer(input: {headerSecrets: $s}"
+
+        let arguments = GraphQLArguments(query: query, variables: ["s": Self.secretSettings])
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(!"\(redacted.variables)".contains(Self.token), "variables: \(redacted.variables)")
+    }
+
+    @Test("redact keeps a call with no secret value")
+    func redactKeepsACallWithNoSecretValue() {
+        let query = Self.addDocument("{id: \"r\", url: \"https://example.com/mcp\", headerSecrets: null}")
+        let variables: [String: Map] = ["other": ["id": "r", "headerSecrets": []]]
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query, variables: variables))
+
+        #expect(redacted.query == query && redacted.variables == variables)
+    }
+
+    // MARK: - Variables
+
+    @Test("redact replaces a secret value of the variables and keeps each other value")
+    func redactReplacesAVariableValue() {
+        let variables: [String: Map] = [
+            "input": ["id": "r", "url": "https://example.com/mcp", "headerSecrets": Self.secretSettings]
+        ]
+        let kept: [String: Map] = [
+            "input": ["id": "r", "url": "https://example.com/mcp", "headerSecrets": .string(SecretArgumentPaths.mark)]
+        ]
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
+
+        #expect(redacted.variables == kept)
+    }
+
+    @Test("redact replaces a secret value in nested lists of the variables")
+    func redactReplacesAValueInNestedLists() {
+        let variables: [String: Map] = ["inputs": [[["id": "r", "envSecrets": Self.secretSettings]]]]
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
+
+        #expect(redacted.variables == ["inputs": [[["id": "r", "envSecrets": .string(SecretArgumentPaths.mark)]]]])
+    }
+
+    // MARK: - A JSON object
+
+    @Test("redact replaces the secret values of the arguments of the graphql tool with variables as JSON text")
+    func redactReplacesTheValuesOfToolArguments() {
+        let arguments: Map = [
+            "query": .string(Self.inputDocument),
+            "variables": .string("{\"input\": {\"id\": \"r\", \"headerSecrets\": [{\"value\": \"\(Self.token)\"}]}}"),
+        ]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(!"\(redacted)".contains(Self.token), "arguments: \(redacted)")
+    }
+
+    @Test("redact keeps the document of the arguments of the graphql tool")
+    func redactKeepsTheDocumentOfToolArguments() {
+        let arguments: Map = [
+            "query": .string(Self.inputDocument), "variables": ["input": ["headerSecrets": Self.secretSettings]],
+        ]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(redacted["query"] == .string(Self.inputDocument))
+    }
+
+    @Test("redact replaces a secret literal of a document in a JSON object")
+    func redactReplacesALiteralInAJSONObject() {
+        let document = Self.addDocument("{id: \"r\", envSecrets: \(Self.secretSettingsLiteral)}")
+        let arguments: Map = ["query": .string(document)]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(!"\(redacted)".contains(Self.token), "arguments: \(redacted)")
+    }
+
+    @Test("redact replaces a runCode snippet that names a secret field")
+    func redactReplacesASnippet() {
+        let document = Self.addDocument("{headerSecrets: \(Self.secretSettingsLiteral)}")
+        let code = "return await tools.graphql(`\(document)`);"
+
+        let redacted = SecretArgumentPaths.redact(["code": .string(code)])
+
+        #expect(redacted == ["code": .string(SecretArgumentPaths.mark)])
+    }
+
+    @Test("redact replaces a secret field of the arguments of a tool and keeps each other field")
+    func redactReplacesAToolField() {
+        let arguments: Map = ["op": "add mcp server", "id": "r", "headerSecrets": Self.secretSettings]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(redacted == ["op": "add mcp server", "id": "r", "headerSecrets": .string(SecretArgumentPaths.mark)])
+    }
+}
