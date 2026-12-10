@@ -31,7 +31,7 @@ struct MCPServersGraphAPI: API {
         "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference."
 
     /// The text of the `first` argument of a page.
-    private static let firstDescription = "The most servers of the page. The default is 10."
+    private static let firstDescription = "The most servers of the page. The default is \(ListPaging.defaultSize)."
 
     /// The text of the `after` argument of a page.
     private static let afterDescription = "The nextCursor of the page before. None: the first page."
