@@ -114,8 +114,9 @@ extension ComposedGraphQLSchema {
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
         do {
-            delegation = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(of: [plan])[
-                feed.responseKey]
+            let prePass = GroupPrePass(
+                viewer: viewer, session: session, gate: gate, packageSchemas: packageSchemas)
+            delegation = try await prePass.delegations(of: [plan])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }

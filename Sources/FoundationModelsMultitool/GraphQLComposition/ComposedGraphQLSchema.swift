@@ -31,6 +31,11 @@ public struct ComposedGraphQLSchema: Sendable {
         owner.groups
     }
 
+    /// The schema of the package of each group, by the name of the group, for the walk of a package document that
+    /// proves the ids of its nested fields (``NestedFieldProof``). A package schema holds no group, so it stays after
+    /// ``close()``.
+    let packageSchemas: [String: GraphQLSchema]
+
     /// The one owner of the groups and of the resolvers of their root fields. Each resolver on a type of ``schema``
     /// holds it weakly, so the release of the last copy of this schema releases each group.
     let owner: ComposedGraphQLOwner
@@ -69,6 +74,8 @@ public struct ComposedGraphQLSchema: Sendable {
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
+        packageSchemas = Dictionary(
+            uniqueKeysWithValues: packages.map { package in (package.group.name, package.schema) })
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
         ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)

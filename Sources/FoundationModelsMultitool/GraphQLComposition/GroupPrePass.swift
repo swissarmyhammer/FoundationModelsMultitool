@@ -23,6 +23,9 @@ struct GroupPrePass {
     /// The gate of the call.
     let gate: ComposedGraphQLGate
 
+    /// The schema of the package of each group (``ComposedGraphQLSchema/packageSchemas``).
+    let packageSchemas: [String: GraphQLSchema]
+
     /// Checks each group selection of a call, and gives what the run sends for each one.
     ///
     /// The pre-pass calls the endpoint resolver of a group one time for each selection that has a package
@@ -83,6 +86,10 @@ struct GroupPrePass {
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the
     /// call, and the group path of each root field of the document, for example `mutation.notes.trash`.
     ///
+    /// Each check gets the work of a nested field with only the ids that the document proves
+    /// (``NestedFieldProof``): the gate gives a nested field the arguments of its root field, and an id there can
+    /// name another item than the one that the nested field reads.
+    ///
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.
     ///
@@ -96,9 +103,24 @@ struct GroupPrePass {
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
-            viewer: viewer, checks: gate.checks,
+            viewer: viewer, checks: checks(of: document, in: plan),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)
+    }
+
+    /// Gives the checks of the call for one package document: each check of the gate, behind the proof of the ids
+    /// of the document. A group with no package schema proves no id.
+    ///
+    /// - Parameters:
+    ///   - document: The package document.
+    ///   - plan: The plan of the group selection.
+    /// - Returns: The checks.
+    private func checks(of document: PackageDocument, in plan: GroupSelectionPlan) -> [any GraphQLFieldCheck] {
+        guard !gate.checks.isEmpty, let packageSchema = packageSchemas[plan.group.name] else {
+            return gate.checks
+        }
+        let proof = NestedFieldProof(document: document.text, schema: packageSchema, fieldPaths: plan.fieldPaths)
+        return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof) }
     }
 
     /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the

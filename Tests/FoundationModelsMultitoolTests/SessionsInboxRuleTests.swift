@@ -104,6 +104,10 @@ struct SessionsInboxRuleTests {
             selection: #"message(id: "$message", sessionId: "$recipient") { id sentAt isRead }"#),
         DeniedRead(opString: "read message", selection: #"inbox(sessionId: "$recipient") { text }"#),
         DeniedRead(opString: "read message", selection: #"messages(sessionId: "$recipient") { items { text } }"#),
+        // The filter reads the text, so a page of ids alone tells what a message says.
+        DeniedRead(
+            opString: "read message",
+            selection: #"messages(sessionId: "$recipient", filter: "failing") { items { id } }"#),
         DeniedRead(opString: "show share", selection: #"show(id: "$recipient") { share { url } }"#),
     ]
 

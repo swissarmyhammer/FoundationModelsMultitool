@@ -63,7 +63,8 @@ struct GraphQLReadCoverageTests {
 
     /// The reason of the facts of a session of another agent.
     private static let externalFact =
-        "A fact of a session of another agent, below a checked field. Its prompts and its entries have marks."
+        "A fact of a session of another agent, below a checked field. The fields that can hold the text of a prompt, "
+        + "and its entries, have marks. Its title is the title record of its file."
 
     /// The reason of the facts of a message.
     private static let messageFact =
@@ -106,7 +107,7 @@ struct GraphQLReadCoverageTests {
             Unchecked(type: "SessionPage", fields: "items nextCursor unknownKeys total", reason: page),
             Unchecked(
                 type: "SessionImportProvenance",
-                fields: "agent sourceId sourcePath sourceTitle sourceLastDate importedAt skippedRecordCount",
+                fields: "agent sourceId sourcePath sourceLastDate importedAt skippedRecordCount",
                 reason: sessionFact),
             Unchecked(
                 type: "SessionShare", fields: "id url anyoneWithLink thoughts toolOutput updatedAt",
@@ -122,14 +123,16 @@ struct GraphQLReadCoverageTests {
                 reason: "A fact of a message of the transcript, below Session.messages, which runs read session."),
             Unchecked(
                 type: "SessionSearchConnection",
-                fields: "results nextCursor unavailableFolders externalSessions unknownKeys total",
+                fields: "results nextCursor unavailableFolders unknownKeys total",
                 reason: searchFact),
             Unchecked(type: "SessionSearchResult", fields: "session hitCount hits", reason: searchFact),
             Unchecked(
                 type: "SessionSearchHit", fields: "entryId kind author at ranges messageNumber",
                 reason: searchFact),
             Unchecked(type: "TextRange", fields: "start end", reason: searchFact),
-            Unchecked(type: "ExternalSessionSearchResult", fields: "session field", reason: searchFact),
+            Unchecked(
+                type: "ExternalSessionSearchResult", fields: "session field",
+                reason: "A match, below SessionSearchConnection.externalSessions, which runs read external session."),
             Unchecked(
                 type: "ExternalSessionPage",
                 fields: "sessions indexState folderIndexState nextCursor unreadableSources total", reason: page),
