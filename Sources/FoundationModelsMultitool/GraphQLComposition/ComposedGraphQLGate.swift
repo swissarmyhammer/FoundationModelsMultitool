@@ -77,10 +77,10 @@ public protocol GroupFolderCheck: Sendable {
     /// example `NOT_FOUND`.
     ///
     /// - Parameters:
-    ///   - group: The name of the group, for example `files`.
-    ///   - session: The session of the call, whose folder the group reads.
+    ///   - group: The name of a group of the call, for example `files`, or `sah` when the call selects no group.
+    ///   - session: The session of the call.
     ///   - viewer: The viewer of the call, or `nil` for the agent of the session itself.
-    /// - Returns: The denial, or `nil` when the group can run.
+    /// - Returns: The denial, or `nil` when the call can go on.
     func checkFolder(group: String, session: String, viewer: GraphQLViewer?) async -> GraphQLFieldDenial?
 }
 
