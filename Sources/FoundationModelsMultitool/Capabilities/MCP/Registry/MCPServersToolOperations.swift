@@ -732,7 +732,10 @@ enum MCPServersToolText {
     /// trash of the record disconnected stays disconnected.
     static let restoreStaysOff = """
         The server is off. Each server that the trash of this record disconnected in a session that runs now stays \
-        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
+        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode). A \
+        server whose secret got a new value while it was in the Trash is refused with \
+        \(MCPServerDisabledRefusal.editedCode): an enable does not connect it in a session that runs now, and a new \
+        session has the server.
         """
 
     /// The text of what a restore applies to, after the switch of the

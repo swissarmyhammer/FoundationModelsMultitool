@@ -471,23 +471,76 @@ struct MCPServerEditReconnectTests {
         }
     }
 
-    /// Moves the live server of the name to the Trash, puts the record
-    /// `first` back, and calls the echo verb of the server of the case.
+    /// Moves the live server of the name to the Trash, and puts the record
+    /// `first` back.
     ///
     /// - Parameters:
     ///   - first: The record of the trash of the server of the case.
     ///   - ground: The pieces of the case.
-    ///   - verb: The echo verb of the server of the case.
-    /// - Returns: The answer of the call.
     /// - Throws: An error of the registry, or a failed requirement.
-    private static func restoreAndCall(
-        _ first: TrashedItem<MCPServerEntry>, in ground: Ground, with verb: MCPTool
-    ) async throws -> String {
+    private static func restore(_ first: TrashedItem<MCPServerEntry>, in ground: Ground) async throws {
         let second = try await ground.trash()
         try #require(second.trashID != first.trashID)
         let restored = try await ground.registry.restore(named: serverName, trashID: first.trashID)
-        try #require(restored.enabled)
-        return try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+        try #require(restored.enabled == first.item.enabled)
+    }
+
+    /// A Keychain port that holds each store: the store opens ``reached``,
+    /// and stores the value only after ``release`` opens. A cancel of the
+    /// case ends the wait, and the store then throws.
+    final class HeldSecrets: MCPServerSecrets {
+        /// The port that keeps each value.
+        let kept = MCPServerEditReconnectTests.keychainWithTheOldSecret()
+
+        /// Opens when a store starts.
+        let reached = TestGate()
+
+        /// Each store waits until this gate opens.
+        let release = TestGate()
+
+        /// Opens ``reached``, waits for ``release``, and stores the value.
+        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
+            reached.open()
+            try await release.wait()
+            return try await kept.store(value, server: server, key: key)
+        }
+
+        /// Gives the answer of ``kept``.
+        func request(server: String, key: MCPSecretKey) async throws -> String? {
+            try await kept.request(server: server, key: key)
+        }
+    }
+
+    /// A storage with no server, whose each save fails.
+    struct FailingSaveStorage: MCPServerStorage {
+        /// The error of each save.
+        struct SaveFailed: Error {}
+
+        /// Gives no server.
+        func loadServers() async throws -> [MCPServerEntry] {
+            []
+        }
+
+        /// Throws ``SaveFailed``.
+        func saveServers(_ servers: [MCPServerEntry]) async throws {
+            throw SaveFailed()
+        }
+    }
+
+    /// A Keychain port whose each store fails.
+    struct FailingSecrets: MCPServerSecrets {
+        /// The error of each store.
+        struct StoreFailed: Error {}
+
+        /// Throws ``StoreFailed``.
+        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
+            throw StoreFailed()
+        }
+
+        /// Gives no value.
+        func request(server: String, key: MCPSecretKey) async throws -> String? {
+            nil
+        }
     }
 
     /// Gives the server of the disable tests the new arguments, and requires
@@ -742,7 +795,8 @@ struct MCPServerEditReconnectTests {
 
             try await path.storeANewSecret(in: ground)
             try await Self.waitForTheRelease(of: old)
-            let answer = try await Self.restoreAndCall(first, in: ground, with: verb)
+            try await Self.restore(first, in: ground)
+            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
 
             #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
         }
@@ -761,10 +815,58 @@ struct MCPServerEditReconnectTests {
             try await ground.edit(MCPServerUpdate(url: Self.newAddress), saving: Self.newHTTPTransport)
             let changes = ground.sessions.changes()
 
-            _ = try await Self.restoreAndCall(first, in: ground, with: verb)
+            try await Self.restore(first, in: ground)
             await ground.wait(on: changes) { await ground.states == [.ready] }
+            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
 
-            #expect(await ground.states == [.ready])
+            #expect(!answer.hasPrefix("Error:"), "answer: \(answer)")
+        }
+    }
+
+    @Test("a restore of a record that is off gives a server whose secret changed the refusal of an edit")
+    func aRestoreThatIsOffAfterANewSecretRefusesWithEdited() async throws {
+        let factories = SecretHoldingFactories()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: factories.keychain, transports: { factories.factory(of: $0) })
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: ground.server)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            try await ground.turnOff()
+            let first = try await ground.trash()
+            try await NewSecretPath.add.storeANewSecret(in: ground)
+
+            try await Self.restore(first, in: ground)
+            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+
+            #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
+        }
+    }
+
+    @Test("a restore while a new secret of the name waits to be stored does not connect with the old secret")
+    func aRestoreDuringAStoreDoesNotConnect() async throws {
+        let factories = SecretHoldingFactories()
+        let secrets = HeldSecrets()
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
+        try await server.connect(via: factories.factory(of: Self.oldHTTPEntry), backoffPolicy: .default)
+        let sessions = MCPSessionConnections(transports: { factories.factory(of: $0) })
+        sessions.attach([server], to: ULID())
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: secrets, connections: sessions)
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
+        try await MCPTestSupport.withConnection(of: server) {
+            try await ensuring({ secrets.release.open() }) {
+                let first = try await registry.trash(
+                    named: Self.serverName, at: MCPServerTrashDisconnectTests.trashTime)
+                let add = Task { try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret]) }
+                try await secrets.reached.wait()
+
+                let restored = try await registry.restore(named: Self.serverName, trashID: first.trashID)
+                try #require(restored.enabled)
+                let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+                secrets.release.open()
+                _ = await add.result
+
+                #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
+            }
         }
     }
 
@@ -916,7 +1018,47 @@ struct MCPServerEditReconnectTests {
         let added = try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
         try #require(added == Self.oldHTTPEntry)
 
-        #expect(port.editedEntries.isEmpty && port.secretsChangedNames == [Self.serverName])
+        #expect(port.editedEntries.isEmpty && Set(port.secretsChangedNames) == [Self.serverName])
+    }
+
+    @Test("a question for a secret that the user declines still tells the port that the secrets of the name change")
+    func aDeclinedQuestionTellsThePort() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(userGives: false),
+            connections: port)
+
+        await #expect(throws: MCPServerRegistryError.self) {
+            try await registry.requestSecrets([Self.secretKey], server: Self.serverName)
+        }
+
+        #expect(port.secretsChangedNames.contains(Self.serverName))
+    }
+
+    @Test("a store of a secret that fails still tells the port that the secrets of the name change")
+    func aFailedStoreTellsThePort() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([]), secrets: FailingSecrets(), connections: port)
+
+        await #expect(throws: FailingSecrets.StoreFailed.self) {
+            try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
+        }
+
+        #expect(port.secretsChangedNames.contains(Self.serverName))
+    }
+
+    @Test("an add that fails after it stored a secret still tells the port that the secrets of the name change")
+    func aFailedAddAfterAStoreTellsThePort() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let registry = MCPServerRegistry(
+            storage: FailingSaveStorage(), secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+
+        await #expect(throws: FailingSaveStorage.SaveFailed.self) {
+            try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
+        }
+
+        #expect(port.secretsChangedNames.contains(Self.serverName))
     }
 
     @Test("a change of the tags alone gives the sessions no edit")

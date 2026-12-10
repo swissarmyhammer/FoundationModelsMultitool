@@ -92,8 +92,9 @@ public protocol MCPServerConnections: Sendable {
     /// live sessions, after a restore of that record. A server that is on
     /// starts a new connect, and a server that is off stays disconnected with
     /// the refusal of a disable. A server whose settings a change of a secret
-    /// value took away (``secretsChanged(of:)``) gets no connect: a call of
-    /// one of its tools is refused with ``MCPServerDisabledRefusal/editedCode``.
+    /// value took away (``secretsChanged(of:)``), on or off, gets no connect:
+    /// a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``.
     ///
     /// - Parameters:
     ///   - server: The name of the server.
@@ -131,8 +132,10 @@ public protocol MCPServerConnections: Sendable {
     ///   - entry: The server after the change.
     func edit(_ server: String, to entry: MCPServerEntry) async
 
-    /// Tells the port that a secret value of a name changed in the Keychain:
-    /// each `keychain:` reference of the name gives the new value now. Each
+    /// Tells the port that a secret value of a name changes in the Keychain.
+    /// The registry calls it before and after each write, so a restore that
+    /// runs while a write waits finds the old settings gone. After the call,
+    /// each `keychain:` reference of the name can give the new value. Each
     /// server of the name that a trash took out of a live session loses its
     /// settings, which can hold the old value, and a later restore of its
     /// record does not connect it: a call of one of its tools is refused with

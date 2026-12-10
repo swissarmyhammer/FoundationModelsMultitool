@@ -131,20 +131,16 @@ extension MCPServerRegistry {
             return [:]
         }
         let port = try secretPort()
-        var references: [MCPSecretKey: String] = [:]
-        do {
+        return try await writeSecrets(of: server) {
+            var references: [MCPSecretKey: String] = [:]
             for key in keys {
                 guard let reference = try await port.request(server: server, key: key) else {
                     throw MCPServerRegistryError.secretDeclined(server: server, key: key)
                 }
                 references[key] = reference
             }
-        } catch {
-            await tellTheSessions(about: references, of: server)
-            throw error
+            return references
         }
-        await tellTheSessions(about: references, of: server)
-        return references
     }
 
     /// Stores each secret value through the port.
@@ -162,32 +158,43 @@ extension MCPServerRegistry {
             return [:]
         }
         let port = try secretPort()
-        var references: [MCPSecretKey: String] = [:]
-        do {
+        return try await writeSecrets(of: server) {
+            var references: [MCPSecretKey: String] = [:]
             for (key, value) in secrets.sorted(by: { $0.key.description < $1.key.description }) {
                 references[key] = try await port.store(value, server: server, key: key)
             }
-        } catch {
-            await tellTheSessions(about: references, of: server)
-            throw error
+            return references
         }
-        await tellTheSessions(about: references, of: server)
-        return references
     }
 
-    /// Tells the live sessions that secret values of a name changed
-    /// (``MCPServerConnections/secretsChanged(of:)``), when the port stored
-    /// at least one: also when a later step of the call fails, because the
-    /// Keychain holds the new value already.
+    /// Runs `writes`, the writes of secret values of a name to the Keychain,
+    /// between two calls of ``MCPServerConnections/secretsChanged(of:)``.
+    ///
+    /// The call before the writes takes the old settings away from each
+    /// trashed server of the name first, so a restore that runs while a
+    /// write waits cannot connect one with the old value. The call after the
+    /// writes, also when one of them throws, does the same for a server that
+    /// a trash took out during the writes. A write that throws after another
+    /// write stored a value leaves the new value in the Keychain, so the
+    /// calls do not depend on the result.
     ///
     /// - Parameters:
-    ///   - references: The reference of each stored value.
-    ///   - server: The name of the server whose values the port stored.
-    private func tellTheSessions(about references: [MCPSecretKey: String], of server: String) async {
-        guard !references.isEmpty else {
-            return
-        }
+    ///   - server: The name of the server whose secret values change.
+    ///   - writes: The writes. They give the reference of each value.
+    /// - Returns: What `writes` gives.
+    /// - Throws: What `writes` throws.
+    private func writeSecrets(
+        of server: String, _ writes: () async throws -> [MCPSecretKey: String]
+    ) async throws -> [MCPSecretKey: String] {
         await connections.secretsChanged(of: server)
+        do {
+            let references = try await writes()
+            await connections.secretsChanged(of: server)
+            return references
+        } catch {
+            await connections.secretsChanged(of: server)
+            throw error
+        }
     }
 
     /// The secret port of the host.

@@ -84,8 +84,11 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// later enable or restore refuses its calls with
     /// ``MCPServerDisabledRefusal/editedCode``, and a new session has the
     /// server. An edit through the maker takes the mark off. A server leaves
-    /// the marks when its session detaches or an attach replaces it. Code
-    /// takes this lock alone.
+    /// the marks when its session detaches or an attach replaces it. A mark
+    /// goes on inside the lock of ``reconnects``, and the check of a new
+    /// connect reads the marks inside it, so a restore cannot start a
+    /// connect between the mark and the end of the settings. Code that
+    /// holds this lock takes no other lock.
     private let editMarks = Mutex<Set<ObjectIdentifier>>([])
 
     /// The subscribers of ``changes()``.
@@ -272,29 +275,8 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// - Parameter name: The name of the servers.
     /// - Returns: The servers.
     private func unmarked(named name: String) -> [MCPServer] {
-        partition(named: name).unmarked
-    }
-
-    /// The servers with a name in each session that a trash marked.
-    ///
-    /// - Parameter name: The name of the servers.
-    /// - Returns: The servers.
-    private func trashed(named name: String) -> [MCPServer] {
-        partition(named: name).marked
-    }
-
-    /// The servers with a name in each session, split by the marks of each
-    /// trash.
-    ///
-    /// - Parameter name: The name of the servers.
-    /// - Returns: The servers that a trash marked, and the others.
-    private func partition(named name: String) -> (marked: [MCPServer], unmarked: [MCPServer]) {
         let marked = reconnects.withLock { _ in trashMarks.withLock { Self.marked(in: $0) } }
-        let servers = attached(named: name).flatMap(\.servers)
-        return (
-            servers.filter { marked.contains(ObjectIdentifier($0)) },
-            servers.filter { !marked.contains(ObjectIdentifier($0)) }
-        )
+        return attached(named: name).flatMap(\.servers).filter { !marked.contains(ObjectIdentifier($0)) }
     }
 
     /// Disconnects each server: first ends its new connect, then closes its
@@ -341,7 +323,7 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// disconnected; a later call of one of its tools is refused with the
     /// refusal of a disable, with no new teardown. A server whose settings a
     /// change of a secret value took away (``secretsChanged(of:)``) gets no
-    /// connect: its calls are refused with
+    /// connect, and is on or off: its calls are refused with
     /// ``MCPServerDisabledRefusal/editedCode``. A server that another trash
     /// marked does not change.
     ///
@@ -357,6 +339,10 @@ public final class MCPSessionConnections: MCPServerConnections {
             return
         }
         for connected in servers {
+            guard !editMarks.withLock({ $0.contains(ObjectIdentifier(connected)) }) else {
+                await refuseAfterEdit(connected, named: server)
+                continue
+            }
             await connected.replaceOffRefusal(with: MCPServerDisabledRefusal(server: server))
         }
     }
@@ -417,15 +403,13 @@ public final class MCPSessionConnections: MCPServerConnections {
         publish(names: [server])
     }
 
-    /// Takes the factory away from each server, and marks it: no new
-    /// connect connects it again (see ``editMarks``).
+    /// Marks one server (see ``editMarks``), and then takes its factory
+    /// away: no new connect connects it again.
     ///
-    /// - Parameter servers: The servers.
-    private func forgetTheSettings(of servers: [MCPServer]) async {
-        for connected in servers {
-            await connected.replaceTransportFactory(with: nil)
-            _ = editMarks.withLock { $0.insert(ObjectIdentifier(connected)) }
-        }
+    /// - Parameter connected: The server.
+    private func forgetTheSettings(of connected: MCPServer) async {
+        _ = reconnects.withLock { _ in editMarks.withLock { $0.insert(ObjectIdentifier(connected)) } }
+        await connected.replaceTransportFactory(with: nil)
     }
 
     /// Takes the settings away from each server of the name that a trash
@@ -436,7 +420,16 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///
     /// - Parameter server: The name whose secret values changed.
     public func secretsChanged(of server: String) async {
-        await forgetTheSettings(of: trashed(named: server))
+        let servers = attached(named: server).flatMap(\.servers)
+        let trashed = reconnects.withLock { _ in
+            let marked = trashMarks.withLock { Self.marked(in: $0) }
+            let trashed = servers.filter { marked.contains(ObjectIdentifier($0)) }
+            editMarks.withLock { $0.formUnion(trashed.map(ObjectIdentifier.init)) }
+            return trashed
+        }
+        for connected in trashed {
+            await connected.replaceTransportFactory(with: nil)
+        }
     }
 
     /// Ends one server after an edit on a port with no maker: a server that
@@ -454,7 +447,7 @@ public final class MCPSessionConnections: MCPServerConnections {
         } else {
             await connected.disconnect(refusing: refusal)
         }
-        await forgetTheSettings(of: [connected])
+        await forgetTheSettings(of: connected)
     }
 
     /// The servers that a trash marked, of each record.
@@ -512,8 +505,10 @@ public final class MCPSessionConnections: MCPServerConnections {
         let started = reconnects.withLock { tasks -> Bool in
             // Under the lock of the tasks: a trash marks the server before it
             // ends the task, or after this task is kept and the trash ends it.
-            let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(ObjectIdentifier(connected)) }
-            guard !isMarked, isAttached(connected) else { return false }
+            let id = ObjectIdentifier(connected)
+            let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(id) }
+            let isEdited = editMarks.withLock { $0.contains(id) }
+            guard !isMarked, !isEdited, isAttached(connected) else { return false }
             let earlier = tasks[ObjectIdentifier(connected)]
             earlier?.cancel()
             tasks[ObjectIdentifier(connected)] = Task {
