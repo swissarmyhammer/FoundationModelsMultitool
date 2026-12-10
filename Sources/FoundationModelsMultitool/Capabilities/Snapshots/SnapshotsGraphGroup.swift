@@ -9,10 +9,11 @@
 // root fields of before (`checkpoints`, `checkpoint` and `rollbackTimeline`)
 // stay beside them until step 5 of the move.
 
+import Foundation
 import FoundationModelsExtras
 import FoundationModelsHooks
 
-extension SnapshotsGraph {
+extension SnapshotsGraph: SchemaOnlyGroupSource {
     /// The columns of the catalog noun `snapshot`: none. A snapshot has no
     /// layer, no switch, no findings, no tags, no search and no Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = []
@@ -71,12 +72,10 @@ extension SnapshotsGraph {
     /// ``rootFieldOperations`` and ``readFields``, and the mark `read file` of
     /// each field of ``contentFields``.
     ///
-    /// - Parameters:
-    ///   - group: The group of the endpoint with no marks.
-    ///   - store: The store of the endpoint, which the tool describes.
+    /// - Parameter group: The group of the endpoint with no marks.
     /// - Returns: The marks.
-    static func marks(of group: GraphQLCatalogGroup, store: SnapshotStore) -> GraphQLFieldMarks {
-        let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: store) }
+    static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
+        let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: describingStore()) }
         let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         let roots = GraphQLToolFieldMarks.marks(rootFieldOperations, tool: tool)
             .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
@@ -85,38 +84,89 @@ extension SnapshotsGraph {
             derived.merging(roots) { group, _ in group }.merging(content) { root, _ in root })
     }
 
+    /// The store that the `snapshots` tool of the marks describes. The tool
+    /// only gives the declarations of its operations, and runs none, so the
+    /// store is never opened: its init reads no file.
+    ///
+    /// - Returns: The store.
+    private static func describingStore() -> SnapshotStore {
+        SnapshotStore(directory: FileManager.default.temporaryDirectory)
+    }
+
+    /// The marks of the group (``marks(of:)``). They read only static values.
+    ///
+    /// - Returns: The marks.
+    static func describedMarks() -> GraphQLFieldMarks {
+        marks(of: describedGroup(marks: .none))
+    }
+
+    /// The name hints of the group and of this endpoint alone, from the noun
+    /// table of a snapshot (``GroupNameHints``). They read only static
+    /// values.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The hints.
+    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
+        GroupNameHints(of: describedGroup(marks: marks))
+    }
+
     /// The group of this endpoint, with the marks of the endpoint
     /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
         groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
-    /// The group of this endpoint, with some marks.
+    /// The schema-only form of the group `snapshots`: the same group as
+    /// ``catalogGroup``, with an endpoint that refuses each call with
+    /// `STORE_NOT_BOUND`. It opens no snapshot store and starts no change
+    /// feed. The host binds the endpoint over its store at the call with
+    /// `with(endpoint:)`.
     ///
-    /// The standard fields come from the noun table: `list`, `show` and
-    /// `cursor`. The standard mutations are the exceptions of
-    /// ``standardFieldExceptions``. The group is a catalog with changes. For
-    /// the id of a session, the group gives this endpoint with that session
-    /// as the session of the call (``serving(session:)``), so a `list` with
-    /// no `sessionId` reads the timeline of that session.
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        try makeSchemaOnlyGroup()
+    }
+
+    /// The group of this endpoint, with some marks. For the id of a session,
+    /// the group gives this endpoint with that session as the session of the
+    /// call (``serving(session:)``), so a `list` with no `sessionId` reads the
+    /// timeline of that session.
     ///
     /// - Parameter marks: The marks of the group.
     /// - Returns: The group.
     func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
-        let standard = GraphQLCatalogGroup.standardFields(of: SnapshotNames.snapshot, columns: Self.catalogColumns)
+        Self.group(marks: marks, endpoint: { [self] sessionId in serving(session: sessionId) })
+    }
+
+    /// The group `snapshots`, with some marks, over an endpoint resolver.
+    ///
+    /// The standard fields come from the noun table: `list`, `show` and
+    /// `cursor`. The standard mutations are the exceptions of
+    /// ``standardFieldExceptions``. The group is a catalog with changes.
+    ///
+    /// - Parameters:
+    ///   - marks: The marks of the group.
+    ///   - endpoint: Gives the endpoint of the group for the id of a session,
+    ///     or for `nil`.
+    /// - Returns: The group.
+    static func group(
+        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+    ) -> GraphQLCatalogGroup {
+        let standard = GraphQLCatalogGroup.standardFields(of: SnapshotNames.snapshot, columns: catalogColumns)
         return GraphQLCatalogGroup(
-            name: Self.endpointName,
+            name: endpointName,
             owner: GraphQLCatalogGroup.multitoolOwner,
             noun: SnapshotNames.snapshot,
-            scope: scope,
-            sdl: schema,
+            scope: endpointScope,
+            sdl: schemaText,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: standard.query,
-                mutation: standard.mutation.filter { name, _ in Self.standardFieldExceptions[name] == nil }),
+                mutation: standard.mutation.filter { name, _ in standardFieldExceptions[name] == nil }),
             extraFields: GraphQLCatalogGroup.Fields(
-                mutation: [Self.takeField: Self.takeField, Self.rollbackSnapshotField: Self.rollbackSnapshotField]),
-            feeds: GraphQLCatalogGroup.feeds(ofGroup: Self.endpointName),
+                mutation: [takeField: takeField, rollbackSnapshotField: rollbackSnapshotField]),
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             fieldMarks: marks,
-            endpoint: { [self] sessionId in serving(session: sessionId) })
+            endpoint: endpoint)
     }
 }

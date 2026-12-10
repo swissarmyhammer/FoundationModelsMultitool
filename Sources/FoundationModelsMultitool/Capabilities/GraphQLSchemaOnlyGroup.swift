@@ -1,0 +1,113 @@
+// The schema-only form of a group of this package (Extras
+// `docs/SHARED-SURFACES.md`, "THE SCHEMA-ONLY FORM OF A GROUP"; step 5).
+//
+// The host composes the one endpoint `sah` from the groups one time at start,
+// before a session exists. So each group of this package gives its schema
+// with no store: `schemaOnlyGroup()` opens no store, starts no task and reads
+// no file. The host binds the store of the group at the call with
+// `GraphQLCatalogGroup.with(endpoint:)`.
+//
+// The live group (`catalogGroup`) and the schema-only group come from one
+// source: the static values of the endpoint (``SchemaOnlyGroupSource``). Only
+// the endpoint of the group is different.
+
+import FoundationModelsExtras
+import GraphQL
+import Graphiti
+
+/// An endpoint of this package whose group has static values only: its name, its version, its scope, its SDL, its
+/// marks and its name hints need no store. Both its live group and its schema-only group come from these values.
+protocol SchemaOnlyGroupSource {
+    /// The name of the endpoint and of its group.
+    static var endpointName: String { get }
+
+    /// The version of the schema of the endpoint.
+    static var schemaVersion: String { get }
+
+    /// The scope of the endpoint.
+    static var endpointScope: GraphQLEndpointScope { get }
+
+    /// The SDL of the schema that the process built one time, or the error of that build.
+    static var builtSDL: Result<String, any Error> { get }
+
+    /// Gives the marks of the group. They read only static values.
+    ///
+    /// - Returns: The marks.
+    static func describedMarks() -> GraphQLFieldMarks
+
+    /// Gives the name hints of the group with some marks. They read only static values.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The hints.
+    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints
+
+    /// Gives the group with some marks, over an endpoint resolver.
+    ///
+    /// - Parameters:
+    ///   - marks: The marks of the group.
+    ///   - endpoint: Gives the endpoint of the group for the id of a session, or for `nil`.
+    /// - Returns: The group, with no name hint.
+    static func group(
+        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+    ) -> GraphQLCatalogGroup
+}
+
+extension SchemaOnlyGroupSource {
+    /// The SDL of the endpoint. When the build of the schema failed, the text is empty, and each call of the live
+    /// endpoint throws the error of the build.
+    static var schemaText: String {
+        switch builtSDL {
+        case .success(let sdl):
+            sdl
+        case .failure:
+            ""
+        }
+    }
+
+    /// Gives the group with some marks and with the schema-only endpoint of these values, with no name hint: the
+    /// group that the marks and the name hints read.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The group.
+    static func describedGroup(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+        let endpoint = SchemaOnlyGraphQLEndpoint(
+            name: endpointName, version: schemaVersion, scope: endpointScope, schema: schemaText, fieldMarks: marks,
+            nameHints: [:])
+        return group(marks: marks, endpoint: { _ in endpoint })
+    }
+
+    /// Gives the schema-only form of the group: the same group as the live group, with an endpoint that gives the
+    /// SDL, the marks and the name hints of the group with no store, and refuses each call with `STORE_NOT_BOUND`.
+    ///
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    static func makeSchemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        _ = try builtSDL.get()
+        let marks = describedMarks()
+        return describedNameHints(marks: marks).applied(to: describedGroup(marks: marks))
+            .schemaOnly(version: schemaVersion)
+    }
+}
+
+extension GraphQLCatalogGroup {
+    /// Gives the schema-only form of this group: the same group, with a `SchemaOnlyGraphQLEndpoint` of its name, its
+    /// scope, its SDL, its marks and its name hints for each session.
+    ///
+    /// - Parameter version: The version of the schema of the endpoint of the group.
+    /// - Returns: The group, with each other value the same.
+    func schemaOnly(version: String) -> GraphQLCatalogGroup {
+        let endpoint = SchemaOnlyGraphQLEndpoint(
+            name: name, version: version, scope: scope, schema: sdl, fieldMarks: fieldMarks, nameHints: nameHints)
+        return with(endpoint: { _ in endpoint })
+    }
+
+    /// Gives the SDL of a schema that the process built one time.
+    ///
+    /// - Parameter built: The schema, or the error of its build.
+    /// - Returns: The SDL, or the error of the build.
+    static func sdl<Resolver, Context>(
+        of built: Result<Schema<Resolver, Context>, any Error>
+    ) -> Result<String, any Error> {
+        built.map { schema in printSchema(schema: schema.schema) }
+    }
+}

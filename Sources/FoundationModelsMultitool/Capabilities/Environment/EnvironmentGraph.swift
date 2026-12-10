@@ -50,7 +50,7 @@ import GraphQL
 /// variables or the facts of its host change. Thus there is no change that a
 /// change log can record, and a client queries again when it needs a new
 /// value.
-public struct EnvironmentGraph: GraphQLEndpoint {
+public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// The name of the endpoint.
     public static let endpointName = "environment"
 
@@ -58,15 +58,21 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "1"
+    static let schemaVersion = "1"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the server.
-    public let scope = GraphQLEndpointScope.server
+    static let endpointScope = GraphQLEndpointScope.server
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The name hints of the group `environment` and of this endpoint alone: the
     /// long names of the read of each field (``GroupNameHints``). The
     /// initializer makes them one time.
-    private(set) var groupNameHints: GroupNameHints
+    let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
     /// in its correction of a wrong name.
@@ -94,8 +100,7 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// - Parameter context: The inputs that each query reads.
     init(context: EnvironmentContext) {
         resolver = EnvironmentGraphResolver(environment: context)
-        groupNameHints = .none
-        groupNameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints = Self.describedNameHints(marks: Self.endpointFieldMarks)
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -105,25 +110,40 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     /// The marks of the fields: a mark with no operation on each root field
     /// (``queryFields``). Each one reads, and no tool has an operation of the
     /// environment. The group gives the same.
-    public let fieldMarks = GraphQLFieldMarks(
+    static let endpointFieldMarks = GraphQLFieldMarks(
         GraphQLToolFieldMarks.queryReadMarks(of: queryFields))
+
+    /// The marks of the fields (``endpointFieldMarks``). The group gives the
+    /// same.
+    public let fieldMarks = endpointFieldMarks
 
     /// The group `environment` of the namespace: a graph with no changes,
     /// because the endpoint keeps no state and has no change feed.
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints.applied(to: Self.group(marks: fieldMarks, endpoint: { [self] _ in self }))
+    }
+
+    /// The schema-only form of the group `environment`: the same group as
+    /// ``catalogGroup``, with an endpoint that refuses each call with
+    /// `STORE_NOT_BOUND`. It reads no variable and no fact of the host. The
+    /// host binds the live endpoint at the call with `with(endpoint:)`.
+    ///
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        try makeSchemaOnlyGroup()
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch EnvironmentGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``EnvironmentGraphAPI/builtSchema``), or the error of that build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: EnvironmentGraphAPI.builtSchema)
     }
 
     /// Runs one GraphQL document.

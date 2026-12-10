@@ -11,7 +11,7 @@
 
 import FoundationModelsExtras
 
-extension FilesGraph {
+extension FilesGraph: SchemaOnlyGroupSource {
     /// The columns of the catalog noun `file` in the group: the content, the
     /// search and the Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = [.content, .search, .trash]
@@ -85,40 +85,83 @@ extension FilesGraph {
                 .merging(FileContentMarks.marks(of: contentFields, tool: tool)) { root, _ in root })
     }
 
+    /// The marks of the group (``marks(of:)``). They read only static values.
+    ///
+    /// - Returns: The marks.
+    static func describedMarks() -> GraphQLFieldMarks {
+        marks(of: describedGroup(marks: .none))
+    }
+
+    /// The name hints of the group and of this endpoint alone, from the noun
+    /// table of a file (``GroupNameHints``). They read only static values.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The hints.
+    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
+        GroupNameHints(
+            of: describedGroup(marks: marks), operationVerbs: FileNames.toolOperationVerbs,
+            fieldVerbs: FileNames.namedFieldVerbNames)
+    }
+
     /// The group of this endpoint, with the marks of the endpoint
     /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
         groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
-    /// The group of this endpoint, with some marks.
+    /// The schema-only form of the group `files`: the same group as
+    /// ``catalogGroup``, with an endpoint that refuses each call with
+    /// `STORE_NOT_BOUND`. It opens no folder, starts no watch and reads no
+    /// file. The host binds the endpoint of the folder of a session at the
+    /// call with `with(endpoint:)`.
     ///
-    /// The standard fields come from the noun table and the columns, with no
-    /// field of ``standardFieldExceptions``. The group is a catalog with
-    /// changes. It gives this endpoint for each session: a host maps the
-    /// `sessionFolder` group to the endpoint of the folder of a session with
-    /// `with(endpoint:)`.
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        try makeSchemaOnlyGroup()
+    }
+
+    /// The group of this endpoint, with some marks. It gives this endpoint for
+    /// each session: a host maps the `sessionFolder` group to the endpoint of
+    /// the folder of a session with `with(endpoint:)`.
     ///
     /// - Parameter marks: The marks of the group.
     /// - Returns: The group.
     func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+        Self.group(marks: marks, endpoint: { [self] _ in self })
+    }
+
+    /// The group `files`, with some marks, over an endpoint resolver.
+    ///
+    /// The standard fields come from the noun table and the columns, with no
+    /// field of ``standardFieldExceptions``. The group is a catalog with
+    /// changes.
+    ///
+    /// - Parameters:
+    ///   - marks: The marks of the group.
+    ///   - endpoint: Gives the endpoint of the group for the id of a session,
+    ///     or for `nil`.
+    /// - Returns: The group.
+    static func group(
+        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+    ) -> GraphQLCatalogGroup {
         let standard = GraphQLCatalogGroup.standardFields(
-            of: FileNames.file, columns: Self.catalogColumns,
+            of: FileNames.file, columns: catalogColumns,
             endpointFields: [FileNames.contractSearchField: FileNames.searchField])
         let sameName = { (names: [String]) in Dictionary(uniqueKeysWithValues: names.map { name in (name, name) }) }
         return GraphQLCatalogGroup(
-            name: Self.endpointName,
+            name: endpointName,
             owner: GraphQLCatalogGroup.multitoolOwner,
             noun: FileNames.file,
-            scope: scope,
-            sdl: schema,
+            scope: endpointScope,
+            sdl: schemaText,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: standard.query,
-                mutation: standard.mutation.filter { name, _ in Self.standardFieldExceptions[name] == nil }),
+                mutation: standard.mutation.filter { name, _ in standardFieldExceptions[name] == nil }),
             extraFields: GraphQLCatalogGroup.Fields(
-                query: sameName(Self.extraQueryFields), mutation: sameName(Self.extraMutationFields)),
-            feeds: GraphQLCatalogGroup.feeds(ofGroup: Self.endpointName),
+                query: sameName(extraQueryFields), mutation: sameName(extraMutationFields)),
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             fieldMarks: marks,
-            endpoint: { [self] _ in self })
+            endpoint: endpoint)
     }
 }
