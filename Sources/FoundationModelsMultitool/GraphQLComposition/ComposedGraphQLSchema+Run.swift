@@ -69,14 +69,13 @@ extension ComposedGraphQLSchema {
     /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
     /// host, so no error text and no check holds the value.
     ///
-    /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for each
-    /// `sessionFolder` group (with `search`, also for each `sessionFolder` search group), then checks the scope of each
-    /// group selection, then runs `GraphQLGate.check` on each package document. The first denial is the response, with
-    /// no `data`, and no group runs. A call with no viewer is a call of a model, so a field that only a person can
-    /// select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of each package
-    /// (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to them. An
-    /// error of the planning run, for example a package document that the composer cannot write, also refuses the whole
-    /// call: no group runs, also when the other groups have no error.
+    /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for a call that has a
+    /// session, then checks the scope of each group selection, then runs `GraphQLGate.check` on each package document.
+    /// The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a model,
+    /// so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of each
+    /// package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
+    /// them. An error of the planning run, for example a package document that the composer cannot write, also refuses
+    /// the whole call: no group runs, also when the other groups have no error.
     ///
     /// - Parameters:
     ///   - query: The document.

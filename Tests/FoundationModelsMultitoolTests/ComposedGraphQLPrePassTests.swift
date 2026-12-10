@@ -386,12 +386,30 @@ struct ComposedGraphQLPrePassTests {
         #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
     }
 
-    @Test("the folder hook does not run for a server group")
-    func folderHookDoesNotRunForAServerGroup() async throws {
+    @Test("the folder hook runs for a server group too, with its group and its session")
+    func folderHookRunsForAServerGroup() async throws {
         let hook = RecordingFolderCheck()
         _ = try await run(
             "{ notes { cursor } }", session: Self.session,
             gate: .rootRun(folderCheck: hook))
+
+        #expect(hook.calls == [RecordingFolderCheck.Call(group: "notes", session: Self.session)])
+    }
+
+    @Test("a call with a session that selects no group asks the folder hook for the endpoint")
+    func folderHookRunsForACallWithNoGroup() async throws {
+        let hook = RecordingFolderCheck()
+        _ = try await run("{ __typename }", session: Self.session, gate: .rootRun(folderCheck: hook))
+
+        #expect(
+            hook.calls
+                == [RecordingFolderCheck.Call(group: ComposedGraphQLEndpoint.oneEndpointName, session: Self.session)])
+    }
+
+    @Test("a call with no session does not ask the folder hook")
+    func folderHookDoesNotRunWithNoSession() async throws {
+        let hook = RecordingFolderCheck()
+        _ = try await run("{ notes { cursor } }", gate: .rootRun(folderCheck: hook))
 
         #expect(hook.calls.isEmpty)
     }
@@ -445,6 +463,26 @@ struct ComposedGraphQLPrePassTests {
             of: Self.notesFeed, session: Self.session,
             gate: Self.hiddenFolderGate(checks: [RecordingCheck(denial: Self.ruleDenial)]),
             notesScope: .sessionFolder)
+
+        #expect(response.errorTexts == Self.hiddenFolderErrors, "response: \(response)")
+    }
+
+    @Test(
+        "a viewer with no access to the folder gets the denial of the folder for server groups only too",
+        arguments: ["{ notes { cursor } }", tagThenTrash, "{ __typename }"])
+    func hiddenSessionRefusesAServerGroupCall(document: String) async throws {
+        let gate = Self.hiddenFolderGate(checks: [RecordingCheck(denial: Self.ruleDenial)])
+
+        let response = try await run(document, session: Self.session, gate: gate)
+
+        #expect(response.errorTexts == Self.hiddenFolderErrors, "response: \(response)")
+    }
+
+    @Test("a viewer with no access to the folder gets the denial of the folder on a feed of a server group")
+    func hiddenSessionRefusesAServerGroupFeed() async throws {
+        let response = try await firstEvent(
+            of: Self.notesFeed, session: Self.session,
+            gate: Self.hiddenFolderGate(checks: [RecordingCheck(denial: Self.ruleDenial)]))
 
         #expect(response.errorTexts == Self.hiddenFolderErrors, "response: \(response)")
     }

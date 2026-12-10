@@ -2,8 +2,8 @@
 // 11:08; Extras SHARED-SURFACES, "The unified search").
 //
 // - Before the root, the gate pre-pass of the call asks the folder hook for
-//   each `sessionFolder` search group. A denial is the whole response, because
-//   the answers of the root name the groups of the session.
+//   each search group, when the call has a session. A denial is the whole
+//   response, because the answers of the root name the groups of the session.
 // - The root checks the arguments one time: the page size, the cursor, the
 //   parse of the query, and a query that asks for the Trash. A refusal is the
 //   whole response, and no group runs.
