@@ -1031,6 +1031,12 @@ These are the operations that a session has as each catalog noun has them:
 - `find` is the universal alias of a search in the tool: `find sessions`
   searches the transcripts, as `search sessions` does. The endpoint takes
   `searchSessions` only.
+- The page of `searchSessions` also gives `rows`, the shared `SearchRow` of
+  the unified search, one row for each item: the session id, the noun
+  `session`, the title (else the slug), the snippet of the best hit, and the
+  sorted matched keys of the hits. The snippet runs `read session`. Thus
+  `sessions` is a section of the root `search` of `sah`. It is a `server`
+  group, so it gives its section also for a call with no session.
 - `Mutation.startSession` is the old form of `addSession`. Its input has
   `agentId` and `cwd`.
 
