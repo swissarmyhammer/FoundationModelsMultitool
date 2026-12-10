@@ -1585,6 +1585,10 @@ public struct MultiTool: GraphQLEndpointTool {
         path: String? = nil,
         gate: InnerCallGate?
     ) async throws -> InterpreterValue {
+        // The `mcpServers` verbs take no secret value, also not in a value that the call drops below.
+        if let refusal = MCPServersTool.secretValueRefusal(ofSnippetCall: tool, values: arguments) {
+            return .string(refusal)
+        }
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument
         // of the verb (SWE-bench run bench24-1023b, `tools.ls(".")`), and an

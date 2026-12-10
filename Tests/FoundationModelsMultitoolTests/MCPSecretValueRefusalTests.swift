@@ -431,6 +431,28 @@ struct MCPSecretValueRefusalTests {
         #expect(try await setup.changedNothing(), "answer: \(answer)")
     }
 
+    @Test(
+        "a misspelled secret key beside an empty true field is refused, and no answer holds its value",
+        arguments: [ViewerDoor.endpointExecute, .composedExecute])
+    func aMisspelledKeyBesideTheFieldIsRefused(_ door: ViewerDoor) async throws {
+        let setup = try Setup()
+        let input: Map = [
+            "id": .string(Self.remoteName), "url": .string(Self.remoteURL), "headerSecrets": nil,
+            "headerSecrts": [["name": "Authorization", "value": .string(Self.token)]],
+        ]
+        let add = "mutation($input: AddMCPServerInput!) { addMCPServer(input: $input) { name } }"
+        let composed = "mutation($input: AddMCPServerInput!) { mcpServers { add(input: $input) { id } } }"
+
+        let answer =
+            door == .endpointExecute
+            ? try await setup.graph.execute(query: add, variables: ["input": input], operationName: nil, viewer: nil)
+            : try await setup.composed().execute(
+                query: composed, variables: ["input": input], operationName: nil, viewer: nil)
+
+        #expect(answer.contains(Self.refusalCode) && !answer.contains(Self.token), "answer: \(answer)")
+        #expect(try await setup.changedNothing(), "answer: \(answer)")
+    }
+
     // MARK: - A device of the user
 
     @Test(
@@ -542,6 +564,8 @@ struct MCPSecretValueRefusalTests {
             "add({id: \"remote\", url: \"https://example.com/mcp\", headerSecrets: {Authorization: \"TOKEN\"}})",
             "add({id: \"remote\", url: \"https://example.com/mcp\", header_secrets: [\"TOKEN\"]})",
             "edit({id: \"github\", envSecrets: {API_TOKEN: \"TOKEN\"}})",
+            "add({id: \"remote\", url: \"https://example.com/mcp\"}, {headerSecrets: {Authorization: \"TOKEN\"}})",
+            "add(\"remote\", {url: \"https://example.com/mcp\"}, {envSecrets: [\"TOKEN\"]})",
         ])
     func runCodeToolRefuses(_ call: String) async throws {
         let setup = try Setup()

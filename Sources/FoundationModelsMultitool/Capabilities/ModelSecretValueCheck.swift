@@ -27,12 +27,14 @@
 // give a secret value is refused when its text names a field of a secret
 // value.
 //
-// The name of a field of a secret value is read in each spelling that this
-// package reads as the same name: another case, other separators and the other
-// number (`header_secrets`, `HeaderSecret`). The name rewrite of a GraphQL
-// door can also change a name (a spelling with one wrong letter), so each door
-// runs the check on the document as the caller sent it, and again on the
-// document after the rewrite.
+// The name of a field of a secret value is read in each spelling that the name
+// rewrite of a GraphQL door reads as the same name (`NameMatcher` of Extras):
+// another case, other separators, the other number and one wrong letter
+// (`header_secrets`, `HeaderSecret`, `headerSecrts`). The rewrite keeps such a
+// key as it is when the object has the true name too, so the check reads the
+// spelling itself. The rewrite also repairs a document, so each door runs the
+// check on the document as the caller sent it, and again on the document after
+// the rewrite.
 //
 // The `mcpServers` tool has no input for a secret value. It must not drop such
 // a key silently, because the model then thinks that the secret was stored. So
@@ -52,13 +54,16 @@ enum ModelSecretValueCheck {
     /// The input fields of this package that take a secret value. Only a person gives them.
     static let fieldNames = MCPServersGraph.secretValueFields
 
-    /// Tells if a name is the name of a field of a secret value, in any spelling that this package reads as the same
-    /// name: another case, other separators, or the other number.
+    /// The fields of a secret value, as the names that ``isSecretFieldName(_:)`` matches.
+    private static let fieldCandidates = fieldNames.sorted().map { field in CanonicalName(name: field, aliases: []) }
+
+    /// Tells if a name is the name of a field of a secret value, in any spelling that the name rewrite of a door
+    /// reads as the same name: another case, other separators, the other number, or one wrong letter.
     ///
     /// - Parameter name: The name, as the caller wrote it.
     /// - Returns: True when it names such a field.
     static func isSecretFieldName(_ name: String) -> Bool {
-        fieldNames.contains { field in NameMatcher.hasSameWordsInEitherNumber(name, as: field) }
+        NameMatcher.match(for: name, among: fieldCandidates, at: .anyOther) != .notFound
     }
 
     /// Tells if the arguments of the `mcpServers` tool give a field of a secret value with a value, at any depth: in
