@@ -174,7 +174,6 @@ struct GraphQLFieldMarksCoverageTests {
         ],
         .snapshots: [
             openChange("rollbackSnapshot", in: .snapshots, "rollback snapshot"),
-            openChange("rollbackTimeline", in: .snapshots, "rollback snapshot"),
             openChange("takeSnapshot", in: .snapshots, "take snapshot"),
         ],
         .sessions: [
@@ -336,7 +335,6 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.snapshot": noOperation, "Query.cursor": noOperation,
             "Mutation.takeSnapshot": (["take snapshot"], [.change]),
             "Mutation.rollbackSnapshot": (["rollback snapshot"], [.change, .delete]),
-            "Mutation.rollbackTimeline": (["rollback snapshot"], [.change, .delete]),
             "Subscription.changes": noOperation,
         ])
 

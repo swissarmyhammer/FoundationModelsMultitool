@@ -4,8 +4,8 @@
 //
 // `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)` gives
 // the marks of the root fields of a group. This type gives the other marks: a root field
-// that is not a field of the group (for example the old root field
-// `rollbackTimeline`), an endpoint that has no group yet, a nested field that
+// that is not a field of the group (for example `addSession` of `sessions`),
+// an endpoint that has no group yet, a nested field that
 // gives content, and a read with no operation. Each operation comes from the
 // one declaration in its tool, so its facts have one source.
 

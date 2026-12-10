@@ -43,13 +43,17 @@ extension SnapshotsGraphSnapshot {
     /// - Parameters:
     ///   - context: The context of the call, which gives the diff provider.
     ///   - arguments: No argument.
-    /// - Returns: One change for each file that the snapshot changed.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change.
     /// - Throws: A ``SnapshotsGraphError`` for each store error, and the
     ///   `INTERNAL` of the toolkit for each other error, for example a libgit2
     ///   failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
-        -> [SnapshotsGraphFileChange]
+        -> [SnapshotsGraphFileChange]?
     {
+        guard let files else {
+            return nil
+        }
         do {
             return try await withThrowingTaskGroup(of: PlacedChange.self) { group in
                 for (offset, path) in files.enumerated() {

@@ -76,9 +76,9 @@ struct SnapshotsGraphChangesTests {
     private static let checkpointQuery =
         "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id } }"
 
-    /// The `rollbackTimeline` mutation.
+    /// The `rollbackSnapshot` mutation.
     private static let rollbackMutation =
-        "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { id } }"
+        "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) { id } }"
 
     /// The code of a subscription that cannot resume with no gap.
     private static let resyncRequired = "RESYNC_REQUIRED"
@@ -319,7 +319,7 @@ struct SnapshotsGraphChangesTests {
     static let actionCases: [ActionCase] = [
         ActionCase(name: "take") { fixture, _ in try await fixture.takeFirst() },
         ActionCase(name: "rollback") { _, graph in
-            let input: Map = ["sessionId": .string(firstSessionId), "index": .number(Number(firstIndex))]
+            let input: Map = ["id": .string(SnapshotsGraphSnapshot.id(sessionId: firstSessionId, index: firstIndex).text)]
             let reply = try await GraphQLReply.run(
                 rollbackMutation, variables: ["input": input], viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
@@ -630,13 +630,13 @@ struct SnapshotsGraphChangesTests {
             of: fixture, keys: Self.hostKeys, hostSessions: Self.hostOfRouter,
             storeOwners: [Self.hostSessionId: Self.secondSessionId])
 
-        let input: Map = ["sessionId": .string(Self.hostSessionId), "index": .number(0)]
+        let input: Map = ["id": .string(SnapshotsGraphSnapshot.id(sessionId: Self.hostSessionId, index: 0).text)]
         let reply = try await GraphQLReply.run(
-            "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { id owner } }",
+            "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) { id owner } }",
             variables: ["input": input], viewer: .testClient, on: graph)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let checkpoint = try reply.object("rollbackTimeline")
+        let checkpoint = try reply.object(SnapshotsGraph.rollbackSnapshotField)
         #expect(checkpoint["id"] as? String == "\(Self.hostSessionId):2")
         #expect(checkpoint["owner"] as? String == Self.hostSessionId)
     }

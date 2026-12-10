@@ -16,33 +16,54 @@ import GraphQL
 
 // MARK: - Object type
 
+/// The kind of a snapshot: the baseline of a timeline, or a recorded change.
+enum SnapshotsGraphKind: String, Codable, CaseIterable, Sendable {
+    /// The baseline: the state of the work tree when the session opened, the
+    /// index 0. The store records it when it makes the timeline.
+    case baseline = "BASELINE"
+
+    /// A recorded change of the work tree, from the index 1.
+    case change = "CHANGE"
+}
+
 /// The `Snapshot` object: one snapshot of the timeline of a session.
 struct SnapshotsGraphSnapshot: Codable, Sendable {
     /// The separator between the session ID and the index in ``id``.
     static let idSeparator = ":"
 
+    /// The index of the baseline of each timeline.
+    static let baselineIndex = 0
+
     /// The id of the snapshot: `<sessionId>:<index>` (EXTRAS-9 rule 6).
     let id: ToolkitID
 
-    /// The position of the snapshot, from 1 for the oldest snapshot.
+    /// The position of the snapshot: 0 for the baseline, and from 1 for the
+    /// oldest change.
     let index: Int
 
-    /// The event that took the snapshot, as text.
-    let trigger: String
+    /// The kind of the snapshot.
+    let kind: SnapshotsGraphKind
+
+    /// The event that took the snapshot, as text, or `nil` for the baseline:
+    /// the store records no trigger for it.
+    let trigger: String?
 
     /// The tool call that took the snapshot, or `nil` for each trigger that
-    /// is not a tool call.
+    /// is not a tool call, and for the baseline.
     let toolCallId: String?
 
-    /// The files that the snapshot changed, relative to the work tree.
-    let files: [String]
+    /// The files that the snapshot changed, relative to the work tree, or
+    /// `nil` for the baseline: it is no change.
+    let files: [String]?
 
-    /// The time of the snapshot.
-    let at: DateTime
+    /// The time of the snapshot, or `nil` for the baseline: the store gives
+    /// no time for it.
+    let at: DateTime?
 
     /// The session that made the snapshot: ``sessionId`` itself, or another
     /// session of the same working directory, whose sessions share one key.
-    let owner: ToolkitID
+    /// `nil` for the baseline: the store records no owner for it.
+    let owner: ToolkitID?
 
     /// The session whose timeline holds the snapshot. Not a field: the
     /// `changes` resolver codes its errors for this session.
@@ -64,11 +85,32 @@ struct SnapshotsGraphSnapshot: Codable, Sendable {
         self.sessionKey = sessionKey
         id = Self.id(sessionId: sessionId, index: checkpoint.index)
         index = checkpoint.index
+        kind = .change
         trigger = SnapshotRecord.text(of: checkpoint.trigger)
         toolCallId = Self.toolCallId(of: checkpoint.trigger)
         files = checkpoint.files
         at = DateTime(checkpoint.date)
         self.owner = owner
+    }
+
+    /// Makes the object of the baseline of a timeline. The store records no
+    /// trigger, no files, no time and no owner for the baseline, so these
+    /// fields are `nil`.
+    ///
+    /// - Parameters:
+    ///   - sessionId: The session whose timeline holds the baseline.
+    ///   - sessionKey: The session key of `sessionId`.
+    init(baselineOf sessionId: String, sessionKey: String) {
+        self.sessionId = sessionId
+        self.sessionKey = sessionKey
+        id = Self.id(sessionId: sessionId, index: Self.baselineIndex)
+        index = Self.baselineIndex
+        kind = .baseline
+        trigger = nil
+        toolCallId = nil
+        files = nil
+        at = nil
+        owner = nil
     }
 
     /// The id of a snapshot: `<sessionId>:<index>`.
@@ -110,21 +152,6 @@ struct SnapshotsGraphSnapshotArguments: Codable, Sendable {
 
     /// The index of the snapshot.
     let index: Int
-}
-
-/// The `RollbackTimelineInput` input object of `Mutation.rollbackTimeline`.
-struct SnapshotsGraphRollbackInput: Codable, Sendable {
-    /// The session whose work tree the mutation rolls back.
-    let sessionId: ToolkitID
-
-    /// The index of the snapshot to restore. 0 is the baseline.
-    let index: Int
-}
-
-/// The arguments of `Mutation.rollbackTimeline`.
-struct SnapshotsGraphRollbackArguments: Codable, Sendable {
-    /// The input object of the mutation.
-    let input: SnapshotsGraphRollbackInput
 }
 
 // MARK: - Resolver and context
@@ -206,32 +233,16 @@ struct SnapshotsGraphResolver: Sendable {
         try await checkpoint(arguments.index, of: arguments.sessionId.text)
     }
 
-    /// Resolves `Mutation.rollbackTimeline` (D95): the work tree becomes the
-    /// tree after the snapshot, and the rollback is a new snapshot at the
-    /// end of the timeline.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call. The mutation does not read it.
-    ///   - arguments: The session ID and the index of the snapshot.
-    /// - Returns: The new rollback snapshot, or `nil` when the work tree
-    ///   already equals the snapshot: then the store adds no snapshot.
-    /// - Throws: `NOT_FOUND` of the toolkit for a session that the host does
-    ///   not know, or that has its session key not open; a ``SnapshotsGraphError`` for each other store
-    ///   error.
-    func rollbackTimeline(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
-    ) async throws -> SnapshotsGraphSnapshot? {
-        try await rollback(arguments.input.sessionId.text, to: arguments.input.index)
-    }
-
-    /// Rolls the work tree of a session back to a snapshot: the work of
-    /// `rollbackTimeline` and of `rollbackSnapshot`.
+    /// Rolls the work tree of a session back to a snapshot (D95): the work
+    /// of `rollbackSnapshot`. The work tree becomes the tree after the
+    /// snapshot, and the rollback is a new snapshot at the end of the
+    /// timeline.
     ///
     /// - Parameters:
     ///   - sessionId: The session.
     ///   - index: The index of the snapshot to restore. 0 is the baseline.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
-    ///   already equals the snapshot.
+    ///   already equals the snapshot: then the store adds no snapshot.
     /// - Throws: The errors of ``changeTimeline(of:change:)``.
     func rollback(_ sessionId: String, to index: Int) async throws -> SnapshotsGraphSnapshot? {
         try await changeTimeline(of: sessionId) { key, owner in
@@ -287,13 +298,43 @@ struct SnapshotsGraphResolver: Sendable {
     /// the key of a released session) alike.
     ///
     /// - Parameter sessionId: The session ID.
-    /// - Returns: The snapshots, oldest first, or `nil` for a session that
-    ///   the host does not know, or whose session key has no timeline.
+    /// - Returns: The snapshots after the baseline, oldest first, or `nil` for
+    ///   a session that the host does not know, or whose session key has no
+    ///   timeline.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     func timeline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
         guard let key = await sessionKey(sessionId) else {
             return nil
         }
+        return try await timeline(of: sessionId, sessionKey: key)
+    }
+
+    /// Reads the timeline of a session from disk with its baseline first.
+    /// Each timeline of the store starts with its baseline: the store records
+    /// it when it makes the timeline.
+    ///
+    /// - Parameter sessionId: The session ID.
+    /// - Returns: The baseline and then the snapshots after it, oldest first,
+    ///   or `nil` as for ``timeline(of:)``.
+    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    func timelineWithBaseline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
+        guard let key = await sessionKey(sessionId),
+            let snapshots = try await timeline(of: sessionId, sessionKey: key)
+        else {
+            return nil
+        }
+        return [SnapshotsGraphSnapshot(baselineOf: sessionId, sessionKey: key)] + snapshots
+    }
+
+    /// Reads the timeline of a session key from disk.
+    ///
+    /// - Parameters:
+    ///   - sessionId: The session ID.
+    ///   - key: The session key of `sessionId`.
+    /// - Returns: The snapshots after the baseline, oldest first, or `nil`
+    ///   when the session key has no timeline.
+    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    private func timeline(of sessionId: String, sessionKey key: String) async throws -> [SnapshotsGraphSnapshot]? {
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
             // A timeline has many snapshots of few owners.
@@ -351,32 +392,33 @@ struct SnapshotsGraphAPI: API {
                                 + "session and the index from sessionId and index.")
                     Field("sessionId", at: \.session).description("The session whose timeline holds the snapshot.")
                     Field("index", at: \.index)
-                        .description("The position of the snapshot, from 1 for the oldest snapshot.")
+                        .description(
+                            "The position of the snapshot: 0 for the baseline, and from 1 for the oldest change.")
+                    Field("kind", at: \.kind).description("The kind of the snapshot: the baseline or a change.")
                     Field("trigger", at: \.trigger)
                         .description(
                             "What took the snapshot: 'tool <name> (call <id>)', 'label <text>', 'manual', "
-                                + "'rollback to <index>', 'pending', or 'changed while closed'.")
+                                + "'rollback to <index>', 'pending', or 'changed while closed'. Null for the "
+                                + "baseline.")
                     Field("toolCallId", at: \.toolCallId)
                         .description("The tool call that took the snapshot, or null when no tool call took it.")
-                    Field("files", at: \.files).description("The files that the snapshot changed.")
-                    Field("at", at: \.at).description("The time of the snapshot.")
+                    Field("files", at: \.files)
+                        .description("The files that the snapshot changed. Null for the baseline.")
+                    Field("at", at: \.at).description("The time of the snapshot. Null for the baseline.")
                     Field("owner", at: \.owner)
                         .description(
                             "The session that made the snapshot: this session, or another session of the same "
-                                + "working directory, which shares its snapshots.")
+                                + "working directory, which shares its snapshots. Null for the baseline.")
                     Field("changes", at: SnapshotsGraphSnapshot.changes)
                         .description(
                             "Each file that the snapshot changed, with its unified diff. Select it only when you "
-                                + "need the diffs: each one is read from disk.")
+                                + "need the diffs: each one is read from disk. Null for the baseline.")
                 }
-                .description("One snapshot: a recorded change of the work tree of a session.")
+                .description(
+                    "One snapshot of the work tree of a session: its baseline, the state when the session opened, or "
+                        + "a recorded change.")
+                kindEnum()
                 fileChangeType()
-                Input(SnapshotsGraphRollbackInput.self, as: "RollbackTimelineInput") {
-                    InputField("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
-                    InputField("index", at: \.index)
-                        .description("The index of the snapshot to restore. 0 is the baseline.")
-                }
-                .description("The snapshot to roll the work tree of a session back to.")
                 pageType()
                 takeInput()
                 rollbackSnapshotInput()
@@ -397,14 +439,6 @@ struct SnapshotsGraphAPI: API {
                 cursorField()
             }
             .addMutation {
-                Field("rollbackTimeline", at: SnapshotsGraphResolver.rollbackTimeline) {
-                    Argument("input", at: \.input).description("The session and the snapshot to restore.")
-                }
-                .description(
-                    "Makes the work tree of a session equal to the tree after a snapshot. The rollback is a new "
-                        + "snapshot at the end of the timeline, which this gives, and the later snapshots stay. "
-                        + "Null when the work tree already equals that snapshot. An unknown session gives "
-                        + "NOT_FOUND.")
                 takeField()
                 rollbackSnapshotField()
             }
@@ -412,5 +446,16 @@ struct SnapshotsGraphAPI: API {
                 changesField()
             }
             .build()
+    }
+
+    /// The `SnapshotKind` enum.
+    ///
+    /// - Returns: The type.
+    private static func kindEnum() -> SchemaType {
+        Enum(SnapshotsGraphKind.self, as: "SnapshotKind") {
+            Value(.baseline).description("The baseline: the state of the work tree when the session opened.")
+            Value(.change).description("A recorded change of the work tree.")
+        }
+        .description("The kind of a snapshot.")
     }
 }

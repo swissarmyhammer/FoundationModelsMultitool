@@ -1,9 +1,8 @@
 // The `rollback snapshot` operation of the `snapshots` tool: a GraphQL-only
 // operation (`exposure: .graphQL`). A model does not see it in the tool. It
-// is the identity of the rollback mutations of the `snapshots` endpoint,
-// `rollbackSnapshot` and `rollbackTimeline`, so that a check of the gate gets
-// each rollback with the facts of one declaration, and not as a field with no
-// operation.
+// is the identity of the rollback mutation of the `snapshots` endpoint,
+// `rollbackSnapshot`, so that a check of the gate gets each rollback with the
+// facts of one declaration, and not as a field with no operation.
 //
 // The operation does no work of its own. It calls `SnapshotsContext.rollback`
 // (`RollbackSnapshot.swift`). A failure stays in band, as the `correction` of

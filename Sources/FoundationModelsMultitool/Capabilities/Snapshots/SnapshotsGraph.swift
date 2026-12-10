@@ -12,9 +12,9 @@ import FoundationModelsExtras
 import FoundationModelsHooks
 import GraphQL
 
-/// The `snapshots` GraphQL endpoint: the snapshot queries and the
-/// `rollbackTimeline` mutation of each session, over one ``SnapshotStore``,
-/// and the standard fields of the group `snapshots` (``catalogGroup``).
+/// The `snapshots` GraphQL endpoint: the snapshot queries and mutations of
+/// each session, over one ``SnapshotStore``, and the standard fields of the
+/// group `snapshots` (``catalogGroup``).
 ///
 /// The endpoint has the server scope: one endpoint serves each session, and a
 /// call names its session with `sessionId`. The store takes a session key (the
@@ -27,15 +27,16 @@ import GraphQL
 ///   `null`. The `id` of a snapshot is `<sessionId>:<index>`, and its
 ///   `changes` give the unified diff of each file that it changed, read only
 ///   when a query selects them.
-/// - `Mutation.rollbackTimeline(input:)` rolls the work tree of a session back
-///   to a snapshot, and gives the new rollback snapshot (D95).
 /// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the
-///   snapshots of a session, newest first, and `Query.snapshot(id:)` gives
-///   one snapshot by its id. With no `sessionId`, the page is of the session
-///   of the call, and empty when the call has no session.
+///   snapshots of a session, newest first, with the baseline (index 0, kind
+///   `BASELINE`) as the last item of the last page, and `Query.snapshot(id:)`
+///   gives one snapshot by its id, the baseline too. With no `sessionId`, the
+///   page is of the session of the call, and empty when the call has no
+///   session.
 /// - `Mutation.takeSnapshot(input:)` records the work tree of a session as a
-///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls back to the
-///   snapshot of an id. The id of a snapshot is opaque to a caller.
+///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls the work
+///   tree back to the snapshot of an id, the baseline too, and gives the new
+///   rollback snapshot (D95). The id of a snapshot is opaque to a caller.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:sessionId:)` gives each

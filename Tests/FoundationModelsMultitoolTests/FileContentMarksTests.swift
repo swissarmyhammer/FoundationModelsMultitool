@@ -137,7 +137,7 @@ struct FileContentMarksTests {
         ContentCase(endpoint: .snapshots, document: #"{ checkpoint(sessionId: "s", index: 1) { changes { path } } }"#),
         ContentCase(
             endpoint: .snapshots,
-            document: #"mutation { rollbackTimeline(input: { sessionId: "s", index: 1 }) { changes { diff } } }"#),
+            document: #"mutation { rollbackSnapshot(input: { id: "s:1" }) { changes { diff } } }"#),
         ContentCase(
             endpoint: .snapshots,
             document: #"mutation { takeSnapshot(input: { sessionId: "s" }) { changes { diff } } }"#),

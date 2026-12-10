@@ -6,8 +6,9 @@
 // to `snapshots`, `show` to `snapshot`, `cursor` to `cursor`, and the fields
 // of the noun that are not standard, `takeSnapshot` and `rollbackSnapshot`,
 // to the root fields of the same name. The feed is `snapshotsChanged`. The
-// root fields of before (`checkpoints`, `checkpoint` and `rollbackTimeline`)
-// stay beside them until step 5 of the move.
+// root fields of before (`checkpoints` and `checkpoint`) stay beside them.
+// `rollbackSnapshot` is the one path of a rollback, to the baseline too: the
+// list gives the baseline with its id.
 
 import Foundation
 import FoundationModelsExtras
@@ -45,14 +46,6 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         rollbackSnapshotField: [RollbackSnapshotOperation.opString],
     ]
 
-    /// The operations of the root fields of the endpoint that are not fields
-    /// of the group, by their coordinates: the old root field
-    /// `rollbackTimeline`, which is not a field of the group, runs `rollback
-    /// snapshot` as `rollbackSnapshot` does.
-    static let rootFieldOperations = [
-        "Mutation.\(SnapshotNames.rollbackField)": [RollbackSnapshotOperation.opString]
-    ]
-
     /// The root fields of the endpoint that read and run no operation of a
     /// tool, each as `Type.field`: the `snapshots` tool has no list and no
     /// show. Each one gets a mark with no operation.
@@ -69,16 +62,15 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `snapshots` tool, the marks of
-    /// ``rootFieldOperations`` and ``readFields``, and the mark `read file` of
-    /// each field of ``contentFields``.
+    /// ``readFields``, and the mark `read file` of each field of
+    /// ``contentFields``.
     ///
     /// - Parameter group: The group of the endpoint with no marks.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
         let tool = GraphQLToolFieldMarks.describingTool { try SnapshotsTool(store: describingStore()) }
         let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
-        let roots = GraphQLToolFieldMarks.marks(rootFieldOperations, tool: tool)
-            .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
+        let roots = GraphQLToolFieldMarks.readMarks(of: readFields)
         let content = FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())
         return GraphQLFieldMarks(
             derived.merging(roots) { group, _ in group }.merging(content) { root, _ in root })

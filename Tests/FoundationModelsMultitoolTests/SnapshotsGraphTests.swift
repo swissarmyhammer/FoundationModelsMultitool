@@ -18,7 +18,7 @@ import Testing
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for the `snapshots` GraphQL endpoint: the checkpoint
-/// queries, the `rollbackTimeline` mutation, the access of a client and the
+/// queries, the `rollbackSnapshot` mutation, the access of a client and the
 /// error codes.
 @Suite("SnapshotsGraphTests", .ownsTemporaryDirectories)
 struct SnapshotsGraphTests {
@@ -155,9 +155,12 @@ struct SnapshotsGraphTests {
     /// The text of ``baseFile`` after the edit of a test.
     private static let editedBaseText = "edited\n"
 
-    /// The `rollbackTimeline` mutation.
+    /// The `rollbackSnapshot` mutation.
     private static let rollbackMutation =
-        "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) \(checkpointSelection) }"
+        "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) \(checkpointSelection) }"
+
+    /// The response key of the `rollbackSnapshot` mutation.
+    private static let rollbackKey = SnapshotsGraph.rollbackSnapshotField
 
     // MARK: - Helpers
 
@@ -348,7 +351,7 @@ struct SnapshotsGraphTests {
             checkpointQuery, variables: ["sessionId": .string(id), "index": .number(Number(index))], on: graph)
     }
 
-    /// Runs the `rollbackTimeline` mutation to `index` of `id`.
+    /// Runs the `rollbackSnapshot` mutation to the snapshot `index` of `id`.
     ///
     /// - Parameters:
     ///   - index: The index of the checkpoint to restore.
@@ -360,7 +363,7 @@ struct SnapshotsGraphTests {
     private static func rollback(
         to index: Int, of id: String = sessionId, viewer: GraphQLViewer? = nil, on graph: SnapshotsGraph
     ) async throws -> GraphQLReply {
-        let input: Map = ["sessionId": .string(id), "index": .number(Number(index))]
+        let input: Map = ["id": .string(SnapshotsGraphSnapshot.id(sessionId: id, index: index).text)]
         return try await GraphQLReply.run(rollbackMutation, variables: ["input": input], viewer: viewer, on: graph)
     }
 
@@ -715,16 +718,16 @@ struct SnapshotsGraphTests {
 
     // MARK: - Mutation
 
-    /// `rollbackTimeline` restores the work tree and gives the new rollback
+    /// `rollbackSnapshot` restores the work tree and gives the new rollback
     /// checkpoint at the end of the timeline.
-    @Test("rollbackTimeline gives the new rollback checkpoint")
-    func rollbackTimelineGivesTheNewCheckpoint() async throws {
+    @Test("rollbackSnapshot gives the new rollback checkpoint")
+    func rollbackGivesTheNewCheckpoint() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
         let reply = try await Self.rollback(to: Self.firstIndex, on: fixture.graph)
 
-        let checkpoint = try reply.object("rollbackTimeline")
+        let checkpoint = try reply.object(Self.rollbackKey)
         #expect(checkpoint["index"] as? Int == Self.rollbackIndex)
         #expect(checkpoint["id"] as? String == "\(Self.sessionId):\(Self.rollbackIndex)")
         #expect(checkpoint["trigger"] as? String == SnapshotRecord.text(of: .rollback(to: Self.firstIndex)))
@@ -733,9 +736,9 @@ struct SnapshotsGraphTests {
         #expect(!FileManager.default.fileExists(atPath: secondPath))
     }
 
-    /// `rollbackTimeline` gives `null` when the work tree already equals the
+    /// `rollbackSnapshot` gives `null` when the work tree already equals the
     /// checkpoint, and adds no checkpoint.
-    @Test("rollbackTimeline gives null when the work tree already equals the checkpoint")
+    @Test("rollbackSnapshot gives null when the work tree already equals the checkpoint")
     func rollbackToTheCurrentStateGivesNull() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
@@ -743,12 +746,12 @@ struct SnapshotsGraphTests {
         let reply = try await Self.rollback(to: Self.secondIndex, on: fixture.graph)
 
         #expect(reply.codes.isEmpty)
-        #expect(reply.isNull("rollbackTimeline"))
+        #expect(reply.isNull(Self.rollbackKey))
     }
 
     /// A rollback first records the work tree. The text of libgit2 for a
     /// file of it that cannot be read has the path.
-    @Test("rollbackTimeline with a file that cannot be read gives INTERNAL and no path of the disk")
+    @Test("rollbackSnapshot with a file that cannot be read gives INTERNAL and no path of the disk")
     func aRollbackWithAnUnreadableFileGivesNoPathOfTheDisk() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
@@ -764,25 +767,25 @@ struct SnapshotsGraphTests {
 
     /// `rollback`, `reset` and `rewind` are other names of a rollback in the
     /// tool only (``SnapshotNames``): a document is strict, so the endpoint
-    /// refuses each one, alone and with the noun `timeline`, and runs no
+    /// refuses each one, alone and with the noun `snapshot`, and runs no
     /// rollback.
     @Test(
-        "each other name of a rollback is refused with a correction that names rollbackTimeline",
-        arguments: ["rollback", "reset", "rewind", "resetTimeline", "rewindTimeline"])
+        "each other name of a rollback is refused with a correction that names rollbackSnapshot",
+        arguments: ["rollback", "reset", "rewind", "resetSnapshot", "rewindSnapshot"])
     func eachRollbackNameIsRefused(_ name: String) async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
         let reply = try await GraphQLReply.run(
-            "mutation { \(name)(input: {sessionId: \"\(Self.sessionId)\", index: \(Self.firstIndex)}) { index } }",
+            "mutation { \(name)(input: {id: \"\(Self.sessionId):\(Self.firstIndex)\"}) { index } }",
             on: fixture.graph)
 
-        #expect(reply.refusesWrongName(correctingTo: SnapshotNames.rollbackField), "errors: \(reply.messages)")
+        #expect(reply.refusesWrongName(correctingTo: SnapshotsGraph.rollbackSnapshotField), "errors: \(reply.messages)")
     }
 
     /// A rollback to an index that the timeline does not have gives
     /// `INVALID_CHECKPOINT`.
-    @Test("rollbackTimeline to an unknown index gives INVALID_CHECKPOINT")
+    @Test("rollbackSnapshot to an unknown index gives INVALID_CHECKPOINT")
     func rollbackToAnUnknownIndexGivesInvalidCheckpoint() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
@@ -790,7 +793,7 @@ struct SnapshotsGraphTests {
         let reply = try await Self.rollback(to: Self.missingIndex, on: fixture.graph)
 
         #expect(reply.codes == ["INVALID_CHECKPOINT"])
-        #expect(reply.isNull("rollbackTimeline"))
+        #expect(reply.isNull(Self.rollbackKey))
     }
 
     /// After another store moved the timeline of the key, a rollback gives
@@ -884,7 +887,7 @@ struct SnapshotsGraphTests {
 
     /// A rollback of a session that released its key gives `NOT_FOUND`: the
     /// rollback still needs the key open for the session.
-    @Test("rollbackTimeline of a released session gives NOT_FOUND")
+    @Test("rollbackSnapshot of a released session gives NOT_FOUND")
     func rollbackOfAReleasedSessionGivesNotFound() async throws {
         let fixture = try await Self.makeReleasedFixture()
 
@@ -938,7 +941,7 @@ struct SnapshotsGraphTests {
         let rollback = try await Self.rollback(to: Self.firstIndex, viewer: viewer, on: fixture.graph)
 
         #expect(list.count == Self.secondIndex)
-        #expect(try rollback.object("rollbackTimeline")["index"] as? Int == Self.rollbackIndex)
+        #expect(try rollback.object(Self.rollbackKey)["index"] as? Int == Self.rollbackIndex)
     }
 
     // MARK: - Error codes

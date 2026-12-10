@@ -14,9 +14,6 @@ enum SnapshotNames {
     /// The verb that goes back to a snapshot.
     static let rollbackVerb = "rollback"
 
-    /// The mutation of the endpoint that does the work of a rollback.
-    static let rollbackField = "rollbackTimeline"
-
     /// The table of the noun `snapshot`. The user named `reset` and `rewind`
     /// as the other names of a rollback (task `^f4d43vr`).
     static let snapshot = NounAliasTable(

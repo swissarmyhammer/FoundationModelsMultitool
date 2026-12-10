@@ -118,14 +118,14 @@ struct SnapshotsGraphGroupTests {
     // MARK: - snapshots
 
     /// `snapshots(sessionId:)` gives the checkpoints of the session, newest
-    /// first.
-    @Test("snapshots gives the checkpoints of the session, newest first")
+    /// first, and then the baseline.
+    @Test("snapshots gives the checkpoints of the session, newest first, and then the baseline")
     func snapshotsGivesTheNewestFirst() async throws {
         let fixture = try await Self.fixtureWithTwoCheckpoints()
 
         let indexes = try await Self.listedIndexes(of: Base.sessionId, on: fixture.graph)
 
-        #expect(indexes == [Base.secondIndex, Base.firstIndex])
+        #expect(indexes == [Base.secondIndex, Base.firstIndex, SnapshotsGraphSnapshot.baselineIndex])
     }
 
     /// `snapshots` with no `sessionId` gives the checkpoints of the session of
@@ -137,7 +137,7 @@ struct SnapshotsGraphGroupTests {
 
         let indexes = try await Self.listedIndexes(on: endpoint)
 
-        #expect(indexes == [Base.secondIndex, Base.firstIndex])
+        #expect(indexes == [Base.secondIndex, Base.firstIndex, SnapshotsGraphSnapshot.baselineIndex])
     }
 
     /// `snapshots` with no `sessionId` and no session of the call gives an
