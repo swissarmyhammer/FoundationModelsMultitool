@@ -19,7 +19,7 @@ struct ToolOpNoticeTests {
     private typealias Fixtures = SessionsToolFixtures
 
     /// The items and the notices of the cases.
-    private typealias Notice = NoticeFixtures
+    private typealias NoticeCases = NoticeFixtures
 
     /// The fake external session host.
     private typealias Host = FakeExternalSessionHost
@@ -77,35 +77,36 @@ struct ToolOpNoticeTests {
     static let serverCases = [
         ToolCase(
             op: "add mcp server",
-            members: #""id": "\#(Notice.addedServerName)", "command": "\#(Notice.serverCommand)""#,
-            kind: .added, name: Notice.addedServerName),
+            members: #""id": "\#(NoticeCases.addedServerName)", "command": "\#(NoticeCases.serverCommand)""#,
+            kind: .added, name: NoticeCases.addedServerName),
         ToolCase(
-            op: "edit mcp server", members: #""id": "\#(Notice.serverName)", "addTags": ["\#(Notice.tag)"]"#,
-            kind: .changed, name: Notice.serverName),
+            op: "edit mcp server", members: #""id": "\#(NoticeCases.serverName)", "addTags": ["\#(NoticeCases.tag)"]"#,
+            kind: .changed, name: NoticeCases.serverName),
         ToolCase(
-            op: "edit mcp server", members: #""id": "\#(Notice.serverName)", "enabled": false"#, kind: .turnedOff,
-            name: Notice.serverName),
+            op: "edit mcp server", members: #""id": "\#(NoticeCases.serverName)", "enabled": false"#, kind: .turnedOff,
+            name: NoticeCases.serverName),
         ToolCase(
-            op: "enable mcp server", members: #""id": "\#(Notice.serverName)""#, start: .off, kind: .turnedOn,
-            name: Notice.serverName),
+            op: "enable mcp server", members: #""id": "\#(NoticeCases.serverName)""#, start: .off, kind: .turnedOn,
+            name: NoticeCases.serverName),
         ToolCase(
-            op: "disable mcp server", members: #""id": "\#(Notice.serverName)""#, kind: .turnedOff,
-            name: Notice.serverName),
+            op: "disable mcp server", members: #""id": "\#(NoticeCases.serverName)""#, kind: .turnedOff,
+            name: NoticeCases.serverName),
         ToolCase(
-            op: "tag mcp server", members: #""id": "\#(Notice.serverName)", "tags": ["\#(Notice.tag)"]"#,
-            kind: .changed, name: Notice.serverName),
+            op: "tag mcp server", members: #""id": "\#(NoticeCases.serverName)", "tags": ["\#(NoticeCases.tag)"]"#,
+            kind: .changed, name: NoticeCases.serverName),
         ToolCase(
-            op: "untag mcp server", members: #""id": "\#(Notice.serverName)", "tags": ["\#(Notice.tag)"]"#,
-            start: .tagged, kind: .changed, name: Notice.serverName),
+            op: "untag mcp server", members: #""id": "\#(NoticeCases.serverName)", "tags": ["\#(NoticeCases.tag)"]"#,
+            start: .tagged, kind: .changed, name: NoticeCases.serverName),
         ToolCase(
-            op: "trash mcp server", members: #""id": "\#(Notice.serverName)""#, kind: .movedToTrash,
-            name: Notice.serverName),
+            op: "trash mcp server", members: #""id": "\#(NoticeCases.serverName)""#, kind: .movedToTrash,
+            name: NoticeCases.serverName),
         ToolCase(
-            op: "restore mcp server", members: #""id": "\#(Notice.serverName)""#, start: .trashed, kind: .putBack,
-            name: Notice.serverName),
+            op: "restore mcp server", members: #""id": "\#(NoticeCases.serverName)""#, start: .trashed, kind: .putBack,
+            name: NoticeCases.serverName),
         ToolCase(
-            op: "empty trash", members: #""ids": ["\#(Notice.serverName)"]"#, start: .trashed, kind: .deletedForGood,
-            name: Notice.serverName),
+            op: "empty trash", members: #""ids": ["\#(NoticeCases.serverName)"]"#, start: .trashed,
+            kind: .deletedForGood,
+            name: NoticeCases.serverName),
     ]
 
     /// Each operation of the `sessions` tool that changes the target session.
@@ -114,20 +115,20 @@ struct ToolOpNoticeTests {
             op: "edit session", members: #""id": "\#(targetToken)", "title": "\#(newTitle)""#, kind: .changed,
             name: newTitle),
         ToolCase(
-            op: "tag session", members: #""id": "\#(targetToken)", "tags": ["\#(Notice.tag)"]"#, kind: .changed,
-            name: Notice.sessionTitle),
+            op: "tag session", members: #""id": "\#(targetToken)", "tags": ["\#(NoticeCases.tag)"]"#, kind: .changed,
+            name: NoticeCases.sessionTitle),
         ToolCase(
-            op: "untag session", members: #""id": "\#(targetToken)", "tags": ["\#(Notice.tag)"]"#, start: .tagged,
-            kind: .changed, name: Notice.sessionTitle),
+            op: "untag session", members: #""id": "\#(targetToken)", "tags": ["\#(NoticeCases.tag)"]"#, start: .tagged,
+            kind: .changed, name: NoticeCases.sessionTitle),
         ToolCase(
             op: "trash session", members: #""id": "\#(targetToken)""#, kind: .movedToTrash,
-            name: Notice.sessionTitle),
+            name: NoticeCases.sessionTitle),
         ToolCase(
             op: "restore session", members: #""id": "\#(targetToken)""#, start: .trashed, kind: .putBack,
-            name: Notice.sessionTitle),
+            name: NoticeCases.sessionTitle),
         ToolCase(
             op: "empty trash", members: #""ids": ["\#(targetToken)"]"#, start: .trashed, kind: .deletedForGood,
-            name: Notice.sessionTitle),
+            name: NoticeCases.sessionTitle),
     ]
 
     // MARK: - Helpers
@@ -161,7 +162,7 @@ struct ToolOpNoticeTests {
             let added = try await visibility.eachSession().filter { summary in !before.contains(summary.id) }
             try #require(added.count == 1, "answer: \(answer)")
             let expected = added.map { summary in
-                Notice.sessionNotice(summary.id, named: summary.title ?? summary.slug, as: .added)
+                NoticeCases.sessionNotice(summary.id, named: summary.title ?? summary.slug, as: .added)
             }
             return (sink.notices, expected)
         }
@@ -173,24 +174,24 @@ struct ToolOpNoticeTests {
         "each operation of the mcpServers tool that changes a server posts one notice with its kind",
         arguments: serverCases)
     func eachServerOperationPostsOneNotice(_ toolCase: ToolCase) async throws {
-        let tool = try Self.serversTool(of: try await Notice.registry(toolCase.start))
+        let tool = try Self.serversTool(of: try await NoticeCases.registry(toolCase.start))
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await tool.call(arguments: try toolCase.payload())
             return sink.notices
         }
 
-        #expect(posted == [Notice.serverNotice(as: toolCase.kind, name: toolCase.name)])
+        #expect(posted == [NoticeCases.serverNotice(as: toolCase.kind, name: toolCase.name)])
     }
 
     @Test("an operation of the mcpServers tool that fails posts no notice")
     func aFailedServerOperationPostsNoNotice() async throws {
-        let tool = try Self.serversTool(of: try await Notice.registry())
+        let tool = try Self.serversTool(of: try await NoticeCases.registry())
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await tool.call(
                 arguments: try GeneratedContent(
-                    json: #"{"op": "restore mcp server", "id": "\#(Notice.absentServerName)"}"#))
+                    json: #"{"op": "restore mcp server", "id": "\#(NoticeCases.absentServerName)"}"#))
             return sink.notices
         }
 
@@ -199,7 +200,7 @@ struct ToolOpNoticeTests {
 
     @Test("an operation of the mcpServers tool that reads posts no notice")
     func aServerReadPostsNoNotice() async throws {
-        let tool = try Self.serversTool(of: try await Notice.registry())
+        let tool = try Self.serversTool(of: try await NoticeCases.registry())
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await tool.call(arguments: try GeneratedContent(json: #"{"op": "list mcp servers"}"#))
@@ -211,12 +212,13 @@ struct ToolOpNoticeTests {
 
     @Test("a person's own change of an MCP server posts no notice to the sink")
     func aPersonsServerChangePostsNoNotice() async throws {
-        let graph = MCPServersGraph.endpoint(of: try await Notice.registry())
+        let graph = MCPServersGraph.endpoint(of: try await NoticeCases.registry())
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await graph.execute(
-                query: "mutation { updateMCPServer(input: {id: \"\(Notice.serverName)\", enabled: false}) { id } }",
-                variables: [:], operationName: nil, viewer: Notice.person)
+                query:
+                    "mutation { updateMCPServer(input: {id: \"\(NoticeCases.serverName)\", enabled: false}) { id } }",
+                variables: [:], operationName: nil, viewer: NoticeCases.person)
             return sink.notices
         }
 
@@ -225,18 +227,18 @@ struct ToolOpNoticeTests {
 
     @Test("a call of tools.mcpServers in a runCode snippet posts one notice")
     func aServerVerbInASnippetPostsOneNotice() async throws {
-        let tool = try Self.serversTool(of: try await Notice.registry())
+        let tool = try Self.serversTool(of: try await NoticeCases.registry())
         let runCode = MultiTool(
             registry: try MultiTool.Builder(mode: .open).withOperationTool(noun: tool.name, tool: tool).buildRegistry())
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await runCode.call(
                 arguments: RunCodeArguments(
-                    code: "return await tools.mcpServers.disable({id: \"\(Notice.serverName)\"});"))
+                    code: "return await tools.mcpServers.disable({id: \"\(NoticeCases.serverName)\"});"))
             return sink.notices
         }
 
-        #expect(posted == [Notice.serverNotice(as: .turnedOff)])
+        #expect(posted == [NoticeCases.serverNotice(as: .turnedOff)])
     }
 
     // MARK: - sessions
@@ -245,7 +247,7 @@ struct ToolOpNoticeTests {
         "each operation of the sessions tool that changes a session posts one notice with its kind",
         arguments: sessionCases)
     func eachSessionOperationPostsOneNotice(_ toolCase: ToolCase) async throws {
-        let (directory, target) = try await Notice.sessionDirectory(toolCase.start)
+        let (directory, target) = try await NoticeCases.sessionDirectory(toolCase.start)
         let tool = try SessionsTool(directory: directory)
 
         let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
@@ -253,18 +255,19 @@ struct ToolOpNoticeTests {
             return sink.notices
         }
 
-        #expect(posted == [Notice.sessionNotice(target.id, named: toolCase.name, as: toolCase.kind)])
+        #expect(posted == [NoticeCases.sessionNotice(target.id, named: toolCase.name, as: toolCase.kind)])
     }
 
     @Test("add session posts one notice that the agent added the new session")
     func addSessionPostsAnAddedNotice() async throws {
-        let (directory, target) = try await Notice.sessionDirectory()
+        let (directory, target) = try await NoticeCases.sessionDirectory()
 
         let (posted, expected) = try await Self.addedSessionPosts(
             { _ in
                 try GeneratedContent(
                     json: #"""
-                        {"op": "add session", "agent": "\#(Fixtures.agentID)", "message": "\#(Notice.firstMessage)"}
+                        {"op": "add session", "agent": "\#(Fixtures.agentID)", \#
+                        "message": "\#(NoticeCases.firstMessage)"}
                         """#)
             }, in: directory, target: target.id)
 
@@ -273,7 +276,7 @@ struct ToolOpNoticeTests {
 
     @Test("fork session posts one notice that the agent added the fork")
     func forkSessionPostsAnAddedNotice() async throws {
-        let (directory, target) = try await Notice.sessionDirectory()
+        let (directory, target) = try await NoticeCases.sessionDirectory()
 
         let (posted, expected) = try await Self.addedSessionPosts(
             { id in try GeneratedContent(json: #"{"op": "fork session", "id": "\#(id.ulidString)"}"#) },
@@ -321,7 +324,7 @@ struct ToolOpNoticeTests {
 
     @Test("an operation of the sessions tool that fails posts no notice")
     func aFailedSessionOperationPostsNoNotice() async throws {
-        let (directory, target) = try await Notice.sessionDirectory(.trashed)
+        let (directory, target) = try await NoticeCases.sessionDirectory(.trashed)
         let tool = try SessionsTool(directory: directory)
 
         let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
@@ -335,12 +338,12 @@ struct ToolOpNoticeTests {
 
     @Test("a person's own change of a session posts no notice to the sink")
     func aPersonsSessionChangePostsNoNotice() async throws {
-        let (directory, target) = try await Notice.sessionDirectory()
+        let (directory, target) = try await NoticeCases.sessionDirectory()
 
         let posted = try await KeepingNoticeSink.withSession { sink in
             _ = try await SessionsGraph.endpoint(of: directory).execute(
                 query: "mutation { trashSession(input: {id: \"\(target.id.ulidString)\"}) { id } }", variables: [:],
-                operationName: nil, viewer: Notice.person)
+                operationName: nil, viewer: NoticeCases.person)
             return sink.notices
         }
 
@@ -349,7 +352,7 @@ struct ToolOpNoticeTests {
 
     @Test("a call of tools.sessions in a runCode snippet posts one notice")
     func aSessionVerbInASnippetPostsOneNotice() async throws {
-        let (directory, target) = try await Notice.sessionDirectory()
+        let (directory, target) = try await NoticeCases.sessionDirectory()
         let runCode = MultiTool(
             registry: try MultiTool.Builder(mode: .open).withSessions(try SessionsTool(directory: directory))
                 .buildRegistry())
@@ -361,6 +364,6 @@ struct ToolOpNoticeTests {
             return sink.notices
         }
 
-        #expect(posted == [Notice.sessionNotice(target.id, as: .movedToTrash)])
+        #expect(posted == [NoticeCases.sessionNotice(target.id, as: .movedToTrash)])
     }
 }
