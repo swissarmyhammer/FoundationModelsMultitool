@@ -11,6 +11,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import GraphQL
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -132,6 +133,26 @@ struct NestedFieldIDRuleTests {
             .replacingOccurrences(of: "$secret", with: secret.id.ulidString)
         let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
         return try JSONDecoder().decode(ComposedGraphQLPrePassTests.Response.self, from: Data(json.utf8)).firstCode
+    }
+
+    @Test("a document with a field that the walk does not know proves no id")
+    func anUnknownFieldProvesNothing() throws {
+        let schema = try buildSchema(
+            source: SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { SessionsToolFixtures.fixedDate }))
+                .schema)
+        let path = "query.sessions.show"
+        // `elder` is no field of the schema: the walk cannot know what it reads below it.
+        let proof = NestedFieldProof(
+            document: #"{ session(id: "a") { recap elder { recap } } }"#, schema: schema,
+            fieldPaths: ["session": path])
+        let operation = try #require(SessionsGraph.endpointFieldMarks["Session.recap"]?.operations.first)
+
+        let work = proof.provenWork(
+            of: GraphQLFieldWork(
+                endpoint: "sessions", field: "Session.recap", operation: operation, argumentsJSON: #"{"id":"a"}"#,
+                viewer: nil, groupPath: path))
+
+        #expect(work.argumentsJSON == "{}")
     }
 
     @Test("a rule of one session selects a read that nothing proves to be of another", arguments: unprovenReads)

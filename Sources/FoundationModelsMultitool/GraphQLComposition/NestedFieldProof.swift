@@ -82,8 +82,10 @@ struct NestedFieldProof: Sendable {
 
     /// Walks the selections of a package document.
     ///
-    /// A document that does not parse proves nothing: each nested field then
-    /// gets no argument that names an item, and the gate refuses the document.
+    /// A document that does not parse, or that has a field, a type or a
+    /// fragment that the walk does not know, proves nothing: each nested field
+    /// then gets no argument that names an item. The walk cannot know what
+    /// such a selection reads.
     ///
     /// - Parameters:
     ///   - document: The text of the package document.
@@ -100,6 +102,9 @@ struct NestedFieldProof: Sendable {
             ) { first, _ in first })
         for operation in parsed.definitions.compactMap({ $0 as? OperationDefinition }) {
             walk.visitRoots(operation.selectionSet, on: schema.rootType(of: operation.operation), paths: fieldPaths)
+        }
+        guard walk.isComplete else {
+            return
         }
         proven = walk.proven
         unproven = walk.unproven
@@ -155,6 +160,9 @@ struct NestedFieldProof: Sendable {
         /// The places that a selection does not prove.
         var unproven: Set<Place> = []
 
+        /// `false` when the walk met a selection that it does not know.
+        var isComplete = true
+
         /// The fragments that the walk read below one root, each with the proof that it had there, so that a
         /// document that spreads a fragment many times costs one read for each proof.
         private var readFragments: Set<FragmentRead> = []
@@ -195,20 +203,22 @@ struct NestedFieldProof: Sendable {
                 switch selection {
                 case let field as GraphQL.Field:
                     let key = field.alias?.value ?? field.name.value
-                    guard let below = field.selectionSet, let type = type(of: field.name.value, on: root) else {
+                    guard let child = child(of: field, on: root) else {
                         continue
                     }
                     visit(
-                        below, on: type, groupPath: paths[key],
+                        child.selectionSet, on: child.type, groupPath: paths[key],
                         argument: NestedFieldProof.namingArguments["\(root.name).\(field.name.value)"])
                 case let fragment as InlineFragment:
                     visitRoots(fragment.selectionSet, on: root, paths: paths)
                 case let spread as FragmentSpread:
-                    if let fragment = fragments[spread.name.value] {
-                        visitRoots(fragment.selectionSet, on: root, paths: paths)
+                    guard let fragment = fragments[spread.name.value] else {
+                        isComplete = false
+                        continue
                     }
+                    visitRoots(fragment.selectionSet, on: root, paths: paths)
                 default:
-                    continue
+                    isComplete = false
                 }
             }
         }
@@ -228,25 +238,29 @@ struct NestedFieldProof: Sendable {
                 case let field as GraphQL.Field:
                     let coordinate = "\(type.name).\(field.name.value)"
                     record(Place(groupPath: groupPath, coordinate: coordinate), argument: argument)
-                    guard let below = field.selectionSet, let next = self.type(of: field.name.value, on: type) else {
+                    guard let child = child(of: field, on: type) else {
                         continue
                     }
                     visit(
-                        below, on: next, groupPath: groupPath,
+                        child.selectionSet, on: child.type, groupPath: groupPath,
                         argument: NestedFieldProof.partFields.contains(coordinate) ? argument : nil)
                 case let fragment as InlineFragment:
                     let condition = fragment.typeCondition.flatMap { objectType(named: $0.name.value) }
                     visit(fragment.selectionSet, on: condition ?? type, groupPath: groupPath, argument: argument)
                 case let spread as FragmentSpread:
-                    let read = FragmentRead(name: spread.name.value, groupPath: groupPath, argument: argument)
-                    guard readFragments.insert(read).inserted, let fragment = fragments[spread.name.value],
+                    guard let fragment = fragments[spread.name.value],
                         let condition = objectType(named: fragment.typeCondition.name.value)
                     else {
+                        isComplete = false
+                        continue
+                    }
+                    let read = FragmentRead(name: spread.name.value, groupPath: groupPath, argument: argument)
+                    guard readFragments.insert(read).inserted else {
                         continue
                     }
                     visit(fragment.selectionSet, on: condition, groupPath: groupPath, argument: argument)
                 default:
-                    continue
+                    isComplete = false
                 }
             }
         }
@@ -264,17 +278,32 @@ struct NestedFieldProof: Sendable {
             proven[place] = argument
         }
 
-        /// Gives the object type of a field of a type.
+        /// Gives the selection below a field and the object type that it is on. A field that the type does not
+        /// have, or a selection on a type that is not an object, makes the walk not complete.
         ///
         /// - Parameters:
-        ///   - field: The name of the field.
-        ///   - parent: The type.
-        /// - Returns: The object type, or `nil` for a leaf or an unknown field.
-        private func type(of field: String, on parent: GraphQLObjectType) -> GraphQLObjectType? {
-            guard let definition = try? parent.fields()[field] else {
+        ///   - field: The field of the document.
+        ///   - parent: The type that the field is on.
+        /// - Returns: The selection and its type, or `nil` for a leaf, a meta field or a field that is not known.
+        private mutating func child(
+            of field: GraphQL.Field, on parent: GraphQLObjectType
+        ) -> (selectionSet: SelectionSet, type: GraphQLObjectType)? {
+            // A meta field, for example `__typename`, reads no item.
+            guard !field.name.value.hasPrefix("__") else {
                 return nil
             }
-            return getNamedType(type: definition.type) as? GraphQLObjectType
+            guard let definition = try? parent.fields()[field.name.value] else {
+                isComplete = false
+                return nil
+            }
+            guard let selectionSet = field.selectionSet else {
+                return nil
+            }
+            guard let type = getNamedType(type: definition.type) as? GraphQLObjectType else {
+                isComplete = false
+                return nil
+            }
+            return (selectionSet, type)
         }
 
         /// Gives the object type with a name.
