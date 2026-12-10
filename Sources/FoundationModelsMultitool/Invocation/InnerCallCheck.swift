@@ -7,6 +7,9 @@
 // path, its op, its arguments as JSON, what it does (``OperationFact``), and
 // the operation that it runs (``OperationDescriptor``), when the tool tells it.
 // The arguments have no secret value: `SecretArgumentPaths` removes each one.
+// When it put a mark in them, the call says so (`InnerCall.hidesText`): a rule
+// that needs the text must refuse the call. A built-in verb takes no secret
+// value, so each text of it stays.
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -38,7 +41,20 @@ public struct InnerCall: Sendable, Equatable {
     /// example `cmd` is `command`) and the joins. Each secret value has the
     /// mark of ``SecretArgumentPaths`` in its place: the check of the host runs
     /// before the door that refuses a secret value of a model.
+    ///
+    /// Each text of a built-in verb of this package (`shell.execute`,
+    /// `files.write`) stays as it is, also when it names a field of a secret
+    /// value: such a verb takes no secret value of this package, and a rule
+    /// must read its command or its path. Only the value of an argument with
+    /// the name of such a field, which the verb does not read, has the mark.
     public let argumentsJSON: String
+
+    /// `true` when ``SecretArgumentPaths`` put a mark in ``argumentsJSON``,
+    /// which can hide a text that a rule needs. A model can give no secret
+    /// value, so each mark of such a call counts. A check with such a rule must
+    /// deny the call (fail closed), with a code of its own. It is `false` for a
+    /// built-in verb.
+    public let hidesText: Bool
 
     /// `true` when the call changes nothing that the user, another session or
     /// a later call can see: its ``facts`` are not empty and hold only `read`
@@ -84,9 +100,12 @@ public struct InnerCall: Sendable, Equatable {
     ///   - argumentsJSON: The arguments of the call as JSON.
     ///   - facts: What the call does.
     ///   - operation: The operation that the call runs, or `nil`. The default is `nil`.
+    ///   - hidesText: Whether a mark of the arguments can hide a text that a rule needs. The default is `false`.
     public init(
-        path: String, op: String, argumentsJSON: String, facts: [OperationFact], operation: OperationDescriptor? = nil
+        path: String, op: String, argumentsJSON: String, facts: [OperationFact], operation: OperationDescriptor? = nil,
+        hidesText: Bool = false
     ) {
+        self.hidesText = hidesText
         self.path = path
         self.op = op
         self.argumentsJSON = argumentsJSON
@@ -157,9 +176,15 @@ struct InnerCallGate: Sendable {
     func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String) async throws {
         let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
         let operation = OperationLookup.operation(of: tool, arguments: arguments)
+        // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
+        // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
+        let redaction =
+            InnerCallFacts.builtInFacts(of: tool) == nil
+            ? SecretArgumentPaths.redaction(ofJSONText: argumentsJSON)
+            : (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), hidesText: false)
         let call = InnerCall(
-            path: callName.path, op: callName.op, argumentsJSON: SecretArgumentPaths.redact(jsonText: argumentsJSON),
-            facts: facts, operation: operation)
+            path: callName.path, op: callName.op, argumentsJSON: redaction.text, facts: facts, operation: operation,
+            hidesText: redaction.hidesText)
         if case .deny(let code, let message) = await check(call) {
             logger.log(
                 .toolInvocationDenied, level: .notice,

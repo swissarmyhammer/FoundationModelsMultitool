@@ -13,9 +13,11 @@
 //
 // The redaction reads the values as the check reads them. A field of a secret
 // value is found by its name, at each depth of an input object, a list, a
-// variable value and a JSON object. A field whose value is null, an empty list
-// or left out holds no value, and stays. Each other value becomes the text
-// `mark`:
+// variable value and a JSON object. A key or a parsed field names it in each
+// spelling that the check reads (`header_secrets`, `HeaderSecret`). A field
+// whose value is null, an empty list or left out holds no value, and stays. The
+// redaction hides the PLACE of each secret value: each other value becomes the
+// text `mark`:
 // - in a document: each literal value of such a field, in an argument of a
 //   field or of a directive, in a fragment and in a default of a variable;
 // - each variable that such a field names, in the variables and in the
@@ -28,11 +30,28 @@
 // The redaction fails closed: when a text names a field of a secret value and
 // is neither JSON text nor an executable document that parses (for example a
 // `runCode` snippet, a document that does not parse, or a document with a
-// definition of a type), that text becomes the mark, and so does each other
-// text, number and Boolean of the value, because the redaction cannot know
-// which variable such a text names. The same occurs when a document names a
-// variable in a field of a secret value, and a text that looks like JSON is
-// neither JSON nor a document.
+// definition of a type), the redaction cannot find the place of the value. So
+// that text becomes the mark, and so does each other text, number and Boolean
+// of the value, because the redaction cannot know which variable such a text
+// names. The same occurs when a document names a variable in a field of a
+// secret value, and a text that looks like JSON is neither JSON nor a
+// document.
+//
+// A rule of a host cannot read what the mark replaced. A mark at secret
+// settings under a key with the exact name of a field of a secret value hides
+// only a secret value. Each other mark can hide a text that runs: a whole text,
+// a literal in a text that is also read in another way (a shell command can be a
+// GraphQL document), a value that a variable name of some text selects, or a
+// value of another form. So the redaction says when it made such a mark
+// (`SecretRedaction.hidesText`), and a rule that needs the text must refuse the
+// call. In the inner call check, which sees only calls of a model, each mark
+// counts (`InnerCall.hidesText`).
+//
+// A call of a built-in verb of this package (a shell command, a file, a
+// repository, the web) takes no secret value of this package. So the inner
+// call check of a host gets each text of it as it is. Only the value of a key
+// of the arguments with the name of such a field gets the mark: no built-in
+// verb has such a parameter, so the verb does not read it.
 //
 // A limit: the redaction reads text, not code. A `runCode` snippet that builds
 // the name of a field of a secret value (for example `"header" + "Secrets"`)
@@ -75,6 +94,20 @@ public struct SecretArgumentPath: Hashable, Sendable {
         self.argument = argument
         self.inputField = inputField
     }
+}
+
+/// What the redaction of the arguments of a call gives (``SecretArgumentPaths/redaction(of:)``).
+public struct SecretRedaction: Sendable, Equatable {
+    /// The arguments, with ``SecretArgumentPaths/mark`` in the place of each secret value.
+    public let value: Map
+
+    /// True when the mark replaced something else than the secret settings under a key with the exact name of a
+    /// field of a secret value (``SecretArgumentPaths/inputFieldNames``): a whole text whose secret value the
+    /// redaction could not find, a part of a text, a value that a variable name selects, the value of a key with
+    /// another spelling, or a value that does not have the form of the settings (one `{name, value}` object, or a list
+    /// of them). A rule of a host cannot read what the mark replaced: a rule that needs it must refuse the call (fail
+    /// closed).
+    public let hidesText: Bool
 }
 
 /// The argument paths of this package that carry a secret value, and the redaction of their values. The doors of
@@ -120,16 +153,53 @@ public enum SecretArgumentPaths {
     /// - Parameter value: The value.
     /// - Returns: The value with ``mark`` in the place of each secret value.
     public static func redact(_ value: Map) -> Map {
-        SecretValueRedaction(scanning: [value]).redact(value)
+        redaction(of: value).value
     }
 
-    /// Removes each secret value of a JSON text, for example the arguments of a call inside a `runCode` snippet that
-    /// the check of a host gets (`InnerCall.argumentsJSON`). A text with no secret value stays as it is.
+    /// Removes each secret value of a JSON value as `redact(_:)` of a `Map` does, and says if the mark hides a text.
+    /// A host whose rules read the arguments of a call uses this function, and refuses a call whose text it needs and
+    /// cannot read.
+    ///
+    /// - Parameter value: The value, for example the raw arguments of a tool call, as an object or as JSON text.
+    /// - Returns: The redacted value, and whether the mark hides a text (``SecretRedaction/hidesText``).
+    public static func redaction(of value: Map) -> SecretRedaction {
+        let redaction = SecretValueRedaction(scanning: [value])
+        return SecretRedaction(value: redaction.redact(value), hidesText: redaction.hidesText(of: value))
+    }
+
+    /// Removes each secret value of a JSON text: the arguments of a call inside a `runCode` snippet that the check
+    /// of a host gets (`InnerCall.argumentsJSON`). A text with no secret value stays as it is.
+    ///
+    /// Such a call is a call of a model, which can give no secret value, and the check does not know how the tool
+    /// reads its arguments. So each mark counts as a mark that hides a text.
     ///
     /// - Parameter text: The JSON text.
-    /// - Returns: The text with ``mark`` in the place of each secret value.
-    static func redact(jsonText text: String) -> String {
-        SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+    /// - Returns: The text with ``mark`` in the place of each secret value, and whether it has a new mark.
+    static func redaction(ofJSONText text: String) -> (text: String, hidesText: Bool) {
+        let redacted = SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+        return (redacted, redacted != text)
+    }
+
+    /// Marks the secret keys of the arguments of a built-in verb, as JSON text: the value of each key of the object
+    /// with the name of a field of a secret value, in any spelling. No built-in verb has such a parameter, so no
+    /// value that the verb reads changes, and no text of the arguments is rewritten.
+    ///
+    /// - Parameter text: The JSON text of the arguments.
+    /// - Returns: The text with ``mark`` at each such key, or `text` when it has none.
+    static func markingSecretKeys(ofBuiltInArguments text: String) -> String {
+        guard case .dictionary(var fields)? = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)) else {
+            return text
+        }
+        let secretKeys = fields.filter { name, value in
+            ModelSecretValueCheck.isSecretFieldName(name) && ModelSecretValueCheck.isGiven(value)
+        }.keys
+        guard !secretKeys.isEmpty else {
+            return text
+        }
+        for name in secretKeys {
+            fields[name] = .string(mark)
+        }
+        return SecretValueRedaction.jsonText(.dictionary(fields))
     }
 }
 
@@ -177,6 +247,74 @@ struct SecretValueRedaction {
         self.failsClosed = failsClosed || (unread && keys != SecretArgumentPaths.inputFieldNames)
     }
 
+    /// Tells if the redaction of the arguments of a call puts the mark in the place of something else than the secret
+    /// settings under a key with the exact name of a field of a secret value. The arguments can be one JSON text: its
+    /// keys are then the keys of the arguments.
+    ///
+    /// - Parameter arguments: The arguments.
+    /// - Returns: True when a mark can hide a text that a rule needs.
+    func hidesText(of arguments: Map) -> Bool {
+        if failsClosed {
+            return true
+        }
+        if case .string(let text) = arguments, let json = Self.json(text) {
+            return marksMoreThanSecretKeys(in: json)
+        }
+        return marksMoreThanSecretKeys(in: arguments)
+    }
+
+    /// Tells if the redaction of a value changes something else than the secret settings under a key with the exact
+    /// name of a field of a secret value: a text, the value of another key, or a value of another form.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when it does.
+    private func marksMoreThanSecretKeys(in value: Map) -> Bool {
+        switch value {
+        case .dictionary(let fields):
+            fields.contains { name, field in
+                marks(key: name, value: field)
+                    ? !Self.isSecretPlace(key: name, value: field) : marksMoreThanSecretKeys(in: field)
+            }
+        case .array(let items):
+            items.contains { item in marksMoreThanSecretKeys(in: item) }
+        case .string(let text):
+            redact(text: text) != text
+        case .undefined, .null, .bool, .number:
+            false
+        }
+    }
+
+    /// Tells if a key and its value are the place of secret settings: the key has the exact name of a field of a
+    /// secret value, and the value is one setting or a list of settings. A rule needs no such value.
+    ///
+    /// - Parameters:
+    ///   - key: The key.
+    ///   - value: The value.
+    /// - Returns: True when they are.
+    private static func isSecretPlace(key: String, value: Map) -> Bool {
+        guard SecretArgumentPaths.inputFieldNames.contains(key) else {
+            return false
+        }
+        if case .array(let items) = value {
+            return items.allSatisfy(isSetting)
+        }
+        return isSetting(value)
+    }
+
+    /// The keys of one setting, as the input type `MCPServerSettingInput` has them.
+    private static let settingKeys: Set<String> = ["name", "value"]
+
+    /// Tells if a value is one setting: an object whose keys are keys of a setting and whose values are texts.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when it is.
+    private static func isSetting(_ value: Map) -> Bool {
+        guard case .dictionary(let fields) = value else {
+            return false
+        }
+        return fields.allSatisfy { name, field in settingKeys.contains(name) && field.string != nil }
+    }
+
     /// Gives a value with the mark in the place of each secret value.
     ///
     /// - Parameter value: The value.
@@ -200,15 +338,25 @@ struct SecretValueRedaction {
         }
     }
 
-    /// Gives the value of a key of a JSON object, or of a variable: the mark when the key is one of ``keys`` and the
-    /// value gives a value, else the redacted value.
+    /// Gives the value of a key of a JSON object, or of a variable: the mark when the key is one of ``keys``, or a
+    /// spelling of a field of a secret value, and the value gives a value; else the redacted value.
     ///
     /// - Parameters:
     ///   - key: The key, or the name of the variable.
     ///   - value: The value.
     /// - Returns: The redacted value.
     func redact(key: String, value: Map) -> Map {
-        keys.contains(key) && ModelSecretValueCheck.isGiven(value) ? .string(SecretArgumentPaths.mark) : redact(value)
+        marks(key: key, value: value) ? .string(SecretArgumentPaths.mark) : redact(value)
+    }
+
+    /// Tells if the value of a key becomes the mark.
+    ///
+    /// - Parameters:
+    ///   - key: The key, or the name of the variable.
+    ///   - value: The value.
+    /// - Returns: True when it does.
+    private func marks(key: String, value: Map) -> Bool {
+        (keys.contains(key) || ModelSecretValueCheck.isSecretFieldName(key)) && ModelSecretValueCheck.isGiven(value)
     }
 
     /// Gives a text with the mark in the place of each secret value: in the values of JSON text, in the literals of
@@ -224,10 +372,10 @@ struct SecretValueRedaction {
             let redacted = redact(json)
             return redacted == json ? text : Self.jsonText(redacted)
         }
-        guard ModelSecretValueCheck.names(text) else {
-            return text
+        guard let document = Self.executableDocument(text) else {
+            return ModelSecretValueCheck.names(text) ? SecretArgumentPaths.mark : text
         }
-        guard let document = Self.executableDocument(text), let ranges = ranges(in: document) else {
+        guard let ranges = ranges(in: document) else {
             return SecretArgumentPaths.mark
         }
         return Self.replacing(ranges, in: text)
@@ -378,7 +526,7 @@ struct SecretValueRedaction {
     ///
     /// - Parameter value: The value.
     /// - Returns: The text, or the mark when the value does not encode.
-    private static func jsonText(_ value: Map) -> String {
+    static func jsonText(_ value: Map) -> String {
         (try? JSONEncoder().encode(value)).map { data in String(decoding: data, as: UTF8.self) }
             ?? SecretArgumentPaths.mark
     }

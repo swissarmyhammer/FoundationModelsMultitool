@@ -44,6 +44,19 @@ extension MultiTool {
         return [.object(Dictionary(uniqueKeysWithValues: fields))]
     }
 
+    /// Gives the values of a `tools.graphql` call that the call does not read: each key of an arguments object that
+    /// is not a key of `GraphQLArguments`, and each value after the object or after the last positional value.
+    ///
+    /// - Parameter arguments: The arguments that the snippet gave.
+    /// - Returns: The values.
+    static func unreadGraphQLValues(_ arguments: [InterpreterValue]) -> [InterpreterValue] {
+        let keys = GraphQLArguments.parameterDescriptors.map(\.name)
+        guard case .object(let fields)? = arguments.first else {
+            return Array(arguments.dropFirst(keys.count))
+        }
+        return [.object(fields.filter { name, _ in !keys.contains(name) })] + arguments.dropFirst()
+    }
+
     /// Gives the value that a snippet gets for one response of `tools.graphql`: the `data` of the response.
     ///
     /// - Parameter response: The response, as the value that the call gave.

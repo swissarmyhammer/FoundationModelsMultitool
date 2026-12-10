@@ -66,6 +66,14 @@ import GraphQL
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
 ///
+/// An open limit of this rule: a session that is not an owner of the store key
+/// can still read the timeline of the key from disk. That is a session that
+/// never opened the key, a session whose open has not run yet, and a session
+/// that released the key after a failed open or a conflict. The pinned API of
+/// FoundationModelsHooks cannot tell such a session from a healthy released
+/// session, so the endpoint cannot refuse it. The fix belongs in the store of
+/// Hooks.
+///
 /// There is one kind of connection: a client with a valid token has full
 /// access. Thus each caller, the agent or a client, reads and rolls back each
 /// session, and gets the `owner` of each snapshot.

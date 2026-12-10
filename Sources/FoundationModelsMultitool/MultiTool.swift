@@ -1048,7 +1048,11 @@ public struct MultiTool: Tool {
         return (
             callName,
             AsyncHostFunction(name: graphQLHostName) { arguments in
-                try graphQLData(
+                // A secret value that the call would drop is refused, so the model does not think that it was stored.
+                if let refusal = MCPServersTool.secretValueRefusal(ofValues: unreadGraphQLValues(arguments)) {
+                    throw GraphQLSnippetError(detail: refusal)
+                }
+                return try graphQLData(
                     of: try await invokeAsync(
                         tool: tool, arguments: graphQLArgumentObject(arguments), binding: binding, path: graphQLPath,
                         gate: callGate, logger: logger))
@@ -1551,6 +1555,10 @@ public struct MultiTool: Tool {
         path: String? = nil,
         gate: InnerCallGate?
     ) async throws -> InterpreterValue {
+        // The `mcpServers` verbs take no secret value, also not in a value that the call drops below.
+        if let refusal = MCPServersTool.secretValueRefusal(ofSnippetCall: tool, values: arguments) {
+            return .string(refusal)
+        }
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument
         // of the verb (SWE-bench run bench24-1023b, `tools.ls(".")`), and an
