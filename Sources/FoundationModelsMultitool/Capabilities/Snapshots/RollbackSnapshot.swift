@@ -89,7 +89,8 @@ extension SnapshotsContext {
     /// - Returns: The new rollback snapshot, "no change", or the correction.
     /// - Throws: `CancellationError` when the call is cancelled.
     func rollback(to index: Int) async throws -> RollbackSnapshotResult {
-        try await perform { [self] store, sessionKey, owner in
+        try await requireReads()
+        return try await perform { [self] store, sessionKey, owner in
             await modelCheckpoint(try await store.rollback(sessionKey: sessionKey, owner: owner, to: index))
         }.resolve(corrective: RollbackSnapshotResult.corrective, then: RollbackSnapshotResult.result(of:))
     }

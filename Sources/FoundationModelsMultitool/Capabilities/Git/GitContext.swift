@@ -73,7 +73,7 @@ struct GitContext: Sendable {
     /// - Returns: The location of the repository, or the correction for a
     ///   root in no repository, for a bare repository, and for a repository
     ///   that libgit2 cannot open.
-    private static func locateRepository(
+    static func locateRepository(
         containing root: URL
     ) -> Result<GitRepositoryLocation, CorrectiveRejection> {
         let workDirectory: URL?

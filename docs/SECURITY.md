@@ -339,6 +339,49 @@ access. The host checks the token before a call gets to an endpoint.
   a client comes from the user of that client, and a session that a client
   starts opens a tab only on that client.
 
+## A deny rule about a folder, and the files that a read reaches
+
+The checks of a host (`withInnerCallCheck(_:)` and
+`withGraphQLFieldChecks(_:)`) run before a call, with the arguments of the
+call. The arguments of a search of the session folder, of a diff or of a git
+read name no file that the call reads, so a rule about a folder cannot select
+them by those arguments.
+
+Thus each built-in read records the files that it reaches, and each check that
+allowed the call gets the call a second time before the result leaves it: the
+same arguments, and `readPaths`, the absolute path of each reached file. When a
+check denies it, the call gives no result. A patch asks before it writes.
+
+- A file is reached when the result shows its content or depends on it: a
+  text, a size, a hit or a miss of a search, a count, a total, a diff. A search
+  reaches each file that it searches, not only each file with a hit. A path
+  through a symbolic link reaches its target too.
+- A result that tells which files changed (git status, the diffs of the files,
+  a commit, the changes of a range, the files of a snapshot) reaches each file
+  that it compares, also each file that did not change. Otherwise the refusal
+  would tell that a denied file changed. Thus such a read is denied in a
+  repository that has a file in a denied folder. The diff of one file, a blame
+  and a read of one file reach only that file.
+- A patch, a take of a snapshot and a rollback ask before they change anything.
+- The call fails closed with `READ_NOT_CHECKED` when its files cannot be
+  listed, or when the host has a check and none can be asked about the call.
+- A host rule must select a call when **one** of its paths is in the folder of
+  the rule. A rule engine that selects a call only when each path is in the
+  folder lets a search of two folders through. FoundationModelsRules selects by
+  one path from its commit `23ec378`.
+
+These give no second question:
+
+- a call that gives only the names of files and reads no content: `glob`, a
+  listing with no text and no size, the count of the files of a removed
+  folder, the log of git;
+- a change feed, which only a client of the host reads (the model tool refuses
+  a subscription): it gives paths, ids and times, and no content;
+- text that an earlier call already gave: `fullText()`, the history and the
+  output of the shell, the transcripts of the sessions;
+- a tool that is not a part of this package, for example a tool of an MCP
+  server or a tool of the host.
+
 ## What is NOT guaranteed
 
 - **In-snippet tool-call arguments are not token-constrained.** Once the

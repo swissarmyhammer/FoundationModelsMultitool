@@ -1648,9 +1648,19 @@ public struct MultiTool: GraphQLEndpointTool {
                 try await gate.pass(tool, arguments: content, argumentsJSON: content.jsonString)
             }
         }
-        let (output, notes) = try await ToolInvoker.invokeNoting(
-            tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
-        let value = try await SnippetOutput.value(of: output, from: tool)
+        let invoke: @Sendable () async throws -> (value: InterpreterValue, notes: [String]) = {
+            let (output, notes) = try await ToolInvoker.invokeNoting(
+                tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
+            return (try await SnippetOutput.value(of: output, from: tool), notes)
+        }
+        // With a check of the host, the result leaves the call only when the check also allows the files that the
+        // call reached (`ReadReach`).
+        let (value, notes) =
+            if gate == nil {
+                try await invoke()
+            } else {
+                try await ReadReach.asking(ReadQuestions(), during: invoke)
+            }
         // `kind: "class"` read as `"type"`: the result says so in `notes`.
         guard !notes.isEmpty, case .object(var fields) = value else { return value }
         var all: [InterpreterValue] = []

@@ -58,6 +58,7 @@ extension SnapshotsGraphSnapshot {
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
         -> [SnapshotsGraphFileChange]
     {
+        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         let changes = try await readChanges(context: context)
         try await context.resolver.requireAvailable(sessionId, key: sessionKey)
         try await context.resolver.requireAvailable(sessionId)
@@ -71,6 +72,18 @@ extension SnapshotsGraphSnapshot {
     ///   provider.
     /// - Returns: One change for each file that the snapshot changed.
     /// - Throws: A coded error for each error of a read.
+    /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
+    /// whether it changed (`ReadReach`).
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call, which holds the store.
+    ///   - arguments: No argument.
+    /// - Returns: The files, relative to the work tree.
+    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String] {
+        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
+        return files
+    }
+
     private func readChanges(context: SnapshotsGraphContext) async throws -> [SnapshotsGraphFileChange] {
         do {
             return try await withThrowingTaskGroup(of: PlacedChange.self) { group in

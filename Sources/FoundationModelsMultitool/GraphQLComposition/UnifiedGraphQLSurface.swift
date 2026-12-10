@@ -28,6 +28,10 @@ extension MultiTool {
         /// The field checks of the host, for example the deny rules.
         let checks: [any GraphQLFieldCheck]
 
+        /// The inner-call check of the host. When the host has no field check, it is the one check that can be asked
+        /// about the files that a call of the model tool reaches.
+        let innerCallCheck: InnerCallCheck?
+
         /// Makes the surface of a registry: it composes the groups and generates the description.
         ///
         /// - Parameter registry: The registry.
@@ -37,7 +41,11 @@ extension MultiTool {
             endpoint = Self.endpoint(of: groups)
             sessionGroups = Set(groups.map(\.name))
             checks = registry.graphQLFieldChecks
+            innerCallCheck = registry.innerCallCheck
         }
+
+        /// The name of the argument of the model tool that has the document.
+        private static let queryArgument = "query"
 
         /// Composes the one endpoint of the groups.
         ///
@@ -79,8 +87,48 @@ extension MultiTool {
             let context = ToolContext.current
             let gate = ComposedGraphQLGate(
                 checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups)
-            return try await composed.with(session: context?.sessionID.ulidString, gate: gate).execute(
-                query: query, variables: variables, operationName: operationName, viewer: nil)
+            let endpoint = composed.with(session: context?.sessionID.ulidString, gate: gate)
+            let run: @Sendable () async throws -> String = {
+                try await endpoint.execute(
+                    query: query, variables: variables, operationName: operationName, viewer: nil)
+            }
+            // A field check asks about the reads in each group. A `tools.graphql` call of a snippet has the question
+            // of its binding. A direct call of the tool with no field check asks the inner-call check here.
+            guard checks.isEmpty, !ReadReach.isOpen, let innerCallCheck else {
+                return try await run()
+            }
+            return try await Self.asking(innerCallCheck, aboutTheReadsOf: query, during: run)
+        }
+
+        /// Runs a direct call of the model tool, and asks the inner-call check about the files that it reaches,
+        /// as the call `graphql` that reads.
+        ///
+        /// - Parameters:
+        ///   - check: The inner-call check of the host.
+        ///   - query: The document of the call.
+        ///   - run: The call.
+        /// - Returns: The response of the call, or the response with the refusal of its reads.
+        /// - Throws: An error that is not a GraphQL error.
+        private static func asking(
+            _ check: @escaping InnerCallCheck, aboutTheReadsOf query: String,
+            during run: @Sendable () async throws -> String
+        ) async throws -> String {
+            let name = MultiTool.graphQLPath
+            let gate = InnerCallGate(
+                check: check, callName: InnerCallName(path: name, tool: name, op: name, identifierField: nil),
+                logger: MultitoolTelemetry.Scope.current.logger)
+            let argumentsJSON = ArgumentsObject.json([queryArgument: query])
+            let questions = ReadQuestions()
+            questions.add(
+                gate.question(
+                    about: InnerCall(path: name, op: name, argumentsJSON: argumentsJSON, facts: [.read])))
+            do {
+                return try await ReadReach.asking(questions, during: run)
+            } catch let denied as InnerCallDenied {
+                return try GraphQLFieldDenial(code: denied.code, message: denied.message).responseJSON()
+            } catch let refusal as ReadReachRefusal {
+                return try refusal.responseJSON()
+            }
         }
     }
 }

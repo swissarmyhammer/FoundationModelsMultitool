@@ -217,7 +217,7 @@ extension LibGit2Repository {
     /// - Parameter commit: The open commit.
     /// - Returns: The tree, or `nil` for a root commit. The caller frees it.
     /// - Throws: ``LibGit2Error`` when the parent or its tree cannot be read.
-    private func firstParentTree(of commit: OpaquePointer) throws(LibGit2Error) -> OpaquePointer? {
+    func firstParentTree(of commit: OpaquePointer) throws(LibGit2Error) -> OpaquePointer? {
         guard git_commit_parentcount(commit) > 0 else { return nil }
         let parent = try LibGit2.makeHandle { parent in git_commit_parent(&parent, commit, Self.firstParentIndex) }
         defer { git_commit_free(parent) }

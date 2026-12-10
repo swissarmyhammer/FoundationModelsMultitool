@@ -188,6 +188,8 @@ enum GroupDelegation: Sendable {
     /// The selection asks nothing of the package: its data is an empty object.
     case empty
 
-    /// The selection sends its package document to the endpoint of its package.
-    case package(PackageDocument, any GraphQLEndpoint)
+    /// The selection sends its package document to the endpoint of its package. `reads` gets the second questions of
+    /// the field checks about the files that the document reaches (`ReadReach`), or `nil` when the gate has no field
+    /// check.
+    case package(PackageDocument, any GraphQLEndpoint, reads: ReadQuestions?)
 }

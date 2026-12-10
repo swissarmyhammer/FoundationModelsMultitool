@@ -48,8 +48,8 @@ struct GroupPrePass {
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
-            if case .package(let document, let endpoint) = delegation,
-                let denial = await gateDenial(of: document, on: endpoint, in: plan)
+            if case .package(let document, let endpoint, let reads) = delegation,
+                let denial = await gateDenial(of: document, on: endpoint, in: plan, reads: reads)
             {
                 throw denial
             }
@@ -86,7 +86,9 @@ struct GroupPrePass {
     /// - Parameter plan: The plan of the selection.
     /// - Returns: The delegation.
     private func delegation(of plan: GroupSelectionPlan) -> GroupDelegation {
-        plan.document.map { document in .package(document, plan.group.endpoint(session)) } ?? .empty
+        plan.document.map { document in
+            .package(document, plan.group.endpoint(session), reads: gate.checks.isEmpty ? nil : ReadQuestions())
+        } ?? .empty
     }
 
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the
@@ -103,30 +105,36 @@ struct GroupPrePass {
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package, whose marks the gate reads.
     ///   - plan: The plan of the group selection.
+    ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The denial, or `nil` when the document can run.
     private func gateDenial(
-        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
+        reads: ReadQuestions?
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
-            viewer: viewer, checks: checks(of: document, in: plan),
+            viewer: viewer, checks: checks(of: document, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)
     }
 
     /// Gives the checks of the call for one package document: each check of the gate, behind the proof of the ids
-    /// of the document. A group with no package schema proves no id.
+    /// of the document. A group with no package schema proves no id, and gets no second question, so a read of its
+    /// files is refused.
     ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - plan: The plan of the group selection.
+    ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The checks.
-    private func checks(of document: PackageDocument, in plan: GroupSelectionPlan) -> [any GraphQLFieldCheck] {
-        guard !gate.checks.isEmpty, let packageSchema = packageSchemas[plan.group.name] else {
+    private func checks(
+        of document: PackageDocument, in plan: GroupSelectionPlan, reads: ReadQuestions?
+    ) -> [any GraphQLFieldCheck] {
+        guard let reads, let packageSchema = packageSchemas[plan.group.name] else {
             return gate.checks
         }
         let proof = NestedFieldProof(document: document.text, schema: packageSchema, fieldPaths: plan.fieldPaths)
-        return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof) }
+        return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof, reads: reads) }
     }
 
     /// Runs the folder hook of the host for a call that has a session, one time for each group of the call, in their

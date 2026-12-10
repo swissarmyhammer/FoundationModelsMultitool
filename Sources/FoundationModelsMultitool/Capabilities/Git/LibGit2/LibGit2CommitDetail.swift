@@ -169,6 +169,7 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
+        try noteReads(ofCommit: commit, limitedTo: path, omitting: nil)
         return try Self.patchText(of: diff)
     }
 

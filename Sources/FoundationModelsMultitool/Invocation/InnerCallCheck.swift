@@ -39,6 +39,13 @@ public struct InnerCall: Sendable, Equatable {
     /// The arguments of the call as JSON: the object that the tool runs with,
     /// after the merge of positional values, the renames of other names (for
     /// example `cmd` is `command`) and the joins.
+    ///
+    /// The check gets a call that reads files a second time, after the work
+    /// and before the result leaves it: the same call, whose arguments also
+    /// have `readPaths`, a list with the absolute path of each file that the
+    /// call reached (`ReadReach`). A deny of it holds the result back. Thus a
+    /// rule about a folder sees each file, also of a call whose arguments
+    /// name none: a search, a diff, a git read.
     public let argumentsJSON: String
 
     /// `true` when the call changes nothing that the user, another session or
@@ -96,6 +103,19 @@ public struct InnerCall: Sendable, Equatable {
         self.operation = operation
         isReadOnly = !facts.isEmpty && facts.allSatisfy(InnerCallFacts.readOnlyFacts.contains)
         isUnresolved = Set(facts).isSuperset(of: InnerCallFacts.unknown)
+    }
+}
+
+extension InnerCall {
+    /// This call with the files that it reaches in its arguments, under
+    /// ``ReadReach/pathsKey``. Each other value is the same.
+    ///
+    /// - Parameter paths: The files, each as an absolute path.
+    /// - Returns: The call.
+    fileprivate func reading(_ paths: [String]) -> InnerCall {
+        InnerCall(
+            path: path, op: op, argumentsJSON: ArgumentsObject.json(argumentsJSON, reading: paths), facts: facts,
+            operation: operation)
     }
 }
 
@@ -174,6 +194,29 @@ struct InnerCallGate: Sendable {
     func pass(facts: [OperationFact], operation: OperationDescriptor?, argumentsJSON: String) async throws {
         let call = InnerCall(
             path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts, operation: operation)
+        try await ask(call)
+        // The check allowed the call with the paths of its arguments. It gets the call again with each file that
+        // the call reaches (`ReadReach`).
+        ReadReach.answer(with: question(about: call))
+    }
+
+    /// The second question about a call that the check allowed: the same
+    /// call, with the files that it reached in its arguments
+    /// (``ReadReach/pathsKey``).
+    ///
+    /// - Parameter call: The call.
+    /// - Returns: The question, which throws ``InnerCallDenied`` when the
+    ///   check denies the read.
+    func question(about call: InnerCall) -> ReadQuestions.Question {
+        { paths in try await ask(call.reading(paths)) }
+    }
+
+    /// Asks the check about one call.
+    ///
+    /// - Parameter call: The call.
+    /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
+    ///   when the run was cancelled during the check.
+    private func ask(_ call: InnerCall) async throws {
         if case .deny(let code, let message) = await check(call) {
             logger.log(
                 .toolInvocationDenied, level: .notice,

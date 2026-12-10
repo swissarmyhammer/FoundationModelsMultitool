@@ -117,13 +117,25 @@ extension GitContext {
     /// a `nil` branch and keeps the lists, and is recorded
     /// (``currentBranchName(of:)``).
     ///
-    /// - Parameter location: The repository of the root.
+    /// - Parameters:
+    ///   - location: The repository of the root.
+    ///   - reachingWorkTree: Whether the result tells of each file of the work
+    ///     tree whether it changed (`ReadReach`). The default is `true`. A
+    ///     caller that gives only one file of the status gives `false`, and
+    ///     records that file.
     /// - Returns: The status, with each path relative to the root.
     /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
     ///   text can have a path of the disk.
-    static func readStatus(in location: GitRepositoryLocation) throws(LibGit2Error) -> GitStatus {
+    static func readStatus(
+        in location: GitRepositoryLocation, reachingWorkTree: Bool = true
+    ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
         let status = try repository.status()
+        if reachingWorkTree {
+            try repository.noteReadsOfWorkTree(
+                changed: status.entries.flatMap { entry in [entry.path, entry.oldPath].compactMap(\.self) },
+                omitting: nil)
+        }
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }
