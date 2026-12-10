@@ -5,6 +5,8 @@ import FoundationModels
 import ScenarioGrading
 @testable import FoundationModelsMultitool
 import FoundationModelsRouter
+import MultitoolTestSupport
+import FoundationModelsExtras
 
 /// How a run's seeding state reads on the RESULT line.
 ///
@@ -172,7 +174,10 @@ func runNativeIntegrationScenario(
         // unprimed for as long as they bypassed Router.
         let session = fixture.profile.standard.makeSession(
             tools: surface.tools,
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         let start = Date()
@@ -921,7 +926,10 @@ func runInBandCollectionCanaryScenario(
         // mounting the tools is the whole product surface.
         let session = fixture.profile.standard.makeSession(
             tools: try makeScenarioSurface(over: makeTools(log, firstAnswerEnded), on: fixture, direct: true).tools,
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // Read on this task, before the message goes in. A read that started
@@ -1116,7 +1124,10 @@ func runNestedGenerationProbe(name: String, prompt: String) async throws {
         // No instructions either, matching every other runner in this file: the
         // tool's own description is the whole surface a host gives a model.
         let session = slot.makeSession(
-            tools: [IntegrationNestedGenerationTool(slot: slot, log: log, outcomes: outcomes)])
+            tools: [IntegrationNestedGenerationTool(slot: slot, log: log, outcomes: outcomes)],
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink())
 
         let start = Date()
         let answer: StreamedAnswer

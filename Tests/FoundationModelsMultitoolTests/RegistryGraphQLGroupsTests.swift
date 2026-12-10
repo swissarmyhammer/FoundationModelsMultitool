@@ -36,6 +36,9 @@ struct RegistryGraphQLGroupsTests {
         /// The schema of the endpoint in SDL.
         let schema = "type Query { ping: String }"
 
+        /// The name hints of the endpoint: none.
+        let nameHints: [String: String] = [:]
+
         /// Makes an endpoint.
         ///
         /// - Parameter name: The name of the endpoint.

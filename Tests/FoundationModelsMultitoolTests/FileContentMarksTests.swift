@@ -80,7 +80,8 @@ struct FileContentMarksTests {
         deniesUnresolved: Bool = true
     ) async -> String? {
         await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil,
+            query: document, variables: [:], operationName: nil, endpoint: endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint), viewer: nil,
             checks: [DenyingCheck(opString: opString, deniesUnresolved: deniesUnresolved)],
             isChildRun: false, refusesUnknownCaller: false, nameHints: [:]
         )?.code

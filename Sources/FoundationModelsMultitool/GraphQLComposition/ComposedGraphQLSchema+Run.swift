@@ -73,13 +73,13 @@ extension ComposedGraphQLSchema {
     ///     document runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of each group gets it.
     ///   - gate: The gate of the call: the checks, the child-run flag, the groups of the session and the folder hook
-    ///     that the pre-pass reads. The default has none of them.
+    ///     that the pre-pass reads. It has no default: the caller states it.
     ///   - formatting: The formatting of the JSON text, for example `.sortedKeys`. Slashes are never escaped.
     /// - Returns: The response as JSON text.
     /// - Throws: An error that is not a GraphQL error, for example an error from the JSON encoder.
     public func execute(
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
-        session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
         let groups: [GraphQLCatalogGroup]
@@ -108,7 +108,8 @@ extension ComposedGraphQLSchema {
         }
         let delegations: [String: GroupDelegation]
         do {
-            delegations = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(
+            let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
+            delegations = try await prePass.delegations(
                 of: planningRun.plans(inOrderOf: planning.data?.dictionary.map { data in Array(data.keys) } ?? []))
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])

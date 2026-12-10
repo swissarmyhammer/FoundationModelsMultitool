@@ -74,24 +74,24 @@ struct GroupNameHintsTests {
             case .sessions:
                 let sessions = SessionsGraph.endpoint(
                     of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
-                return (sessions.catalogGroup, sessions.nameHints.package)
+                return (sessions.catalogGroup, sessions.nameHints)
             case .mcpServers:
                 let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
-                return (servers.catalogGroup, servers.nameHints.package)
+                return (servers.catalogGroup, servers.nameHints)
             case .files:
                 let files = FilesGraphTests.Setup().graph
-                return (files.catalogGroup, files.nameHints.package)
+                return (files.catalogGroup, files.nameHints)
             case .snapshots:
                 let snapshots = SnapshotsGraph(
                     store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
                     sessionKey: { _ in nil })
-                return (snapshots.catalogGroup, snapshots.nameHints.package)
+                return (snapshots.catalogGroup, snapshots.nameHints)
             case .git:
                 let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
-                return (git.catalogGroup, git.nameHints.package)
+                return (git.catalogGroup, git.nameHints)
             case .environment:
                 let environment = EnvironmentGraph()
-                return (environment.catalogGroup, environment.nameHints.package)
+                return (environment.catalogGroup, environment.nameHints)
             }
         }
     }
@@ -198,7 +198,7 @@ struct GroupNameHintsTests {
         /// - Returns: The endpoint.
         /// - Throws: An error of the build of the endpoint.
         func composed() throws -> ComposedGraphQLEndpoint {
-            try ComposedGraphQLEndpoint(groups: [package.catalogGroup])
+            try ComposedGraphQLEndpoint(groups: [package.catalogGroup], gate: .rootRunWithNoHostRule)
         }
     }
 
@@ -236,7 +236,8 @@ struct GroupNameHintsTests {
 
         let denial = await GraphQLGate.check(
             query: #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, variables: [:],
-            operationName: "Missing", endpoint: composed, viewer: Self.clientViewer, checks: [],
+            operationName: "Missing", endpoint: composed, schema: GraphQLGateSchema(endpoint: composed),
+            viewer: Self.clientViewer, checks: [],
             isChildRun: false, refusesUnknownCaller: true,
             nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 
@@ -250,6 +251,7 @@ struct GroupNameHintsTests {
 
         let denial = await GraphQLGate.check(
             query: "mutation { sessions { trash(", variables: [:], operationName: nil, endpoint: composed,
+            schema: GraphQLGateSchema(endpoint: composed),
             viewer: Self.clientViewer, checks: [], isChildRun: false, refusesUnknownCaller: true,
             nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
 

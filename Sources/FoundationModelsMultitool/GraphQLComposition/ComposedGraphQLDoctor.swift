@@ -1,7 +1,7 @@
 // The doctor of the one GraphQL endpoint `sah` (card 01M9BDR3H9VS8RSRT0CRZVW336;
 // ACPAgent need B). The doctor runs in a process of its own, with no agent, no
 // session and no model. It composes the static SDL of the groups through
-// `ComposedGraphQLEndpoint(groups:)`, the same path as the endpoint of the
+// `ComposedGraphQLEndpoint(groups:gate:)`, the same path as the endpoint of the
 // host, and it gives the Extras `HealthCheck` rows of the result. It closes
 // the endpoint that it composes, so the check keeps no group.
 
@@ -91,13 +91,18 @@ public struct ComposedGraphQLDoctor: Doctorable {
     private static func compositionChecks(of groups: [GraphQLCatalogGroup]) -> [HealthCheck] {
         let endpoint: ComposedGraphQLEndpoint
         do {
-            endpoint = try ComposedGraphQLEndpoint(groups: groups)
+            endpoint = try ComposedGraphQLEndpoint(groups: groups, gate: compositionGate)
         } catch {
             return [compositionErrorCheck(of: error)]
         }
         defer { endpoint.close() }
         return endpoint.wireGroups.map(passCheck(of:))
     }
+
+    /// The gate of the endpoint that the doctor composes. The doctor runs no document on it, and the gate fails
+    /// closed if a call ever did: the session has no group, so each group selection gives `UNKNOWN_GROUP`.
+    private static let compositionGate = ComposedGraphQLGate(
+        checks: [], isChildRun: false, sessionGroups: [], folderCheck: nil)
 
     /// Gives the error row of a composition that fails.
     ///

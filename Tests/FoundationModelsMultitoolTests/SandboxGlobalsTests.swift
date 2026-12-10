@@ -1407,7 +1407,10 @@ private func makeContext(userPresence: UserPresence) -> ToolContext {
         tool: "runCode",
         op: "runCode",
         completionToken: ToolContext.makeCompletionToken(),
-        isCancelled: { false }
+        isCancelled: { false },
+        inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+        correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink()
     )
 }
 

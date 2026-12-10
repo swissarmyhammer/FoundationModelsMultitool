@@ -86,9 +86,9 @@ extension FilesGraph {
     }
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``) and the name hints of ``nameHints``.
+    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.applied(to: group(marks: fieldMarks))
+        groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
     /// The group of this endpoint, with some marks.

@@ -607,7 +607,7 @@ public func integrationDelayedEchoNonce() -> String {
 /// `release` gate opens.
 ///
 /// **The value must settle after `runCode`'s inline settle grace**
-/// (`MultiToolConfiguration.defaultInlineSettleGrace`, which is
+/// (`MultiToolConfiguration.defaultInlineSettleGrace`, the former
 /// `ToolMount.defaultInlineSettleGrace`). A run that settles inside the grace
 /// gives its result inline, and the deferred path goes untested (task
 /// `^nhxj8hx`). A live run on 2026-09-26 (task `^r77er9z`) showed that fault

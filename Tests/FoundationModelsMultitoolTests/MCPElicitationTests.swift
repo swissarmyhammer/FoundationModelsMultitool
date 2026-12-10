@@ -427,7 +427,10 @@ struct MCPElicitationTests {
             tool: headlessTool,
             op: headlessTool,
             completionToken: headlessCompletionToken,
-            isCancelled: { false })
+            isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink())
     }
 
     /// A context over `runPlane` that posts to `sink`: a context that the
@@ -446,7 +449,10 @@ struct MCPElicitationTests {
             tool: relayTool,
             op: relayTool,
             completionToken: relayCompletionToken,
-            isCancelled: { false })
+            isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink())
     }
 
     /// The `reason` field of the `_meta` of `result`.
@@ -1581,7 +1587,9 @@ struct MCPElicitationTests {
             sink = AnsweringEventSink(answeringOn: runPlane, with: response)
             context = ToolContext(
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: answeringTool, op: answeringTool,
-                completionToken: completionToken, isCancelled: { false })
+                completionToken: completionToken, isCancelled: { false },
+                inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink())
         }
     }
 

@@ -183,6 +183,7 @@ struct PackageDoorGateTests {
         let document = denial.document(field: probe.field, selection: probe.selection)
         return try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: probe.endpoint,
+            schema: GraphQLGateSchema(endpoint: probe.endpoint),
             viewer: denial.viewer, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
@@ -303,6 +304,7 @@ struct PackageDoorGateTests {
     {
         try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint),
             viewer: .testClient, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
@@ -344,7 +346,7 @@ struct PackageDoorGateTests {
 
         let json = try await endpoint.gatedRun(
             query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
-            nameHints: [:]
+            nameHints: [:], gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return ""
@@ -363,7 +365,7 @@ struct PackageDoorGateTests {
 
         let stream = try await endpoint.gatedFeed(
             query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
-            nameHints: [:]
+            nameHints: [:], gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return .single("")
@@ -379,7 +381,8 @@ struct PackageDoorGateTests {
         var runs = 0
 
         _ = try await endpoint.gatedRun(
-            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:],
+            gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return ""
@@ -397,7 +400,8 @@ struct PackageDoorGateTests {
         var runs = 0
 
         let stream = try await endpoint.gatedFeed(
-            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:],
+            gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return .single(engineResponse)

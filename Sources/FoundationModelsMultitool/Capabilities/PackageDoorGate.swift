@@ -33,21 +33,23 @@ extension GraphQLEndpoint {
     ///   - viewer: The client of the call, or `nil`.
     ///   - nameHints: The name hints of the endpoint (``GroupNameHints/package``), for the correction of a wrong
     ///     name.
+    ///   - gateSchema: The schema of the endpoint, which the endpoint built one time at its init: the gate builds
+    ///     no schema for a call.
     /// - Returns: The JSON response of the denial, or `nil`.
     /// - Throws: An error of the JSON encoder.
     func gateRefusal(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
-        nameHints: [String: String]
+        nameHints: [String: String], gateSchema: GraphQLGateSchema
     ) async throws -> String? {
         try await GraphQLGate.check(
-            query: query, variables: variables, operationName: operationName, endpoint: self, viewer: viewer,
-            checks: [], isChildRun: ToolContext.current?.parentSessionID != nil, refusesUnknownCaller: true,
-            nameHints: nameHints
+            query: query, variables: variables, operationName: operationName, endpoint: self, schema: gateSchema,
+            viewer: viewer, checks: [], isChildRun: ToolContext.current?.parentSessionID != nil,
+            refusesUnknownCaller: true, nameHints: nameHints
         )?.responseJSON()
     }
 
     /// Runs a document through the gate at the door, then through the engine when the gate lets it run
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``).
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -55,21 +57,22 @@ extension GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client of the call, or `nil`.
     ///   - nameHints: The name hints of the endpoint.
+    ///   - gateSchema: The schema of the endpoint, built one time.
     ///   - run: Runs the document on the engine of the endpoint.
     /// - Returns: The response of the gate for a denied document, else the response of `run`.
     /// - Throws: An error of the JSON encoder, or the error of `run`.
     func gatedRun(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
-        nameHints: [String: String], run: () async throws -> String
+        nameHints: [String: String], gateSchema: GraphQLGateSchema, run: () async throws -> String
     ) async throws -> String {
         try await gated(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
-            refused: { refusal in refusal }, run: run)
+            gateSchema: gateSchema, refused: { refusal in refusal }, run: run)
     }
 
     /// Starts a subscription through the gate at the door, then through the engine when the gate lets it run
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``). A denied document gives a stream with the
-    /// one response of the gate, which then ends.
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``). A denied document gives a
+    /// stream with the one response of the gate, which then ends.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -77,16 +80,18 @@ extension GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client of the call, or `nil`.
     ///   - nameHints: The name hints of the endpoint.
+    ///   - gateSchema: The schema of the endpoint, built one time.
     ///   - run: Starts the subscription on the engine of the endpoint.
     /// - Returns: The stream of the gate for a denied document, else the stream of `run`.
     /// - Throws: An error of the JSON encoder, or the error of `run`.
     func gatedFeed(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
-        nameHints: [String: String], run: () async throws -> AsyncThrowingStream<String, Error>
+        nameHints: [String: String], gateSchema: GraphQLGateSchema,
+        run: () async throws -> AsyncThrowingStream<String, Error>
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await gated(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
-            refused: { refusal in .single(refusal) }, run: run)
+            gateSchema: gateSchema, refused: { refusal in .single(refusal) }, run: run)
     }
 
     /// Runs the gate at the door, and then `run` only when the gate lets the document run.
@@ -97,19 +102,83 @@ extension GraphQLEndpoint {
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client of the call, or `nil`.
     ///   - nameHints: The name hints of the endpoint.
+    ///   - gateSchema: The schema of the endpoint, built one time.
     ///   - refused: Gives the result of the door from the response of the gate.
     ///   - run: Runs the document on the engine of the endpoint.
     /// - Returns: The result of `refused` for a denied document, else the result of `run`.
     /// - Throws: An error of the JSON encoder, or the error of `run`.
     private func gated<Result>(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,
-        nameHints: [String: String], refused: (String) -> Result, run: () async throws -> Result
+        nameHints: [String: String], gateSchema: GraphQLGateSchema, refused: (String) -> Result,
+        run: () async throws -> Result
     ) async throws -> Result {
         if let refusal = try await gateRefusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints)
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
+            gateSchema: gateSchema)
         {
             return refused(refusal)
         }
         return try await run()
     }
+}
+
+extension GraphQLGateSchema {
+    /// The schema that a package endpoint of this package holds in its initializer before the endpoint is whole.
+    ///
+    /// `GraphQLGateSchema(endpoint: self)` reads the whole endpoint, so the initializer sets this value first and
+    /// replaces it before it returns, as it does with its marks and its name hints (``GroupNameHints/none``). No
+    /// call sees it. It fails closed: it is the schema of an endpoint with no SDL, which does not build, so the gate
+    /// refuses each call on it with `GATE_CANNOT_CHECK`.
+    static let beforeInit = GraphQLGateSchema(endpoint: SchemaBeforeInitEndpoint())
+}
+
+/// The endpoint of ``GraphQLGateSchema/beforeInit``: an endpoint with no SDL, which runs no document.
+private struct SchemaBeforeInitEndpoint: GraphQLEndpoint {
+    /// The name of the endpoint, which the denial of the gate names.
+    let name = "schemaBeforeInit"
+
+    /// The version of the schema.
+    let version = "0"
+
+    /// The scope of the endpoint.
+    let scope = GraphQLEndpointScope.server
+
+    /// No SDL: the schema does not build.
+    let schema = ""
+
+    /// No name hint.
+    let nameHints: [String: String] = [:]
+
+    /// Runs no document.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    /// - Returns: Never.
+    /// - Throws: Always, an internal failure: no call reaches this endpoint.
+    func execute(query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?)
+        async throws -> String
+    {
+        throw GraphQLToolkitError.internalFailure(detail: Self.noRunDetail)
+    }
+
+    /// Starts no subscription.
+    ///
+    /// - Parameters:
+    ///   - query: The subscription document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    /// - Returns: Never.
+    /// - Throws: Always, an internal failure: no call reaches this endpoint.
+    func subscribe(query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?)
+        async throws -> AsyncThrowingStream<String, Error>
+    {
+        throw GraphQLToolkitError.internalFailure(detail: Self.noRunDetail)
+    }
+
+    /// The detail of the failure of a run on this endpoint.
+    private static let noRunDetail = "The endpoint of the schema before the init of a package endpoint runs nothing."
 }

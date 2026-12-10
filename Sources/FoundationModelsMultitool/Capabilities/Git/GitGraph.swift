@@ -75,7 +75,17 @@ public struct GitGraph: GraphQLEndpoint {
     /// The name hints of the group `git` and of this endpoint alone: the
     /// long names of the read of each field (``GroupNameHints``). The
     /// initializer makes them one time.
-    private(set) var nameHints: GroupNameHints
+    private(set) var groupNameHints: GroupNameHints
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against. The initializer builds
+    /// it one time, at its end (`GraphQLGateSchema(endpoint: self)`), so the gate builds no schema for a call.
+    private(set) var gateSchema: GraphQLGateSchema
 
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
@@ -118,8 +128,10 @@ public struct GitGraph: GraphQLEndpoint {
     /// - Parameter context: The git context of the session folder.
     init(context: GitContext) {
         resolver = GitGraphResolver(git: context)
-        nameHints = .none
-        nameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints = .none
+        gateSchema = .beforeInit
+        groupNameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        gateSchema = GraphQLGateSchema(endpoint: self)
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -129,7 +141,7 @@ public struct GitGraph: GraphQLEndpoint {
     /// The group `git` of the namespace: a graph with no changes. The endpoint
     /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -147,7 +159,7 @@ public struct GitGraph: GraphQLEndpoint {
     /// Runs one GraphQL document.
     ///
     /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a document that does not parse, does not validate or cannot run never
     /// reaches the engine. A wrong name gets its correction with the real
     /// name of a name hint of the endpoint (``nameHints``).
@@ -163,9 +175,10 @@ public struct GitGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -177,7 +190,7 @@ public struct GitGraph: GraphQLEndpoint {
     /// the stream gives one response with the error, and ends.
     ///
     /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a denied document gives one response with the denial, and the stream
     /// ends with no run of the engine.
     ///
@@ -193,9 +206,10 @@ public struct GitGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

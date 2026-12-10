@@ -619,7 +619,8 @@ struct PersonNoticeTests {
 
     @Test("a person's own composed call gives no extensions.notice")
     func aPersonsComposedCallGivesNoNotice() async throws {
-        let json = try await ComposedGraphQLEndpoint(groups: try registry().graphQLGroups).execute(
+        let endpoint = try ComposedGraphQLEndpoint(groups: try registry().graphQLGroups, gate: .rootRunWithNoHostRule)
+        let json = try await endpoint.execute(
             query: Self.trashNote, variables: [:], operationName: nil, viewer: Self.person)
 
         #expect(try PersonNotice.notices(inResponse: json).isEmpty)

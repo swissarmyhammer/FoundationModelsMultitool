@@ -36,7 +36,9 @@ struct LongFormNameTests {
     /// - Throws: A fault of the composition or of the run.
     private func response(_ query: String) async throws -> Response {
         let composed = try ComposedGraphQLSchema(groups: [CompositionGroups.notes(probe: probe, declaresPin: true)])
-        let text = try await asRootModel { try await composed.execute(query: query, viewer: nil, session: nil) }
+        let text = try await asRootModel {
+            try await composed.execute(query: query, viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
+        }
         return try JSONDecoder().decode(Response.self, from: Data(text.utf8))
     }
 

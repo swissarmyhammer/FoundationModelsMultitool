@@ -210,7 +210,9 @@ private struct WitnessedSession {
 
     /// Makes the session, with ``witness`` on its site.
     init() {
-        site = MountSite(sessionID: sessionID, runPlane: runPlane, sink: sink, callWitness: witness)
+        site = MountSite(
+            sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), callWitness: witness)
     }
 
     /// Mounts a `MultiTool` over `registry` on ``site``, calls it once with

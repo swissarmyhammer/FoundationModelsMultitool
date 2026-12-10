@@ -87,16 +87,33 @@ extension MCPServersGraph {
     }
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``) and the name hints of ``nameHints``.
+    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.applied(to: group(marks: fieldMarks))
+        groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
     /// The name hints of the group and of this endpoint alone
     /// (``endpointNameHints``).
-    var nameHints: GroupNameHints {
+    var groupNameHints: GroupNameHints {
         Self.endpointNameHints
     }
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint that the gate at its door checks each document against (``endpointGateSchema``).
+    var gateSchema: GraphQLGateSchema {
+        Self.endpointGateSchema
+    }
+
+    /// The schema of each endpoint, built one time (`GraphQLGateSchema(endpoint:)`), so the gate builds no schema
+    /// for a call. The SDL of the endpoint is static, the same for each registry, so the process builds it one time,
+    /// over an empty registry in memory, as ``endpointNameHints``.
+    static let endpointGateSchema = GraphQLGateSchema(
+        endpoint: endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())))
 
     /// The name hints of the group and of each endpoint, from the noun
     /// table of the `mcpServers` tool (``GroupNameHints``). They read only

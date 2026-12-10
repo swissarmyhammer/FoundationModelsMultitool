@@ -77,7 +77,9 @@ struct ShellLivenessHoldTests {
             ToolContext(
                 sessionID: sessionID, runPlane: RunPlane(userPresence: .interactive, workRegistry: registry),
                 sink: HoldingEventSink(holds: holds), tool: "test", op: "test",
-                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+                inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink())
         }
 
         /// The state of ``holds``: open or not, and how many ends it had.

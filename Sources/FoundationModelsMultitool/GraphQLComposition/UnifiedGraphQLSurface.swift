@@ -34,24 +34,34 @@ extension MultiTool {
         init(registry: Registry) {
             let groups = registry.graphQLGroups
             description = UnifiedGraphQLTool.description(of: groups)
-            endpoint = Self.endpoint(of: groups)
             sessionGroups = Set(groups.map(\.name))
             checks = registry.graphQLFieldChecks
+            endpoint = Self.endpoint(
+                of: groups,
+                gate: ComposedGraphQLGate(
+                    checks: checks, isChildRun: false, sessionGroups: sessionGroups, folderCheck: Self.folderCheck))
         }
+
+        /// The folder hook of the gate: none. The caller of the tool is the agent of the session, and the session
+        /// folder is its own folder, so no hook of a host checks it.
+        private static let folderCheck: (any GroupFolderCheck)? = nil
 
         /// Composes the one endpoint of the groups.
         ///
-        /// - Parameter groups: The groups of the registry.
+        /// - Parameters:
+        ///   - groups: The groups of the registry.
+        ///   - gate: The gate of the endpoint: the gate of a root run. Each call replaces it with the gate of the
+        ///     call (``ComposedGraphQLEndpoint/with(session:gate:)``).
         /// - Returns: The endpoint, ``UnifiedGraphQLRefusal/noGroup`` for no group, or
         ///   ``UnifiedGraphQLRefusal/compositionFailed(_:)`` for groups that do not compose.
         private static func endpoint(
-            of groups: [GraphQLCatalogGroup]
+            of groups: [GraphQLCatalogGroup], gate: ComposedGraphQLGate
         ) -> Result<ComposedGraphQLEndpoint, UnifiedGraphQLRefusal> {
             guard !groups.isEmpty else {
                 return .failure(.noGroup)
             }
             do {
-                return .success(try ComposedGraphQLEndpoint(groups: groups))
+                return .success(try ComposedGraphQLEndpoint(groups: groups, gate: gate))
             } catch {
                 return .failure(.compositionFailed(error))
             }
@@ -78,7 +88,8 @@ extension MultiTool {
             }
             let context = ToolContext.current
             let gate = ComposedGraphQLGate(
-                checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups)
+                checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups,
+                folderCheck: Self.folderCheck)
             return try await composed.with(session: context?.sessionID.ulidString, gate: gate).execute(
                 query: query, variables: variables, operationName: operationName, viewer: nil)
         }
