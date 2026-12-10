@@ -22,8 +22,10 @@ struct OperationFirstSentenceTests {
     /// nothing that the user, another session or a later call can see.
     ///
     /// `read inbox` is not here: it marks the messages read. `export session`
-    /// is not here: it writes a file.
+    /// is not here: it writes a file. Each operation of `ask` is here: a
+    /// question changes nothing that a later call can see.
     private static let readOnlyOperations = [
+        "ask": ["choose ask", "choose many ask", "confirm ask", "form ask", "number ask", "text ask"],
         "mcpServers": ["list diagnostics", "list mcp servers", "search mcp servers", "show mcp server"],
         "sessions": [
             "count external sessions", "list external sessions", "list sessions", "read external session",
