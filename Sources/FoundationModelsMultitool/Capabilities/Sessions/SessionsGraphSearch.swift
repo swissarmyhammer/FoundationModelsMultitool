@@ -211,8 +211,8 @@ struct SessionsGraphExternalSearchResult: Sendable {
 }
 
 /// The `SessionSearchConnection` type: one page of the sessions that match a
-/// search, with the four fields of the page standard and two fields of its
-/// own.
+/// search, with the four fields of the page standard, the rows of the unified
+/// search, and two fields of its own.
 struct SessionsGraphSearchConnection: Sendable {
     /// The sessions that match and that the viewer can see.
     let items: [SessionsGraphSearchResult]
@@ -236,6 +236,10 @@ struct SessionsGraphSearchConnection: Sendable {
     /// host does not count them.
     let total: Int?
 
+    /// The row of each item of ``items``, in the order of the items, in the
+    /// form of the unified search (``row(of:)``).
+    let rows: [SearchRow]
+
     /// Makes the page of one search.
     ///
     /// A folder of a session that the viewer cannot see is not in
@@ -251,6 +255,21 @@ struct SessionsGraphSearchConnection: Sendable {
         externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
         unknownKeys = outcome.page.unknownKeys
         total = outcome.page.total
+        rows = outcome.matches.map(Self.row(of:))
+    }
+
+    /// The row of one session in the unified search. Each value comes from
+    /// the search: the id of the session, the noun `session`, the name of the
+    /// session (its title, or its slug when it has no title), the snippet of
+    /// its best hit, and the matched keys of its hits, sorted.
+    ///
+    /// - Parameter match: The result and the facts of its session.
+    /// - Returns: The row.
+    private static func row(of match: SessionSearchMatch) -> SearchRow {
+        SearchRow(
+            id: ToolkitID(match.summary.id.ulidString), noun: SessionNames.session.singular,
+            title: SessionsToolText.name(of: match.summary), snippet: match.result.hits.first?.snippet,
+            matchedKeys: Set(match.result.hits.flatMap(\.matchedKeys)).sorted())
     }
 
     /// The path of a folder, in one form for each spelling of the folder.
@@ -449,6 +468,7 @@ extension SessionsGraphAPI {
                 .description(
                     "The count of the sessions of this server that match, or null when the host does not count "
                         + "them. It counts sessions, not the matches of the search.")
+            Field(GraphQLPage.rowsField, at: \.rows).description(GraphQLPage.rowsText)
         }
         .description("One page of the sessions that match a search.")
     }

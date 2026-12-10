@@ -125,9 +125,6 @@ struct UnifiedSearchGroup: Sendable, Hashable {
     /// argument.
     let noun: String
 
-    /// The plural noun of the group, for example `files`, for the corrective of a search of the Trash.
-    let plural: String
-
     /// The scope of the group.
     let scope: GraphQLEndpointScope
 
@@ -158,7 +155,6 @@ struct UnifiedSearchGroup: Sendable, Hashable {
         }
         self.name = group.name
         self.noun = noun.singular
-        self.plural = noun.plural
         self.scope = group.scope
     }
 
@@ -377,8 +373,8 @@ enum UnifiedSearchRefusal: CodedError {
     /// The query does not parse.
     case query(SearchQueryError)
 
-    /// The query asks for the Trash. `plurals` are the plural nouns of the groups that the call searches.
-    case trash(plurals: [String])
+    /// The query asks for the Trash. `groups` are the names of the groups that the call searches.
+    case trash(groups: [String])
 
     /// The code of the refusal: `INVALID_PAGE_SIZE`, `INVALID_CURSOR` or `INVALID_QUERY`.
     var code: String {
@@ -409,9 +405,9 @@ enum UnifiedSearchRefusal: CodedError {
             "Send after with exactly one noun in nouns: the noun of the section that gave the cursor."
         case .query(let error):
             error.correction
-        case .trash(let plurals):
-            plurals.isEmpty
-                ? nil : plurals.map { plural in Trash.searchCorrective(nouns: plural) }.joined(separator: " ")
+        case .trash(let groups):
+            groups.isEmpty
+                ? nil : groups.map { group in Trash.searchCorrective(group: group) }.joined(separator: " ")
         }
     }
 

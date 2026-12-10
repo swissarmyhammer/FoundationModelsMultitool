@@ -195,6 +195,13 @@ struct SessionsGroupTests {
         #expect(mark?.operations.map(\.op) == [ReadSession.opString])
     }
 
+    @Test("the snippet of a row of the unified search, which is transcript text, runs read session")
+    func theSnippetOfARowRunsReadSession() throws {
+        let mark = try Setup().group.fieldMarks["SearchRow.snippet"]
+
+        #expect(mark?.operations.map(\.op) == [ReadSession.opString])
+    }
+
     @Test("a declared field that the table does not mark gets the derived mark of its operation")
     func aFieldWithNoTableMarkGetsTheDerivedMark() throws {
         let setup = try Setup()
