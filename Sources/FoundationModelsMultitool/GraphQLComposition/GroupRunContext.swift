@@ -62,7 +62,13 @@ final class GroupRunContext: Sendable {
 
     /// What each group selection gave back, by the response key of the group. The root query fields run at the same
     /// time, so a lock guards the table.
-    private let collected = Mutex<[String: Collected]>([:])
+    private let collected: Mutex<[String: Collected]>
+
+    /// The request of each selection of the root field `search` of a planning run, by its response key.
+    private let searchRequests = Mutex<[String: UnifiedSearchRequest]>([:])
+
+    /// The result of each selection of the root field `search` of a delegating run, by its response key.
+    private let searchResults: [String: FoundationModelsExtras.SearchResult]
 
     /// Makes the context of one call.
     ///
@@ -71,11 +77,53 @@ final class GroupRunContext: Sendable {
     ///   - session: The session of the call, or `nil`.
     ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
     ///   - phase: What the resolver of the root field of a group does in this run.
-    init(viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase) {
+    ///   - searches: The outcome of each selection of the root field `search`, by its response key, for a delegating
+    ///     run. The run gives each result, and the response gets the warnings, the notices and the other `extensions`
+    ///     keys of each one under its response key. The default has none.
+    init(
+        viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
+        searches: [String: UnifiedSearchOutcome] = [:]
+    ) {
         self.viewer = viewer
         self.session = session
         self.typenameAlias = typenameAlias
         self.phase = phase
+        searchResults = searches.mapValues(\.result)
+        collected = Mutex(
+            Dictionary(
+                uniqueKeysWithValues: searches.map { key, outcome in
+                    (
+                        key,
+                        Collected(
+                            warnings: outcome.warnings, notices: outcome.notices,
+                            extensions: [(key, outcome.extensions)])
+                    )
+                }))
+    }
+
+    /// Keeps the request of one selection of the root field `search` of a planning run.
+    ///
+    /// - Parameter request: The request.
+    func keep(_ request: UnifiedSearchRequest) {
+        searchRequests.withLock { requests in requests[request.responseKey] = request }
+    }
+
+    /// Gives the request of each selection of the root field `search` of a planning run, in the order of the
+    /// response keys.
+    ///
+    /// - Parameter keys: The response keys of the composed data, in the order of the document.
+    /// - Returns: The requests, in that order.
+    func searchRequests(inOrderOf keys: [String]) -> [UnifiedSearchRequest] {
+        let table = searchRequests.withLock { requests in requests }
+        return keys.compactMap { key in table[key] }
+    }
+
+    /// Gives the result of one selection of the root field `search` of a delegating run.
+    ///
+    /// - Parameter key: The response key of the selection.
+    /// - Returns: The result, or `nil` when the fan-out did not run the selection.
+    func searchResult(underKey key: String) -> FoundationModelsExtras.SearchResult? {
+        searchResults[key]
     }
 
     /// Keeps the plan of one group selection of a planning run.

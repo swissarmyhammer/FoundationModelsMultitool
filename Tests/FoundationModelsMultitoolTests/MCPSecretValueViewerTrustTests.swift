@@ -204,6 +204,88 @@ struct MCPSecretValueViewerTrustTests {
         }
     }
 
+    // MARK: - The root search
+
+    /// A root `search` call of the composed endpoint with a secret value: in a directive argument of the document,
+    /// or in an extra variable.
+    enum RootSearchCall: CaseIterable, CustomTestStringConvertible {
+        /// A secret value in a directive argument of the root field `search`.
+        case directive
+
+        /// A secret value in an extra variable of the call.
+        case variables
+
+        /// The name of the case in the test report.
+        var testDescription: String {
+            switch self {
+            case .directive: "a secret value in a directive of the root search"
+            case .variables: "a secret value in a variable of the root search"
+            }
+        }
+
+        /// The document.
+        var document: String {
+            let secret = "[{name: \"\(Fixtures.headerName)\", value: \"\(Fixtures.token)\"}]"
+            return switch self {
+            case .directive:
+                "{ search(query: \"github\") @include(if: {headerSecrets: \(secret)}) { sections { noun } } }"
+            case .variables:
+                "query($q: String!) { search(query: $q) { sections { noun } } }"
+            }
+        }
+
+        /// The variables.
+        var variables: [String: Map] {
+            switch self {
+            case .directive:
+                [:]
+            case .variables:
+                [
+                    "q": "github",
+                    "extra": [
+                        "headerSecrets": [["name": .string(Fixtures.headerName), "value": .string(Fixtures.token)]]
+                    ],
+                ]
+            }
+        }
+    }
+
+    @Test(
+        "a secret value in a root search call of a model or an external viewer gets SECRET_VALUE_REFUSED",
+        arguments: RootSearchCall.allCases, [nil, externalViewer] as [GraphQLViewer?])
+    func aSecretValueInARootSearchIsRefused(_ call: RootSearchCall, _ viewer: GraphQLViewer?) async throws {
+        let setup = try Fixtures.Setup()
+
+        let answer = try await KeepingNoticeSink.withSession { _ in
+            try await setup.composed().execute(
+                query: call.document, variables: call.variables, operationName: nil, viewer: viewer)
+        }
+
+        #expect(answer.contains(Fixtures.refusalCode) && !answer.contains(Fixtures.token), "answer: \(answer)")
+    }
+
+    @Test("redact removes a secret value of a root search call", arguments: RootSearchCall.allCases)
+    func redactRemovesASecretValueOfARootSearch(_ call: RootSearchCall) {
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: call.document, variables: call.variables))
+
+        #expect(
+            !redacted.query.contains(Fixtures.token) && !"\(redacted.variables)".contains(Fixtures.token),
+            "redacted: \(redacted.query) \(redacted.variables)")
+    }
+
+    @Test("a root search call of a user-device viewer with no secret value runs")
+    func aRootSearchOfAUserDeviceRuns() async throws {
+        let setup = try Fixtures.Setup()
+
+        let answer = try await KeepingNoticeSink.withSession { _ in
+            try await setup.composed().execute(
+                query: "{ search(query: \"github\") { sections { noun } } }", variables: [:], operationName: nil,
+                viewer: Self.userDeviceViewer)
+        }
+
+        #expect(!answer.contains("\"errors\""), "answer: \(answer)")
+    }
+
     // MARK: - A device of the user
 
     @Test(

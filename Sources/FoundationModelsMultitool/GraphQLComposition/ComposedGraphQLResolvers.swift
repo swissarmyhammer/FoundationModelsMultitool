@@ -50,7 +50,7 @@ enum ComposedGraphQLResolvers {
                 for (name, definition) in definitions {
                     definition.resolve =
                         operation.map { operation in
-                            groupNames.contains(name) ? rootResolve(of: name, in: operation, owner: owner) : nil
+                            rootFieldResolve(named: name, in: operation, groupNames: groupNames, owner: owner)
                         } ?? responseKeyResolve
                 }
                 return definitions
@@ -59,6 +59,24 @@ enum ComposedGraphQLResolvers {
                 type.isTypeOf = isTypeOf(typeNamed: type.name)
             }
         }
+    }
+
+    /// Gives the resolver of one root field: the delegation of a group, the unified search of the field `search` in
+    /// `Query`, or `nil` (the default resolver) for each other root field.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the root field.
+    ///   - operation: The root type.
+    ///   - groupNames: The names of the groups of the schema.
+    ///   - owner: The owner of the groups. The resolver holds it weakly.
+    /// - Returns: The resolver, or `nil`.
+    private static func rootFieldResolve(
+        named name: String, in operation: OperationType, groupNames: Set<String>, owner: ComposedGraphQLOwner?
+    ) -> GraphQLFieldResolve? {
+        if groupNames.contains(name) {
+            return rootResolve(of: name, in: operation, owner: owner)
+        }
+        return operation == .query && name == ComposedUnifiedSearch.fieldName ? searchResolve : nil
     }
 
     /// Gives the resolver of the root field of one group in one root type: it reads the resolver of the group from
@@ -113,12 +131,54 @@ enum ComposedGraphQLResolvers {
 
     // MARK: - The resolvers
 
-    /// Reads the response key of the field from the data of its parent, a value that a package gave.
+    /// Reads the response key of the field from the data of its parent, a value that a package gave, or the name of
+    /// the field from a value that the composer made (``FieldNamedValue``).
     static let responseKeyResolve: GraphQLFieldResolve = { source, _, _, info in
+        if let value = source as? FieldNamedValue {
+            return engineValue(of: value.fields[info.fieldName], as: info.returnType, fieldNamed: true)
+        }
         guard case .key(let key)? = info.path.elements.last, let fields = (source as? Map)?.dictionary else {
             return nil
         }
         return engineValue(of: fields[key] ?? .null, as: info.returnType)
+    }
+
+    /// The resolver of the root field `search` of the unified search (``ComposedUnifiedSearch``).
+    ///
+    /// - In a planning run, it keeps the request of its selection, and gives an empty result: no group runs.
+    /// - In a delegating run, it gives the result that the fan-out of the call made for its selection
+    ///   (``ComposedGraphQLSchema/searchOutcomes(of:in:)``).
+    static let searchResolve: GraphQLFieldResolve = { _, arguments, context, info in
+        let (run, key) = try runContext(of: context, info: info)
+        switch run.phase {
+        case .planning:
+            run.keep(UnifiedSearchRequest(responseKey: key, arguments: arguments))
+            return try FieldNamedValue(encoding: FoundationModelsExtras.SearchResult(sections: []))
+        case .delegating:
+            guard let result = run.searchResult(underKey: key) else {
+                let message = "The fan-out of the unified search did not run the selection \(key)."
+                MultitoolTelemetry.logger.error("\(message)")
+                assertionFailure(message)
+                throw GraphQLToolkitError.internalFailure(detail: message)
+            }
+            return try FieldNamedValue(encoding: result)
+        }
+    }
+
+    /// Gives the context of the run and the response key of a root field that the composer resolves.
+    ///
+    /// - Parameters:
+    ///   - context: The context that the engine gives the resolver.
+    ///   - info: The resolve info of the field.
+    /// - Returns: The context of the run, and the response key of the field.
+    /// - Throws: `INTERNAL` when the engine ran the composed schema with no run context.
+    private static func runContext(
+        of context: any Sendable, info: GraphQLResolveInfo
+    ) throws -> (run: GroupRunContext, key: String) {
+        guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
+            throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
+        }
+        return (run, key)
     }
 
     /// Gives the resolver of the root field of a group.
@@ -135,9 +195,7 @@ enum ComposedGraphQLResolvers {
     /// - Returns: The resolver.
     static func delegation(to group: GraphQLCatalogGroup, packageRootTypeName: String) -> GraphQLFieldResolve {
         { _, _, context, info in
-            guard let run = context as? GroupRunContext, case .key(let key)? = info.path.elements.last else {
-                throw GraphQLToolkitError.internalFailure(detail: "The composed schema ran with no run context.")
-            }
+            let (run, key) = try runContext(of: context, info: info)
             switch run.phase {
             case .planning:
                 run.keep(
@@ -225,12 +283,16 @@ enum ComposedGraphQLResolvers {
     /// - Parameters:
     ///   - value: The value.
     ///   - type: The type of the field in the composed schema.
+    ///   - fieldNamed: `true` for a value that the composer made: each object becomes a ``FieldNamedValue``, so that
+    ///     the engine reads its fields by their names. The default is `false`.
     /// - Returns: The value for the engine.
-    static func engineValue(of value: Map, as type: any GraphQLType) -> (any Sendable)? {
+    static func engineValue(of value: Map, as type: any GraphQLType, fieldNamed: Bool = false) -> (any Sendable)? {
         switch (value, type) {
         case (.undefined, _), (.null, _): nil
-        case (_, let nonNull as GraphQLNonNull): engineValue(of: value, as: nonNull.ofType)
-        case (.array(let items), let list as GraphQLList): items.map { item in engineValue(of: item, as: list.ofType) }
+        case (_, let nonNull as GraphQLNonNull): engineValue(of: value, as: nonNull.ofType, fieldNamed: fieldNamed)
+        case (.array(let items), let list as GraphQLList):
+            items.map { item in engineValue(of: item, as: list.ofType, fieldNamed: fieldNamed) }
+        case (_, is GraphQLObjectType) where fieldNamed: FieldNamedValue(fields: value)
         default: value
         }
     }

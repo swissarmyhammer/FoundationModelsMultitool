@@ -16,7 +16,7 @@ struct GroupTypeMerge {
         /// The definition, as the package wrote it, with its description.
         let definition: any Node
 
-        /// The group that gave the definition first.
+        /// The group that gave the definition first, or the root field of a shared type that no package gave.
         let group: String
 
         /// The form of the definition with no description, which two equal
@@ -59,12 +59,31 @@ struct GroupTypeMerge {
         self.rootNames = rootNames
         for package in packages {
             for definition in package.namedTypeDefinitions {
-                try add(definition, named: definition.name.value, shape: Self.shape(of: definition), from: package)
+                try add(
+                    definition, named: definition.name.value, shape: Self.shape(of: definition),
+                    from: package.group.name)
             }
             for directive in package.directiveDefinitions {
                 try add(
                     directive, named: Self.directiveKeyPrefix + directive.name.value,
-                    shape: Self.shape(of: directive), from: package)
+                    shape: Self.shape(of: directive), from: package.group.name)
+            }
+        }
+    }
+
+    /// Adds the types that a root field of the composed schema needs, after the types of the packages: each one
+    /// merges with the equal type of a package, as the types of two packages merge.
+    ///
+    /// - Parameters:
+    ///   - definitions: The definitions, for example the types of the unified search.
+    ///   - rootField: The root field that needs the types, for example `search`.
+    /// - Throws: ``GraphQLCompositionError/sharedTypeClash(type:group:rootField:)`` when a package gives a different
+    ///   definition of one of the names.
+    mutating func add(shared definitions: [any TypeDefinition], for rootField: String) throws(GraphQLCompositionError) {
+        for definition in definitions {
+            let name = definition.name.value
+            if let existing = merge(definition, named: name, shape: Self.shape(of: definition), from: rootField) {
+                throw .sharedTypeClash(type: name, group: existing.group, rootField: rootField)
             }
         }
     }
@@ -76,13 +95,12 @@ struct GroupTypeMerge {
     ///   - definition: The definition.
     ///   - name: The key of the definition: the type name, or `@` and the directive name.
     ///   - shape: The form of the definition with no description.
-    ///   - package: The package of the definition.
+    ///   - group: The name of the group of the definition.
     /// - Throws: ``GraphQLCompositionError/typeClash(type:groups:)`` when the name is reserved, or when the
     ///   definition of the name is different.
     private mutating func add(
-        _ definition: any Node, named name: String, shape: String, from package: GroupPackageSchema
+        _ definition: any Node, named name: String, shape: String, from group: String
     ) throws(GraphQLCompositionError) {
-        let group = package.group.name
         if rootNames.contains(name) {
             throw .reservedTypeName(type: name, group: group)
         }
@@ -90,15 +108,29 @@ struct GroupTypeMerge {
             throw owner == group
                 ? .reservedTypeName(type: name, group: group) : .typeClash(type: name, groups: [owner, group].sorted())
         }
-        guard let index = indexes[name] else {
-            indexes[name] = entries.count
-            entries.append(Entry(definition: definition, group: group, shape: shape))
-            return
-        }
-        let existing = entries[index]
-        guard existing.shape == shape else {
+        if let existing = merge(definition, named: name, shape: shape, from: group) {
             throw .typeClash(type: name, groups: [existing.group, group])
         }
+    }
+
+    /// Adds one definition when its name is new, or finds the definition of its name.
+    ///
+    /// - Parameters:
+    ///   - definition: The definition.
+    ///   - name: The key of the definition.
+    ///   - shape: The form of the definition with no description.
+    ///   - source: The group or the root field of the definition.
+    /// - Returns: The entry of the name when its definition is different, so that the caller gives its clash; `nil`
+    ///   when the definition is new or equal.
+    private mutating func merge(
+        _ definition: any Node, named name: String, shape: String, from source: String
+    ) -> Entry? {
+        guard let index = indexes[name] else {
+            indexes[name] = entries.count
+            entries.append(Entry(definition: definition, group: source, shape: shape))
+            return nil
+        }
+        return entries[index].shape == shape ? nil : entries[index]
     }
 
     // MARK: - The shape of a definition
