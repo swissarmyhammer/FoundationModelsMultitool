@@ -59,13 +59,30 @@ struct GroupTypeMerge {
         self.rootNames = rootNames
         for package in packages {
             for definition in package.namedTypeDefinitions {
-                try add(definition, named: definition.name.value, shape: Self.shape(of: definition), from: package)
+                try add(
+                    definition, named: definition.name.value, shape: Self.shape(of: definition),
+                    from: package.group.name)
             }
             for directive in package.directiveDefinitions {
                 try add(
                     directive, named: Self.directiveKeyPrefix + directive.name.value,
-                    shape: Self.shape(of: directive), from: package)
+                    shape: Self.shape(of: directive), from: package.group.name)
             }
+        }
+    }
+
+    /// Adds the types that the composed schema itself needs, after the types of the packages: each one merges with
+    /// the equal type of a package, as the types of two packages merge.
+    ///
+    /// - Parameters:
+    ///   - definitions: The definitions, for example the types of the unified search.
+    ///   - source: The name of what needs the types, for example the root field `search`. A clash names it in the
+    ///     place of a group.
+    /// - Throws: ``GraphQLCompositionError/typeClash(type:groups:)`` when a package gives a different definition of
+    ///   one of the names, and ``GraphQLCompositionError/reservedTypeName(type:group:)`` for a reserved name.
+    mutating func add(shared definitions: [any TypeDefinition], from source: String) throws(GraphQLCompositionError) {
+        for definition in definitions {
+            try add(definition, named: definition.name.value, shape: Self.shape(of: definition), from: source)
         }
     }
 
@@ -76,13 +93,12 @@ struct GroupTypeMerge {
     ///   - definition: The definition.
     ///   - name: The key of the definition: the type name, or `@` and the directive name.
     ///   - shape: The form of the definition with no description.
-    ///   - package: The package of the definition.
+    ///   - group: The name of the group of the definition.
     /// - Throws: ``GraphQLCompositionError/typeClash(type:groups:)`` when the name is reserved, or when the
     ///   definition of the name is different.
     private mutating func add(
-        _ definition: any Node, named name: String, shape: String, from package: GroupPackageSchema
+        _ definition: any Node, named name: String, shape: String, from group: String
     ) throws(GraphQLCompositionError) {
-        let group = package.group.name
         if rootNames.contains(name) {
             throw .reservedTypeName(type: name, group: group)
         }

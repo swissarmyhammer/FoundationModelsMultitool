@@ -149,6 +149,14 @@ struct PackageResponse: Sendable {
         }
     }
 
+    /// Gives the code of an error of a response: its `extensions.code`.
+    ///
+    /// - Parameter error: The error.
+    /// - Returns: The code, or `nil` when the error has none.
+    static func code(of error: GraphQLError) -> String? {
+        error.extensions[Key.code]?.string
+    }
+
     /// Gives one error of the response, with its message, its path and its extensions, and no location: a
     /// location of the package document is not a place in the document of the caller.
     ///

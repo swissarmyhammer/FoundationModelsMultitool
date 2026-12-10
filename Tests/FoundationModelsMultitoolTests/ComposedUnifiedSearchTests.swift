@@ -311,14 +311,14 @@ struct ComposedUnifiedSearchTests {
 
     @Test("a query that does not parse gives INVALID_QUERY one time")
     func badQueryIsRefusedOneTime() async throws {
-        let response = try await run(Self.search("query: \"(fuji\""), on: try applesAndZebras())
+        let response = try await run(Self.search("query: \") fuji\""), on: try applesAndZebras())
 
         #expect(response.errors?.count == 1 && response.firstCode == SearchQueryError.code, "response: \(response)")
     }
 
     @Test("a query that does not parse runs no group")
     func badQueryRunsNoGroup() async throws {
-        _ = try await run(Self.search("query: \"(fuji\""), on: try applesAndZebras())
+        _ = try await run(Self.search("query: \") fuji\""), on: try applesAndZebras())
 
         #expect(probe.current.runs.isEmpty)
     }
@@ -377,6 +377,18 @@ struct ComposedUnifiedSearchTests {
         let composed = try ComposedGraphQLSchema(groups: try applesAndZebras())
 
         #expect(try composed.schema.queryType?.fields()[ComposedUnifiedSearch.fieldName] != nil)
+    }
+
+    @Test("the search groups of a composition of the schema-only groups of this package are files and mcpServers")
+    func schemaOnlyGroupsComposeTheSearch() throws {
+        let groups = [
+            try FilesGraph.schemaOnlyGroup(), try MCPServersGraph.schemaOnlyGroup(),
+            try SessionsGraph.schemaOnlyGroup(), try SnapshotsGraph.schemaOnlyGroup(),
+        ]
+
+        let composed = try ComposedGraphQLSchema(groups: groups)
+
+        #expect(composed.unifiedSearch.groups.map(\.name) == [FilesGraph.endpointName, MCPServersGraph.endpointName])
     }
 
     @Test("the root field search runs with no group")
