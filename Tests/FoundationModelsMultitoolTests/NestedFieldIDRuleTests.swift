@@ -110,26 +110,69 @@ struct NestedFieldIDRuleTests {
             document: #"mutation { sessions { update(input: { id: "$open", title: "t" }) { recap } } }"#),
     ]
 
-    /// Calls the tool `graphql` with the rule on one read of the secret
-    /// session, and gives the code of the first error.
+    /// A rule on `read message` of the messages of one session. It reads the
+    /// arguments with the names of that operation: `id` is a message, and
+    /// `sessionId` is a session. It denies with ``wrongID`` a call that gives
+    /// it an `id`, which no case here has a message for.
+    private struct MessagesOfSessionRule: GraphQLFieldCheck {
+        /// The code of a call that names a message that is none.
+        static let wrongID = "WRONG_ID"
+
+        /// The session that the rule protects.
+        let session: String
+
+        /// Denies a read of a message of ``session``.
+        ///
+        /// - Parameter work: The field and its operations.
+        /// - Returns: The denial, or `nil`.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            guard work.operations.contains(where: { $0.op == "read message" }) else {
+                return nil
+            }
+            let arguments =
+                (try? JSONSerialization.jsonObject(with: Data(work.argumentsJSON.utf8))) as? [String: Any]
+            if arguments?["id"] != nil {
+                return GraphQLFieldDenial(code: Self.wrongID, message: work.argumentsJSON)
+            }
+            guard arguments?["sessionId"] as? String == session else {
+                return nil
+            }
+            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.argumentsJSON)
+        }
+    }
+
+    /// Reads of the transcript and of the messages of one session, which each
+    /// run `read message`.
+    static let messageReads = [
+        #"{ sessions { show(id: "$open") { messages { messages { text } } } } }"#,
+        #"{ sessions { show(id: "$open") { export } } }"#,
+        #"{ sessions { messages(sessionId: "$open", filter: "a") { items { id } } } }"#,
+        #"{ sessions { search(query: "a", session: "$open") { items { hits { snippet } } } } }"#,
+    ]
+
+    /// Calls the tool `graphql` of a session with a check, and gives the code
+    /// of the first error.
     ///
-    /// - Parameter read: The document and the operation of the rule.
+    /// - Parameters:
+    ///   - template: The document, with `$open` and `$secret`.
+    ///   - makeCheck: Makes the check from the ids of the two sessions.
     /// - Returns: The code, or `nil` when the response has no error.
     /// - Throws: A fault of the mount or of the call.
-    private static func code(of read: Read) async throws -> String? {
+    private static func code(
+        of template: String, check makeCheck: (_ open: String, _ secret: String) -> any GraphQLFieldCheck
+    ) async throws -> String? {
         let directory = InMemorySessionDirectory(now: { SessionsToolFixtures.fixedDate })
         let open = SessionsToolFixtures.summary()
         let secret = SessionsToolFixtures.summary()
         directory.register(open)
         directory.register(secret)
-        let rule = SessionRule(opString: read.opString, session: secret.id.ulidString)
         let registry = try MultiTool.Builder(mode: .open)
             .withSessions(try SessionsTool(directory: directory))
-            .withGraphQLFieldChecks([rule])
+            .withGraphQLFieldChecks([makeCheck(open.id.ulidString, secret.id.ulidString)])
             .buildRegistry()
         let tool = try #require(
             try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
-        let document = read.document.replacingOccurrences(of: "$open", with: open.id.ulidString)
+        let document = template.replacingOccurrences(of: "$open", with: open.id.ulidString)
             .replacingOccurrences(of: "$secret", with: secret.id.ulidString)
         let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
         return try JSONDecoder().decode(ComposedGraphQLPrePassTests.Response.self, from: Data(json.utf8)).firstCode
@@ -153,6 +196,23 @@ struct NestedFieldIDRuleTests {
                 viewer: nil, groupPath: path))
 
         #expect(work.argumentsJSON == "{}")
+    }
+
+    /// Calls the tool `graphql` with the rule on one read of the secret
+    /// session, and gives the code of the first error.
+    ///
+    /// - Parameter read: The document and the operation of the rule.
+    /// - Returns: The code, or `nil` when the response has no error.
+    /// - Throws: A fault of the mount or of the call.
+    private static func code(of read: Read) async throws -> String? {
+        try await code(of: read.document) { _, secret in SessionRule(opString: read.opString, session: secret) }
+    }
+
+    @Test("read message gets a session as its sessionId, never as the id of a message", arguments: messageReads)
+    func readMessageGetsTheSessionByItsName(_ document: String) async throws {
+        let code = try await Self.code(of: document) { open, _ in MessagesOfSessionRule(session: open) }
+
+        #expect(code == Self.denied)
     }
 
     @Test("a rule of one session selects a read that nothing proves to be of another", arguments: unprovenReads)
