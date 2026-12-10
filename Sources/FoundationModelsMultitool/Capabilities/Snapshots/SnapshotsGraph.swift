@@ -53,7 +53,13 @@ import GraphQL
 /// The queries read the timeline of the session key from disk with no owner,
 /// so a session whose key is closed (for example a released session) still
 /// gives its snapshots and their diffs. A session that the resolver does not
-/// know, or whose session key has no timeline, gives no snapshot. A rollback
+/// know, or whose session key has no timeline, gives no snapshot. A session
+/// whose snapshots are not available — its open failed (for example a
+/// working-directory mismatch), or its key met a timeline conflict — gets
+/// `SNAPSHOTS_NOT_AVAILABLE` with its cause from each field: the queries, the
+/// `cursor` and `changes` of the session, the take and the rollback. It never
+/// gets the timeline of the key on disk, which can be the timeline of another
+/// work tree or of another writer. A rollback
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
 ///
