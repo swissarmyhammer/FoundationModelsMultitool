@@ -11,7 +11,8 @@
 //      A cancelled `MCPServer.call` sends `notifications/cancelled`.
 //   2. The host calls `shutdownAll()` on this pool. `MCPServer.disconnect()`
 //      waits for each notice of step 1 to reach the wire, then closes the
-//      transport; `StdioServerProcess.shutdown()` then ends the subprocess.
+//      transport; `StdioServerProcess.ShutdownHandle.shutdown()` then ends
+//      the subprocess.
 //
 // Servers are infrastructure with session lifetime. The run plane does not track them,
 // no `status()` lists them, and they get no `completionToken`. The shell store
@@ -22,8 +23,17 @@
 // records each server it registers into the pool of the builder, thus a host
 // that registered its servers through the builder holds every one of them in
 // `builder.serverPool`. A `StdioServerProcess` is not visible to `withMCP`:
-// the host connects a server through `stdio.respawn`, and it adds the process
-// through `add(process:)` itself.
+// the host connects a server through `stdio.respawn`, and it adds the
+// `stdio.shutdownHandle` of the process through `add(process:)` itself.
+//
+// **The pool keeps no `StdioServerProcess` and no env of its own.** The env
+// of a stdio server can hold a secret that the host resolved from the
+// Keychain. Thus the pool keeps the `StdioServerProcess.ShutdownHandle` of
+// each process, which holds the pid bookkeeping that a terminate and a reap
+// need, and no command, no arguments and no env. The transport factory of a
+// recorded server (`stdio.respawn`) keeps the env privately, because a
+// reconnect needs it; `shutdownAll()` drops it, as a disable, a trash or an
+// edit of the server does.
 //
 // **The attachment.** A later task attaches a surface refresher — the watcher
 // of `catalogUpdates` that rebuilds the registry — to the pool. This file does
@@ -43,8 +53,9 @@ public actor MCPServerPool {
     /// Every server recorded, in the order it was added.
     private var servers: [MCPServer] = []
 
-    /// Every subprocess recorded, in the order it was added.
-    private var processes: [StdioServerProcess] = []
+    /// The shutdown handle of every subprocess recorded, in the order it
+    /// was added.
+    private var shutdownHandles: [StdioServerProcess.ShutdownHandle] = []
 
     /// The attachment ``shutdownAll()`` stops first, or `nil`.
     private var attachment: (any Stoppable)?
@@ -54,7 +65,7 @@ public actor MCPServerPool {
 
     /// Whether the pool holds no server, no subprocess and no attachment.
     public var isEmpty: Bool {
-        servers.isEmpty && processes.isEmpty && attachment == nil
+        servers.isEmpty && shutdownHandles.isEmpty && attachment == nil
     }
 
     /// Records `server`, so ``shutdownAll()`` disconnects it. A server
@@ -66,17 +77,20 @@ public actor MCPServerPool {
         servers.append(server)
     }
 
-    /// The number of subprocesses recorded.
+    /// The number of subprocesses recorded: the number of their shutdown
+    /// handles.
     ///
     /// This is an internal read for the tests. A test of a `sandboxed`
-    /// builder reads it to prove that the pool holds no `StdioServerProcess`.
-    var processCount: Int { processes.count }
+    /// builder reads it to prove that the pool holds no shutdown handle.
+    var processCount: Int { shutdownHandles.count }
 
-    /// Records `process`, so ``shutdownAll()`` shuts it down.
+    /// Records the shutdown handle of a subprocess, so ``shutdownAll()``
+    /// shuts the subprocess down. The pool keeps only the handle: no
+    /// command, no arguments and no env of the subprocess.
     ///
-    /// - Parameter process: The subprocess to record.
-    public func add(process: StdioServerProcess) {
-        processes.append(process)
+    /// - Parameter process: The `shutdownHandle` of the subprocess to record.
+    public func add(process: StdioServerProcess.ShutdownHandle) {
+        shutdownHandles.append(process)
     }
 
     /// Attaches `attachment`, which ``shutdownAll()`` stops before it closes
@@ -94,6 +108,10 @@ public actor MCPServerPool {
     /// waits for the advisory cancels the sweep started, thus every one is on
     /// the wire before its transport closes. Calling this on an empty pool
     /// does nothing.
+    ///
+    /// The shutdown of each subprocess is final: it drops the env of the
+    /// process, and a later `respawn()` of that `StdioServerProcess` throws
+    /// `StdioServerProcessError.shutDown(command:)`.
     public func shutdownAll() async {
         await attachment?.stop()
         attachment = nil
@@ -101,9 +119,9 @@ public actor MCPServerPool {
             await server.disconnect()
         }
         servers = []
-        for process in processes {
-            await process.shutdown()
+        for handle in shutdownHandles {
+            await handle.shutdown()
         }
-        processes = []
+        shutdownHandles = []
     }
 }
