@@ -196,16 +196,20 @@ public actor MCPServer {
     /// **The rule: when no person is present in a session, no question of
     /// that session opens.** No elicitation event goes out, and the Needs
     /// Input list gets no item. The host also does not mount the `ask` tool
-    /// (see ``AskTool``).
+    /// (see ``AskTool``), and it gives no ``elicitationHandler``.
     ///
     /// This value belongs to this server actor, not to the session. The host
     /// gives it at init. The session has its own user presence, on the run
     /// plane of each `ToolContext`. Thus an interactive server can serve a
-    /// headless session. The question of a call under a bound context goes
-    /// through that context, and the headless run plane of the context
-    /// cancels it with `RunPlane.noUserPresentReason` at once. The outcome is
-    /// the same as the outcome of a headless server: the server gets the
-    /// cancel with the reason, no event goes out, and no item opens.
+    /// headless session. When `callingContext(linkedBy:)` links a question
+    /// to a bound context, the question goes through that context, and the
+    /// headless run plane of the context cancels it with
+    /// `RunPlane.noUserPresentReason` at once. The outcome is the same as the
+    /// outcome of a headless server: the server gets the cancel with the
+    /// reason, no event goes out, and no item opens. A question that no
+    /// context links goes to ``elicitationHandler``. When there is no
+    /// handler, it gets a cancel with ``noAnswererReason`` or with
+    /// ``notLinkedReason(callCount:)``.
     let userPresence: UserPresence
 
     /// The current readiness state — see ``MCPServerState``.
