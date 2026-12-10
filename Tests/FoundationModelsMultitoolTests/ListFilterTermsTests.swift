@@ -1,6 +1,7 @@
 // `ListFilterTermsTests` — the text of the `filter` of each list names only
 // the terms that the items of that list can match, and names each key that
-// the items give (card ^21b66ym).
+// the items give (card ^21b66ym). The text of the `query` of a search with the
+// same items obeys the same rules (card ^1j7zr9k).
 //
 // A term of a text is each part between two backticks. The parser of the
 // metadata registry (`SearchQuery(parsing:timeZone:)`) reads each term, so a
@@ -27,7 +28,8 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// The tests of the terms of the filter text of each list.
+/// The tests of the terms of the text of the `filter` of each list and of the
+/// `query` of each search.
 @Suite("ListFilterTermsTests", .ownsTemporaryDirectories)
 struct ListFilterTermsTests {
     /// The key that a term with the sigil `@` names: the cross references of
@@ -103,13 +105,16 @@ struct ListFilterTermsTests {
         let isDateTerm: Bool
     }
 
-    /// One list that takes a `filter`.
+    /// One list that takes a `filter`, or the `query` of one search.
     enum FilterList: String, CaseIterable, Sendable {
         /// `Query.mcpServers` and `list mcp servers`.
         case mcpServers
 
         /// `Query.searchMCPServers` and `search mcp servers`.
         case mcpServerSearch
+
+        /// The `query` of `Query.searchMCPServers` and `search mcp servers`.
+        case mcpServerSearchQuery
 
         /// `Query.sessions`.
         case sessions
@@ -126,11 +131,13 @@ struct ListFilterTermsTests {
         /// `Query.search` of the files.
         case fileSearch
 
-        /// The text of the argument `filter` of the list.
+        /// The text of the argument `filter` of the list, or of the argument
+        /// `query` of the search.
         var text: String {
             switch self {
             case .mcpServers: MCPServerList.filterText
             case .mcpServerSearch: MCPServerSearch.filterText
+            case .mcpServerSearchQuery: MCPServerSearch.queryText
             case .sessions: SessionsGraphAPI.sessionsFilterText
             case .messages: SessionsGraphAPI.messagesFilterText
             case .snapshots: SnapshotsGraphAPI.filterText
@@ -139,11 +146,12 @@ struct ListFilterTermsTests {
             }
         }
 
-        /// The keys of the items that a filter of the list cannot name,
-        /// because the list refuses a filter that names them. The search of the
-        /// servers refuses a filter that asks for the Trash.
+        /// The keys of the items that a filter or a query cannot name,
+        /// because the list or the search refuses a filter or a query that
+        /// names them. The search of the servers refuses a query or a filter
+        /// that asks for the Trash.
         var refusedKeys: Set<String> {
-            self == .mcpServerSearch ? [SearchMetadata.Key.trashed] : []
+            self == .mcpServerSearch || self == .mcpServerSearchQuery ? [SearchMetadata.Key.trashed] : []
         }
 
         /// The metadata of the items of the list, with each optional value.
@@ -159,7 +167,7 @@ struct ListFilterTermsTests {
                             trashID: "trash-one", item: ListFilterTermsTests.servers()[0], index: 0,
                             trashed: ListFilterTermsTests.fixedDate))
                 ]).map(\.searchMetadata)
-            case .mcpServerSearch:
+            case .mcpServerSearch, .mcpServerSearchQuery:
                 ListFilterTermsTests.servers().map { MCPServerMetadata($0).searchMetadata }
             case .sessions:
                 [SearchableSession(ListFilterTermsTests.summary()).searchMetadata]
@@ -186,36 +194,36 @@ struct ListFilterTermsTests {
 
     // MARK: - Tests
 
-    /// Each term that the text of a filter names is a key that the items of
-    /// its list give, and not a key that the list refuses.
-    @Test("each term of the filter text is a key of the items", arguments: FilterList.allCases)
+    /// Each term that the text of a filter or of a query names is a key that
+    /// its items give, and not a key that the list or the search refuses.
+    @Test("each term of the filter or query text is a key of the items", arguments: FilterList.allCases)
     func eachNamedTermIsAKeyOfTheItems(list: FilterList) async throws {
         let usable = Self.keys(of: try await list.itemMetadata()).subtracting(list.refusedKeys)
         let unmatched = try Self.namedKeys(in: list.text).map(\.key).filter { !usable.contains($0) }
         #expect(unmatched.isEmpty, "\(list.rawValue) names terms that no item can match: \(unmatched.sorted())")
     }
 
-    /// The text of a filter names each key that the items of its list give,
-    /// except a key that the list refuses.
-    @Test("the filter text names each key of the items", arguments: FilterList.allCases)
+    /// The text of a filter or of a query names each key that its items
+    /// give, except a key that the list or the search refuses.
+    @Test("the filter or query text names each key of the items", arguments: FilterList.allCases)
     func eachKeyOfTheItemsIsNamed(list: FilterList) async throws {
         let named = Set(try Self.namedKeys(in: list.text).map(\.key))
         let unnamed = Self.keys(of: try await list.itemMetadata()).subtracting(list.refusedKeys).subtracting(named)
         #expect(unnamed.isEmpty, "\(list.rawValue) leaves out the keys: \(unnamed.sorted())")
     }
 
-    /// The text of a filter names the date terms of each `created` and
-    /// `updated` key whose items have a date there.
-    @Test("the filter text names the date terms of the date keys of the items", arguments: FilterList.allCases)
+    /// The text of a filter or of a query names the date terms of each
+    /// `created` and `updated` key whose items have a date there.
+    @Test("the filter or query text names the date terms of the date keys of the items", arguments: FilterList.allCases)
     func eachDateKeyHasItsDateTerms(list: FilterList) async throws {
         let dateKeys = Self.dateKeys(of: try await list.itemMetadata()).intersection(Self.syntaxDateKeys)
         let dateTermKeys = Set(try Self.namedKeys(in: list.text).filter(\.isDateTerm).map(\.key))
         #expect(dateKeys.isSubset(of: dateTermKeys), "\(list.rawValue) has no date terms for \(dateKeys.sorted())")
     }
 
-    /// The text of a filter has the date rule exactly when the items of its
-    /// list have a date.
-    @Test("the filter text has the date rule when the items have a date", arguments: FilterList.allCases)
+    /// The text of a filter or of a query has the date rule exactly when its
+    /// items have a date.
+    @Test("the filter or query text has the date rule when the items have a date", arguments: FilterList.allCases)
     func theDateRuleFollowsTheDatesOfTheItems(list: FilterList) async throws {
         let hasDate = !Self.dateKeys(of: try await list.itemMetadata()).isEmpty
         #expect(list.text.contains(try #require(Self.dateRule)) == hasDate)
@@ -236,9 +244,9 @@ struct ListFilterTermsTests {
         #expect(refused.isEmpty, "the parser refuses: \(refused)")
     }
 
-    /// The text of a filter writes each term as code, so that the tests above
-    /// read each term.
-    @Test("the filter text has no term outside code", arguments: FilterList.allCases)
+    /// The text of a filter or of a query writes each term as code, so that
+    /// the tests above read each term.
+    @Test("the filter or query text has no term outside code", arguments: FilterList.allCases)
     func eachTermIsCode(list: FilterList) {
         let prose = Self.parts(of: list.text, isCode: false).joined(separator: " ")
         #expect(prose.firstMatch(of: Self.termOutsideCode) == nil)
@@ -259,7 +267,7 @@ struct ListFilterTermsTests {
     /// The parts of a text between two backticks, or the parts outside them.
     ///
     /// - Parameters:
-    ///   - text: The text of a filter.
+    ///   - text: The text of a filter or of a query.
     ///   - isCode: `true` for the parts between two backticks, `false` for the
     ///     prose.
     /// - Returns: The parts, in their order.
@@ -270,7 +278,7 @@ struct ListFilterTermsTests {
 
     /// The keys that a text names: one for each code part that names a key.
     ///
-    /// - Parameter text: The text of a filter.
+    /// - Parameter text: The text of a filter or of a query.
     /// - Returns: The keys.
     /// - Throws: `SearchQueryError` for a code part that does not parse.
     static func namedKeys(in text: String) throws -> Set<NamedKey> {
