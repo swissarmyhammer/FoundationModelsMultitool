@@ -643,11 +643,17 @@ languages: Rust, TypeScript, TSX, JavaScript, JSX, Python, Go, Java, C, C++,
 C#, Ruby, PHP, Swift, Elixir, and Bash. It reads these data formats: JSON,
 YAML, TOML, CSV, and Markdown. A Vue file gives its `<script>` block to the
 TypeScript or JavaScript parser. A file of each other type goes to the
-fallback plugin, which compares chunks of lines: each paragraph is one
-chunk, and a new chunk starts at each non-blank line that follows a blank
-line. A file with no blank line is one chunk. A changed line that no
-entity holds (a comment, an import, or other text at the top level) is a
-change too, with the `entityType` `lines` and a name such as `lines 12-14`.
+fallback plugin, which compares chunks of lines: each paragraph (a run of
+non-blank lines) is one chunk, and the blank lines are in no chunk. The
+name of a chunk is the first line of its paragraph, thus a new paragraph is
+one `added` change. An edit in the first line is a `renamed` change when
+the matcher finds the two paragraphs similar enough, else a `deleted` and
+an `added` change. A repeated first line gets ` (2)`, ` (3)`, and so on,
+in the order of the file. Thus a new paragraph whose first line is the
+first line of a later paragraph also changes the name of that paragraph. A
+file with no blank line is one chunk. A changed line that no entity holds
+(a comment, an import, or other text at the top level) is a change too,
+with the `entityType` `lines` and a name such as `lines 12-14`.
 
 On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
