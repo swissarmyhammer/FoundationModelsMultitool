@@ -102,6 +102,9 @@ struct MCPServerHostRefusalTests {
     /// The secret env variable of an update.
     private static let envName = "TOKEN"
 
+    /// The field of the tool call that names the server.
+    private static let nameField = "name"
+
     /// The secret value of each change.
     private static let token = "s3cr3t-t0ken-value"
 
@@ -204,12 +207,13 @@ struct MCPServerHostRefusalTests {
             switch self {
             case .add:
                 [
-                    ("name", MCPServerHostRefusalTests.remoteName), ("url", MCPServerHostRefusalTests.remoteURL),
+                    (MCPServerHostRefusalTests.nameField, MCPServerHostRefusalTests.remoteName),
+                    ("url", MCPServerHostRefusalTests.remoteURL),
                     ("secretHeaderNames", [MCPServerHostRefusalTests.headerName]),
                 ]
             case .update:
                 [
-                    ("name", MCPServerHostRefusalTests.github.name),
+                    (MCPServerHostRefusalTests.nameField, MCPServerHostRefusalTests.github.name),
                     ("secretEnvNames", [MCPServerHostRefusalTests.envName]),
                 ]
             }
@@ -269,6 +273,14 @@ struct MCPServerHostRefusalTests {
         [reply.codes, reply.messages, reply.corrections]
     }
 
+    /// The messages of a reply, as the comment of an expectation.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: The comment.
+    private static func messages(of reply: GraphQLReply) -> Comment {
+        "messages: \(reply.messages)"
+    }
+
     /// Runs a change through the tool of a registry, whose approver approves
     /// each change.
     ///
@@ -292,7 +304,7 @@ struct MCPServerHostRefusalTests {
 
         let reply = try await door.reply(to: refused.change, on: registry)
 
-        #expect(Self.refusal(of: reply) == refused.refusal.reply, "messages: \(reply.messages)")
+        #expect(Self.refusal(of: reply) == refused.refusal.reply, Self.messages(of: reply))
     }
 
     @Test(
@@ -312,7 +324,7 @@ struct MCPServerHostRefusalTests {
     func theGraphQLDoorGivesInternalForAFault(_ door: GraphQLDoor, _ port: RefusingPort) async throws {
         let reply = try await door.reply(to: .add, on: port.registry(throwing: HostFault()))
 
-        #expect(reply.codes == [Self.internalCode], "messages: \(reply.messages)")
+        #expect(reply.codes == [Self.internalCode], Self.messages(of: reply))
     }
 
     @Test(

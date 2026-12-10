@@ -669,10 +669,10 @@ struct MCPServerEditReconnectTests {
     /// A Keychain port whose each store and each request fails.
     struct FailingSecrets: MCPServerSecrets {
         /// The default error of each call.
-        struct StoreFailed: Error {}
+        struct CallFailed: Error {}
 
-        /// The error of each call. The default is ``StoreFailed``.
-        var error: any Error = StoreFailed()
+        /// The error of each call. The default is ``CallFailed``.
+        var error: any Error = CallFailed()
 
         /// Throws ``error``.
         func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
@@ -1304,7 +1304,7 @@ struct MCPServerEditReconnectTests {
         let registry = MCPServerRegistry(
             storage: InMemoryMCPServerStorage([]), secrets: FailingSecrets(), connections: port)
 
-        await #expect(throws: FailingSecrets.StoreFailed.self) {
+        await #expect(throws: FailingSecrets.CallFailed.self) {
             try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
         }
 
