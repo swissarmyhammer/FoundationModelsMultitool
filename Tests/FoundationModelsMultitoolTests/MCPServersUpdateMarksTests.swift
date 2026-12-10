@@ -36,11 +36,11 @@ struct MCPServersUpdateMarksTests {
             on: MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())))
     }
 
-    @Test("a tag-only update carries change only")
-    func aTagOnlyUpdateCarriesChangeOnly() async throws {
+    @Test("a tag-only update carries read and change only")
+    func aTagOnlyUpdateCarriesReadAndChangeOnly() async throws {
         let facts = try await Self.operations(of: #"addTags: ["a"]"#).flatMap(\.facts)
 
-        #expect(facts == [.change])
+        #expect(facts == [.read, .change])
     }
 
     @Test("a tag-only update is tag mcp server")
@@ -48,11 +48,11 @@ struct MCPServersUpdateMarksTests {
         #expect(try await Self.operations(of: #"addTags: ["a"]"#).map(\.op) == [TagMCPServer.opString])
     }
 
-    @Test("an untag-only update carries change only")
-    func anUntagOnlyUpdateCarriesChangeOnly() async throws {
+    @Test("an untag-only update carries read and change only")
+    func anUntagOnlyUpdateCarriesReadAndChangeOnly() async throws {
         let facts = try await Self.operations(of: #"removeTags: ["a"]"#).flatMap(\.facts)
 
-        #expect(facts == [.change])
+        #expect(facts == [.read, .change])
     }
 
     @Test("an untag-only update is untag mcp server")
@@ -65,9 +65,9 @@ struct MCPServersUpdateMarksTests {
         #expect(try await Self.operations(of: "enabled: true").map(\.op) == [EnableMCPServer.opString])
     }
 
-    @Test("enabled true carries change and network")
-    func enabledTrueCarriesChangeAndNetwork() async throws {
-        #expect(Set(try await Self.operations(of: "enabled: true").flatMap(\.facts)) == [.change, .network])
+    @Test("enabled true carries read, change and network")
+    func enabledTrueCarriesReadChangeAndNetwork() async throws {
+        #expect(Set(try await Self.operations(of: "enabled: true").flatMap(\.facts)) == [.read, .change, .network])
     }
 
     @Test("enabled false is disable mcp server")
@@ -75,9 +75,9 @@ struct MCPServersUpdateMarksTests {
         #expect(try await Self.operations(of: "enabled: false").map(\.op) == [DisableMCPServer.opString])
     }
 
-    @Test("enabled false carries change and network")
-    func enabledFalseCarriesChangeAndNetwork() async throws {
-        #expect(Set(try await Self.operations(of: "enabled: false").flatMap(\.facts)) == [.change, .network])
+    @Test("enabled false carries read, change and network")
+    func enabledFalseCarriesReadChangeAndNetwork() async throws {
+        #expect(Set(try await Self.operations(of: "enabled: false").flatMap(\.facts)) == [.read, .change, .network])
     }
 
     @Test(

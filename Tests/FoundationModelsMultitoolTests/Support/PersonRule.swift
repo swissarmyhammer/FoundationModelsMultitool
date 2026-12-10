@@ -10,6 +10,11 @@
 // the folders. As in Rules, a text that does not start with `/` is not a path,
 // and a call with no path is not in a folder. The check of the rule denies
 // each call that the rule selects.
+//
+// The action `first-read` is a fact of Rules only: `OperationFact` does not
+// have it. A host gives it to an unresolved call (`InnerCall.isUnresolved`),
+// with each other fact (`RuleWork.unknownFacts`). A rule of this fixture with
+// `firstRead` does the same.
 
 import Foundation
 import FoundationModelsExtras
@@ -31,19 +36,27 @@ struct PersonRule: Sendable, CustomStringConvertible {
     /// none for each call of the actions.
     let folders: [String]
 
+    /// `true` for a rule whose actions have `first-read`: it selects each
+    /// unresolved call.
+    let firstRead: Bool
+
     /// Makes a rule.
     ///
     /// - Parameters:
     ///   - actions: The facts that the rule selects.
     ///   - folders: The folders of the rule. The default is none.
-    init(actions: Set<OperationFact>, folders: [String] = []) {
+    ///   - firstRead: `true` when the actions have `first-read`. The default
+    ///     is `false`.
+    init(actions: Set<OperationFact>, folders: [String] = [], firstRead: Bool = false) {
         self.actions = actions
         self.folders = folders
+        self.firstRead = firstRead
     }
 
     /// The actions and the folders of the rule, for the name of a case.
     var description: String {
-        let names = actions.map(\.rawValue).sorted().joined(separator: ", ")
+        let ruleOnly = firstRead ? ["first-read"] : []
+        let names = (actions.map(\.rawValue) + ruleOnly).sorted().joined(separator: ", ")
         return folders.isEmpty ? "actions [\(names)]" : "actions [\(names)] in \(folders)"
     }
 
@@ -62,7 +75,7 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///   with folders, its arguments have an absolute path and each absolute
     ///   path is in one of the folders.
     func selects(_ call: InnerCall) -> Bool {
-        guard !actions.isDisjoint(with: call.facts) else {
+        guard !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
             return false
         }
         guard !folders.isEmpty else {

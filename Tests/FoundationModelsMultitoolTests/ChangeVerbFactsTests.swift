@@ -48,9 +48,9 @@ struct ChangeVerbFactsTests {
     private static let fixedDate = Date(timeIntervalSince1970: 0)
 
     /// The facts of each verb of the cases but `disable`, `trash` and
-    /// `restore mcp server`: each one changes something, and none deletes,
-    /// uses the network, sends or delegates.
-    static let changeFacts: [OperationFact] = [.change]
+    /// `restore mcp server`: each one changes something and shows data in its
+    /// answer, and none deletes, uses the network, sends or delegates.
+    static let changeFacts: [OperationFact] = [.read, .change]
 
     /// The facts of `disable mcp server`: it changes the setting, and it
     /// closes the connection of the server in each running session, which can
@@ -58,7 +58,7 @@ struct ChangeVerbFactsTests {
     /// server` closes it too, and `restore mcp server` opens it again for a
     /// server that is on (card 01M9ED4VFJ0KM7KCRCAACVYDW9), so they have the
     /// same facts.
-    static let disableFacts: [OperationFact] = [.change, .network]
+    static let disableFacts: [OperationFact] = [.read, .change, .network]
 
     // MARK: - The cases
 

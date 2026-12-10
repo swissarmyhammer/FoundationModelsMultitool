@@ -278,7 +278,7 @@ extension ReadFile {
         Write the whole content of one file. The write replaces a file that is there, and makes each folder of the \
         path that is not there.
         """,
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct WriteFile {
     /// The path of the file.
     @Guide(description: FilesToolText.filePath)
@@ -321,7 +321,7 @@ extension WriteFile {
         Change one file: replace each find text with its replace text, or replace the whole content. Or apply a \
         patch that changes one or more files.
         """,
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct EditFile {
     /// The path of the file.
     @Guide(description: FilesToolText.editPath)
@@ -433,7 +433,7 @@ extension ListFiles {
         Move one file or one folder to the Trash. The user can put it back from the Trash in Finder. A folder that \
         is not empty needs recursive true.
         """,
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct TrashFile {
     /// The path of the file or the folder.
     @Guide(description: FilesToolText.trashPath)

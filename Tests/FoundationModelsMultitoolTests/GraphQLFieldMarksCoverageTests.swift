@@ -276,22 +276,22 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.cursor": noOperation,
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
-            "Mutation.addSession": (["add session"], [.change, .delegate]),
-            "Mutation.startSession": (["add session"], [.change, .delegate]),
-            "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.change]),
-            "Mutation.tagSession": (["tag session"], [.change]),
-            "Mutation.untagSession": (["untag session"], [.change]),
-            "Mutation.trashSession": (["trash session"], [.change]),
-            "Mutation.restoreSession": (["restore session"], [.change]),
-            "Mutation.emptyTrash": (["empty trash"], [.delete]),
-            "Mutation.forkSession": (["fork session"], [.change, .delegate]),
-            "Mutation.sendMessage": (["send message"], [.send, .delegate]),
-            "Mutation.replyMessage": (["reply message"], [.send, .delegate]),
-            "Mutation.updateMessage": (["read inbox"], [.change]),
-            "Mutation.addShare": (["add share"], [.change, .send]),
-            "Mutation.updateShare": (["edit share"], [.change, .send]),
-            "Mutation.removeShare": (["remove share"], [.change, .delete]),
-            "Mutation.continueExternalSession": (["continue external session"], [.change, .delegate]),
+            "Mutation.addSession": (["add session"], [.read, .change, .delegate]),
+            "Mutation.startSession": (["add session"], [.read, .change, .delegate]),
+            "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.read, .change]),
+            "Mutation.tagSession": (["tag session"], [.read, .change]),
+            "Mutation.untagSession": (["untag session"], [.read, .change]),
+            "Mutation.trashSession": (["trash session"], [.read, .change]),
+            "Mutation.restoreSession": (["restore session"], [.read, .change]),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
+            "Mutation.forkSession": (["fork session"], [.read, .change, .delegate]),
+            "Mutation.sendMessage": (["send message"], [.read, .send, .delegate]),
+            "Mutation.replyMessage": (["reply message"], [.read, .send, .delegate]),
+            "Mutation.updateMessage": (["read inbox"], [.read, .change]),
+            "Mutation.addShare": (["add share"], [.read, .change, .send]),
+            "Mutation.updateShare": (["edit share"], [.read, .change, .send]),
+            "Mutation.removeShare": (["remove share"], [.read, .change, .delete]),
+            "Mutation.continueExternalSession": (["continue external session"], [.read, .change, .delegate]),
             "Mutation.rebuildExternalSessionIndex": (["rebuild external session index"], [.change, .delete]),
             "Subscription.changes": noOperation, "Subscription.externalSessionChanges": noOperation,
             "Subscription.externalSessionUpdates": read("read external session"),
@@ -304,14 +304,14 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.mcpServers": read("list mcp servers"), "Query.mcpServer": read("show mcp server"),
             "Query.searchMCPServers": read("search mcp servers"), "Query.diagnostics": read("list diagnostics"),
             "Query.cursor": noOperation,
-            "Mutation.addMCPServer": (["add mcp server"], [.change, .network]),
+            "Mutation.addMCPServer": (["add mcp server"], [.read, .change, .network]),
             "Mutation.updateMCPServer": (
                 ["edit mcp server", "enable mcp server", "disable mcp server", "tag mcp server", "untag mcp server"],
-                [.change, .delete, .network]
+                [.read, .change, .delete, .network]
             ),
-            "Mutation.trashMCPServer": (["trash mcp server"], [.change, .network]),
-            "Mutation.restoreMCPServer": (["restore mcp server"], [.change, .network]),
-            "Mutation.emptyTrash": (["empty trash"], [.delete]),
+            "Mutation.trashMCPServer": (["trash mcp server"], [.read, .change, .network]),
+            "Mutation.restoreMCPServer": (["restore mcp server"], [.read, .change, .network]),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
             "Subscription.changes": noOperation,
         ])
 
@@ -322,11 +322,13 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.files": read("list files"), "Query.file": noOperation, "Query.diffs": noOperation,
             "Query.diff": noOperation, "Query.search": read("search files"), "Query.glob": read("search files"),
             "Query.grep": read("search files"), "Query.cursor": noOperation,
-            "Mutation.addFile": (["write file"], [.change]), "Mutation.updateFile": (["edit file"], [.change]),
-            "Mutation.removeFile": (["trash file"], [.change]), "Mutation.patchFiles": (["edit file"], [.change]),
-            "Mutation.addFolder": (["write file"], [.change]),
-            "Mutation.removeFolder": (["trash file"], [.change]),
-            "Mutation.trashFile": (["trash file"], [.change]),
+            "Mutation.addFile": (["write file"], [.read, .change]),
+            "Mutation.updateFile": (["edit file"], [.read, .change]),
+            "Mutation.removeFile": (["trash file"], [.read, .change]),
+            "Mutation.patchFiles": (["edit file"], [.read, .change]),
+            "Mutation.addFolder": (["write file"], [.read, .change]),
+            "Mutation.removeFolder": (["trash file"], [.read, .change]),
+            "Mutation.trashFile": (["trash file"], [.read, .change]),
             "Subscription.changes": noOperation,
         ])
 
@@ -336,9 +338,9 @@ struct GraphQLFieldMarksCoverageTests {
         [
             "Query.checkpoints": noOperation, "Query.checkpoint": noOperation, "Query.snapshots": noOperation,
             "Query.snapshot": noOperation, "Query.cursor": noOperation,
-            "Mutation.takeSnapshot": (["take snapshot"], [.change]),
-            "Mutation.rollbackSnapshot": (["rollback snapshot"], [.change, .delete]),
-            "Mutation.rollbackTimeline": (["rollback snapshot"], [.change, .delete]),
+            "Mutation.takeSnapshot": (["take snapshot"], [.read, .change]),
+            "Mutation.rollbackSnapshot": (["rollback snapshot"], [.read, .change, .delete]),
+            "Mutation.rollbackTimeline": (["rollback snapshot"], [.read, .change, .delete]),
             "Subscription.changes": noOperation,
         ])
 
@@ -480,14 +482,16 @@ struct GraphQLFieldMarksCoverageTests {
     }
 
     @Test(
-        "a rename, a pin and a tag of a session have the fact change only",
+        "a rename, a pin and a tag of a session have the facts read and change only",
         arguments: [
             #"mutation { updateSession(input: { id: "s", title: "t" }) { id } }"#,
             #"mutation { updateSession(input: { id: "s", pinned: true }) { id } }"#,
             #"mutation { tagSession(input: { id: "s", tags: ["a"] }) { id } }"#,
         ])
-    func aPlainEditOfASessionIsAChangeOnly(_ document: String) async {
-        #expect(await Self.work(of: document, in: .sessions)?.code == OperationFact.change.rawValue)
+    func aPlainEditOfASessionIsAReadAndAChangeOnly(_ document: String) async {
+        let facts = await Self.work(of: document, in: .sessions)?.code.split(separator: ",")
+
+        #expect(Set(facts ?? []) == [Substring(OperationFact.read.rawValue), Substring(OperationFact.change.rawValue)])
     }
 
     @Test("an edit of the url of an MCP server has the fact network")
