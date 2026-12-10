@@ -30,6 +30,7 @@ import System
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The tests of a second connect over one transport instance.
 ///
