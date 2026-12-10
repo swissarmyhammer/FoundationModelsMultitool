@@ -102,7 +102,7 @@ private enum MCPServersParameterText {
     static let tags = "Optional. The tags of the server."
 
     /// The `limit` guide of a list and of a search.
-    static let limit = "Optional. The most servers of the page. The default is 10."
+    static let limit = "Optional. The most servers of the page. The default is \(ListPaging.defaultSize)."
 
     /// The `cursor` guide of a list and of a search.
     static let cursor = "Optional. The cursor of the next page, from the answer before."

@@ -1,8 +1,8 @@
 // `GitPageCursor` — the cursor of a page of a list of the git capability: the
 // commits of `tools.git.log`, and the files of `tools.git.commit`.
 //
-// Each list gives pages of 10 items with a cursor: the decision of the user of
-// 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). The cursor holds the full sha
+// Each list gives pages of `ListPaging.defaultSize` items with a cursor (card
+// `01M988B2M8R3ZCWRV2Z9W21DQJ`). The cursor holds the full sha
 // of the commit that the ref of the first call named, and the number of items
 // before the next page. The history below a fixed sha does not change, and
 // neither do the files of a fixed commit. Thus a new commit between two calls
