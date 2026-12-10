@@ -109,11 +109,11 @@ extension SessionsGraphResolver {
             if let ids = arguments.input.ids {
                 targets = try await context.referencedSessions(ids, scope: .inTrash)
             }
-            // Read before the delete: a deleted session has no summary, and its notice names it.
-            let trashed = try await context.sessions.sessions(matching: SessionsReferenceScope.inTrash.query)
+            let names = try await context.sessionNamesForNotices()
             let deleted = try await context.actions.emptyTrash(targets, by: mover)
-            for summary in trashed where deleted.contains(summary.id) {
-                context.noteChange(of: summary, .deletedForGood)
+            // A session that came after the read of the names has no name there: its id names it.
+            for id in deleted {
+                context.noteChange(ofSession: id, named: names[id] ?? id.ulidString, as: .deletedForGood)
             }
             return SessionsGraphEmptyTrashPayload(deleted)
         }

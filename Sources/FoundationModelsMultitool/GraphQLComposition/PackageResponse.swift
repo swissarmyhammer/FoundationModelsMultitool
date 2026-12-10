@@ -8,9 +8,11 @@
 // - `extensions.warnings` of the package go into the composed response, each
 //   message after "In the group `<group>`: ".
 // - `extensions.notice` of the package (D78 (c): a model's change, for the
-//   person) goes into the composed response, each notice with the group path
-//   of its selection. The composer posts no notice to the sink of the host:
-//   the resolver of the package posted it one time, at the change.
+//   person) goes into the composed response of a query or a mutation, each
+//   notice with the group path of its selection. The composer posts no notice
+//   to the sink of the host: the resolver of the package posted it one time,
+//   at the change. A feed keeps no notice: a subscription changes no item, and
+//   the subscription of Extras (`API.subscribe`) writes no `extensions.notice`.
 // - Each other key of the `extensions` of the package goes under
 //   `extensions.groups.<response key>.<key>` of the composed response, with
 //   the response key of the group selection or of the feed, so that two

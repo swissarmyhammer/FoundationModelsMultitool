@@ -236,7 +236,7 @@ struct MCPServersGraphContext: GraphQLRunContext {
     /// - Parameters:
     ///   - entry: The server after the change, or the server that the change deleted.
     ///   - kind: What the change did.
-    func noteChange(of entry: MCPServerEntry, _ kind: PersonNotice.Kind) {
+    func noteChange(of entry: MCPServerEntry, as kind: PersonNotice.Kind) {
         ResolverNotices.noteModelChange(
             viewer: viewer, PersonNotice(noun: Self.noticeNoun, itemID: entry.name, itemName: entry.name, kind: kind))
     }
@@ -365,7 +365,7 @@ struct MCPServersGraphResolver: Sendable {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
             let entry = try await context.registry.add(try input.entry(), secrets: secrets)
-            context.noteChange(of: entry, .added)
+            context.noteChange(of: entry, as: .added)
             return try await context.server(entry)
         }
     }
@@ -388,7 +388,7 @@ struct MCPServersGraphResolver: Sendable {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
             let entry = try await context.registry.update(named: input.id, with: input.update, secrets: secrets)
-            context.noteChange(of: entry, input.noticeKind)
+            context.noteChange(of: entry, as: input.noticeKind)
             return try await context.server(entry)
         }
     }
@@ -409,7 +409,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let record = try await context.registry.trash(
                 named: arguments.input.id.text, at: context.registry.now())
-            context.noteChange(of: record.item, .movedToTrash)
+            context.noteChange(of: record.item, as: .movedToTrash)
             return MCPServersGraphServer(record.item, trash: record)
         }
     }
@@ -430,7 +430,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let entry = try await context.registry.restore(named: input.id.text, trashID: input.trashID?.text)
-            context.noteChange(of: entry, .putBack)
+            context.noteChange(of: entry, as: .putBack)
             return try await context.server(entry)
         }
     }
@@ -449,7 +449,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let deleted = try await context.registry.emptyTrash(ids: arguments.input.ids?.map(\.text))
             for record in deleted {
-                context.noteChange(of: record.item, .deletedForGood)
+                context.noteChange(of: record.item, as: .deletedForGood)
             }
             return MCPServersGraphEmptyTrashPayload(deleted)
         }

@@ -26,21 +26,23 @@ final class KeepingNoticeSink: PersonNoticeSink {
     }
 }
 
-/// Runs `body` in the context of one call of the agent of a root session whose mount site has a
-/// ``KeepingNoticeSink``, as a host mounts its tools.
-///
-/// - Parameter body: The call. It gets the sink of the session.
-/// - Returns: What `body` returned.
-/// - Throws: When the mount gives no context, and what `body` threw.
-func withPersonNoticeSink<Result>(_ body: (KeepingNoticeSink) async throws -> Result) async throws -> Result {
-    let sink = KeepingNoticeSink()
-    let site = MountSite(
-        sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), personNoticeSink: sink)
-    let box = CapturedContextBox()
-    let mounted = try #require(
-        ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)
-            as? any Tool<CaptureArguments, String>)
-    _ = try await mounted.call(arguments: CaptureArguments(note: "notice"))
-    let context = try #require(box.context, "the call on the site read no context")
-    return try await ToolContext.$current.withValue(context) { try await body(sink) }
+extension KeepingNoticeSink {
+    /// Runs `body` in the context of one call of the agent of a root session whose mount site has a new sink, as a
+    /// host mounts its tools.
+    ///
+    /// - Parameter body: The call. It gets the sink of the session.
+    /// - Returns: What `body` returned.
+    /// - Throws: When the mount gives no context, and what `body` threw.
+    static func withSession<Result>(_ body: (KeepingNoticeSink) async throws -> Result) async throws -> Result {
+        let sink = KeepingNoticeSink()
+        let site = MountSite(
+            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), personNoticeSink: sink)
+        let box = CapturedContextBox()
+        let mounted = try #require(
+            ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)
+                as? any Tool<CaptureArguments, String>)
+        _ = try await mounted.call(arguments: CaptureArguments(note: "notice"))
+        let context = try #require(box.context, "the call on the site read no context")
+        return try await ToolContext.$current.withValue(context) { try await body(sink) }
+    }
 }

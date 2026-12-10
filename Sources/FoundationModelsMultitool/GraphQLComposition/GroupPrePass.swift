@@ -37,7 +37,7 @@ struct GroupPrePass {
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         let nameHints = GraphQLCatalogGroup.composedNameHints(of: plans.map(\.group))
         for (plan, delegation) in delegations {
-            if case .package(let document, let endpoint) = delegation,
+            if case .package(let document, let endpoint, _) = delegation,
                 let denial = await gateDenial(of: document, on: endpoint, in: plan, nameHints: nameHints)
             {
                 throw denial
@@ -78,7 +78,9 @@ struct GroupPrePass {
     /// - Parameter plan: The plan of the selection.
     /// - Returns: The delegation.
     private func delegation(of plan: GroupSelectionPlan) -> GroupDelegation {
-        plan.document.map { document in .package(document, plan.group.endpoint(session)) } ?? .empty
+        plan.document.map { document in
+            .package(document, plan.group.endpoint(session), groupPath: plan.groupPath)
+        } ?? .empty
     }
 
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the

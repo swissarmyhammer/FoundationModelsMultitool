@@ -156,22 +156,12 @@ struct GroupSelectionPlan: Sendable {
     ///   - operation: The operation of the composed document.
     ///   - document: The package document, or `nil` when the selection asks nothing of the package.
     init(responseKey: String, group: GraphQLCatalogGroup, operation: OperationType, document: PackageDocument?) {
-        let groupPath = Self.groupPath(of: group, in: operation)
+        let groupPath = operation.rawValue + "." + group.name
         self.responseKey = responseKey
         self.group = group
         self.groupPath = groupPath
         self.document = document
         fieldPaths = document?.groupFields.mapValues { field in groupPath + "." + field } ?? [:]
-    }
-
-    /// Gives the path of a group selection: the operation, then the group.
-    ///
-    /// - Parameters:
-    ///   - group: The group.
-    ///   - operation: The operation of the composed document.
-    /// - Returns: The path, for example `mutation.notes`.
-    static func groupPath(of group: GraphQLCatalogGroup, in operation: OperationType) -> String {
-        operation.rawValue + "." + group.name
     }
 
     /// Makes the plan of one feed: a feed is a root field of `Subscription`, so its one root field has the path
@@ -199,6 +189,7 @@ enum GroupDelegation: Sendable {
     /// The selection asks nothing of the package: its data is an empty object.
     case empty
 
-    /// The selection sends its package document to the endpoint of its package.
-    case package(PackageDocument, any GraphQLEndpoint)
+    /// The selection sends its package document to the endpoint of its package. The group path of the selection or
+    /// the feed (``GroupSelectionPlan/groupPath``) goes on each notice of the package response.
+    case package(PackageDocument, any GraphQLEndpoint, groupPath: String)
 }
