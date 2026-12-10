@@ -39,7 +39,7 @@ enum SessionsToolText {
 
     /// The `id` guide of `show session`.
     static let shownSessionReference = """
-        Optional. \(sessionReference) With no id, you get the list of the sessions.
+        \(sessionReference) With no id, you get the first page of `list sessions`, with no filter.
         """
 
     /// The `id` guide of `fork session` (D205).
