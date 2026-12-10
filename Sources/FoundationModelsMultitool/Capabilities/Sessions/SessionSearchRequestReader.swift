@@ -1,29 +1,32 @@
-// The one reader of a session search (D207 (d), (e)): the `search sessions`
+// What one session search asks for (D207 (d), (e)): the `search sessions`
 // operation of the `sessions` tool and the `searchSessions` field of the
-// `sessions` endpoint both turn their arguments into a
-// `SessionSearchRequest` here.
+// `sessions` endpoint both turn their arguments into
+// ``SessionSearchArguments``. ``SessionsVisibility`` then reads them into the
+// request of the one port, ``SessionQuerySearcher``
+// (`SessionQueryRequestReader.swift`).
 //
-// The reader parses the query with ``SessionSearchQuery``. Then the
-// directory reads the session tokens: `@<session>` goes through the one
-// resolver (D199 (d)), and the tag form, `agent:` and `folder:` (and the
-// `folder` argument) filter the sessions that the caller can see. The
-// searcher of the host gets the result as the session filter of the request.
+// This file also holds the one reader of the folder of a search: the `folder:`
+// term of the query or of the filter, and the `folder` argument.
 
 import Foundation
-import FoundationModelsExtras
 import ULID
 
 /// What one session search asks for, before the directory reads it.
 struct SessionSearchArguments: Sendable {
-    /// The text of the query, in the syntax of ``SessionSearchQuery``.
+    /// The text of the query, in the one query syntax of the metadata registry.
     let text: String
+
+    /// The text of the filter, in the same syntax, or `nil` for no filter. A
+    /// blank text is no filter.
+    var filter: String? = nil
 
     /// The `folder` argument as written, or `nil`. `.` is the folder of the
     /// caller.
     var folder: String? = nil
 
-    /// True to include the archived sessions (the `archived` argument).
-    var includeArchived = false
+    /// True to also search the sessions in the Trash (the `trashed`
+    /// argument).
+    var includeTrashed = false
 
     /// The most sessions of the page, or `nil` for the default.
     var limit: Int? = nil
@@ -43,126 +46,10 @@ struct SessionSearchArguments: Sendable {
     var timeZone = TimeZone.current
 }
 
-/// The session filter of the tokens of a query: each part that is not empty
-/// must match.
-struct SessionSearchFilter: Sendable {
-    /// The sessions that the `@<session>` tokens name.
-    let sessions: [ULID]
-
-    /// The tags of the `#<tag>` tokens.
-    let tags: [String]
-
-    /// The agent ids of the `agent:` tokens.
-    let agents: [String]
-
-    /// The folders of the `folder:` tokens and of the `folder` argument.
-    let folders: [URL]
-
-    /// True when the filter keeps each session.
-    var keepsEachSession: Bool {
-        sessions.isEmpty && tags.isEmpty && agents.isEmpty && folders.isEmpty
-    }
-
-    /// Tells if a session passes each part of the filter.
-    ///
-    /// - Parameter summary: The session.
-    /// - Returns: `true` when the session passes.
-    func admits(_ summary: SessionSummary) -> Bool {
-        let folder = summary.workingDirectory.standardizedFileURL.path
-        return sessions.allSatisfy { $0 == summary.id } && tags.allSatisfy(summary.tags.contains)
-            && agents.allSatisfy { $0 == summary.agentID }
-            && folders.allSatisfy { $0.standardizedFileURL.path == folder }
-    }
-}
-
 extension SessionsVisibility {
-    /// The number of sessions of a search of the endpoint that names no
-    /// `first` (D207 (g)). The tool gives
-    /// ``SessionsToolInput/defaultPageSize``. The endpoint changes to pages
-    /// with the shared page type of FoundationModelsExtras.
-    static let defaultSearchLimit = 20
-
     /// The path of the folder of the caller in a `folder:` token and in the
     /// `folder` argument.
     static let callerFolderPath = "."
-
-    /// The request of one session search, as the viewer sees the sessions.
-    ///
-    /// - Parameter arguments: What the search asks for.
-    /// - Returns: The request for the searcher of the host.
-    /// - Throws: ``SessionsRefusal`` for a query with no term or a wrong
-    ///   token, for a reference that names no session or more than one
-    ///   session, and for a folder that is not absolute; each error of the
-    ///   directory.
-    func searchRequest(for arguments: SessionSearchArguments) async throws -> SessionSearchRequest {
-        let query = try SessionSearchQuery(parsing: arguments.text, timeZone: arguments.timeZone)
-        let filter = try await sessionFilter(of: query, arguments: arguments)
-        return SessionSearchRequest(
-            query: query,
-            sessions: filter,
-            includeArchived: arguments.includeArchived || query.includesArchived,
-            preferredFolder: arguments.callerFolder,
-            session: arguments.session,
-            // A search has no largest limit: the searcher ranks each session in any case (D207 (c)), and the limit
-            // cuts only the list of the answer.
-            limit: SessionsToolInput.listLimit(arguments.limit) ?? SessionsToolInput.defaultPageSize,
-            cursor: arguments.cursor,
-            includesExternalSessions: filter == nil && arguments.session == nil)
-    }
-
-    /// The sessions that the tokens of a query keep, among the sessions that
-    /// the viewer can see.
-    ///
-    /// - Parameters:
-    ///   - query: The parsed query.
-    ///   - arguments: The arguments of the search.
-    /// - Returns: The ids, or `nil` when the query and the arguments name no
-    ///   session filter.
-    /// - Throws: What ``searchRequest(for:)`` throws, but the parse.
-    private func sessionFilter(
-        of query: SessionSearchQuery, arguments: SessionSearchArguments
-    ) async throws -> Set<ULID>? {
-        let tokenFolders = try query.folders.map { path throws(SessionsRefusal) in
-            try Self.requestFolder(
-                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence,
-                parameter: SessionsToolText.folderToken, kind: .invalidQuery)
-        }
-        let argumentFolder = try arguments.folder.map { path throws(SessionsRefusal) in
-            try Self.requestFolder(
-                path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
-        }
-        let filter = SessionSearchFilter(
-            sessions: try await sessionIDs(referencedBy: query.sessionReferences, lookupFolder: arguments.callerFolder),
-            tags: query.tags,
-            agents: query.agents,
-            folders: tokenFolders + [argumentFolder].compactMap(\.self))
-        guard !filter.keepsEachSession else {
-            return nil
-        }
-        return Set(try await eachSession().filter(filter.admits).map(\.id))
-    }
-
-    /// The session that each `@<session>` token names, through the one
-    /// resolver.
-    ///
-    /// - Parameters:
-    ///   - references: The texts after `@` of the tokens.
-    ///   - lookupFolder: The folder in which a short id or a slug looks
-    ///     first, or `nil`.
-    /// - Returns: The ids, in the order of the tokens.
-    /// - Throws: ``SessionsRefusal`` for a reference that names no session or
-    ///   more than one session; each error of the directory.
-    private func sessionIDs(referencedBy references: [String], lookupFolder: URL?) async throws -> [ULID] {
-        var ids: [ULID] = []
-        // A loop and not a `map`: each lookup awaits the directory.
-        for reference in references {
-            ids.append(
-                try await sessionID(
-                    referencedBy: "@\(reference)", lookupFolder: lookupFolder,
-                    outcome: SessionsToolText.searchNotRunSentence))
-        }
-        return ids
-    }
 
     /// The folder of a `folder:` token or of a `folder` argument: the one
     /// reader of the folder of the search and of the import operations.

@@ -394,13 +394,16 @@ import Testing
         #expect(try !Self.skillText().contains(Self.oldTrashedRefusal))
     }
 
-    /// The `archived` parameter and the `is:archived` token of `search
-    /// sessions` stay: the search has its own names.
-    @Test("the skill names no old operation of the archive")
+    /// The search names the Trash too: its parameter `trashed` and its token
+    /// `is:trashed`, with no `archived` and no `is:archived`.
+    @Test("the skill names no old operation and no old search name of the archive")
     func theSkillNamesNoArchive() throws {
         let text = try Self.skillText()
 
-        for old in ["archive session", "unarchive", "remove session", "\"archived\": true"] {
+        let oldNames = [
+            "archive session", "unarchive", "remove session", "\"archived\": true", "`archived`", "is:archived",
+        ]
+        for old in oldNames {
             #expect(!text.contains(old), "the skill names \(old)")
         }
     }
