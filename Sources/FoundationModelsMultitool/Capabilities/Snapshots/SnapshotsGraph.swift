@@ -53,9 +53,23 @@ import GraphQL
 /// The queries read the timeline of the session key from disk with no owner,
 /// so a session whose key is closed (for example a released session) still
 /// gives its snapshots and their diffs. A session that the resolver does not
-/// know, or whose session key has no timeline, gives no snapshot. A rollback
+/// know, or whose session key has no timeline, gives no snapshot. A session
+/// whose snapshots are not available — its open failed (for example a
+/// working-directory mismatch), or its key met a timeline conflict — gets
+/// `SNAPSHOTS_NOT_AVAILABLE` with its cause from each field: the queries, the
+/// `cursor` and `changes` of the session, the take and the rollback. It never
+/// gets the timeline of the key on disk, which can be the timeline of another
+/// work tree or of another writer. A rollback
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
+///
+/// An open limit of this rule: a session that is not an owner of the store key
+/// can still read the timeline of the key from disk. That is a session that
+/// never opened the key, a session whose open has not run yet, and a session
+/// that released the key after a failed open or a conflict. The pinned API of
+/// FoundationModelsHooks cannot tell such a session from a healthy released
+/// session, so the endpoint cannot refuse it. The fix belongs in the store of
+/// Hooks.
 ///
 /// There is one kind of connection: a client with a valid token has full
 /// access. Thus each caller, the agent or a client, reads and rolls back each
@@ -280,10 +294,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, and the change feed
-    /// and the diff provider of this endpoint.
+    /// The context of one call: the session of the call, and the change feed,
+    /// the diff provider and the resolver of this endpoint.
     private var context: SnapshotsGraphContext {
-        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession)
+        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession, resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

@@ -73,6 +73,7 @@ extension SnapshotsContext {
     /// - Throws: `CancellationError` when the call is cancelled.
     func take(label: String?) async throws -> TakeSnapshotResult {
         let trigger = SnapshotTrigger.manual(label: label)
+        try await requireReads()
         return try await perform { [self] store, sessionKey, owner in
             await modelCheckpoint(try await store.take(sessionKey: sessionKey, owner: owner, trigger: trigger))
         }.resolve(corrective: TakeSnapshotResult.corrective, then: TakeSnapshotResult.result(of:))

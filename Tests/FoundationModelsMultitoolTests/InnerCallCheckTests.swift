@@ -192,22 +192,22 @@ struct InnerCallCheckTests {
     static let factCases = [
         FactCase(call: #"tools.files.read({ path: "a.txt" })"#, path: "files.read", facts: [.read], isReadOnly: true),
         FactCase(
-            call: #"tools.files.write({ path: "a.txt", content: "x" })"#, path: "files.write", facts: [.change],
-            isReadOnly: false),
+            call: #"tools.files.write({ path: "a.txt", content: "x" })"#, path: "files.write",
+            facts: [.read, .change], isReadOnly: false),
         FactCase(
             call: #"tools.files.delete({ path: "a.txt" })"#, path: "files.delete", facts: [.change, .delete],
             isReadOnly: false),
         FactCase(
-            call: #"tools.web.fetch({ url: "https://example.com/" })"#, path: "web.fetch", facts: [.read, .network],
-            isReadOnly: true),
+            call: #"tools.web.fetch({ url: "https://example.com/" })"#, path: "web.fetch",
+            facts: [.read, .network, .send], isReadOnly: false),
         FactCase(
             call: "tools.sessions.list({})", path: "sessions.list", facts: [.read], isReadOnly: true),
         FactCase(
             call: #"tools.sessions.sendMessage({ to: "@x", message: "hi" })"#, path: "sessions.sendMessage",
-            facts: [.send, .delegate], isReadOnly: false),
+            facts: [.read, .change, .send, .delegate], isReadOnly: false),
         FactCase(
-            call: #"tools.sessions.removeShare({})"#, path: "sessions.removeShare", facts: [.change, .delete],
-            isReadOnly: false),
+            call: #"tools.sessions.removeShare({})"#, path: "sessions.removeShare",
+            facts: [.read, .change, .delete, .network], isReadOnly: false),
     ]
 
     @Test("the check sees the facts of each call", arguments: factCases)
@@ -222,42 +222,22 @@ struct InnerCallCheckTests {
         #expect(call.isReadOnly == factCase.isReadOnly)
     }
 
-    @Test("the facts of an MCP tool come from its hints, with the defaults of the MCP specification, and with read")
-    func theFactsOfAnMCPToolComeFromItsHints() {
-        let closedRead = ToolAnnotations(readOnlyHint: true, openWorldHint: false)
-        let closedChange = ToolAnnotations(destructiveHint: false, openWorldHint: false)
-
-        #expect(InnerCallFacts.facts(of: ToolAnnotations(readOnlyHint: true)) == [.read, .network])
-        #expect(InnerCallFacts.facts(of: closedRead) == [.read])
-        #expect(InnerCallFacts.facts(of: closedChange) == [.read, .change])
-        #expect(InnerCallFacts.facts(of: ToolAnnotations(readOnlyHint: false)) == [.read, .change, .delete, .network])
-    }
-
-    /// The hints of a tool that say nothing about what a call does: none, a
-    /// title, or `idempotentHint` alone.
-    static let noFactHints = [
-        ToolAnnotations(), ToolAnnotations(title: "Lookup"), ToolAnnotations(idempotentHint: true),
-    ]
-
-    @Test("an MCP tool with no hint about what it does has each fact", arguments: noFactHints)
-    func anMCPToolWithNoHintsHasEachFact(_ annotations: ToolAnnotations) {
-        #expect(InnerCallFacts.facts(of: annotations) == OperationFact.allCases)
-    }
-
     /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
     /// or `network` must see, with their facts.
     static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
-        ("edit mcp server", [.change, .delete, .network], EditMCPServer.facts),
-        ("add mcp server", [.change, .network], AddMCPServer.facts),
-        ("enable mcp server", [.change, .network], EnableMCPServer.facts),
-        ("send message", [.send, .delegate], SendMessage.facts),
-        ("continue external session", [.change, .delegate], ContinueExternalSession.facts),
-        ("empty trash", [.delete], EmptyMCPServersTrash.facts),
-        ("add session", [.change, .delegate], AddSession.facts),
-        ("fork session", [.change, .delegate], ForkSession.facts),
-        ("reply message", [.send, .delegate], ReplyMessage.facts),
-        ("add share", [.change, .send], AddShare.facts),
-        ("edit share", [.change, .send], EditShare.facts),
+        ("edit mcp server", OperationFact.allCases, EditMCPServer.facts),
+        ("add mcp server", OperationFact.allCases, AddMCPServer.facts),
+        ("enable mcp server", OperationFact.allCases, EnableMCPServer.facts),
+        ("restore mcp server", OperationFact.allCases, RestoreMCPServer.facts),
+        ("send message", [.read, .change, .send, .delegate], SendMessage.facts),
+        ("continue external session", [.read, .change, .delegate], ContinueExternalSession.facts),
+        ("empty trash", [.read, .change, .delete], EmptyMCPServersTrash.facts),
+        ("empty trash", [.read, .change, .delete], EmptyTrash.facts),
+        ("add session", [.read, .change, .delegate], AddSession.facts),
+        ("fork session", [.read, .change, .delegate], ForkSession.facts),
+        ("reply message", [.read, .change, .send, .delegate], ReplyMessage.facts),
+        ("add share", [.read, .change, .send, .network], AddShare.facts),
+        ("edit share", [.read, .change, .send, .network], EditShare.facts),
         ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
     ]
 
@@ -379,12 +359,15 @@ struct InnerCallCheckTests {
         #expect(Set(call.facts) == Set(OperationFact.allCases))
     }
 
-    @Test("the facts of a GraphQL document: read for queries only, else each fact")
+    @Test("the facts of a GraphQL document of an endpoint of this package: read for queries only, else each fact")
     func theFactsOfAGraphQLDocument() {
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "{ sessions { id } }"}"#) == [.read])
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#)
-            == OperationFact.allCases)
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "not a document"}"#) == OperationFact.allCases)
+        let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
+        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
+        let facts = { (arguments: String) in InnerCallFacts.facts(of: tool, argumentsJSON: arguments) }
+
+        #expect(facts(#"{"query": "{ sessions { items { id } } }"}"#) == [.read])
+        #expect(facts(#"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#) == OperationFact.allCases)
+        #expect(facts(#"{"query": "not a document"}"#) == OperationFact.allCases)
     }
 
     // MARK: - Each path
@@ -447,7 +430,7 @@ struct InnerCallCheckTests {
 /// A tool of a host that is one operation, which reads: a `SingleOperationTool`
 /// that is not a verb of this package. Its operation has facts that differ
 /// from the facts of a call whose facts are not known.
-private struct ProbeOperationTool: SingleOperationTool {
+struct ProbeOperationTool: SingleOperationTool {
     /// The group that the host adds the tool under.
     static let group = "probe"
 

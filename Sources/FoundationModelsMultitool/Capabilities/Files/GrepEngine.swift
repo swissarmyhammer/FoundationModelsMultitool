@@ -411,6 +411,9 @@ struct GrepEngine: Sendable {
                     glob: compiledGlob,
                     typeExtensions: typeExtensions
                 )
+                // Each file that the search reads, not only each file with a hit: a hit and a miss, and each
+                // count, depend on the content of each one.
+                ReadReach.note(candidates.found.map(\.absolutePath))
                 // Clamp to the match-lines-only floor so a negative `contextLines` cannot
                 // silently drop matched lines from the content while `matchCount` still
                 // counts them.

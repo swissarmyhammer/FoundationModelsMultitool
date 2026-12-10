@@ -7,6 +7,17 @@
 // owner, so they also read a closed key. The rollback passes the session ID as
 // the owner, the same two values that `SnapshotsContext` reads from
 // `HookSession.current` for the verbs.
+//
+// Before each read of a session, the resolver runs the owner check of the
+// store (`SnapshotStore.checkpoints(sessionKey:owner:)`, the call of the verb
+// `list`). After a failed open of the session (for example a working-directory
+// mismatch) or a timeline conflict of its key, the check gives
+// `SNAPSHOTS_NOT_AVAILABLE` with its cause, and the read does not run: the
+// timeline of the key on disk can be the timeline of another work tree or of
+// another writer (card ^bybmrt0). The check and the read are two calls of the
+// store, so the check runs again after the read of a timeline or of a diff,
+// and at each change of a subscription: a state that changed in between gives
+// the same refusal, and not what the read gave.
 
 import Foundation
 import FoundationModelsExtras
@@ -144,6 +155,10 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// The session of the call, or `nil` for none: `Query.snapshots` with no
     /// `sessionId` reads its timeline.
     let callSession: String?
+
+    /// The resolver of the endpoint, whose owner check a field of a type
+    /// runs: such a field has no resolver of its own.
+    let resolver: SnapshotsGraphResolver
 }
 
 /// The root resolver of the `snapshots` endpoint over the store.
@@ -256,9 +271,9 @@ struct SnapshotsGraphResolver: Sendable {
         guard let key = await sessionKey(sessionId) else {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
         }
-        // The host session acts as its live owner of the store: after a switch
-        // of the model, the Router session that replaced the first one.
-        let owner = await storeOwner(sessionId) ?? sessionId
+        let owner = await liveOwner(of: sessionId)
+        // Before the change, so that a denied change does not occur.
+        try await store.requireReadsOfTimeline(sessionKey: key)
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
@@ -268,6 +283,62 @@ struct SnapshotsGraphResolver: Sendable {
         } catch {
             throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
         }
+    }
+
+    /// The owner of the store that a session acts as: its live owner, after a
+    /// switch of the model the Router session that replaced the first one, or
+    /// else the session itself.
+    ///
+    /// - Parameter sessionId: The session.
+    /// - Returns: The owner.
+    private func liveOwner(of sessionId: String) async -> String {
+        await storeOwner(sessionId) ?? sessionId
+    }
+
+    /// Refuses a session whose snapshots are not available, before a read of
+    /// its timeline.
+    ///
+    /// The check is the owner check of the store, which the verb `list` also
+    /// runs: ``SnapshotStore/checkpoints(sessionKey:owner:)`` for the live
+    /// owner of the session. It does not read the disk. When the owner does
+    /// not have the key open (``SnapshotError/unavailable``, for example a
+    /// released session), the read of the closed key continues. Each other
+    /// error stops the read: ``SnapshotError/notAvailable(cause:)`` after a
+    /// failed open of the owner or a timeline conflict of the key, and each
+    /// error that the check cannot read.
+    ///
+    /// - Parameters:
+    ///   - sessionId: The session.
+    ///   - key: The session key of the session.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
+    ///   of each other error of the check.
+    func requireAvailable(_ sessionId: String, key: String) async throws {
+        do {
+            _ = try await store.checkpoints(sessionKey: key, owner: await liveOwner(of: sessionId))
+        } catch SnapshotError.unavailable {
+            return
+        } catch {
+            throw SnapshotsGraphError.codedFailure(error, sessionId: sessionId)
+        }
+    }
+
+    /// Refuses a session whose snapshots are not available
+    /// (``requireAvailable(_:key:)``), by its id alone.
+    ///
+    /// The session of a call can be an owner of the store, for example the
+    /// Router session that a switch of the model put under a host session, so
+    /// the check maps it to its host session first. A session that the host
+    /// does not know has no key, and the check has nothing to refuse.
+    ///
+    /// - Parameter sessionId: The session: a host session, or an owner of the
+    ///   store.
+    /// - Throws: The errors of ``requireAvailable(_:key:)``.
+    func requireAvailable(_ sessionId: String) async throws {
+        let session = await hostSession(sessionId) ?? sessionId
+        guard let key = await sessionKey(session) else {
+            return
+        }
+        try await requireAvailable(session, key: key)
     }
 
     /// One snapshot of a session.
@@ -284,16 +355,43 @@ struct SnapshotsGraphResolver: Sendable {
 
     /// Reads the timeline of a session from disk. The read needs no owner, so
     /// it reads the timeline of an open key and of a closed key (for example
-    /// the key of a released session) alike.
+    /// the key of a released session) alike. The owner check runs before and
+    /// after the read (``requireAvailable(_:key:)``): a session whose
+    /// snapshots are not available gets no snapshot. A session ID that is an
+    /// owner of the store, for example a Router session that a later switch of
+    /// the model replaced, also gets the check of its host session
+    /// (``requireAvailable(_:)``), with or without a key of its own.
     ///
     /// - Parameter sessionId: The session ID.
     /// - Returns: The snapshots, oldest first, or `nil` for a session that
     ///   the host does not know, or whose session key has no timeline.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
+    ///   not available, and a ``SnapshotsGraphError`` for each other store
+    ///   error.
     func timeline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
         guard let key = await sessionKey(sessionId) else {
+            try await requireAvailable(sessionId)
             return nil
         }
+        try await requireAvailable(sessionId, key: key)
+        let snapshots = try await storedTimeline(of: sessionId, key: key)
+        // The read takes the key again, so the state can change after the
+        // first check.
+        try await requireAvailable(sessionId, key: key)
+        try await requireAvailable(sessionId)
+        return snapshots
+    }
+
+    /// Reads the timeline of a session key from disk, with no owner check:
+    /// ``timeline(of:)`` runs it.
+    ///
+    /// - Parameters:
+    ///   - sessionId: The session ID.
+    ///   - key: The session key of the session.
+    /// - Returns: The snapshots, oldest first, or `nil` for a key that has no
+    ///   timeline.
+    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    private func storedTimeline(of sessionId: String, key: String) async throws -> [SnapshotsGraphSnapshot]? {
         do {
             let checkpoints = try await store.timelineCheckpoints(sessionKey: key)
             // A timeline has many snapshots of few owners.
@@ -358,7 +456,8 @@ struct SnapshotsGraphAPI: API {
                                 + "'rollback to <index>', 'pending', or 'changed while closed'.")
                     Field("toolCallId", at: \.toolCallId)
                         .description("The tool call that took the snapshot, or null when no tool call took it.")
-                    Field("files", at: \.files).description("The files that the snapshot changed.")
+                    Field("files", at: SnapshotsGraphSnapshot.changedFiles)
+                        .description("The files that the snapshot changed.")
                     Field("at", at: \.at).description("The time of the snapshot.")
                     Field("owner", at: \.owner)
                         .description(

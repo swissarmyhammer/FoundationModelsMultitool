@@ -873,9 +873,14 @@ endpoint takes the name of each field alone:
   `graphql` and `tools.graphql`), before the gate, the checks of the host and
   the engine read the document, so the value goes to no Keychain item, no
   stored server, no notice and no error text (the user's D100 (d)). The
-  resolvers of `addMCPServer` and `updateMCPServer` apply the same rule. A
-  model can still give a `keychain:` reference in `headers` or `env`, or an
-  empty or left-out secret input. The tool takes `env` as a list of
+  resolvers of `addMCPServer` and `updateMCPServer` apply the same rule. The
+  `mcpServers` tool has no input for a value, and it refuses `headerSecrets`
+  and `envSecrets` with the same code, also in another spelling
+  (`header_secrets`), in a wrapper object or in JSON text, before it asks the
+  user anything. A variable with the name of such a field, and a value that
+  `tools.graphql` or an `mcpServers` verb would drop, are refused too. A model
+  can still give a `keychain:` reference in `headers` or
+  `env`, or an empty or left-out secret input. The tool takes `env` as a list of
   `NAME=value` texts, because the operation macro takes no list of objects; the
   endpoint takes a list of `{name value}`.
 - The check has a limit that we accept. It guards only `headerSecrets` and
@@ -899,6 +904,19 @@ endpoint takes the name of each field alone:
   secret value in its code (for example `"header" + "Secrets"`): a host reads
   the arguments of each call of the snippet from its inner call check, not
   from the code of the snippet.
+- `redact` hides the place of each secret value. When it cannot find the place
+  in a text that names a field of a secret value (a snippet, a document that
+  does not parse), it replaces the whole text with the mark. A host whose rules
+  read the arguments uses `SecretArgumentPaths.redaction(of:)`, which gives the
+  redacted `value` and `hidesText`, so the host need not compare texts.
+  `hidesText` is false only when each mark is at secret settings (`{name,
+  value}` objects) under a key named exactly `headerSecrets` or `envSecrets`.
+  When it is true and a rule needs the text, the host refuses the call with a
+  code of its own (fail closed). The inner call check gets
+  `InnerCall.hidesText`, which is true for each mark, because a call inside a
+  snippet is a call of a model. No text of a built-in verb (a shell command, a
+  file) changes: such a verb takes no secret value of this package, so a rule
+  about `git push` sees `git push origin main # headerSecrets`.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -1063,10 +1081,10 @@ These are the operations that only a session has:
 | `send message` | none | `Mutation.sendMessage` |
 | `reply message` | none | `Mutation.replyMessage` |
 | `read inbox` | none | `Mutation.updateMessage` |
-| none | none | `Query.inbox` |
+| `read inbox`, as a read | none | `Query.inbox` |
 | `read message` (GraphQL only) | none | `Message.text` |
-| none | none | `Query.message` |
-| `read session` | none | `Query.messages` |
+| `read message` (GraphQL only) | none | `Query.message` |
+| `read session`, and `read inbox` and `read message` as reads | none | `Query.messages` |
 | none | none | `Query.pinnedSessions` |
 | none | none | `Query.recentSessions` |
 | none | none | `Query.unreadableFolders` |
@@ -1082,7 +1100,9 @@ These are the operations that only a session has:
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
-  marks nothing.
+  marks nothing. It runs `read inbox` as a read: the same name, so a rule on
+  `read inbox` stops it, with the fact `read` only, so no rule reads the query
+  as a change. `Query.messages` runs it too, with `read session` and `read message`.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1092,10 +1112,9 @@ These are the operations that only a session has:
   messages of any session. `updateMessage` gives the messages that the call marked
   read; a message that was read already is not in the list.
 - `read message` is an operation of GraphQL only, and only reads: a model does
-  not see it in the tool. It is the identity of `Message.text` for the rules,
-  with `read session`, because a read of the text of a message marks nothing
-  read. `read inbox` marks the messages read, so it is the identity of
-  `updateMessage` only. `Query.inbox` runs no operation.
+  not see it in the tool. It is the identity of `Query.message` for the rules,
+  and of `Message.text` with `read session`, because a read of the text of a
+  message marks nothing read.
 - `Query.message(id:sessionId:)` gives one message to a session, read or not
   read, and marks nothing. It is null when no message to that session has the id,
   or when you cannot see the session.
@@ -1260,9 +1279,26 @@ whole snippet. With no check, each call runs as before.
   and `searchTools`. A test calls each path of the registry, so a new
   capability cannot go round it. A snippet cannot call `tools.runCode`: that
   call gives a corrective, runs nothing, and no check sees it.
+- The sandbox globals that read or change something pass the check too, with
+  the name of the global as the `path` and the `op`: `status` has `read`;
+  `cancel` has `read`, `change`, `network` and `delegate`, because the run
+  that it stops can be a program, a call of an MCP server or another agent;
+  `notify` and `progress` have `send`; `fullText` has `read`. The arguments
+  are `completionToken`, `detail` or `id`. `help()`, `docs()` and `console`
+  do not pass the check.
+- A denied `status` or `cancel` rejects its promise. A denied notice does not
+  reach the person, and the result of the run says so, because `notify()` and
+  `progress()` do not wait. `fullText(id)` gives its text at once, so the check
+  runs before the snippet, for each id that the code states. With a check,
+  `fullText` of an id that the code does not state as one string gives no text.
+- A snippet that only stands by gets the list of the open runs only when the
+  check allows `status`.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  Extras), `isReadOnly`, `isUnresolved`, `hidesText`, and `operation`
+  (`OperationDescriptor` of Extras). With `hidesText`, the arguments have a
+  mark that can hide a text that runs, and a rule that needs the text must deny
+  the call.
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
@@ -1271,21 +1307,98 @@ whole snippet. With no check, each call runs as before.
   object that the tool runs with: after the merge of positional values, the
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
-- The facts: a built-in verb has its own (`files.delete` has `delete`,
-  `web.fetch` has `network`, and `shell.execute` has each fact); an operation
-  verb has the facts of its `@Operation` (`send message` has `send` and
-  `delegate`, `add session` and `fork session` have `delegate`, `remove share`
-  has `delete`, `add share` has `send`); an MCP tool has the facts of its hints,
-  with the defaults of the MCP specification (no hint means `delete` and
-  `network`); a GraphQL document with only queries reads; each other call has
-  `change`. `isReadOnly` is true only for facts that are `read` or `network`; a
-  host that must stop each network call reads `facts`.
+- The facts: a built-in verb has its own (`files.delete` has `delete`, and
+  `shell.execute` has each fact); an operation verb has the facts of its
+  `@Operation` (`send message` has `change`, `send` and `delegate`,
+  `add session` and `fork session` have `delegate`, `remove share` has
+  `delete`, `add share` has `send`, `empty trash` has `change` and `delete`,
+  each question of `ask` has `read` and `send`); an operation that changes
+  something and declares no facts has each fact; a GraphQL document with only
+  queries has the facts of its fields; each other call has each fact.
+  `isReadOnly` is true only for facts that are `read` or `network`; a host that
+  must stop each network call reads `facts`.
+- `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
+  and at the GraphQL field, because each one can start a program that the model
+  names.
+- A GraphQL query has `read` and each fact of the operations of the marks of
+  the fields that it selects, for example `network` for the share of a session.
+  A root field of an endpoint of a host that no mark gives an operation adds
+  `network`, and an operation of a host that changes something and has `change`
+  alone gives the query each fact. A host gives each query field the mark of its
+  read operation, so that a local query has no `network`, and marks each nested
+  field that does work of its own.
+- A call that changes something and shows data in its answer has `read` too:
+  `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
+  `rollback` of `snapshots`, the file operations, the snapshot operations, and
+  each change operation of `sessions` and `mcpServers` but
+  `rebuild external session index`.
+- `edit file` has `delete`, because a patch can delete a file. The four share
+  operations of `sessions` have `network`, because the share is in iCloud.
+- A web call (`web.search`, `web.fetch`, and `search web` and `read web` of
+  `WebTool`) has `read`, `network` and `send`: the text of the model goes out
+  with it, as the query of a search and as the url of a read.
+- Each tool of an MCP server has each fact, with or without hints. A hint is
+  the claim of the server that the rules check, so it removes no fact. Thus a
+  host that asks a judge asks it for each MCP call that a rule can select.
+- `isUnresolved` is true for a call that has each fact of `OperationFact`: a
+  tool of an MCP server, a tool of no known kind (also a tool inside a
+  wrapper), an operation that changes something and declares no facts, a
+  GraphQL document that is not only queries, and a shell command.
+  A host with more facts than `OperationFact` gives them to such a call too:
+  with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
+  `first-read`.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
   text is the code, the message, and the sentence that a retry of the same call
   gives the same result. The log has one `tools invocation denied` record with
   the tool name and the code, and no argument.
+
+### The rules on a read through `graphql`
+
+The gate of `graphql` gives a field to the checks of the host only when the
+field names an operation. Thus each field of the groups of this package that
+gives data names one, also in a document that only reads and when it selects no
+content. A root mutation field names the operation that does its work, and a
+field that gives the content of a file or of a transcript names its read
+(`read file`, `read session`, `read message`, `read external session`). The
+content decides, not the field: a transcript holds the messages to and from a
+session, so `Session.messages`, `Session.export` and the text of a search hit
+run `read session` and `read message`. These reads name an operation of a tool,
+or a verb of a snippet when no tool has the operation:
+
+| Group | Fields | Operation |
+|---|---|---|
+| `sessions` | `inbox` | `read inbox`, as a read |
+| `sessions` | `messages` | `read session`, and `read inbox` and `read message` as reads: its filter reads the text |
+| `sessions` | `message` | `read message` |
+| `sessions` | `addShare`, `updateShare` | their change, and `show share`: they give the link |
+| `sessions` | `importedFrom { sourceTitle }`, the external matches of a search | `read external session` |
+| `sessions` | `Session.share` | `show share` |
+| `sessions` | the feed of `changes` | `list sessions` |
+| `sessions` | the feed of `externalSessionChanges` | `list external sessions` |
+| `files` | `file`, `diffs`, `diff`, the feed of `changes` | `list files` |
+| `mcpServers` | `MCPServer.diagnostics` | `list diagnostics` |
+| `mcpServers` | the feed of `changes` | `list mcp servers` |
+| `snapshots` | `snapshots`, `snapshot`, `checkpoints`, `checkpoint`, the feed of `changes` | `list snapshots` |
+| `git` | `status`, `branches`, `branch`, `changes`, `blame`, `diff` | `status git`, `branches git`, `branches git`, `changes git`, `blame git`, `diff git` |
+| `git` | `commit`, `commits` | `commit git`, `log git` |
+| `git` | `GitCommit.blame`, `GitBranch.changes` | `blame git`, `changes git` |
+| `environment` | `now`, `os`, `variables` | `now environment`, `os environment`, `variables environment` |
+
+Thus one rule stops a verb in a snippet and the field of `graphql` that does the
+same work. Only `cursor` names no operation: it gives a position in a feed of
+changes. A test walks each schema and fails for a new field that names no
+operation and is not on its list of reasons (`GraphQLReadCoverageTests`).
+
+A check of a nested field gets the arguments of its root field, but an argument
+that names an item (`id`, `sessionId`, `session`) only when the document shows
+that the nested field is on that item, for example
+`session(id:) { messages }`. Below `parent`, `children`, `startedBy`, the
+sender of a message, or the result of `forkSession`, the check gets no id, so a
+rule that is scoped to one item selects the call (`NestedFieldProof`). The
+composed endpoint does this: a host that runs `GraphQLGate` on a package
+endpoint itself gets the arguments as the gate gives them.
 
 ### Injected globals
 

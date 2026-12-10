@@ -123,10 +123,20 @@ struct GroupPackageSchema {
     /// - Parameter operation: The operation.
     /// - Returns: The root type, or `nil` when the SDL has none.
     private func rootType(of operation: OperationType) -> GraphQLObjectType? {
+        schema.rootType(of: operation)
+    }
+}
+
+extension GraphQLSchema {
+    /// The root type of an operation.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The root type, or `nil` when the schema has none.
+    func rootType(of operation: OperationType) -> GraphQLObjectType? {
         switch operation {
-        case .query: schema.queryType
-        case .mutation: schema.mutationType
-        case .subscription: schema.subscriptionType
+        case .query: queryType
+        case .mutation: mutationType
+        case .subscription: subscriptionType
         }
     }
 }

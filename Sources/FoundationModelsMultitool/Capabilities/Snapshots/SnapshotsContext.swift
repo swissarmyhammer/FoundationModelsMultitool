@@ -74,6 +74,16 @@ struct SnapshotsContext: Sendable {
     ///   there is no value.
     /// - Throws: `CancellationError` when the calling task is cancelled. Each
     ///   other error becomes a correction.
+    /// Asks each check about the files of the timeline of the call, before a take or a rollback
+    /// (`SnapshotStore.requireReadsOfTimeline(sessionKey:)`). A call with no session changes nothing, and
+    /// ``perform(_:)`` gives its correction.
+    ///
+    /// - Throws: The denial of a check, or ``ReadReachRefusal``.
+    func requireReads() async throws {
+        guard let session = HookSession.current else { return }
+        try await store.requireReadsOfTimeline(sessionKey: session.sessionKey)
+    }
+
     func perform<Value: Sendable>(
         _ operation: @Sendable (SnapshotStore, String, String) async throws -> Value
     ) async throws -> Result<Value, CorrectiveRejection> {
@@ -97,6 +107,57 @@ struct SnapshotsContext: Sendable {
     /// - Returns: The correction that the model reads.
     private static func failureCorrection(for error: any Error) -> String {
         "The snapshot operation failed: \(error). Call tools.snapshots.list to see the checkpoints."
+    }
+}
+
+extension SnapshotStore {
+
+    /// Records the files that a result about the changed files of a timeline reaches (`ReadReach`).
+    ///
+    /// The list of the changed files of a checkpoint tells of each file of the work tree whether it changed. When
+    /// the files cannot be listed, the result does not leave the call.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline, or `nil` when it is not known.
+    func noteReadsOfTimeline(sessionKey: String?) async {
+        guard ReadReach.isOpen else { return }
+        guard let files = await filesOfTimeline(sessionKey: sessionKey) else {
+            ReadReach.noteUnlisted()
+            return
+        }
+        ReadReach.note(files)
+    }
+
+    /// Asks each check about the files of a timeline before a change of it: a take or a rollback. The change reads,
+    /// and a rollback writes, files that no argument names.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline.
+    /// - Throws: The denial of a check, or ``ReadReachRefusal``.
+    func requireReadsOfTimeline(sessionKey: String) async throws {
+        guard ReadReach.isOpen else { return }
+        guard let files = await filesOfTimeline(sessionKey: sessionKey) else {
+            throw ReadReachRefusal.unlistedFiles
+        }
+        try await ReadReach.require(files)
+    }
+
+    /// Each file of the work tree of a timeline, and each file that a checkpoint of it names, as absolute paths.
+    ///
+    /// The paths of a checkpoint are relative to the work tree of the working directory that the timeline recorded.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline, or `nil`.
+    /// - Returns: The files, or `nil` when they cannot be listed.
+    private func filesOfTimeline(sessionKey: String?) async -> [String]? {
+        guard let sessionKey,
+            let workingDirectory = try? await timelineSummary(sessionKey: sessionKey).workingDirectory,
+            case .success(let location) = GitContext.locateRepository(containing: workingDirectory),
+            let listed = try? LibGit2Repository(discoveringFrom: location.workDirectory).listedFiles(),
+            let checkpoints = try? await timelineCheckpoints(sessionKey: sessionKey)
+        else {
+            return nil
+        }
+        return Set(listed + checkpoints.flatMap(\.files)).map { file in
+            location.workDirectory.appendingPathComponent(file).path(percentEncoded: false)
+        }
     }
 }
 

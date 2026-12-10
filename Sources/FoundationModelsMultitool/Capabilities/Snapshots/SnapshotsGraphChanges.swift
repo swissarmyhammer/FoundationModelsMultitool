@@ -273,35 +273,95 @@ struct SnapshotsGraphChangesArguments: Codable, Sendable {
     let sessionId: ToolkitID?
 }
 
+// MARK: - The subscriber
+
+extension SnapshotsGraphContext {
+    /// Refuses a subscription whose session has snapshots that are not
+    /// available. The session of a subscription is the session that
+    /// `sessionId` names, or else the session of the call; a subscription
+    /// with neither has no session to refuse.
+    ///
+    /// The start of a subscription runs it, and each change again: the state
+    /// of the session can change while the subscription runs.
+    ///
+    /// - Parameter arguments: The arguments of the subscription.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   are not available.
+    func requireSubscriber(of arguments: SnapshotsGraphChangesArguments) async throws {
+        if let session = arguments.sessionId?.text ?? callSession {
+            try await resolver.requireAvailable(session)
+        }
+    }
+}
+
 // MARK: - The resolvers
 
 extension SnapshotsGraphResolver {
     /// Resolves `Query.cursor`: the cursor of the newest change.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed.
+    ///   - context: The context of the call, which holds the change feed and
+    ///     the session of the call.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   of the call are not available (``requireAvailable(_:)``), and the
+    ///   error of the cursor of the log.
     func cursor(context: SnapshotsGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.changes.readyLog.cursor(for: .trusted)
+        if let session = context.callSession {
+            try await requireAvailable(session)
+        }
+        return try await context.changes.readyLog.cursor(for: .trusted)
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
     /// after the cursor, of the named session or of each session.
     ///
+    /// When the snapshots of the session of the subscription are not
+    /// available (``SnapshotsGraphContext/requireSubscriber(of:)``), the
+    /// subscription gives no change. A change of another session whose
+    /// snapshots are not available is left out, so a subscription with no
+    /// session gives no change of such a session.
+    ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed.
+    ///   - context: The context of the call, which holds the change feed and
+    ///     the session of the call.
     ///   - arguments: The cursor to resume after, and the session.
     /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
     ///   when the log cannot resume after the cursor.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   are not available.
     func changes(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments
-    ) async -> SnapshotsGraphChangeLog.Changes {
+    ) async throws -> AsyncFilterSequence<SnapshotsGraphChangeLog.Changes> {
+        try await context.requireSubscriber(of: arguments)
         let limit = arguments.sessionId.map { named in
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
-        return await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
+        let subscriber = arguments.sessionId?.text ?? context.callSession
+        let changes = await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
+        // A change of the session of the subscription stays: the check at each
+        // change refuses it with its cause.
+        return changes.filter { entry in
+            if entry.event.sessionId == subscriber {
+                return true
+            }
+            return await isAvailable(entry.event.sessionId)
+        }
+    }
+
+    /// Tells if the snapshots of a session are available
+    /// (``requireAvailable(_:)``). A check that fails gives `false`.
+    ///
+    /// - Parameter sessionId: The session.
+    /// - Returns: `true` when the check passes.
+    private func isAvailable(_ sessionId: String) async -> Bool {
+        do {
+            try await requireAvailable(sessionId)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
@@ -353,9 +413,10 @@ extension SnapshotsGraphAPI {
         SubscriptionField(
             "changes",
             at: { (entry: KeyedChangeLogEntry<SnapshotsGraphChangeEvent, SnapshotsGraphCheckpoint>) in
-                { (_: SnapshotsGraphContext, _: SnapshotsGraphChangesArguments) async throws
+                { (context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments) async throws
                     -> SnapshotsGraphChange in
-                    SnapshotsGraphChange(entry)
+                    try await context.requireSubscriber(of: arguments)
+                    return SnapshotsGraphChange(entry)
                 }
             },
             atSub: SnapshotsGraphResolver.changes

@@ -17,8 +17,8 @@ extension GraphQLCatalogGroup {
     /// The group has the name, the scope, the SDL and the field marks of the
     /// endpoint, the form ``GraphQLCatalogGroup/Form/graph``, no changes, no
     /// feed, and the generated descriptions. The group has no tool, so it
-    /// derives no mark: the marks of the endpoint are its marks, for example a
-    /// mark with no operation on each root query field and the marks of the
+    /// derives no mark: the marks of the endpoint are its marks, for example
+    /// the read of a verb on each root query field and the marks of the
     /// nested fields that give content. The endpoint gives the group its live
     /// endpoint, or its schema-only endpoint (``SchemaOnlyGroupSource``); a
     /// host maps a `sessionFolder` group to the endpoint of the folder with

@@ -69,13 +69,13 @@ extension ComposedGraphQLSchema {
     /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
     /// host, so no error text and no check holds the value.
     ///
-    /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
-    /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
-    /// group. The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a
-    /// model, so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of
-    /// each package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
-    /// them. An error of the planning run, for example a package document that the composer cannot write, also
-    /// refuses the whole call: no group runs, also when the other groups have no error.
+    /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for a call that has a
+    /// session, then checks the scope of each group selection, then runs `GraphQLGate.check` on each package document.
+    /// The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a model,
+    /// so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of each
+    /// package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
+    /// them. An error of the planning run, for example a package document that the composer cannot write, also refuses
+    /// the whole call: no group runs, also when the other groups have no error.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -122,17 +122,21 @@ extension ComposedGraphQLSchema {
             return try refusal(coded(GraphQLResult(errors: planning.errors), groups: groups).errors)
         }
         let planningKeys = planning.data?.dictionary.map { data in Array(data.keys) } ?? []
+        let searchRequests = planningRun.searchRequests(inOrderOf: planningKeys)
         let delegations: [String: GroupDelegation]
         do {
-            let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
-            delegations = try await prePass.delegations(of: planningRun.plans(inOrderOf: planningKeys))
+            let prePass = GroupPrePass(
+                viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
+            delegations = try await prePass.delegations(
+                of: planningRun.plans(inOrderOf: planningKeys),
+                searching: searchRequests.isEmpty ? [] : unifiedSearch.groups)
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
         let searches: [String: UnifiedSearchOutcome]
         do {
             searches = try await searchOutcomes(
-                of: planningRun.searchRequests(inOrderOf: planningKeys),
+                of: searchRequests,
                 in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
         } catch {
             return try refusal([GroupPrePass.responseError(of: error)])
