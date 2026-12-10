@@ -409,6 +409,17 @@ struct FilesGraphAPI: API {
             .build()
     }
 
+    /// The text of the argument `filter` of `Query.files`. It names the keys
+    /// of ``FilesGraphItemMetadata``.
+    static let filesFilterText =
+        "Optional. Only the items that match this query; none gives each item of the level. `kind` is file, "
+        + "folder or package, and `under:<folder>` gives each item at each level below that folder, and not one "
+        + "level. " + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(keys: [
+            SearchMetadata.Key.name, FilesGraphItemMetadata.pathKey, FilesGraphItemMetadata.kindKey,
+            FilesGraphItemMetadata.underKey,
+        ])
+
     /// The `Query.files` field.
     ///
     /// - Returns: The field.
@@ -423,12 +434,7 @@ struct FilesGraphAPI: API {
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most items of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
-            Argument(PageList.filterArgument, at: \.filter)
-                .description(
-                    "Optional. Only the items that match this query; none gives each item of the level. Keys: name, "
-                        + "path, kind (file, folder or package), and under: under:<folder> gives each item at each "
-                        + "level below that folder, and not one level. " + CatalogListFilter.refusalText
-                        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+            Argument(PageList.filterArgument, at: \.filter).description(filesFilterText)
         }
         .description(
             "One page of one level of the file tree, in path order: each file, folder and package in the folder that "

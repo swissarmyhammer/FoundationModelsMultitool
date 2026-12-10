@@ -399,6 +399,15 @@ extension FilesGraphAPI {
         .description("One page of the hits of a search of the files.")
     }
 
+    /// The text of the argument `filter` of `Query.search`. It names the keys
+    /// of ``FilesGraphSearchHitMetadata``.
+    static let searchFilterText =
+        "Optional. Only the hits that match this query; none gives each hit. `is:match` gives a matched line. "
+        + "INVALID_QUERY for a filter that does not parse. "
+        + CatalogListFilter.syntaxText(keys: [
+            SearchMetadata.Key.name, FilesGraphSearchHitMetadata.pathKey, FilesGraphSearchHitMetadata.matchKey,
+        ])
+
     /// The `Query.search` field.
     ///
     /// - Returns: The field.
@@ -415,11 +424,7 @@ extension FilesGraphAPI {
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most hits of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
-            Argument(PageList.filterArgument, at: \.filter)
-                .description(
-                    "Optional. Only the hits that match this query; none gives each hit. Keys: name, path, and "
-                        + "is:match for a matched line. INVALID_QUERY for a filter that does not parse. "
-                        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+            Argument(PageList.filterArgument, at: \.filter).description(searchFilterText)
         }
         .description(
             "One page of the lines of the files that match a text or a regular expression, as the search of "
