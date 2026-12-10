@@ -128,18 +128,13 @@ struct MCPSecretHostCheckTests {
         }
     }
 
-    /// An endpoint with no secret value, whose one mutation has an argument with a name near `envSecrets`.
+    /// An endpoint whose one mutation takes one text argument, and reads some files when it runs.
     struct VaultEndpoint: GraphQLEndpoint {
-        /// The SDL of the endpoint.
-        static let sdl = """
-            type Query {
-              vaults: [String!]!
-            }
+        /// The name of the argument of the mutation. It decides if the endpoint takes a secret value.
+        let argument: String
 
-            type Mutation {
-              addVault(envSecret: String): String
-            }
-            """
+        /// The files that a run reads.
+        var files: [String] = []
 
         let name = "vaults"
 
@@ -147,12 +142,46 @@ struct MCPSecretHostCheckTests {
 
         let scope = GraphQLEndpointScope.server
 
-        var schema: String { Self.sdl }
+        var schema: String {
+            """
+            type Query {
+              vaults: [String!]!
+            }
+
+            type Mutation {
+              addVault(\(argument): String): String
+            }
+            """
+        }
+
+        var fieldMarks: GraphQLFieldMarks {
+            GraphQLFieldMarks([
+                "Mutation.addVault": GraphQLFieldMark(operations: [CompositionMarks.operation("add", "vault", tool: name)])
+            ])
+        }
+
+        /// The composed endpoint with this endpoint as its one group, behind the check of a host.
+        ///
+        /// - Parameter check: The check.
+        /// - Returns: The endpoint.
+        /// - Throws: An error of the composition.
+        func composed(checkedBy check: RecordingHostCheck) throws -> ComposedGraphQLEndpoint {
+            let group = GraphQLCatalogGroup(
+                name: name, scope: .server, sdl: schema,
+                standardFields: GraphQLCatalogGroup.Fields(
+                    query: [GraphQLCatalogGroup.Standard.list: "vaults"],
+                    mutation: [GraphQLCatalogGroup.Standard.add: "addVault"]),
+                feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
+                endpoint: { _ in self })
+            return try ComposedGraphQLEndpoint(groups: [group])
+                .with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
+        }
 
         func execute(
             query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
         ) async throws -> String {
-            "{\"data\":{}}"
+            ReadReach.note(files)
+            return "{\"data\":{\"addVault\":\"added\"}}"
         }
 
         func subscribe(
@@ -429,23 +458,47 @@ struct MCPSecretHostCheckTests {
 
     @Test("a field check of a group with no secret value gets each argument of a device of the user")
     func aGroupWithNoSecretValueKeepsItsArguments() async throws {
-        let endpoint = VaultEndpoint()
-        let group = GraphQLCatalogGroup(
-            name: endpoint.name, scope: .server, sdl: VaultEndpoint.sdl,
-            standardFields: GraphQLCatalogGroup.Fields(
-                query: [GraphQLCatalogGroup.Standard.list: "vaults"],
-                mutation: [GraphQLCatalogGroup.Standard.add: "addVault"]),
-            feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: endpoint.name),
-            endpoint: { _ in endpoint })
         let check = RecordingHostCheck()
-        let composed = try ComposedGraphQLEndpoint(groups: [group])
-            .with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
 
-        let answer = try await composed.execute(
+        let answer = try await VaultEndpoint(argument: "envSecret").composed(checkedBy: check).execute(
             query: "mutation { vaults { add(envSecret: \"the-vault-name\") } }", variables: [:], operationName: nil,
             viewer: Refusal.userDeviceViewer)
 
         #expect(check.seen.contains { $0.contains("the-vault-name") }, "\(check.seen), answer: \(answer)")
+    }
+
+    @Test("the second question of a field check, about the files that a change read, has no secret value")
+    func theQuestionAboutTheReadFilesHasNoSecretValue() async throws {
+        let check = RecordingHostCheck()
+        let endpoint = VaultEndpoint(argument: "envSecrets", files: ["/tmp/the-vault-file"])
+
+        let answer = try await endpoint.composed(checkedBy: check).execute(
+            query: "mutation { vaults { add(envSecrets: \"\(Refusal.token)\") } }", variables: [:], operationName: nil,
+            viewer: Refusal.userDeviceViewer)
+
+        #expect(check.seen.contains { $0.contains("the-vault-file") }, "\(check.seen), answer: \(answer)")
+        #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
+    }
+
+    // MARK: - A direct call of the graphql tool
+
+    @Test(
+        "the check of the calls receives no secret value of a direct call of the graphql tool",
+        arguments: MCPSecretValueRefusalTests.Change.allCases)
+    func aDirectGraphQLCall(_ change: MCPSecretValueRefusalTests.Change) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let registry = try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: setup.tool.name, tool: setup.tool)
+            .withInnerCallCheck(check.innerCallCheck)
+            .buildRegistry()
+        let tool = try #require(
+            try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
+
+        let answer = try await tool.call(
+            arguments: GraphQLArguments(query: change.composedDocument, variables: change.variables))
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
     }
 
     // MARK: - A call with no secret value
