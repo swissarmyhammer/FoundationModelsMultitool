@@ -14,7 +14,10 @@
 // The field has the page standard of Extras for a search (`docs/SHARED-
 // SURFACES.md`, "The unified namespace", part 4): `query`, `filter`, `first`
 // with the default of `ListPaging` and `after`, and a page with `items`,
-// `nextCursor`, `unknownKeys` and `total`.
+// `nextCursor`, `unknownKeys` and `total`. The page also has `rows`: the
+// shared `SearchRow` of each item, in the order of the items. The root
+// `search` of `sah` reads them, so `sessions` is a section of the unified
+// search.
 
 import Foundation
 import FoundationModelsExtras
