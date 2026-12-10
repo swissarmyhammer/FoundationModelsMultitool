@@ -8,7 +8,8 @@
 // (`mcpServers`, `snapshots`, `files`, `sessions`, `git` and `environment`)
 // runs the gate of Extras at each of its doors (`execute` and `subscribe`),
 // for each call. A denial is final: the door gives the response of the gate
-// for each code, and the document never goes on to the engine.
+// for each code, and the document never goes on to the engine. Before the
+// gate, the door refuses a secret value of a model (`ModelSecretValueCheck`).
 
 import FoundationModelsExtras
 import GraphQL
@@ -95,7 +96,8 @@ extension GraphQLEndpoint {
             gateSchema: gateSchema, refused: { refusal in .single(refusal) }, run: run)
     }
 
-    /// Runs the gate at the door, and then `run` only when the gate lets the document run.
+    /// Runs the check of a secret value of a model (``ModelSecretValueCheck``) and the gate at the door, and then
+    /// `run` only when the two let the document run.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -113,6 +115,11 @@ extension GraphQLEndpoint {
         nameHints: [String: String], gateSchema: GraphQLGateSchema, refused: (String) -> Result,
         run: () async throws -> Result
     ) async throws -> Result {
+        // A secret value of a model is refused before the gate gives the arguments to the checks of the host, and
+        // before the engine can show a value in an error text.
+        if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
+            return refused(try secretRefusal.responseJSON())
+        }
         if let refusal = try await gateRefusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,
             gateSchema: gateSchema)

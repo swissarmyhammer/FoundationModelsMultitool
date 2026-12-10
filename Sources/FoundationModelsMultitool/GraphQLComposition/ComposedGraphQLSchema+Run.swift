@@ -57,6 +57,10 @@ extension ComposedGraphQLSchema {
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
     ///
+    /// A call with no viewer whose document or variables give a secret value gets `SECRET_VALUE_REFUSED` first
+    /// (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the host, so no error text and no
+    /// check holds the value.
+    ///
     /// All or nothing: before any group runs, the gate pre-pass checks the scope of each group selection, runs
     /// `GraphQLGate.check` on each package document, and runs the folder hook of the host for each `sessionFolder`
     /// group. The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a
@@ -90,6 +94,9 @@ extension ComposedGraphQLSchema {
         }
         let refusal = { (errors: [GraphQLError]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
+        }
+        if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
+            return try refusal([GroupPrePass.responseError(of: secretRefusal)])
         }
         let request = GraphQLRequest(query: query, operationName: operationName, variables: variables)
         let typenameAlias: String
