@@ -437,9 +437,11 @@ func makeStubSession(
     let recorder = CollectingTranscriptRecorder()
     let profile = try await makeStubProfile(
         recorder: recorder, loader: loader, standardModel: standardModel, in: directory, runClock: runClock)
+    // No folder: a stub session has no folder, and no tool of it reads one. `directory` is the folder of the router,
+    // not of the session.
     let session = profile.standard.makeSession(
-        instructions: nil, tools: tools, inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-        personNoticeSink: DroppingPersonNoticeSink())
+        instructions: nil, workingDirectory: nil, tools: tools, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+        correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink())
     return (session, recorder)
 }
 

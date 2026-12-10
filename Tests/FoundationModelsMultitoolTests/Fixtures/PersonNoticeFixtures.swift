@@ -42,7 +42,9 @@ extension KeepingNoticeSink {
         let sink = KeepingNoticeSink()
         let site = MountSite(
             sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
-            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil, personNoticeSink: sink)
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil, personNoticeSink: sink,
+            // No folder: the notice tests have no session folder, and no call reads one.
+            workingDirectory: nil)
         let box = CapturedContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)

@@ -138,7 +138,8 @@ struct LeasedSession: Sendable {
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: Self.probeTool, op: Self.probeTool,
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink()))
+                // No folder: the lease tests have no session folder, and no call reads one.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil))
     }
 
     /// Makes a session from its parts.
@@ -178,7 +179,8 @@ struct LeasedSession: Sendable {
         let registry = WorkRegistry(sessionID: childID)
         let runPlane = RunPlane(userPresence: .interactive, workRegistry: registry)
         let sink = LeaseRecordingSink(registry: registry)
-        let site = context.childSite(sessionID: childID, runPlane: runPlane, sink: sink)
+        // No folder: the child has no folder of its own, as its parent has none.
+        let site = context.childSite(sessionID: childID, runPlane: runPlane, sink: sink, workingDirectory: nil)
         let box = CapturedContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)

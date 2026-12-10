@@ -79,7 +79,8 @@ struct ShellLivenessHoldTests {
                 sink: HoldingEventSink(holds: holds), tool: "test", op: "test",
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink())
+                // No folder: these tests read only the holds, and no command reads a folder.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil)
         }
 
         /// The state of ``holds``: open or not, and how many ends it had.

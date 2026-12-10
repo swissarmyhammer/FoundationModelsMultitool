@@ -212,7 +212,9 @@ private struct WitnessedSession {
     init() {
         site = MountSite(
             sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
-            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), callWitness: witness)
+            // No folder: these tests read only the witness, and no inner call reads a folder.
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil,
+            callWitness: witness)
     }
 
     /// Mounts a `MultiTool` over `registry` on ``site``, calls it once with

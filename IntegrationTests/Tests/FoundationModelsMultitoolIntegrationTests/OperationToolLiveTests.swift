@@ -123,6 +123,8 @@ struct OperationToolLiveTests {
         try await runGatedAnswerScenario(
             named: operationSearchThenCallScenarioName,
             prompt: operationSearchThenCallPrompt,
+            // No folder: the notes tool keeps its notes in memory and has no root folder.
+            workingDirectory: nil,
             tools: { try makeScenarioSurface(over: [notes], on: $0).tools },
             reading: { answer, elapsed in
                 let stored = await store.list()

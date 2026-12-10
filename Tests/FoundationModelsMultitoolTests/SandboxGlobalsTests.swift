@@ -1410,7 +1410,9 @@ private func makeContext(userPresence: UserPresence) -> ToolContext {
         isCancelled: { false },
         inlineSettleGrace: FormerDefaults.inlineSettleGrace,
         correctiveRetryCap: nil,
-        personNoticeSink: DroppingPersonNoticeSink()
+        personNoticeSink: DroppingPersonNoticeSink(),
+        // No folder: these tests read only the user presence, and no tool reads a folder.
+        workingDirectory: nil
     )
 }
 

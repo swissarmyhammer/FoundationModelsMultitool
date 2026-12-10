@@ -313,7 +313,8 @@ func makeMailProbeSession(
     let profile = try await makeStubProfile(
         loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"))
     return profile.standard.makeSession(
+        // No folder: a mail probe session has no folder, and no tool of it reads one.
         configuration: SessionConfiguration(
-            tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+            workingDirectory: nil, tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
             personNoticeSink: DroppingPersonNoticeSink()))
 }

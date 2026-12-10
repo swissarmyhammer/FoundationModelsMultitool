@@ -9,7 +9,7 @@ import Testing
 ///
 /// **The mount.** `MultiTool.Builder(mode: .open).withEnvironment(context:)` and no
 /// other capability, vended through `makeSessionTools(of:on:)` and mounted by
-/// `runGatedAnswerScenario(named:prompt:tools:reading:)` on the `RoutedSession`
+/// `runGatedAnswerScenario(named:prompt:workingDirectory:tools:reading:)` on the `RoutedSession`
 /// that the resolved `.standard` slot vends. This is the wiring that a Router
 /// host makes, the same as `GitScenarioTests`. The session gets no
 /// instructions: the tool descriptions are the whole product surface.
@@ -76,6 +76,8 @@ struct EnvironmentScenarioTests {
         try await runGatedAnswerScenario(
             named: Self.scenarioName,
             prompt: Self.prompt,
+            // No folder: the environment tools have no root folder.
+            workingDirectory: nil,
             tools: { try makeSessionTools(of: registry, on: $0) },
             reading: { answer, elapsed in
                 GatedAnswerReading(

@@ -188,7 +188,10 @@ func runShellBackgroundScenario(name: String) async throws {
         // mounting the tools is the whole product surface, and their own
         // descriptions carry the contract.
         let seams = fixture.discoverySeams
+        // No folder: the shell tools have no root folder. The temporary folder is the store of the shell, not a
+        // folder of the session.
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: nil,
             tools: try registry.makeSessionTools(selection: seams.selection, embedder: seams.embedder),
             discoveryPriming: scenarioDiscoveryPriming,
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,

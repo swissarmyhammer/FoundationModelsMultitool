@@ -430,7 +430,9 @@ struct MCPElicitationTests {
             isCancelled: { false },
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
             correctiveRetryCap: nil,
-            personNoticeSink: DroppingPersonNoticeSink())
+            personNoticeSink: DroppingPersonNoticeSink(),
+            // No folder: the elicitation tests have no session folder, and no MCP call reads one.
+            workingDirectory: nil)
     }
 
     /// A context over `runPlane` that posts to `sink`: a context that the
@@ -452,7 +454,9 @@ struct MCPElicitationTests {
             isCancelled: { false },
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
             correctiveRetryCap: nil,
-            personNoticeSink: DroppingPersonNoticeSink())
+            personNoticeSink: DroppingPersonNoticeSink(),
+            // No folder: the elicitation tests have no session folder, and no MCP call reads one.
+            workingDirectory: nil)
     }
 
     /// The `reason` field of the `_meta` of `result`.
@@ -1589,7 +1593,8 @@ struct MCPElicitationTests {
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: answeringTool, op: answeringTool,
                 completionToken: completionToken, isCancelled: { false },
                 inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink())
+                // No folder: the elicitation tests have no session folder, and no MCP call reads one.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil)
         }
     }
 

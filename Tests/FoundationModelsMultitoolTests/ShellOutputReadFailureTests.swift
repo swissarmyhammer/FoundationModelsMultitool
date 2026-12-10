@@ -310,7 +310,9 @@ struct ShellOutputReadFailureTests {
     ) async throws -> OperationEvent {
         let site = MountSite(
             sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
-            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), modelTextBudget: budget)
+            // No folder: the session of these tests has no folder, and the command reads none.
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil,
+            modelTextBudget: budget)
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: tool, site: site, configuration: .synchronous)
                 as? any Tool<Arguments, String>)
