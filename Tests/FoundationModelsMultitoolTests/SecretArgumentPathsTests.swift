@@ -51,28 +51,58 @@ struct SecretArgumentPathsTests {
     /// - Returns: The refused paths.
     /// - Throws: An error of the parse of the SDL.
     static func refusedPathsOfTheSchema() throws -> Set<SecretArgumentPath> {
-        let sdl = try parse(source: MCPServersGraph.sdl)
-        let inputs = Dictionary(
-            uniqueKeysWithValues: sdl.definitions.compactMap { definition in definition as? InputObjectTypeDefinition }
-                .map { input in (input.name.value, input.fields.map(\.name.value)) })
-        let mutation = sdl.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
-            .filter { object in object.name.value == "Mutation" }
-            .flatMap(\.fields)
-        return Set(
-            mutation.flatMap { field in
-                field.arguments.flatMap { argument in
-                    inputs[namedType(argument.type), default: []].map { inputField in
-                        SecretArgumentPath(
-                            endpoint: MCPServersGraph.endpointName, mutation: field.name.value,
-                            argument: argument.name.value, inputField: inputField)
-                    }
-                }
-            }
+        Set(
+            try inputFieldsOfTheSchema().map(\.path)
             .filter { path in
                 let query =
                     "mutation { \(path.mutation)(\(path.argument): {\(path.inputField): \"value\"}) { __typename } }"
                 return ModelSecretValueCheck.refusal(query: query, variables: [:], viewer: nil) != nil
             })
+    }
+
+    /// Each input field of an input object of an argument of a mutation of the `mcpServers` schema, with its type.
+    ///
+    /// - Returns: The path of each input field, and its type.
+    /// - Throws: An error of the parse of the SDL.
+    static func inputFieldsOfTheSchema() throws -> [(path: SecretArgumentPath, type: any GraphQL.`Type`)] {
+        let sdl = try parse(source: MCPServersGraph.sdl)
+        let inputs = Dictionary(
+            uniqueKeysWithValues: sdl.definitions.compactMap { definition in definition as? InputObjectTypeDefinition }
+                .map { input in (input.name.value, input.fields) })
+        let mutation = sdl.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
+            .filter { object in object.name.value == "Mutation" }
+            .flatMap(\.fields)
+        return mutation.flatMap { field in
+            field.arguments.flatMap { argument in
+                inputs[namedType(argument.type), default: []].map { inputField in
+                    (
+                        SecretArgumentPath(
+                            endpoint: MCPServersGraph.endpointName, mutation: field.name.value,
+                            argument: argument.name.value, inputField: inputField.name.value),
+                        inputField.type
+                    )
+                }
+            }
+        }
+    }
+
+    /// A GraphQL literal of a type of the SDL that holds the secret value, where the type can hold a text.
+    ///
+    /// - Parameter type: The type.
+    /// - Returns: The literal.
+    static func literal(of type: any GraphQL.`Type`) -> String {
+        if let nonNull = type as? NonNullType {
+            return literal(of: nonNull.type)
+        }
+        if let list = type as? ListType {
+            return "[\(literal(of: list.type))]"
+        }
+        return switch (type as? NamedType)?.name.value {
+        case "Boolean": "true"
+        case "Int": "1"
+        case "MCPServerSettingInput": "{name: \"A\", value: \"\(token)\"}"
+        default: "\"\(token)\""
+        }
     }
 
     /// The name of the named type of a type of the SDL.
@@ -99,6 +129,30 @@ struct SecretArgumentPathsTests {
     @Test("the input field names are the input fields of the paths")
     func theNamesAreTheInputFieldsOfThePaths() {
         #expect(SecretArgumentPaths.inputFieldNames == Set(SecretArgumentPaths.paths.map(\.inputField)))
+    }
+
+    @Test("no input field out of the list sends the value of a user-device viewer to the Keychain")
+    func noOtherInputFieldSendsAValueToTheKeychain() async throws {
+        let others = try Self.inputFieldsOfTheSchema().filter { field in
+            !SecretArgumentPaths.inputFieldNames.contains(field.path.inputField)
+        }
+        var stored: [String] = []
+        for field in others {
+            let setup = try MCPSecretValueRefusalTests.Setup()
+            let id = field.path.inputField == "id" ? "" : "id: \"\(MCPSecretValueRefusalTests.github.name)\", "
+            let query = "mutation { \(field.path.mutation)(\(field.path.argument): {\(id)"
+                + "\(field.path.inputField): \(Self.literal(of: field.type))}) { __typename } }"
+            _ = try await KeepingNoticeSink.withSession { _ in
+                try await setup.graph.execute(
+                    query: query, variables: [:], operationName: nil,
+                    viewer: MCPSecretValueViewerTrustTests.userDeviceViewer)
+            }
+            if !setup.keychain.isEmpty {
+                stored.append("\(field.path.mutation).\(field.path.inputField)")
+            }
+        }
+
+        #expect(!others.isEmpty && stored.isEmpty, "stored: \(stored)")
     }
 
     // MARK: - A document
@@ -308,6 +362,19 @@ struct SecretArgumentPathsTests {
         let query = "mutation($v: String!) { addMCPServer(input: {id: \"r\", "
             + "headerSecrets: [{name: \"A\", value: $v}]}) { name } }"
         let arguments: Map = ["query": .string(query), "variables": .string("```json\n{\"v\": \"\(Self.token)\"}\n```")]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(!"\(redacted)".contains(Self.token), "arguments: \(redacted)")
+    }
+
+    @Test(
+        "redact replaces a variable that a secret field names in a variables text that it cannot read",
+        arguments: ["\u{00A0}{\"v\": \"\(token)\"}", "\n{\"v\": \"\(token)\"}", "{v: \"\(token)\"}"])
+    func redactFailsClosedForAnUnreadVariablesText(_ variables: String) {
+        let query = "mutation($v: String!) { addMCPServer(input: {id: \"r\", "
+            + "headerSecrets: [{name: \"A\", value: $v}]}) { name } }"
+        let arguments: Map = ["query": .string(query), "variables": .string(variables)]
 
         let redacted = SecretArgumentPaths.redact(arguments)
 
