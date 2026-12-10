@@ -90,7 +90,9 @@
 //    that files verb (kanban24 django__django-14017:
 //    `tools.code_context.readFile`, now `tools.code.readFile`). A made-up
 //    name that holds a verb of its own group calls that verb first
-//    (`tools.web.readPage` is `web.read`, not `files.read`). A verb
+//    (`tools.web.readPage` is `web.read`, not `files.read`), except the
+//    long form, the verb and the name of the group (`readSession` in
+//    `sessions`), which is no alias. A verb
 //    under a made-up group calls the verb its name means:
 //    `tools.search.grep` is `files.search`, not
 //    `web.search` (dotask24 django__django-14534). A verb that two groups
@@ -376,7 +378,8 @@ extension MultiTool {
             const longest = Math.max(0, ...held.map((c) => c.length)); \
             const meant = [...new Set(held.filter((c) => c.length === longest).flatMap((c) => inGroup(contained[c])))]; \
             if (meant.length === 1) { return target[meant[0].slice(g.length + 1)]; } \
-            const ownHeld = Object.keys(target).filter((verb) => typeof target[verb] === "function" && norm(verb).length >= \(VerbSynonyms.containedVerbMinimumLength) && n.includes(norm(verb))); \
+            const longForm = (verb) => { const v = norm(verb); const rest = n.slice(v.length); return n.startsWith(v) && rest.length > 0 && norm(g).startsWith(rest); }; \
+            const ownHeld = Object.keys(target).filter((verb) => typeof target[verb] === "function" && norm(verb).length >= \(VerbSynonyms.containedVerbMinimumLength) && n.includes(norm(verb)) && !longForm(verb)); \
             const ownLongest = Math.max(0, ...ownHeld.map((verb) => norm(verb).length)); \
             const ownMeant = ownHeld.filter((verb) => norm(verb).length === ownLongest); \
             if (ownMeant.length === 1) { return target[ownMeant[0]]; } \
@@ -385,7 +388,7 @@ extension MultiTool {
             const heldReaders = Object.keys(contained).filter((c) => n.includes(c) && (contained[c] || []).some((p) => p.startsWith("files."))); \
             const longestReader = Math.max(0, ...heldReaders.map((c) => c.length)); \
             const meantReaders = [...new Set(heldReaders.filter((c) => c.length === longestReader).flatMap((c) => contained[c].filter((p) => p.startsWith("files."))))]; \
-            const reader = files && readers.find((verb) => typeof files[verb] === "function" && (norm(verb) === n || (synonyms[n] || []).includes("files." + verb) || (meantReaders.length === 1 && meantReaders[0] === "files." + verb))); \
+            const reader = files && readers.find((verb) => typeof files[verb] === "function" && (norm(verb) === n || (synonyms[n] || []).includes("files." + verb) || (ownHeld.length === 0 && !Object.keys(target).some(longForm) && meantReaders.length === 1 && meantReaders[0] === "files." + verb))); \
             if (reader) { return files[reader]; } \
             return undefined; } }); } \
             const verbGroup = (f) => (typeof f !== "function" ? f : new Proxy(f, { get(t, verb) { \
