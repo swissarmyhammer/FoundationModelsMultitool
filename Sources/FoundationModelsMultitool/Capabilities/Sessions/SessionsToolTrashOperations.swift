@@ -83,7 +83,7 @@ extension RestoreSession {
         Delete sessions in the Trash for good, with their subagent sessions. This is the one delete of a session. \
         With no ids, it deletes each session in the Trash.
         """,
-    facts: [.read, .delete], exposure: .both)
+    facts: [.read, .change, .delete], exposure: .both)
 struct EmptyTrash {
     /// The sessions in the Trash to delete, or `nil` for each one.
     @Guide(description: SessionsToolText.trashedSessionReferences)

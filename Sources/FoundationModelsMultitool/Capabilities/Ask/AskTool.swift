@@ -52,6 +52,11 @@ public struct AskTool: Tool, OperationDescribing {
     /// mode.
     static let toolName = "ask"
 
+    /// What each question does, for the deny rules: it sends the question to
+    /// the person, and its answer shows what the person gives. Each operation
+    /// is still read-only: it changes nothing that a later call can see.
+    static let questionFacts: [OperationFact] = [.read, .send]
+
     /// The operations of the tool, in the order of the schema.
     static let operations: [AnyOperation<AskToolContext>] = [
         AnyOperation(TextAsk.self),
