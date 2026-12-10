@@ -30,17 +30,87 @@
 // The doors of each package endpoint and of each composed group run the
 // check, so an input object of another endpoint with a field of the same name
 // is refused too. No other endpoint of this package has such a field.
+//
+// The name of a field of a secret value is read in each spelling that this
+// package reads as the same name: another case, other separators and the other
+// number (`header_secrets`, `HeaderSecret`).
+//
+// The `mcpServers` tool has no input for a secret value. It must not drop such
+// a key silently, because the model then thinks that the secret was stored. So
+// the tool refuses it (`givesSecretValue(toolArguments:)`).
 
 import Foundation
+import FoundationModels
 import FoundationModelsExtras
 import GraphQL
 
 /// The check of a secret value from a call that may not give one (a model, or an `.external` viewer), on the raw
-/// document and variables of a GraphQL call.
+/// document and variables of a GraphQL call, and on the arguments of the `mcpServers` tool.
 enum ModelSecretValueCheck {
     /// The input fields of this package that take a secret value. Only a person gives them. The names come from the
     /// public list of the paths (``SecretArgumentPaths/inputFieldNames``), so the check and the list are the same.
     static let fieldNames = SecretArgumentPaths.inputFieldNames
+
+    /// Tells if a name is the name of a field of a secret value, in any spelling that this package reads as the same
+    /// name: another case, other separators, or the other number.
+    ///
+    /// - Parameter name: The name, as the caller wrote it.
+    /// - Returns: True when it names such a field.
+    static func isSecretFieldName(_ name: String) -> Bool {
+        fieldNames.contains { field in NameMatcher.hasSameWordsInEitherNumber(name, as: field) }
+    }
+
+    /// Tells if the arguments of the `mcpServers` tool give a field of a secret value with a value, at any depth: in
+    /// the object, in a wrapper object, in a list, and in a text that holds a JSON object or list, as the tool reads
+    /// its arguments (`ParameterReader.payload(of:)` of Extras).
+    ///
+    /// - Parameter content: The arguments, as the caller sent them.
+    /// - Returns: True when they give such a field.
+    static func givesSecretValue(toolArguments content: GeneratedContent) -> Bool {
+        switch content.kind {
+        case .structure(let properties, _):
+            properties.contains { name, value in
+                (isSecretFieldName(name) && isGiven(value)) || givesSecretValue(toolArguments: value)
+            }
+        case .array(let items):
+            items.contains { item in givesSecretValue(toolArguments: item) }
+        case .string(let text):
+            jsonContainer(in: text).map { value in givesSecretValue(toolArguments: value) } ?? false
+        default:
+            false
+        }
+    }
+
+    /// The JSON object or list that a text holds, or `nil` for each other text.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The value.
+    private static func jsonContainer(in text: String) -> GeneratedContent? {
+        guard let content = try? GeneratedContent(json: text) else {
+            return nil
+        }
+        switch content.kind {
+        case .structure, .array:
+            return content
+        default:
+            return nil
+        }
+    }
+
+    /// Tells if a value of the arguments of a tool gives a value: it is not null and not an empty list.
+    ///
+    /// - Parameter content: The value.
+    /// - Returns: True when it gives a value.
+    private static func isGiven(_ content: GeneratedContent) -> Bool {
+        switch content.kind {
+        case .null:
+            false
+        case .array(let items):
+            !items.isEmpty
+        default:
+            true
+        }
+    }
 
     /// Gives the refusal of a call that gives a secret value and may not give one, or `nil` when the call can go on.
     ///
@@ -92,7 +162,7 @@ enum ModelSecretValueCheck {
     /// - Returns: True when it holds such a field.
     private static func variableHoldsSecretValue(_ value: Map) -> Bool {
         nestedValues(of: value).contains { nested in
-            nested.dictionary?.contains { name, field in fieldNames.contains(name) && isGiven(field) } ?? false
+            nested.dictionary?.contains { name, field in isSecretFieldName(name) && isGiven(field) } ?? false
         }
     }
 
@@ -125,42 +195,21 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// Tells if a document names a field of a secret value as a GraphQL name: a match with no name character before
-    /// or after it. The check reads a document that does not parse in this way.
+    /// Tells if a document names a field of a secret value as a GraphQL name, in any spelling
+    /// (``isSecretFieldName(_:)``). The check reads a document that does not parse in this way.
     ///
     /// - Parameter query: The document.
     /// - Returns: True when the document names such a field.
     static func names(_ query: String) -> Bool {
-        fieldNames.contains { name in
-            query.ranges(of: name).contains { range in
-                !isNameCharacter(before: range.lowerBound, in: query)
-                    && !isNameCharacter(at: range.upperBound, in: query)
-            }
-        }
+        query.split { character in !isNameCharacter(character) }.contains { word in isSecretFieldName(String(word)) }
     }
 
-    /// Tells if the character before an index is a character of a GraphQL name.
+    /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
     ///
-    /// - Parameters:
-    ///   - index: The index.
-    ///   - text: The text.
-    /// - Returns: False at the start of the text.
-    private static func isNameCharacter(before index: String.Index, in text: String) -> Bool {
-        index > text.startIndex && isNameCharacter(at: text.index(before: index), in: text)
-    }
-
-    /// Tells if the character at an index is a character of a GraphQL name: a letter, a digit or `_`.
-    ///
-    /// - Parameters:
-    ///   - index: The index.
-    ///   - text: The text.
-    /// - Returns: False at the end of the text.
-    private static func isNameCharacter(at index: String.Index, in text: String) -> Bool {
-        guard index < text.endIndex else {
-            return false
-        }
-        let character = text[index]
-        return character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
+    /// - Parameter character: The character.
+    /// - Returns: True when it is one.
+    private static func isNameCharacter(_ character: Character) -> Bool {
+        character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
     }
 }
 
@@ -253,7 +302,7 @@ enum SecretFieldWalk {
     private static func valueValues(_ value: any GraphQL.Value) -> [any GraphQL.Value] {
         nestedValues(of: value).compactMap { nested in nested as? ObjectValue }
             .flatMap(\.fields)
-            .filter { field in ModelSecretValueCheck.fieldNames.contains(field.name.value) }
+            .filter { field in ModelSecretValueCheck.isSecretFieldName(field.name.value) }
             .map(\.value)
     }
 
