@@ -110,14 +110,43 @@ extension MCPServerRegistry {
         let newName = update.name ?? name
         let probe = try await changed(named: name, with: update)
         _ = try probe.setting(references: probe.schemeReferences(of: secrets.keys))
-        let references = try await storeSecrets(secrets, server: newName)
-        return try await self.update(named: name, with: update, references: references)
+        return try await withSessionsRefreshedOnFailure(of: newName) {
+            let references = try await storeSecrets(secrets, server: newName)
+            return try await self.update(named: name, with: update, references: references)
+        }
+    }
+
+    /// Runs `change`, a change that writes secret values of a name to the
+    /// Keychain and then saves. When it throws, a value that it wrote can
+    /// stay in the Keychain with no edit of the live sessions. So the live
+    /// sessions then get the settings of the stored server of the name
+    /// (``MCPServerConnections/edit(_:to:)``), with each value of the
+    /// Keychain now, and no live server keeps an old value. A name with no
+    /// stored server, for example the new name of a rename that failed, has
+    /// no live server to change.
+    ///
+    /// - Parameters:
+    ///   - name: The name whose secret values the change writes.
+    ///   - change: The change.
+    /// - Returns: What `change` gives.
+    /// - Throws: What `change` throws.
+    func withSessionsRefreshedOnFailure<Result: Sendable>(
+        of name: String, _ change: () async throws -> Result
+    ) async throws -> Result {
+        do {
+            return try await change()
+        } catch {
+            if let stored = try? await server(named: name) {
+                await connections.edit(name, to: stored)
+            }
+            throw error
+        }
     }
 
     /// Asks the user for each secret through the secret port, for a change
-    /// by the model. The model never sees a value. Each stored value then
-    /// takes the old settings away from the trashed servers of the name in
-    /// the live sessions (``MCPServerConnections/secretsChanged(of:)``).
+    /// by the model. The model never sees a value. The live sessions are told
+    /// before and after the questions, also on a decline or a failure, that
+    /// the secrets of the name change (``MCPServerConnections/secretsChanged(of:)``).
     ///
     /// - Parameters:
     ///   - keys: The keys.

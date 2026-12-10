@@ -143,7 +143,7 @@ public protocol MCPServerConnections: Sendable {
     /// server. A server of the name in a live session does not change: an
     /// edit (``edit(_:to:)``) gives it its new settings.
     ///
-    /// - Parameter server: The name whose secret values changed.
+    /// - Parameter server: The name whose secret values change.
     func secretsChanged(of server: String) async
 }
 
@@ -209,6 +209,6 @@ public struct NoMCPServerConnections: MCPServerConnections {
 
     /// Does nothing: no session has a connection.
     ///
-    /// - Parameter server: The name whose secret values changed.
+    /// - Parameter server: The name whose secret values change.
     public func secretsChanged(of server: String) async {}
 }

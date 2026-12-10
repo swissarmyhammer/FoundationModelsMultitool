@@ -407,8 +407,10 @@ extension EditMCPServer {
             if update.changesWhatRuns {
                 try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
-            let references = try await context.registry.requestSecrets(keys, server: changed.name)
-            let saved = try await context.registry.edit(named: id, with: update, references: references)
+            let saved = try await context.registry.withSessionsRefreshedOnFailure(of: changed.name) {
+                let references = try await context.registry.requestSecrets(keys, server: changed.name)
+                return try await context.registry.edit(named: id, with: update, references: references)
+            }
             let applies = MCPServersToolText.applies(
                 enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
             return "Changed MCP server \(MCPServersToolText.line(saved.entry))\n\(applies)"

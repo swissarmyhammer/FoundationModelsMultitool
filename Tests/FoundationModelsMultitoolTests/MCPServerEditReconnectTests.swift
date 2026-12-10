@@ -527,6 +527,73 @@ struct MCPServerEditReconnectTests {
         }
     }
 
+    /// A storage of servers whose saves fail while a case wants them to.
+    final class SwitchableStorage: MCPServerStorage {
+        /// The error of a save that fails.
+        struct SaveFailed: Error {}
+
+        /// The storage that keeps the servers.
+        private let kept: InMemoryMCPServerStorage
+
+        /// True while each save fails.
+        let savesFail = Mutex(false)
+
+        /// Makes the storage.
+        ///
+        /// - Parameter servers: The first servers.
+        init(_ servers: [MCPServerEntry]) {
+            kept = InMemoryMCPServerStorage(servers)
+        }
+
+        /// Gives the kept servers.
+        func loadServers() async throws -> [MCPServerEntry] {
+            try await kept.loadServers()
+        }
+
+        /// Throws ``SaveFailed`` while ``savesFail`` is true, and else saves.
+        func saveServers(_ servers: [MCPServerEntry]) async throws {
+            guard !savesFail.withLock({ $0 }) else {
+                throw SaveFailed()
+            }
+            try await kept.saveServers(servers)
+        }
+    }
+
+    /// A Keychain port that gives the first secret that it is asked for, and
+    /// declines each later one: the user gives one value and then stops.
+    final class OneAnswerSecrets: MCPServerSecrets {
+        /// The port that keeps each value.
+        let kept: MCPServerSecretsTests.RecordingSecrets
+
+        /// The count of questions so far.
+        private let questions = Mutex(0)
+
+        /// Makes the port.
+        ///
+        /// - Parameter kept: The port that keeps each value.
+        init(keeping kept: MCPServerSecretsTests.RecordingSecrets) {
+            self.kept = kept
+        }
+
+        /// Stores the value in ``kept``.
+        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
+            try await kept.store(value, server: server, key: key)
+        }
+
+        /// Stores the new secret for the first question, and declines each
+        /// later question.
+        func request(server: String, key: MCPSecretKey) async throws -> String? {
+            let isFirst = questions.withLock { count in
+                defer { count += 1 }
+                return count == 0
+            }
+            guard isFirst else {
+                return nil
+            }
+            return try await kept.store(MCPServerEditReconnectTests.newSecret, server: server, key: key)
+        }
+    }
+
     /// A Keychain port whose each store fails.
     struct FailingSecrets: MCPServerSecrets {
         /// The error of each store.
@@ -584,12 +651,14 @@ struct MCPServerEditReconnectTests {
         ///   - first: The factory of the first connect, or `nil` for the
         ///     factory that `transports` makes for `entry`. The default is
         ///     `nil`.
+        ///   - storage: The storage of the registry, or `nil` for a new
+        ///     storage with `entry`. The default is `nil`.
         /// - Throws: What the connect throws.
         init(
             entry: MCPServerEntry, keychain: MCPServerSecretsTests.RecordingSecrets,
             transports: @escaping MCPSessionConnections.TransportFactoryMaker, makesTransports: Bool = true,
             hooks: MCPSessionConnections.ReconnectTaskHooks = MCPSessionConnections.ReconnectTaskHooks(),
-            connectingVia first: TransportFactory? = nil
+            connectingVia first: TransportFactory? = nil, storage: (any MCPServerStorage)? = nil
         ) async throws {
             server = MCPTestSupport.makeServer(name: entry.name)
             try await server.connect(via: first ?? transports(entry), backoffPolicy: .default)
@@ -598,7 +667,7 @@ struct MCPServerEditReconnectTests {
                 transports: makesTransports ? transports : nil)
             sessions.attach([server], to: session)
             registry = MCPServerRegistry(
-                storage: InMemoryMCPServerStorage([entry]), secrets: keychain, connections: sessions)
+                storage: storage ?? InMemoryMCPServerStorage([entry]), secrets: keychain, connections: sessions)
         }
 
         /// Turns the server off, and requires the saved switch.
@@ -863,7 +932,8 @@ struct MCPServerEditReconnectTests {
                 try #require(restored.enabled)
                 let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
                 secrets.release.open()
-                _ = await add.result
+                // The restore took the name back, so the add that waited fails.
+                await #expect(throws: MCPServerRegistryError.self) { try await add.value }
 
                 #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
             }
@@ -1021,6 +1091,65 @@ struct MCPServerEditReconnectTests {
         #expect(port.editedEntries.isEmpty && Set(port.secretsChangedNames) == [Self.serverName])
     }
 
+    @Test("after a new secret whose save fails, an enable connects with the new secret")
+    func aFailedSaveAfterANewSecretGivesTheNewSecret() async throws {
+        let hosts = Hosts()
+        let storage = SwitchableStorage([Self.oldHTTPEntry])
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: hosts.keychain, transports: { hosts.factory(of: $0) },
+            storage: storage)
+        let newArrival = Arrival(address: Self.oldAddress, secret: Self.newSecret)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            try await ground.turnOff()
+            storage.savesFail.withLock { $0 = true }
+            await #expect(throws: SwitchableStorage.SaveFailed.self) {
+                try await ground.registry.update(
+                    named: Self.serverName, with: MCPServerUpdate(addTags: ["work"]),
+                    secrets: [Self.secretKey: Self.newSecret])
+            }
+            storage.savesFail.withLock { $0 = false }
+            let mark = hosts.count
+            let changes = ground.sessions.changes()
+
+            try await ground.turnOn()
+            await ground.wait(on: changes) {
+                let ready = await ground.states == [.ready]
+                return ready && hosts.arrivals(after: mark).contains(newArrival)
+            }
+
+            #expect(hosts.arrivals(after: mark) == [newArrival])
+        }
+    }
+
+    @Test("after the user gives one secret and declines the next, a server that is on connects with the new secret")
+    func aDeclinedSecondSecretGivesTheFirstNewSecret() async throws {
+        let hosts = Hosts()
+        let secrets = OneAnswerSecrets(keeping: hosts.keychain)
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: hosts.keychain, transports: { hosts.factory(of: $0) })
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: secrets, connections: ground.sessions)
+        let tool = try MCPServersTool(registry: registry) { _ in true }
+        let newArrival = Arrival(address: Self.oldAddress, secret: Self.newSecret)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            let mark = hosts.count
+            let changes = ground.sessions.changes()
+
+            let answer = try await tool.call(
+                arguments: SessionsToolFixtures.payload(
+                    "edit mcp server",
+                    [("name", Self.serverName), ("secretHeaderNames", [Self.headerName, "X-Other"])]))
+            let declined = "X-Other of MCP server \"\(Self.serverName)\" was not given"
+            try #require(answer.contains(declined), "answer: \(answer)")
+            await ground.wait(on: changes) {
+                let ready = await ground.states == [.ready]
+                return ready && hosts.arrivals(after: mark).contains(newArrival)
+            }
+
+            #expect(!hosts.arrivals(after: mark).contains { $0.secret == Self.oldSecret })
+        }
+    }
+
     @Test("a question for a secret that the user declines still tells the port that the secrets of the name change")
     func aDeclinedQuestionTellsThePort() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
@@ -1032,7 +1161,8 @@ struct MCPServerEditReconnectTests {
             try await registry.requestSecrets([Self.secretKey], server: Self.serverName)
         }
 
-        #expect(port.secretsChangedNames.contains(Self.serverName))
+        // One call before the writes, and one after them.
+        #expect(port.secretsChangedNames == [Self.serverName, Self.serverName])
     }
 
     @Test("a store of a secret that fails still tells the port that the secrets of the name change")
@@ -1045,7 +1175,8 @@ struct MCPServerEditReconnectTests {
             try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
         }
 
-        #expect(port.secretsChangedNames.contains(Self.serverName))
+        // One call before the writes, and one after them.
+        #expect(port.secretsChangedNames == [Self.serverName, Self.serverName])
     }
 
     @Test("an add that fails after it stored a secret still tells the port that the secrets of the name change")
@@ -1058,7 +1189,8 @@ struct MCPServerEditReconnectTests {
             try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
         }
 
-        #expect(port.secretsChangedNames.contains(Self.serverName))
+        // One call before the writes, and one after them.
+        #expect(port.secretsChangedNames == [Self.serverName, Self.serverName])
     }
 
     @Test("a change of the tags alone gives the sessions no edit")

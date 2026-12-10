@@ -242,8 +242,7 @@ public final class MCPSessionConnections: MCPServerConnections {
     ///   - name: The name of the servers.
     private func reconnect(_ servers: [MCPServer], named name: String) async {
         for connected in servers {
-            guard !editMarks.withLock({ $0.contains(ObjectIdentifier(connected)) }) else {
-                await refuseAfterEdit(connected, named: name)
+            guard await !refusedAfterEdit(connected, named: name) else {
                 continue
             }
             switch await connected.state {
@@ -339,8 +338,7 @@ public final class MCPSessionConnections: MCPServerConnections {
             return
         }
         for connected in servers {
-            guard !editMarks.withLock({ $0.contains(ObjectIdentifier(connected)) }) else {
-                await refuseAfterEdit(connected, named: server)
+            guard await !refusedAfterEdit(connected, named: server) else {
                 continue
             }
             await connected.replaceOffRefusal(with: MCPServerDisabledRefusal(server: server))
@@ -413,12 +411,12 @@ public final class MCPSessionConnections: MCPServerConnections {
     }
 
     /// Takes the settings away from each server of the name that a trash
-    /// marked, after a change of a secret value of the name: its factory can
-    /// hold the old value. The server gets the mark of an edit
+    /// marked, before and after each write of a secret value of the name:
+    /// its factory can hold the old value. The server gets the mark of an edit
     /// (``editMarks``), so a restore of its record does not connect it. A
     /// server that no trash marked does not change.
     ///
-    /// - Parameter server: The name whose secret values changed.
+    /// - Parameter server: The name whose secret values change.
     public func secretsChanged(of server: String) async {
         let servers = attached(named: server).flatMap(\.servers)
         let trashed = reconnects.withLock { _ in
@@ -430,6 +428,29 @@ public final class MCPSessionConnections: MCPServerConnections {
         for connected in trashed {
             await connected.replaceTransportFactory(with: nil)
         }
+    }
+
+    /// Whether an edit took the settings of the server away (``editMarks``).
+    ///
+    /// - Parameter connected: The server.
+    /// - Returns: True when the server has the mark of an edit.
+    private func isEdited(_ connected: MCPServer) -> Bool {
+        editMarks.withLock { $0.contains(ObjectIdentifier(connected)) }
+    }
+
+    /// Refuses the calls of a server whose settings an edit took away, with
+    /// the refusal of an edit, and tells if it did.
+    ///
+    /// - Parameters:
+    ///   - connected: The server.
+    ///   - name: The name of the server.
+    /// - Returns: True when the server has the mark of an edit.
+    private func refusedAfterEdit(_ connected: MCPServer, named name: String) async -> Bool {
+        guard isEdited(connected) else {
+            return false
+        }
+        await refuseAfterEdit(connected, named: name)
+        return true
     }
 
     /// Ends one server after an edit on a port with no maker: a server that
@@ -505,10 +526,8 @@ public final class MCPSessionConnections: MCPServerConnections {
         let started = reconnects.withLock { tasks -> Bool in
             // Under the lock of the tasks: a trash marks the server before it
             // ends the task, or after this task is kept and the trash ends it.
-            let id = ObjectIdentifier(connected)
-            let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(id) }
-            let isEdited = editMarks.withLock { $0.contains(id) }
-            guard !isMarked, !isEdited, isAttached(connected) else { return false }
+            let isMarked = trashMarks.withLock { Self.marked(in: $0).contains(ObjectIdentifier(connected)) }
+            guard !isMarked, !isEdited(connected), isAttached(connected) else { return false }
             let earlier = tasks[ObjectIdentifier(connected)]
             earlier?.cancel()
             tasks[ObjectIdentifier(connected)] = Task {
