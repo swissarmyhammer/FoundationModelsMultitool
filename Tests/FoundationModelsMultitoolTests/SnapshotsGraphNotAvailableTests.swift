@@ -1,0 +1,348 @@
+// `SnapshotsGraphNotAvailableTests` — the `snapshots` endpoint and its group
+// for a session whose snapshots are not available (card ^bybmrt0): after a
+// working-directory mismatch or a timeline conflict, each field for that
+// session gives the coded `SNAPSHOTS_NOT_AVAILABLE` with its cause, as the
+// verb `list` does, and never a snapshot of another owner of the key.
+//
+// In the mismatch case, a first session has the key open in one work tree
+// with two checkpoints, and a second session of the same key opens it from
+// another work tree. In the conflict case, a second store on the same store
+// folder moves the timeline, and a rollback of the session meets the
+// conflict. Each test uses the fixture of `SnapshotsGraphTests`. No test
+// reads a clock or waits for time to pass.
+
+import Foundation
+import FoundationModelsExtras
+import FoundationModelsHooks
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Behavioral tests for the `snapshots` endpoint and group of a session in
+/// the not-available state.
+@Suite("SnapshotsGraphNotAvailableTests", .ownsTemporaryDirectories)
+struct SnapshotsGraphNotAvailableTests {
+
+    /// The suite whose fixture these tests use.
+    private typealias Base = SnapshotsGraphTests
+
+    /// The session that opens the key of the fixture from another work tree.
+    private static let otherTreeSession = "session-other-tree"
+
+    /// The session that moves the timeline of the key from a second store.
+    private static let otherWriter = "session-other-writer"
+
+    /// The file that the second store of the conflict case adds.
+    private static let otherWriterFile = "other-writer.txt"
+
+    /// The code of the refusal.
+    private static let notAvailableCode = "SNAPSHOTS_NOT_AVAILABLE"
+
+    /// The index of the baseline: a rollback to it removes each file of the
+    /// checkpoints.
+    private static let baselineIndex = 0
+
+    /// The selection of each snapshot that a test reads.
+    private static let selection = "{ id sessionId index trigger files }"
+
+    /// The `snapshots` query of the session of the call.
+    private static let listQuery = "{ snapshots { items \(selection) } }"
+
+    /// The `snapshots` query of a named session.
+    private static let namedListQuery =
+        "query($sessionId: ID) { snapshots(sessionId: $sessionId) { items \(selection) } }"
+
+    /// The `snapshot` query of one id, with the diff of each file.
+    private static let showQuery = "query($id: ID!) { snapshot(id: $id) { index files changes { path diff } } }"
+
+    /// The old root query `checkpoints` of a session.
+    private static let checkpointsQuery = "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) \(selection) }"
+
+    /// The `rollbackSnapshot` mutation.
+    private static let rollbackMutation =
+        "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) \(selection) }"
+
+    /// The `takeSnapshot` mutation.
+    private static let takeMutation = "mutation($input: TakeSnapshotInput!) { takeSnapshot(input: $input) \(selection) }"
+
+    /// The subscription of the changes after a cursor, of the session of the
+    /// call.
+    private static let changesSubscription =
+        "subscription($after: String) { changes(after: $after) { cursor added } }"
+
+    /// The `list` of the group on the composed endpoint `sah`.
+    private static let composedList = "{ snapshots { list { items \(selection) } } }"
+
+    /// The `rollbackSnapshot` of the group on the composed endpoint `sah`.
+    private static let composedRollback =
+        "mutation($input: RollbackSnapshotInput!) { snapshots { rollbackSnapshot(input: $input) \(selection) } }"
+
+    /// The causes of the not-available state that each test runs with.
+    private static let causes: [SnapshotUnavailableCause] = [.workingDirectoryMismatch, .timelineConflict]
+
+    // MARK: - Setup
+
+    /// One store whose key has checkpoints, and one session of the key whose
+    /// snapshots are not available.
+    private struct Setup {
+        /// The fixture: the store, the endpoint, and the work tree that holds
+        /// the checkpoints.
+        let fixture: Base.Fixture
+
+        /// The session whose snapshots are not available.
+        let session: String
+
+        /// The cursor of the endpoint from before the checkpoints.
+        let cursor: String
+
+        /// The cause of the not-available state.
+        let cause: SnapshotUnavailableCause
+
+        /// The endpoint of the group for ``session``: the session of the call.
+        var groupEndpoint: any GraphQLEndpoint {
+            fixture.graph.catalogGroup.endpoint(session)
+        }
+
+        /// The id of a checkpoint of ``session``.
+        ///
+        /// - Parameter index: The index of the checkpoint.
+        /// - Returns: The id.
+        func id(of index: Int) -> String {
+            "\(session):\(index)"
+        }
+
+        /// Tells if the work tree that holds the checkpoints still has the
+        /// file of the first checkpoint: a rollback to the baseline removes it.
+        var keepsTheFirstFile: Bool {
+            FileManager.default.fileExists(
+                atPath: fixture.repository.workDirectory.appendingPathComponent(Base.firstFile).path)
+        }
+    }
+
+    /// Makes the setup of a cause.
+    ///
+    /// - Parameter cause: The cause of the not-available state.
+    /// - Returns: The setup.
+    /// - Throws: What the repository, the store or the endpoint throws.
+    private static func setup(_ cause: SnapshotUnavailableCause) async throws -> Setup {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        try await Base.makeTwoCheckpoints(in: fixture)
+        let session =
+            cause == .workingDirectoryMismatch
+            ? try await openFromAnotherTree(fixture) : try await meetATimelineConflict(fixture)
+        return Setup(fixture: fixture, session: session, cursor: cursor, cause: cause)
+    }
+
+    /// Opens the key of `fixture` for ``otherTreeSession`` from another work
+    /// tree, on the same store. The open fails with a working-directory
+    /// mismatch.
+    ///
+    /// - Parameter fixture: The fixture whose key the session opens.
+    /// - Returns: The session.
+    /// - Throws: What the repository throws, or an error when the open does
+    ///   not fail with the mismatch.
+    private static func openFromAnotherTree(_ fixture: Base.Fixture) async throws -> String {
+        let otherTree = try TemporaryGitRepository()
+        await #expect(throws: SnapshotError.workingDirectoryMismatch) {
+            try await fixture.store.open(
+                sessionKey: Base.sessionKey, owner: otherTreeSession, workingDirectory: otherTree.workDirectory)
+        }
+        return otherTreeSession
+    }
+
+    /// Moves the timeline of the key of `fixture` from a second store on the
+    /// same store folder, and then rolls the session of `fixture` back: the
+    /// rollback meets the conflict.
+    ///
+    /// - Parameter fixture: The fixture whose timeline moves.
+    /// - Returns: The session of the fixture.
+    /// - Throws: What the repository or the stores throw.
+    private static func meetATimelineConflict(_ fixture: Base.Fixture) async throws -> String {
+        let otherStore = SnapshotStore(directory: fixture.storeDirectory)
+        try await otherStore.open(
+            sessionKey: Base.sessionKey, owner: otherWriter, workingDirectory: fixture.repository.workDirectory)
+        try fixture.repository.write("other\n", to: otherWriterFile)
+        _ = try await otherStore.take(sessionKey: Base.sessionKey, owner: otherWriter, trigger: .manual(label: nil))
+        await #expect(throws: SnapshotError.timelineConflict) {
+            try await fixture.store.rollback(sessionKey: Base.sessionKey, owner: Base.sessionId, to: Base.firstIndex)
+        }
+        return Base.sessionId
+    }
+
+    /// Tells if a reply is the refusal of the cause of a setup: one error,
+    /// `SNAPSHOTS_NOT_AVAILABLE`, with the message that names the cause.
+    ///
+    /// - Parameters:
+    ///   - reply: The reply.
+    ///   - setup: The setup.
+    /// - Returns: `true` for that refusal.
+    private static func isRefusal(_ reply: GraphQLReply, of setup: Setup) -> Bool {
+        reply.codes == [notAvailableCode]
+            && reply.messages == [SnapshotsGraphError.notAvailable(cause: setup.cause).message]
+    }
+
+    /// The `RollbackSnapshotInput` of the baseline of the session of a setup.
+    ///
+    /// - Parameter setup: The setup.
+    /// - Returns: The variables of the mutation.
+    private static func baselineRollback(of setup: Setup) -> [String: Map] {
+        ["input": ["id": .string(setup.id(of: baselineIndex))]]
+    }
+
+    // MARK: - The queries
+
+    /// The group's `list` for the session gives the refusal, and no snapshot.
+    @Test("the group's list of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupListIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run(Self.listQuery, on: setup.groupEndpoint)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// `snapshots(sessionId:)` that names the session gives the refusal.
+    @Test("snapshots that names a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theNamedListIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run(
+            Self.namedListQuery, variables: ["sessionId": .string(setup.session)], on: setup.fixture.graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The group's `show` of an id of the session, with the diffs of
+    /// `Snapshot.changes`, gives the refusal.
+    @Test("the group's show of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupShowIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run(
+            Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: setup.groupEndpoint)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The old root query `checkpoints` of the session gives the refusal.
+    @Test("checkpoints of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theOldCheckpointsQueryIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run(
+            Self.checkpointsQuery, variables: ["sessionId": .string(setup.session)], on: setup.fixture.graph)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The group's `cursor` for the session gives the refusal.
+    @Test("the group's cursor of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupCursorIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run("{ cursor }", on: setup.groupEndpoint)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The subscription
+
+    /// The group's subscription of the changes for the session gives the
+    /// refusal, and not the changes of the checkpoints of the key.
+    @Test("the group's changes of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupChangesAreRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+        var responses = try await setup.groupEndpoint.subscribe(
+            query: Self.changesSubscription, variables: ["after": .string(setup.cursor)], operationName: nil,
+            viewer: nil
+        ).makeAsyncIterator()
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The mutations
+
+    /// The group's `rollbackSnapshot` of an id of the session gives the
+    /// refusal.
+    @Test("the group's rollbackSnapshot of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupRollbackIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await GraphQLReply.run(
+            Self.rollbackMutation, variables: Self.baselineRollback(of: setup), on: setup.groupEndpoint)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// The group's `rollbackSnapshot` of an id of the session changes no
+    /// file of the work tree that holds the checkpoints.
+    @Test("the group's rollbackSnapshot of a not-available session changes no file", arguments: causes)
+    func theGroupRollbackChangesNoFile(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        _ = try await GraphQLReply.run(
+            Self.rollbackMutation, variables: Self.baselineRollback(of: setup), on: setup.groupEndpoint)
+
+        #expect(setup.keepsTheFirstFile)
+    }
+
+    /// The group's `takeSnapshot` for the session gives the refusal.
+    @Test("the group's takeSnapshot of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theGroupTakeIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+        let input: Map = ["sessionId": .string(setup.session), "label": .string(Base.firstLabel)]
+
+        let reply = try await GraphQLReply.run(Self.takeMutation, variables: ["input": input], on: setup.groupEndpoint)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The composed endpoint
+
+    /// Runs a document on the composed endpoint `sah` of the group, for the
+    /// session of a setup.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - setup: The setup.
+    /// - Returns: The reply.
+    /// - Throws: The error of the composition or of the run.
+    private static func runComposed(
+        _ document: String, variables: [String: Map] = [:], on setup: Setup
+    ) async throws -> GraphQLReply {
+        let composed = try ComposedGraphQLEndpoint(
+            groups: [setup.fixture.graph.catalogGroup], gate: .rootRunWithNoHostRule)
+        return try await GraphQLReply.run(
+            document, variables: variables,
+            on: composed.with(session: setup.session, gate: .rootRunWithNoHostRule))
+    }
+
+    /// `snapshots { list }` on the composed endpoint `sah` for the session
+    /// gives the refusal.
+    @Test("the composed list of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theComposedListIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await Self.runComposed(Self.composedList, on: setup)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// `snapshots { rollbackSnapshot }` on the composed endpoint `sah` for an
+    /// id of the session gives the refusal.
+    @Test("the composed rollbackSnapshot of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    func theComposedRollbackIsRefused(cause: SnapshotUnavailableCause) async throws {
+        let setup = try await Self.setup(cause)
+
+        let reply = try await Self.runComposed(
+            Self.composedRollback, variables: Self.baselineRollback(of: setup), on: setup)
+
+        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+}
