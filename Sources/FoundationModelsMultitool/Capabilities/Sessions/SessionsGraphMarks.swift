@@ -5,7 +5,8 @@
 // The group `sessions` (`SessionsGraphGroup.swift`) gives the same marks.
 //
 // The content of a transcript (`Session.messages` and each other field that
-// gives the text of the transcript) runs `read session`, the text of a message
+// gives the text of the transcript) runs `read session`, and `read message`
+// too when it can hold a message, the text of a message
 // to a session runs `read message` and `read session`, and the content of the
 // session of another agent runs `read external session`. Thus a rule on one
 // of these operations stops a read of that content through the endpoint, at
@@ -30,6 +31,9 @@ extension SessionsGraph {
     /// part of the answer of `list sessions`. `messages` reads the content of
     /// the messages to a session, and its filter reads their text, so it runs
     /// `read session`, with its `sessionId` as the `id` of that operation.
+    /// `addShare` and `updateShare` give the link of a share, `addShare` also
+    /// in its error for a share that exists, so each one runs `show share`
+    /// too.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
@@ -53,16 +57,22 @@ extension SessionsGraph {
         "Mutation.sendMessage": [SendMessage.opString],
         "Mutation.replyMessage": [ReplyMessage.opString],
         "Mutation.updateMessage": [ReadInbox.opString],
-        "Mutation.addShare": [AddShare.opString],
-        "Mutation.updateShare": [EditShare.opString],
+        "Mutation.addShare": [AddShare.opString, ShowShare.opString],
+        "Mutation.updateShare": [EditShare.opString, ShowShare.opString],
         "Mutation.removeShare": [RemoveShare.opString],
         "Mutation.continueExternalSession": [ContinueExternalSession.opString],
         "Mutation.rebuildExternalSessionIndex": [RebuildExternalSessionIndex.opString],
         "Subscription.externalSessionUpdates": [ReadExternalSession.opString],
     ]
 
-    /// The nested fields that give content, each with the operation that
-    /// reads that content, by the coordinate of the field.
+    /// The operations of a field that gives content of a transcript: `read
+    /// session`, and `read message`, because a transcript holds the messages
+    /// to and from a session. The content decides, not the field that gives
+    /// it (the coordinator).
+    private static let transcriptContent = [ReadSession.opString, ReadMessage.opString]
+
+    /// The nested fields that give content, each with the operations that
+    /// read that content, by the coordinate of the field.
     ///
     /// - The transcript of a session: its messages, its export, its last
     ///   final message, its recap, the title and the text of a message of the
@@ -71,29 +81,36 @@ extension SessionsGraph {
     ///   which is the text of the best hit: `read session`. The `ranges` of a
     ///   hit are places in the snippet, not text, so they run no read. The
     ///   `matchedKeys` of a hit and of a row are the names of metadata keys,
-    ///   not text of the transcript, so they run no read.
+    ///   not text of the transcript, so they run no read. The transcript, its
+    ///   export, the text of a message and the text of a hit run `read
+    ///   message` too (``transcriptContent``). The last final message and the
+    ///   recap are texts of the agent, so they run `read session` only.
     /// - The text of a message to a session, from `inbox`, `message`,
     ///   `messages` and `updateMessage`: the GraphQL-only, read-only `read
     ///   message`, because a read of the text marks no message read, and
     ///   `read session`, so that a rule on the read of the sessions stops the
     ///   text too.
     /// - The prompts and the entries of the session of another agent: `read
-    ///   external session`.
+    ///   external session`. So do the title that an import found, which can be
+    ///   the first prompt, and the matches of a search in those sessions,
+    ///   which tell what a prompt says.
     static let contentFieldOperations: [String: [String]] = [
-        "Session.messages": [ReadSession.opString],
-        "Session.export": [ReadSession.opString],
+        "Session.messages": transcriptContent,
+        "Session.export": transcriptContent,
         "Session.lastSummary": [ReadSession.opString],
         "Session.recap": [ReadSession.opString],
-        "TranscriptMessage.title": [ReadSession.opString],
-        "TranscriptMessage.text": [ReadSession.opString],
-        "SessionSearchHit.snippet": [ReadSession.opString],
-        "SessionSearchHit.terms": [ReadSession.opString],
-        "SearchRow.snippet": [ReadSession.opString],
+        "TranscriptMessage.title": transcriptContent,
+        "TranscriptMessage.text": transcriptContent,
+        "SessionSearchHit.snippet": transcriptContent,
+        "SessionSearchHit.terms": transcriptContent,
+        "SearchRow.snippet": transcriptContent,
         "Message.text": [ReadMessage.opString, ReadSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],
         "ExternalSession.displayText": [ReadExternalSession.opString],
         "ExternalSessionEntry.payload": [ReadExternalSession.opString],
+        "SessionImportProvenance.sourceTitle": [ReadExternalSession.opString],
+        "SessionSearchConnection.externalSessions": [ReadExternalSession.opString],
     ]
 
     /// The name in the tool, then the name in the endpoint, of each
@@ -122,6 +139,8 @@ extension SessionsGraph {
     /// - `inbox` and `messages` give the messages to a session: `read inbox`.
     ///   They mark no message read, so they have the fact `read` only. Only
     ///   `updateMessage` does the change of `read inbox`.
+    /// - The filter of `messages` reads the text of each message, so a page
+    ///   with no text tells what a message says: `read message` too.
     /// - `message` gives one message: `read message`.
     /// - The share of a session, below a session: `show share`, as
     ///   `Query.share`.
@@ -130,7 +149,7 @@ extension SessionsGraph {
     static let otherReadOperations: [String: [String]] = [
         "Query.inbox": [ReadInbox.opString],
         "Query.message": [ReadMessage.opString],
-        "Query.\(SessionNames.messagesField)": [ReadInbox.opString],
+        "Query.\(SessionNames.messagesField)": [ReadInbox.opString, ReadMessage.opString],
         "Session.share": [ShowShare.opString],
         "Subscription.changes": [ListSessions.opString],
         "Subscription.externalSessionChanges": [ListExternalSessions.opString],

@@ -1066,7 +1066,7 @@ These are the operations that only a session has:
 | `read inbox`, as a read | none | `Query.inbox` |
 | `read message` (GraphQL only) | none | `Message.text` |
 | `read message` (GraphQL only) | none | `Query.message` |
-| `read session`, and `read inbox` as a read | none | `Query.messages` |
+| `read session`, and `read inbox` and `read message` as reads | none | `Query.messages` |
 | none | none | `Query.pinnedSessions` |
 | none | none | `Query.recentSessions` |
 | none | none | `Query.unreadableFolders` |
@@ -1084,7 +1084,7 @@ These are the operations that only a session has:
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing. It runs `read inbox` as a read: the same name, so a rule on
   `read inbox` stops it, with the fact `read` only, so no rule reads the query
-  as a change. `Query.messages` runs it too, with `read session`.
+  as a change. `Query.messages` runs it too, with `read session` and `read message`.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1313,14 +1313,19 @@ field names an operation. Thus each field of the groups of this package that
 gives data names one, also in a document that only reads and when it selects no
 content. A root mutation field names the operation that does its work, and a
 field that gives the content of a file or of a transcript names its read
-(`read file`, `read session`, `read message`, `read external session`). These
-reads name an operation of a tool, or a verb of a snippet when no tool has the
-operation:
+(`read file`, `read session`, `read message`, `read external session`). The
+content decides, not the field: a transcript holds the messages to and from a
+session, so `Session.messages`, `Session.export` and the text of a search hit
+run `read session` and `read message`. These reads name an operation of a tool,
+or a verb of a snippet when no tool has the operation:
 
 | Group | Fields | Operation |
 |---|---|---|
-| `sessions` | `inbox`, `messages` | `read inbox`, as a read |
+| `sessions` | `inbox` | `read inbox`, as a read |
+| `sessions` | `messages` | `read session`, and `read inbox` and `read message` as reads: its filter reads the text |
 | `sessions` | `message` | `read message` |
+| `sessions` | `addShare`, `updateShare` | their change, and `show share`: they give the link |
+| `sessions` | `importedFrom { sourceTitle }`, the external matches of a search | `read external session` |
 | `sessions` | `Session.share` | `show share` |
 | `sessions` | the feed of `changes` | `list sessions` |
 | `sessions` | the feed of `externalSessionChanges` | `list external sessions` |
@@ -1337,6 +1342,15 @@ Thus one rule stops a verb in a snippet and the field of `graphql` that does the
 same work. Only `cursor` names no operation: it gives a position in a feed of
 changes. A test walks each schema and fails for a new field that names no
 operation and is not on its list of reasons (`GraphQLReadCoverageTests`).
+
+A check of a nested field gets the arguments of its root field, but an argument
+that names an item (`id`, `sessionId`, `session`) only when the document shows
+that the nested field is on that item, for example
+`session(id:) { messages }`. Below `parent`, `children`, `startedBy`, the
+sender of a message, or the result of `forkSession`, the check gets no id, so a
+rule that is scoped to one item selects the call (`NestedFieldProof`). The
+composed endpoint does this: a host that runs `GraphQLGate` on a package
+endpoint itself gets the arguments as the gate gives them.
 
 ### Injected globals
 
