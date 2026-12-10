@@ -281,10 +281,10 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.untagSession": (["untag session"], [.read, .change]),
             "Mutation.trashSession": (["trash session"], [.read, .change]),
             "Mutation.restoreSession": (["restore session"], [.read, .change]),
-            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .change, .delete]),
             "Mutation.forkSession": (["fork session"], [.read, .change, .delegate]),
-            "Mutation.sendMessage": (["send message"], [.read, .send, .delegate]),
-            "Mutation.replyMessage": (["reply message"], [.read, .send, .delegate]),
+            "Mutation.sendMessage": (["send message"], [.read, .change, .send, .delegate]),
+            "Mutation.replyMessage": (["reply message"], [.read, .change, .send, .delegate]),
             "Mutation.updateMessage": (["read inbox"], [.read, .change]),
             "Mutation.addShare": (["add share", "show share"], [.read, .change, .send, .network]),
             "Mutation.updateShare": (["edit share", "show share"], [.read, .change, .send, .network]),
@@ -303,14 +303,14 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.mcpServers": read("list mcp servers"), "Query.mcpServer": read("show mcp server"),
             "Query.searchMCPServers": read("search mcp servers"), "Query.diagnostics": read("list diagnostics"),
             "Query.cursor": noOperation,
-            "Mutation.addMCPServer": (["add mcp server"], [.read, .change, .network]),
+            "Mutation.addMCPServer": (["add mcp server"], Set(OperationFact.allCases)),
             "Mutation.updateMCPServer": (
                 ["edit mcp server", "enable mcp server", "disable mcp server", "tag mcp server", "untag mcp server"],
-                [.read, .change, .delete, .network]
+                Set(OperationFact.allCases)
             ),
             "Mutation.trashMCPServer": (["trash mcp server"], [.read, .change, .network]),
-            "Mutation.restoreMCPServer": (["restore mcp server"], [.read, .change, .network]),
-            "Mutation.emptyTrash": (["empty trash"], [.read, .delete]),
+            "Mutation.restoreMCPServer": (["restore mcp server"], Set(OperationFact.allCases)),
+            "Mutation.emptyTrash": (["empty trash"], [.read, .change, .delete]),
             "Subscription.changes": read("list mcp servers"),
         ])
 

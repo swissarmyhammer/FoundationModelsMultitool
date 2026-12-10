@@ -11,8 +11,8 @@
 // document.
 //
 // A feed gets the same gate pre-pass as a group selection (M3b), before the
-// package feed starts: the scope of its group, `GraphQLGate.check` with the
-// path `subscription.<feed>`, and the folder hook of the host.
+// package feed starts: the folder hook of the host, the scope of its group,
+// and `GraphQLGate.check` with the path `subscription.<feed>`.
 
 import FoundationModelsExtras
 import GraphQL
@@ -32,10 +32,10 @@ extension ComposedGraphQLSchema {
     /// stream of one response with `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``), before the parse and the
     /// pre-pass.
     ///
-    /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
-    /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
-    /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
-    /// stream of one response with the error, and no package feed starts.
+    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a call with a session,
+    /// then checks the scope of the group of the feed, then runs `GraphQLGate.check` on the package document with the
+    /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
+    /// with the error, and no package feed starts.
     ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
@@ -105,7 +105,7 @@ extension ComposedGraphQLSchema {
         do {
             let prePass = GroupPrePass(
                 viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
-            delegation = try await prePass.delegations(of: [plan])[feed.responseKey]
+            delegation = try await prePass.delegations(of: [plan], searching: [])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }

@@ -273,13 +273,17 @@ extension ListMCPServerDiagnostics {
 // MARK: - Add and edit
 
 /// Adds one MCP server (`add mcp server`).
+///
+/// It has each fact (`OperationFact.allCases`), as `edit`, `enable` and
+/// `restore mcp server` do: each of these can start a program that the model
+/// names, and a program can do each thing (card ^cw9cwjp).
 @Generable
 @Operation(
     verb: "add", noun: "mcp server",
     description: """
         Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it. \
         Give a command (a program on this Mac) or a url (a remote server), not both.
-        """, facts: [.read, .change, .network], exposure: .both)
+        """, facts: OperationFact.allCases, exposure: .both)
 struct AddMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -349,7 +353,7 @@ extension AddMCPServer {
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
         between command and url removes the old settings, each with its secrets and with no undo. The other fields \
         stay. A new command, args or url needs the approval of the user.
-        """, facts: [.read, .change, .delete, .network], exposure: .both)
+        """, facts: OperationFact.allCases, exposure: .both)
 struct EditMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -468,7 +472,7 @@ extension TrashMCPServer {
         than one record of the name. When the host gives its running sessions, each server that the trash of this \
         record disconnected in a session that runs now makes a new connect when the server is on, and stays \
         disconnected when it is off.
-        """, facts: [.read, .change, .network], exposure: .both)
+        """, facts: OperationFact.allCases, exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -501,7 +505,7 @@ extension RestoreMCPServer {
     description: """
         Delete for good the MCP servers in the Trash. They cannot come back. Give ids for some records, or omit it \
         for each record.
-        """, facts: [.read, .delete], exposure: .both)
+        """, facts: [.read, .change, .delete], exposure: .both)
 struct EmptyMCPServersTrash {
     /// The records to delete, or `nil` for each record.
     @Guide(
@@ -537,7 +541,7 @@ extension EmptyMCPServersTrash {
     description: """
         Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval. \
         When the host gives its running sessions, a session that runs now and had the server makes a new connect.
-        """, facts: [.read, .change, .network], exposure: .both)
+        """, facts: OperationFact.allCases, exposure: .both)
 struct EnableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)

@@ -372,7 +372,10 @@ struct SnapshotsGraphResolver: Sendable {
     /// it reads the timeline of an open key and of a closed key (for example
     /// the key of a released session) alike. The owner check runs before and
     /// after the read (``requireAvailable(_:key:)``): a session whose
-    /// snapshots are not available gets no snapshot.
+    /// snapshots are not available gets no snapshot. A session ID that is an
+    /// owner of the store, for example a Router session that a later switch of
+    /// the model replaced, also gets the check of its host session
+    /// (``requireAvailable(_:)``), with or without a key of its own.
     ///
     /// - Parameter sessionId: The session ID.
     /// - Returns: The snapshots after the baseline, oldest first, or `nil` for
@@ -383,6 +386,7 @@ struct SnapshotsGraphResolver: Sendable {
     ///   error.
     func timeline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
         guard let key = await sessionKey(sessionId) else {
+            try await requireAvailable(sessionId)
             return nil
         }
         return try await timeline(of: sessionId, sessionKey: key)
@@ -420,6 +424,7 @@ struct SnapshotsGraphResolver: Sendable {
         // The read takes the key again, so the state can change after the
         // first check.
         try await requireAvailable(sessionId, key: key)
+        try await requireAvailable(sessionId)
         return snapshots
     }
 

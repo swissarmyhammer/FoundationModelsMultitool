@@ -319,7 +319,9 @@ extension SnapshotsGraphResolver {
     ///
     /// When the snapshots of the session of the subscription are not
     /// available (``SnapshotsGraphContext/requireSubscriber(of:)``), the
-    /// subscription gives no change.
+    /// subscription gives no change. A change of another session whose
+    /// snapshots are not available is left out, so a subscription with no
+    /// session gives no change of such a session.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which holds the change feed and
@@ -331,12 +333,35 @@ extension SnapshotsGraphResolver {
     ///   are not available.
     func changes(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphChangesArguments
-    ) async throws -> SnapshotsGraphChangeLog.Changes {
+    ) async throws -> AsyncFilterSequence<SnapshotsGraphChangeLog.Changes> {
         try await context.requireSubscriber(of: arguments)
         let limit = arguments.sessionId.map { named in
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
-        return await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
+        let subscriber = arguments.sessionId?.text ?? context.callSession
+        let changes = await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
+        // A change of the session of the subscription stays: the check at each
+        // change refuses it with its cause.
+        return changes.filter { entry in
+            if entry.event.sessionId == subscriber {
+                return true
+            }
+            return await isAvailable(entry.event.sessionId)
+        }
+    }
+
+    /// Tells if the snapshots of a session are available
+    /// (``requireAvailable(_:)``). A check that fails gives `false`.
+    ///
+    /// - Parameter sessionId: The session.
+    /// - Returns: `true` when the check passes.
+    private func isAvailable(_ sessionId: String) async -> Bool {
+        do {
+            try await requireAvailable(sessionId)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 
