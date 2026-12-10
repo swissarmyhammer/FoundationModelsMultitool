@@ -255,7 +255,7 @@ extension SessionsGraphContext {
         guard sessions.viewer == nil else {
             return [:]
         }
-        let all = try await sessions.sessions(matching: SessionQuery(trashed: nil, includesRecorded: true))
+        let all = try await sessions.eachSession()
         return Dictionary(all.map { summary in (summary.id, SessionsToolText.name(of: summary)) }) { first, _ in first }
     }
 

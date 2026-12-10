@@ -189,7 +189,8 @@ enum GroupDelegation: Sendable {
     /// The selection asks nothing of the package: its data is an empty object.
     case empty
 
-    /// The selection sends its package document to the endpoint of its package. The group path of the selection or
-    /// the feed (``GroupSelectionPlan/groupPath``) goes on each notice of the package response.
+    /// The selection sends its package document to the endpoint of its package. The group path of the selection
+    /// (``GroupSelectionPlan/groupPath``) goes on each notice of the response of a query or a mutation. A feed keeps
+    /// no notice, so it does not read the path.
     case package(PackageDocument, any GraphQLEndpoint, groupPath: String)
 }

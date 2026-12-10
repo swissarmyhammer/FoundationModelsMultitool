@@ -33,6 +33,12 @@ struct PersonNoticeTests {
     /// The name of an MCP server that the registry does not have.
     private static let absentServerName = "absent"
 
+    /// The program of the stdio servers of the cases.
+    private static let serverCommand = "/bin/echo"
+
+    /// The first message of a session that a case starts.
+    private static let firstMessage = "Go."
+
     /// The noun of an MCP server in the text for the person.
     private static let serverNoun = "MCP server"
 
@@ -72,15 +78,16 @@ struct PersonNoticeTests {
         "mutation { first: notes { trash(input: {id: \"\(firstNote.id)\"}) { id } } "
         + "second: notes { trash(input: {id: \"\(secondNote.id)\"}) { id } } }"
 
-    /// The snippet that runs ``trashNote`` through `tools.graphql`.
-    private static let trashNoteSnippet = "return JSON.stringify(await tools.graphql('\(trashNote)'));"
+    /// The snippet that runs ``trashNote`` through `tools.graphql`, and gives the value that it got.
+    private static let trashNoteSnippet = "return await tools.graphql('\(trashNote)');"
 
     /// The notice that the package `notes` posts for a model's trash of a note, with no group path.
     ///
     /// - Parameter note: The note.
     /// - Returns: The notice.
     private static func trashNotice(of note: CompositionNote) -> PersonNotice {
-        PersonNotice(noun: "note", itemID: note.id, itemName: note.title, kind: .movedToTrash)
+        PersonNotice(
+            noun: CompositionNotesResolver.noticeNoun, itemID: note.id, itemName: note.title, kind: .movedToTrash)
     }
 
     /// The probe of the composed cases.
@@ -104,7 +111,8 @@ struct PersonNoticeTests {
     /// - Parameter enabled: `true` when the host connects the server.
     /// - Returns: The server.
     private static func server(enabled: Bool) -> MCPServerEntry {
-        MCPServerEntry(name: serverName, transport: .stdio(command: "/bin/echo", args: [], env: [:]), enabled: enabled)
+        MCPServerEntry(
+            name: serverName, transport: .stdio(command: serverCommand, args: [], env: [:]), enabled: enabled)
     }
 
     /// Runs a document on an endpoint, and gives its response.
@@ -143,7 +151,7 @@ struct PersonNoticeTests {
     ///   - kind: What the model did.
     ///   - name: The name of the server. The default is the server of each case.
     /// - Returns: The notice.
-    private static func serverNotice(_ kind: PersonNotice.Kind, name: String = serverName) -> PersonNotice {
+    private static func serverNotice(as kind: PersonNotice.Kind, name: String = serverName) -> PersonNotice {
         PersonNotice(noun: serverNoun, itemID: name, itemName: name, kind: kind)
     }
 
@@ -175,7 +183,7 @@ struct PersonNoticeTests {
     func aModelsDisableGivesATurnedOffNotice() async throws {
         let notices = try await Self.notices(of: Self.disableServer, on: Self.mcpServers().graph)
 
-        #expect(notices == [Self.serverNotice(.turnedOff)])
+        #expect(notices == [Self.serverNotice(as: .turnedOff)])
     }
 
     @Test("the text of the notice of a model's disable is for the person")
@@ -198,7 +206,7 @@ struct PersonNoticeTests {
             of: "mutation { updateMCPServer(input: {id: \"\(Self.serverName)\", enabled: true}) { id } }",
             on: Self.mcpServers(Self.server(enabled: false)).graph)
 
-        #expect(notices == [Self.serverNotice(.turnedOn)])
+        #expect(notices == [Self.serverNotice(as: .turnedOn)])
     }
 
     @Test("a model's edit of an MCP server gives a notice that it changed the server")
@@ -207,7 +215,7 @@ struct PersonNoticeTests {
             of: "mutation { updateMCPServer(input: {id: \"\(Self.serverName)\", addTags: [\"\(Self.tag)\"]}) { id } }",
             on: Self.mcpServers().graph)
 
-        #expect(notices == [Self.serverNotice(.changed)])
+        #expect(notices == [Self.serverNotice(as: .changed)])
     }
 
     @Test("a model's disable with a new tag gives a notice that it changed the server")
@@ -217,16 +225,17 @@ struct PersonNoticeTests {
                 + "addTags: [\"\(Self.tag)\"]}) { id } }",
             on: Self.mcpServers().graph)
 
-        #expect(notices == [Self.serverNotice(.changed)])
+        #expect(notices == [Self.serverNotice(as: .changed)])
     }
 
     @Test("a model's add of an MCP server gives a notice that it added the server")
     func aModelsAddGivesAnAddedNotice() async throws {
         let notices = try await Self.notices(
-            of: "mutation { addMCPServer(input: {id: \"\(Self.addedServerName)\", command: \"/bin/echo\"}) { id } }",
+            of: "mutation { addMCPServer(input: {id: \"\(Self.addedServerName)\", "
+                + "command: \"\(Self.serverCommand)\"}) { id } }",
             on: Self.mcpServers().graph)
 
-        #expect(notices == [Self.serverNotice(.added, name: Self.addedServerName)])
+        #expect(notices == [Self.serverNotice(as: .added, name: Self.addedServerName)])
     }
 
     @Test("a model's trash of an MCP server gives a notice that it moved the server to the Trash")
@@ -234,7 +243,7 @@ struct PersonNoticeTests {
         let notices = try await Self.notices(
             of: "mutation { trashMCPServer(input: {id: \"\(Self.serverName)\"}) { id } }", on: Self.mcpServers().graph)
 
-        #expect(notices == [Self.serverNotice(.movedToTrash)])
+        #expect(notices == [Self.serverNotice(as: .movedToTrash)])
     }
 
     @Test("a model's restore of an MCP server gives a notice that it put the server back")
@@ -245,7 +254,7 @@ struct PersonNoticeTests {
         let notices = try await Self.notices(
             of: "mutation { restoreMCPServer(input: {id: \"\(Self.serverName)\"}) { id } }", on: graph)
 
-        #expect(notices == [Self.serverNotice(.putBack)])
+        #expect(notices == [Self.serverNotice(as: .putBack)])
     }
 
     @Test("a model's restore that fails gives no notice")
@@ -264,7 +273,7 @@ struct PersonNoticeTests {
 
         let notices = try await Self.notices(of: Self.emptyEachTrash, on: graph)
 
-        #expect(notices == [Self.serverNotice(.deletedForGood)])
+        #expect(notices == [Self.serverNotice(as: .deletedForGood)])
     }
 
     @Test("a model's empty of named records of the Trash gives a notice for each deleted server")
@@ -275,7 +284,7 @@ struct PersonNoticeTests {
         let notices = try await Self.notices(
             of: "mutation { emptyTrash(input: {ids: [\"\(Self.serverName)\"]}) { count } }", on: graph)
 
-        #expect(notices == [Self.serverNotice(.deletedForGood)])
+        #expect(notices == [Self.serverNotice(as: .deletedForGood)])
     }
 
     // MARK: - sessions
@@ -328,7 +337,7 @@ struct PersonNoticeTests {
     ///   - kind: What the model did.
     /// - Returns: The notice.
     private static func sessionNotice(
-        _ id: ULID, named name: String = sessionTitle, _ kind: PersonNotice.Kind
+        _ id: ULID, named name: String = sessionTitle, as kind: PersonNotice.Kind
     ) -> PersonNotice {
         PersonNotice(noun: sessionNoun, itemID: id.ulidString, itemName: name, kind: kind)
     }
@@ -342,14 +351,14 @@ struct PersonNoticeTests {
     /// - Returns: The notice.
     /// - Throws: A response with no session.
     private static func sessionNotice(
-        inResponse json: String, at field: String, _ kind: PersonNotice.Kind
+        inResponse json: String, at field: String, as kind: PersonNotice.Kind
     ) throws -> PersonNotice {
         let reply = try GraphQLReply(json: json)
         let session = try reply.object(field)
         let text = try #require(session["id"] as? String)
         let id = try #require(ULID(ulidString: text))
         let name = try #require(session["title"] as? String ?? session["slug"] as? String)
-        return sessionNotice(id, named: name, kind)
+        return sessionNotice(id, named: name, as: kind)
     }
 
     /// Gives the mutation that tags or untags the target session with ``tag``.
@@ -362,13 +371,21 @@ struct PersonNoticeTests {
         "mutation { \(field)(input: {id: \"\(target.id.ulidString)\", tags: [\"\(tag)\"]}) { id } }"
     }
 
+    /// Gives the mutation that moves a session to the Trash.
+    ///
+    /// - Parameter target: The session.
+    /// - Returns: The mutation.
+    private static func trashMutation(of target: SessionSummary) -> String {
+        "mutation { trashSession(input: {id: \"\(target.id.ulidString)\"}) { id } }"
+    }
+
     @Test("a model's tag of a session gives a notice that it changed the session")
     func aModelsTagOfASessionGivesAChangedNotice() async throws {
         let (directory, target) = Self.sessionDirectory()
 
         let notices = try await Self.sessionNotices(of: Self.tagMutation("tagSession", of: target), in: directory)
 
-        #expect(notices == [Self.sessionNotice(target.id, .changed)])
+        #expect(notices == [Self.sessionNotice(target.id, as: .changed)])
     }
 
     @Test("a model's untag of a session gives a notice that it changed the session")
@@ -379,7 +396,7 @@ struct PersonNoticeTests {
 
         let notices = try await Self.sessionNotices(of: Self.tagMutation("untagSession", of: target), in: directory)
 
-        #expect(notices == [Self.sessionNotice(target.id, .changed)])
+        #expect(notices == [Self.sessionNotice(target.id, as: .changed)])
     }
 
     @Test("a model's rename of a session gives a notice with the new title")
@@ -391,7 +408,7 @@ struct PersonNoticeTests {
             of: "mutation { updateSession(input: {id: \"\(target.id.ulidString)\", title: \"\(newTitle)\"}) { id } }",
             in: directory)
 
-        #expect(notices == [Self.sessionNotice(target.id, named: newTitle, .changed)])
+        #expect(notices == [Self.sessionNotice(target.id, named: newTitle, as: .changed)])
     }
 
     @Test("a person's own tag of a session gives no notice")
@@ -410,9 +427,9 @@ struct PersonNoticeTests {
         let (directory, target) = Self.sessionDirectory()
 
         let notices = try await Self.sessionNotices(
-            of: "mutation { trashSession(input: {id: \"\(target.id.ulidString)\"}) { id } }", in: directory)
+            of: Self.trashMutation(of: target), in: directory)
 
-        #expect(notices == [Self.sessionNotice(target.id, .movedToTrash)])
+        #expect(notices == [Self.sessionNotice(target.id, as: .movedToTrash)])
     }
 
     @Test("a model's trash of a session in the Trash fails and gives no notice")
@@ -421,7 +438,7 @@ struct PersonNoticeTests {
         _ = try await directory.trash(target.id, by: .user(clientID: Self.person.clientId))
 
         let notices = try await Self.sessionNotices(
-            of: "mutation { trashSession(input: {id: \"\(target.id.ulidString)\"}) { id } }", in: directory)
+            of: Self.trashMutation(of: target), in: directory)
 
         #expect(notices.isEmpty)
     }
@@ -434,7 +451,7 @@ struct PersonNoticeTests {
         let notices = try await Self.sessionNotices(
             of: "mutation { restoreSession(input: {id: \"\(target.id.ulidString)\"}) { id } }", in: directory)
 
-        #expect(notices == [Self.sessionNotice(target.id, .putBack)])
+        #expect(notices == [Self.sessionNotice(target.id, as: .putBack)])
     }
 
     @Test("a model's empty of the Trash gives a notice for each deleted session, its subagents too, in their order")
@@ -453,7 +470,7 @@ struct PersonNoticeTests {
         let expected = try ids.map { text in
             let id = try #require(ULID(ulidString: text))
             let title = try #require(titles[id])
-            return Self.sessionNotice(id, named: title, .deletedForGood)
+            return Self.sessionNotice(id, named: title, as: .deletedForGood)
         }
 
         #expect(try PersonNotice.notices(inResponse: json) == expected)
@@ -481,7 +498,7 @@ struct PersonNoticeTests {
 
         #expect(
             try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "forkSession", .added)])
+                == [try Self.sessionNotice(inResponse: json, at: "forkSession", as: .added)])
     }
 
     @Test("a model's add of a session gives a notice that it added the session")
@@ -489,12 +506,13 @@ struct PersonNoticeTests {
         let (directory, _) = Self.sessionDirectory()
 
         let json = try await Self.sessionResponse(
-            of: "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", message: \"Go.\"}) { id title slug } }",
+            of: "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}) "
+                + "{ id title slug } }",
             in: directory)
 
         #expect(
             try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "addSession", .added)])
+                == [try Self.sessionNotice(inResponse: json, at: "addSession", as: .added)])
     }
 
     @Test("a model's start of a session gives a notice that it added the session")
@@ -502,13 +520,13 @@ struct PersonNoticeTests {
         let (directory, _) = Self.sessionDirectory()
 
         let json = try await Self.sessionResponse(
-            of: "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", message: \"Go.\"}) "
+            of: "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}) "
                 + "{ id title slug } }",
             in: directory)
 
         #expect(
             try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "startSession", .added)])
+                == [try Self.sessionNotice(inResponse: json, at: "startSession", as: .added)])
     }
 
     // MARK: - The composer and tools.graphql
@@ -583,6 +601,8 @@ struct PersonNoticeTests {
             try await runCode.call(arguments: RunCodeArguments(code: Self.trashNoteSnippet))
         }
 
-        #expect(!output.contains("notice"))
+        let value = try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any]
+
+        #expect(value.map { Array($0.keys) } == ["notes"])
     }
 }

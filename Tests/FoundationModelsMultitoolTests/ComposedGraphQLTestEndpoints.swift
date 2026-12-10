@@ -224,6 +224,9 @@ struct CompositionNotesResolver: Sendable {
     /// The events of each feed of the package.
     static let events = [CompositionNoteChange(cursor: "1", id: "n1"), CompositionNoteChange(cursor: "2", id: "n2")]
 
+    /// The noun of a note in the text of a notice for the person.
+    static let noticeNoun = "note"
+
     /// The message of the warning of `pinNote`.
     static let pinWarning = "The note is pinned already."
 
@@ -281,7 +284,7 @@ struct CompositionNotesResolver: Sendable {
         let note = try Self.note(withID: arguments.input.id)
         ResolverNotices.noteModelChange(
             viewer: context.viewer,
-            PersonNotice(noun: "note", itemID: note.id, itemName: note.title, kind: .movedToTrash))
+            PersonNotice(noun: Self.noticeNoun, itemID: note.id, itemName: note.title, kind: .movedToTrash))
         return note
     }
 
