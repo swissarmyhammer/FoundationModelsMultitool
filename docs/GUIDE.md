@@ -1142,7 +1142,7 @@ each argument and input field alone:
 | a session and its share | `id` | `sessionId`, `sessionID`, `session` |
 | a session | `title` | `name` |
 | a session | `folder` | `cwd` |
-| a session | `agent`, `parent`, `startedBy` | `agentId`, `parentId`, `startedById` |
+| a session | `agent` | `agentId` |
 | a session | `thoughts`, `toolOutput` | `includeThoughts`, `includeToolOutput` |
 | a session | `query` | `text`, `q` |
 | a session | `entry` | `entryId`, `entryID` |
@@ -1167,10 +1167,14 @@ each argument and input field alone:
 | a page of a list or a read of sessions in the tool | `cursor` | `after` |
 
 - The `id` of a session accepts the id, the short id, or `@` and the slug.
-- The filters of `list sessions` are parameters of the tool. The `filter` of
-  `Query.sessions` is the one query text of the metadata registry, with the keys
-  of `SearchableSession` of the registry: for example `kind:subagent`,
-  `parentID:<id>`, `startedBy:<id>`, `tags:<tag>` and `is:trashed`.
+- `list sessions` and `Query.sessions` have one `filter`: the query text of the
+  metadata registry, with the keys of `SearchableSession` of the registry, for
+  example `agent:<id>`, `workingDirectory:<path>`, `kind:subagent`,
+  `state:working`, `parentID:<id>`, `startedBy:<id>`, `#<tag>` and
+  `is:trashed`. The tool has no other filter. A call with a field that it had
+  (`cwd`, `agent`, `tag`, `kind`, `state`, `parent`, `startedBy` or
+  `includeRecorded`) lists nothing, and its corrective names the term. Both give
+  the same sessions in the same order, with the same cursors.
 - `Query.sessions(first:after:filter:)` gives one `SessionPage` (`items`,
   `nextCursor`, `unknownKeys`, `total`): the sessions, live and recorded, the
   newest first. With no `first`, a page has 10 sessions. A `first` below 1 gives

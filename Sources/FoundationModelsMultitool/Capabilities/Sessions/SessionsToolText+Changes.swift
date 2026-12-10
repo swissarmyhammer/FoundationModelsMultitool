@@ -67,6 +67,20 @@ extension SessionsToolText {
         """
     }
 
+    /// The corrective of a `list sessions` call with a filter field that the
+    /// operation had: each field is a term of the query text in `filter` now.
+    ///
+    /// - Parameter fields: Each old field of the call, as the call writes its
+    ///   name, with the query form that takes its place.
+    /// - Returns: The corrective.
+    static func retiredListFilters(_ fields: [(name: String, queryForm: String)]) -> String {
+        let forms = fields.map { field in "For \(field.name), use \(field.queryForm)." }.joined(separator: " ")
+        return """
+            `\(ListSessions.opString)` takes one filter now: the query text in `filter`. \(forms) \
+            No session was listed.
+            """
+    }
+
     /// The corrective of an edit with a tag in `addTags` and in `removeTags`.
     ///
     /// - Parameter tags: The tags in the two lists.

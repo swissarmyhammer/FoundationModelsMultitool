@@ -401,10 +401,12 @@ struct SessionsPageSizeTests {
         let last = world.sessions[Self.sessionsBeforeCursor - 1]
         // No session has this id. Its time is half a second before the time of the last session of the first page.
         let unknown = ULID(timestamp: try #require(last.lastUsedAt).addingTimeInterval(-0.5)).ulidString
+        let unknownCursor = PageCursor(
+            id: unknown, orderValue: .text(unknown), list: PageList(SessionsList.name, filter: nil).key)
 
         _ = try await world.directory.trash(last.id, by: .session(last.id))
         let afterTrash = try await Self.call(.sessions, in: world, [cursor])
-        let afterUnknown = try await Self.call(.sessions, in: world, [("cursor", unknown.lowercased())])
+        let afterUnknown = try await Self.call(.sessions, in: world, [("cursor", unknownCursor.text)])
 
         #expect(ToolList.sessions.items(in: afterTrash) == expected)
         #expect(ToolList.sessions.items(in: afterUnknown) == expected)

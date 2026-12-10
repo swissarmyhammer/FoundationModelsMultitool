@@ -95,9 +95,7 @@ struct SessionsAliasTests {
     /// The aliases are text here: a comparison with the table does not find
     /// an alias that goes out of the table.
     private static let parameterAliases: [String: [String: Set<String>]] = [
-        "list sessions": [
-            "agent": ["agentId"], "parent": ["parentId"], "startedBy": ["startedById"], "cursor": ["after"],
-        ],
+        "list sessions": ["cursor": ["after"]],
         "show session": ["id": ["sessionId", "sessionID", "session"]],
         "read session": [
             "id": ["sessionId", "sessionID", "session"], "entry": ["entryId", "entryID"],
@@ -225,18 +223,6 @@ struct SessionsAliasTests {
             "mutation { updateSession(input: {id: \(Self.idPlaceholder), pinned: true}) { id } }")
 
         #expect(try mutation.object("updateSession")["id"] as? String == setup.id)
-    }
-
-    @Test("the filter of the sessions takes the names of the endpoint in the tool")
-    func theToolFilterTakesTheNamesOfTheEndpoint() async throws {
-        let setup = try Setup()
-
-        let expected = try await setup.call("list sessions", [])
-        let match = try await setup.call("list sessions", [("agentId", Fixtures.agentID)])
-        let noMatch = try await setup.call("list sessions", [("agentId", "absent")])
-
-        #expect(match == expected)
-        #expect(noMatch != expected, "answer: \(noMatch)")
     }
 
     // MARK: - A call with no op

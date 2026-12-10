@@ -32,32 +32,6 @@ struct SessionsVisibility: Sendable {
         try await directory.sessions(matching: query)
     }
 
-    /// One page of the sessions that match `query`, the newest id first,
-    /// each with an id older than `cursor`.
-    ///
-    /// The id order is stable: a session that starts later has a newer id,
-    /// thus it comes before the cursor and does not move the next pages. The
-    /// directory gives each match, and the size cuts them.
-    ///
-    /// - Parameters:
-    ///   - query: The filter, with no limit.
-    ///   - cursor: The id that each summary must be older than, or `nil` for
-    ///     the first summaries.
-    ///   - size: The most summaries of the page, 1 or more.
-    /// - Returns: The summaries, and the cursor of the next page, or `nil`
-    ///   when no summary comes after this page.
-    /// - Throws: The error of the directory.
-    func page(
-        matching query: SessionQuery, after cursor: ULID?, size: Int
-    ) async throws -> (summaries: [SessionSummary], nextCursor: ULID?) {
-        let candidates = try await directory.sessions(matching: query)
-            .filter { summary in cursor.map { summary.id < $0 } ?? true }
-            .sorted { $0.id > $1.id }
-        // One session more than the page tells if a next page exists.
-        let summaries = Array(candidates.prefix(size))
-        return (summaries, candidates.count > size ? summaries.last?.id : nil)
-    }
-
     /// Each session: live, recorded and in the Trash.
     ///
     /// - Returns: The sessions, the newest first.

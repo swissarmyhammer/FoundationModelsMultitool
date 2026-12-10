@@ -15,6 +15,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Operations
 import ULID
 
@@ -22,42 +23,13 @@ import ULID
 @Generable
 @Operation(
     verb: "list", noun: "sessions",
-    description: "List the sessions on this server, the newest first. Each filter that you give must match.",
+    description: "List the sessions on this server, the newest first. With a filter, only the sessions that match it.",
     isReadOnly: true, exposure: .both)
 struct ListSessions {
-    /// The working folder of the sessions.
-    @Guide(description: "Optional. The absolute path of the working folder of the sessions. ~ expands.")
-    var cwd: String?
-
-    /// The agent id of the sessions.
-    @Guide(description: "Optional. The agent id of the sessions.")
-    var agent: String?
-
-    /// A tag that each session has.
-    @Guide(description: "Optional. A tag that each session has.")
-    var tag: String?
-
-    /// The kind of the sessions.
-    @Guide(description: "Optional. The kind of the sessions: root, subagent or fork.")
-    @OperationParam(allowedValues: ["root", "subagent", "fork"])
-    var kind: String?
-
-    /// The work state of the sessions.
-    @Guide(description: "Optional. The work state of the sessions: working, needsInput, idle or trashed.")
-    @OperationParam(allowedValues: ["working", "needsInput", "idle", "trashed"])
-    var state: String?
-
-    /// The parent or the original session of the sessions.
-    @Guide(description: "Optional. A session id. Finds the subagents and the forks of that session.")
-    var parent: String?
-
-    /// The session that started the sessions.
-    @Guide(description: "Optional. A session id. Finds the sessions that that session started.")
-    var startedBy: String?
-
-    /// Whether the sessions that are on disk only also match.
-    @Guide(description: "Optional. True to also find the sessions that are not live. The default is false.")
-    var includeRecorded: Bool?
+    /// The query that each session must match, in the one query syntax of the
+    /// metadata registry.
+    @Guide(description: SessionsGraphAPI.sessionsFilterText)
+    var filter: String?
 
     /// The most sessions to give.
     @Guide(description: SessionsToolText.pageLimit)
@@ -69,58 +41,45 @@ struct ListSessions {
 }
 
 extension ListSessions {
-    /// Gives one line for each session that matches the filters, the newest
-    /// first. The caller session has the mark "(you)". The order is the order
-    /// of the session ids, so that the cursor of the next page has a place in
-    /// it.
+    /// Gives one line for each session that matches the filter, the newest
+    /// first, with the list of `Query.sessions` (``SessionsList``). The caller
+    /// session has the mark "(you)".
     ///
-    /// A `state` of `trashed` also finds the sessions that are not live,
-    /// because a session in the Trash is never live. A `limit` under 1 is 1.
-    /// With no `limit`, the page has ``SessionsToolInput/defaultPageSize``
-    /// sessions. A page that does not fit in the room of the call gives its
-    /// first sessions that fit.
+    /// The list holds the live and the recorded sessions. It holds a session
+    /// in the Trash only when the filter names `trashed` (`is:trashed`). A
+    /// `limit` under 1 is 1. With no `limit`, the page has
+    /// ``SessionsToolInput/defaultPageSize`` sessions. A page that does not
+    /// fit in the room of the call gives its first sessions that fit.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The lines, and the next call when more sessions match, or
-    ///   "No sessions match." A corrective for a relative `cwd`, an unknown
-    ///   `kind` or `state`, a `parent` or `startedBy` that is not a session id,
-    ///   a `cursor` that is not a cursor, or an error of the directory.
+    ///   "No sessions match." with the keys of the filter that no session has.
+    ///   A corrective for a `filter` that does not parse (`INVALID_QUERY`), a
+    ///   `cursor` that is not a cursor of this filter (`INVALID_CURSOR`), or an
+    ///   error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
+        let after = SessionsToolInput.nonBlank(cursor)
         do {
-            let query = try query()
-            let after = try SessionsToolInput.nonBlank(cursor).map { text throws(SessionsRefusal) in
-                try SessionListCursor(text)
+            let list = try await context.sessions.list()
+            let page = { (size: Int) in
+                try list.page(filter: filter, request: PageRequest(size: size, cursor: after))
             }
-            let (summaries, nextID) = try await context.sessions.page(
-                matching: query, after: after?.lastID,
-                size: SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
-            let page = { (count: Int) in
-                let lastID = count < summaries.count ? summaries[count - 1].id : nextID
-                return SessionsToolText.listing(
-                    of: summaries.prefix(count), callerID: context.callerID,
-                    next: lastID.map(SessionListCursor.init(after:)))
+            let text = { (page: Page<SessionSummary>) in
+                SessionsToolText.listing(
+                    of: page.items, callerID: context.callerID, next: page.nextCursor, unknownKeys: page.unknownKeys)
             }
-            return try await SessionsToolPageText.fitted(
-                count: summaries.count, whole: page(summaries.count), page: page)
+            let whole = try page(SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
+            return try await SessionsToolPageText.fitted(count: whole.items.count, whole: text(whole)) { count in
+                text(try page(count))
+            }
+        } catch let error as SearchQueryError {
+            return SessionsToolText.corrective(for: SessionsRefusal(query: error))
+        } catch PageError.invalidCursor {
+            return SessionsToolText.corrective(
+                for: SessionsRefusal(.invalidCursor, SessionsToolText.externalInvalidCursor(after ?? "")))
         } catch {
             return SessionsToolText.corrective(for: error)
         }
-    }
-
-    /// The directory query of the filters of this call.
-    ///
-    /// - Returns: The query.
-    /// - Throws: ``SessionsRefusal`` for a filter that the tool cannot read.
-    private func query() throws(SessionsRefusal) -> SessionQuery {
-        let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
-            agentID: agent,
-            tag: tag,
-            kind: try SessionsToolInput.kind(kind),
-            state: try SessionsToolInput.state(state),
-            parentID: try SessionsToolInput.sessionID(parent, parameter: SessionsToolText.parentParameter),
-            startedBy: try SessionsToolInput.sessionID(startedBy, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded)
     }
 }
 

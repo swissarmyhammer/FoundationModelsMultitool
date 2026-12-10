@@ -78,8 +78,7 @@ enum SessionNames {
             .merging(entryKey, uniquingKeysWith: +)
             .merging(
                 swapping([
-                    "agent": "agentId", "parent": "parentId", "startedBy": "startedById",
-                    "thoughts": "includeThoughts", "toolOutput": "includeToolOutput",
+                    "agent": "agentId", "thoughts": "includeThoughts", "toolOutput": "includeToolOutput",
                 ]), uniquingKeysWith: +)
             .merging(
                 [

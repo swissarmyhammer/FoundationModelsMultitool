@@ -39,19 +39,6 @@ struct SessionsPayloadReaderTests {
     }
 
     @Test(
-        "a blank cwd of a list gives its corrective, also next to a folder, which the list does not read",
-        arguments: ["list sessions", "all sessions", "sessions_list", "listSessions"])
-    func aKeyOfAnotherOperationHidesNoBlank(_ op: String) async throws {
-        let alone = try await Self.call(#"{"op": "\#(op)", "cwd": ""}"#)
-        let withFolder = try await Self.call(#"{"op": "\#(op)", "cwd": "", "folder": "/b"}"#)
-
-        #expect(alone.answer.contains("absolute path"), "answer: \(alone.answer)")
-        #expect(
-            withFolder.answer
-                == (try Fixtures.answer(alone.answer, ignoring: "folder", of: ListSessions.opString)))
-    }
-
-    @Test(
         "a key with no value does not hide an alias with a value in a call with no op",
         arguments: SessionsEditTests.blankValues)
     func aBlankKeyHidesNoAliasWithNoOp(_ blank: String) async throws {
@@ -221,7 +208,7 @@ struct SessionsPayloadReaderTests {
     /// operations that fit the keys of a call with no op.
     private static let fittingOperationsLead = "Operations whose parameters fit the given keys:"
 
-    @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
+    @Test("a list with a null filter and another spelling of it reads the spelling with a value")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
         let trashed = Fixtures.summary()
@@ -231,7 +218,7 @@ struct SessionsPayloadReaderTests {
 
         let answer = try await tool.call(
             arguments: GeneratedContent(
-                json: #"{"op": "list sessions", "includeRecorded": null, "include_recorded": true}"#))
+                json: #"{"op": "list sessions", "filter": null, "Filter": "is:trashed"}"#))
 
         #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
     }
@@ -258,17 +245,17 @@ struct SessionsPayloadReaderTests {
     }
 
     /// The payload of a list of the sessions with a tag that no session has.
-    private static let filteredList = #"{"op": "all sessions", "tag": "review"}"#
+    private static let filteredList = ##"{"op": "all sessions", "filter": "#review"}"##
 
     @Test(
         "the reader reads a payload in one wrapper as it reads the payload",
         arguments: [
-            filteredList, #"{"arguments": {"op": "sessions_list", "tag": "review"}}"#,
-            #"{"arguments": "{\"op\": \"listSessions\", \"tag\": \"review\"}"}"#,
-            #"{"Arguments": {"OP": "list sessions", "tag": "review"}}"#,
+            filteredList, ##"{"arguments": {"op": "sessions_list", "filter": "#review"}}"##,
+            ##"{"arguments": "{\"op\": \"listSessions\", \"filter\": \"#review\"}"}"##,
+            ##"{"Arguments": {"OP": "list sessions", "filter": "#review"}}"##,
         ])
     func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {
-        let plain = try await Self.call(#"{"op": "list sessions", "tag": "review"}"#)
+        let plain = try await Self.call(##"{"op": "list sessions", "filter": "#review"}"##)
         let read = try await Self.call(json)
 
         #expect(!plain.answer.contains(Self.targetID.ulidString), "answer: \(plain.answer)")
