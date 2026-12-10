@@ -100,16 +100,6 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         marks(of: describedGroup(marks: .none))
     }
 
-    /// The name hints of the group and of this endpoint alone, from the noun
-    /// table of a snapshot (``GroupNameHints``). They read only static
-    /// values.
-    ///
-    /// - Parameter marks: The marks of the group.
-    /// - Returns: The hints.
-    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
-        GroupNameHints(of: describedGroup(marks: marks))
-    }
-
     /// The group of this endpoint, with the marks of the endpoint
     /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {

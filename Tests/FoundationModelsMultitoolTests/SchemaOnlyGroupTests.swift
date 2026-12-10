@@ -135,13 +135,21 @@ struct SchemaOnlyGroupTests {
         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
     }
 
-    /// The body is an exit test: the limit of the file descriptors of its process applies to its own process only.
-    @Test("each schema-only group is made with no new file descriptor: it reads no file and opens no store")
+    /// The body is an exit test: the limit of the file descriptors of its process applies to its own process only,
+    /// and its static values are not made yet when the limit starts. A file, a store or a connection needs a new
+    /// descriptor, so with none free each `open` fails. A maker that hides such a failure gives another group than a
+    /// maker with free descriptors, so the body makes the groups a second time with the limit gone, and the two must
+    /// be the same.
+    @Test("each schema-only group made with no free file descriptor is the group made with free descriptors")
     func theGroupsOpenNoFile() async {
         await #expect(processExitsWith: .success) {
-            let groups = try FileDescriptorLimit.withNoNewDescriptor { try SchemaOnlyGroupTests.schemaOnlyGroups() }
+            let held = try FileDescriptorLimit.withNoNewDescriptor { try SchemaOnlyGroupTests.schemaOnlyGroups() }
+            let free = try SchemaOnlyGroupTests.schemaOnlyGroups()
 
-            #expect(groups.map(\.name) == SchemaOnlyGroupTests.Group.allCases.map(\.rawValue))
+            #expect(held.count == free.count)
+            for (heldGroup, freeGroup) in zip(held, free) {
+                #expect(await GraphQLSchemaOnlyGroupCheck.problems(schemaOnly: heldGroup, live: freeGroup) == [])
+            }
         }
     }
 

@@ -126,22 +126,16 @@ extension SessionsGraph {
     /// builds the schema. The build makes the operation tool of the
     /// `sessions` tool over an empty directory in memory
     /// (``SessionsTool/makeOperationTool(context:)``), and no endpoint, so it
-    /// starts no change feed. `SessionsTool.init` and `SessionsGraph.init`
-    /// must never read ``fieldMarks``: a read during this build enters the
-    /// build again and stops the process.
+    /// starts no change feed. ``SessionsTool/makeOperationTool(context:)``
+    /// and ``describedGroup(marks:)`` must never read ``endpointFieldMarks``
+    /// or ``fieldMarks``: a read during this build enters the build again and
+    /// stops the process.
     static let endpointFieldMarks: GraphQLFieldMarks = {
         let tool = GraphQLToolFieldMarks.describingTool {
             try SessionsTool.makeOperationTool(context: SessionsToolContext(directory: InMemorySessionDirectory()))
         }
         return marks(of: describedGroup(marks: .none), tool: tool)
     }()
-
-    /// The marks of the group: ``endpointFieldMarks``.
-    ///
-    /// - Returns: The marks.
-    static func describedMarks() -> GraphQLFieldMarks {
-        endpointFieldMarks
-    }
 
     /// The marks of the endpoint and of its group: the marks of
     /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
@@ -161,7 +155,8 @@ extension SessionsGraph {
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.
-    ///   - tool: The `sessions` tool.
+    ///   - tool: The operation tool of the `sessions` tool
+    ///     (``SessionsTool/makeOperationTool(context:)``).
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }

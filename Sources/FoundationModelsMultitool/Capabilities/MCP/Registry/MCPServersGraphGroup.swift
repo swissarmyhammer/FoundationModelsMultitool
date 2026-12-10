@@ -6,7 +6,7 @@
 
 import FoundationModelsExtras
 
-extension MCPServersGraph: SchemaOnlyGroupSource {
+extension MCPServersGraph: StaticallyMarkedGroupSource {
     /// The columns of the catalog noun `mcpServer`.
     static let catalogColumns: Set<GraphQLCatalogColumn> = [.enabled, .diagnostics, .search, .tags, .trash]
 
@@ -61,9 +61,10 @@ extension MCPServersGraph: SchemaOnlyGroupSource {
     /// empty registry in memory. The build makes the operation tool of the
     /// `mcpServers` tool over that registry
     /// (``MCPServersTool/makeOperationTool(context:)``), and no endpoint, so
-    /// it starts no change feed. `MCPServersTool.init` and
-    /// `MCPServersGraph.init` must never read ``fieldMarks``: a read during
-    /// this build enters the build again and stops the process. The marks
+    /// it starts no change feed. ``MCPServersTool/makeOperationTool(context:)``
+    /// and ``describedGroup(marks:)`` must never read ``endpointFieldMarks``
+    /// or ``fieldMarks``: a read during this build enters the build again and
+    /// stops the process. The marks
     /// approve no change: they run no operation.
     static let endpointFieldMarks: GraphQLFieldMarks = {
         let tool = GraphQLToolFieldMarks.describingTool {
@@ -73,13 +74,6 @@ extension MCPServersGraph: SchemaOnlyGroupSource {
         }
         return marks(of: describedGroup(marks: .none), tool: tool)
     }()
-
-    /// The marks of the group: ``endpointFieldMarks``.
-    ///
-    /// - Returns: The marks.
-    static func describedMarks() -> GraphQLFieldMarks {
-        endpointFieldMarks
-    }
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `mcpServers` tool
@@ -124,16 +118,6 @@ extension MCPServersGraph: SchemaOnlyGroupSource {
     /// registry, and the process makes them one time, as
     /// ``endpointFieldMarks``.
     static let endpointNameHints = describedNameHints(marks: endpointFieldMarks)
-
-    /// The name hints of the group with some marks, from the noun table of
-    /// the `mcpServers` tool (``GroupNameHints``). They read only static
-    /// values.
-    ///
-    /// - Parameter marks: The marks of the group.
-    /// - Returns: The hints.
-    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
-        GroupNameHints(of: describedGroup(marks: marks))
-    }
 
     /// The schema-only form of the group `mcpServers`: the same group as
     /// ``catalogGroup``, with an endpoint that refuses each call with

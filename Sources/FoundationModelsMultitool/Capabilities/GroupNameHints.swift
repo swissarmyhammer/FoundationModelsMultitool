@@ -38,8 +38,8 @@ struct GroupNameHints: Sendable {
     /// gives them to `API.respond(nameHints:)` and `API.subscribe(nameHints:)`.
     let package: [String: String]
 
-    /// No hint: the value of an endpoint before its initializer makes its hints.
-    static let none = GroupNameHints(group: [:], package: [:])
+    /// No hint: the start of the hints of a group, and the hints of a group whose SDL does not build.
+    private static let none = GroupNameHints(group: [:], package: [:])
 
     /// Makes hints from their two maps.
     ///

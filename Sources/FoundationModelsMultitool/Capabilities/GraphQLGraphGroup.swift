@@ -56,31 +56,12 @@ extension GraphQLCatalogGroup {
 /// A read-only endpoint of this package that is a graph or a service with no changes, whose group has static values
 /// only: `git` and `environment`. Its group is
 /// ``GraphQLCatalogGroup/readOnlyGraph(named:scope:sdl:marks:queryFields:endpoint:)``.
-protocol ReadOnlyGraphGroupSource: SchemaOnlyGroupSource {
-    /// The marks of the endpoint.
-    static var endpointFieldMarks: GraphQLFieldMarks { get }
-
+protocol ReadOnlyGraphGroupSource: StaticallyMarkedGroupSource {
     /// The root query fields of the endpoint. Each one is a field of the group with the same name.
     static var queryFields: [String] { get }
 }
 
 extension ReadOnlyGraphGroupSource {
-    /// The marks of the group: ``endpointFieldMarks``.
-    ///
-    /// - Returns: The marks.
-    static func describedMarks() -> GraphQLFieldMarks {
-        endpointFieldMarks
-    }
-
-    /// The name hints of the group with some marks: the long names of the read of each field (``GroupNameHints``).
-    /// They read only static values.
-    ///
-    /// - Parameter marks: The marks of the group.
-    /// - Returns: The hints.
-    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
-        GroupNameHints(of: describedGroup(marks: marks))
-    }
-
     /// The group of the endpoint, with some marks, over an endpoint resolver: a graph with no changes.
     ///
     /// - Parameters:

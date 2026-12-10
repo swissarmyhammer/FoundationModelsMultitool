@@ -35,7 +35,8 @@ protocol SchemaOnlyGroupSource {
     /// - Returns: The marks.
     static func describedMarks() -> GraphQLFieldMarks
 
-    /// Gives the name hints of the group with some marks. They read only static values.
+    /// Gives the name hints of the group with some marks. They read only static values. The default reads the noun
+    /// table of the group alone; a group with more tables or verb maps gives its own.
     ///
     /// - Parameter marks: The marks of the group.
     /// - Returns: The hints.
@@ -64,6 +65,15 @@ extension SchemaOnlyGroupSource {
         }
     }
 
+    /// Gives the name hints of the group with some marks, from the noun table of the group alone
+    /// (``GroupNameHints``).
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The hints.
+    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
+        GroupNameHints(of: describedGroup(marks: marks))
+    }
+
     /// Gives the group with some marks and with the schema-only endpoint of these values, with no name hint: the
     /// group that the marks and the name hints read.
     ///
@@ -86,6 +96,22 @@ extension SchemaOnlyGroupSource {
         let marks = describedMarks()
         return describedNameHints(marks: marks).applied(to: describedGroup(marks: marks))
             .schemaOnly(version: schemaVersion)
+    }
+}
+
+/// An endpoint of this package whose marks are one static value that the process builds one time
+/// (``endpointFieldMarks``): `sessions`, `mcpServers`, `git` and `environment`.
+protocol StaticallyMarkedGroupSource: SchemaOnlyGroupSource {
+    /// The marks of the endpoint and of its group.
+    static var endpointFieldMarks: GraphQLFieldMarks { get }
+}
+
+extension StaticallyMarkedGroupSource {
+    /// Gives the marks of the group: ``endpointFieldMarks``.
+    ///
+    /// - Returns: The marks.
+    static func describedMarks() -> GraphQLFieldMarks {
+        endpointFieldMarks
     }
 }
 

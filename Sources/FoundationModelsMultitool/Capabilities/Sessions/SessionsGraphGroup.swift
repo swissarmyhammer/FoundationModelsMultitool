@@ -14,7 +14,7 @@
 
 import FoundationModelsExtras
 
-extension SessionsGraph: SchemaOnlyGroupSource {
+extension SessionsGraph: StaticallyMarkedGroupSource {
     /// The columns of the catalog noun `session` in the group: the search
     /// and the Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = [.search, .trash]
