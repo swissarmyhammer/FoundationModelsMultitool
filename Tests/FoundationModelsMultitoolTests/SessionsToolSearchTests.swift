@@ -8,6 +8,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import Testing
 import ULID
 
@@ -59,9 +60,6 @@ struct SessionsToolSearchTests {
     /// The words of the corrective of a reference that names two sessions.
     private static let ambiguousWords = "names more than one session"
 
-    /// A folder that is not the folder of the caller.
-    private static let otherFolder = URL(fileURLWithPath: "/work/other")
-
     /// The limit of a call that names none.
     private static let defaultLimit = 10
 
@@ -71,11 +69,8 @@ struct SessionsToolSearchTests {
         (given: 0, asked: 1), (given: 1, asked: 1), (given: 99, asked: 99), (given: 5_000, asked: 5_000),
     ]
 
-    /// A tag of the tag cases.
+    /// A tag of the filter case.
     private static let tag = "release"
-
-    /// An agent of the agent cases, which is not ``SessionsToolFixtures/agentID``.
-    private static let otherAgent = "reviewer"
 
     /// A date token with a month that does not exist.
     private static let wrongDateToken = "after:2026-13-01"
@@ -107,7 +102,7 @@ struct SessionsToolSearchTests {
     /// - Throws: What the tool throws.
     private static func callAsCaller(
         _ fields: [(String, any ConvertibleToGeneratedContent)],
-        searcher: (any SessionTranscriptSearcher)?,
+        searcher: (any SessionQuerySearcher)?,
         in directory: InMemorySessionDirectory = InMemorySessionDirectory(),
         op: String = searchOp
     ) async throws -> String {
@@ -122,8 +117,8 @@ struct SessionsToolSearchTests {
     /// - Parameter searcher: The searcher.
     /// - Returns: The request.
     /// - Throws: An error when the searcher got no request.
-    private static func onlyRequest(of searcher: RecordingTranscriptSearcher) async throws -> SessionSearchRequest {
-        try #require(await searcher.requests.first)
+    private static func onlyRequest(of searcher: RecordingQuerySearcher) async throws -> SessionQueryRequest {
+        try await searcher.onlyRequest()
     }
 
     /// Searches `query` as the caller, with a searcher that finds nothing,
@@ -138,8 +133,8 @@ struct SessionsToolSearchTests {
     private static func request(
         of query: String = queryText, _ fields: [(String, any ConvertibleToGeneratedContent)] = [],
         in directory: InMemorySessionDirectory = InMemorySessionDirectory()
-    ) async throws -> SessionSearchRequest {
-        let searcher = RecordingTranscriptSearcher()
+    ) async throws -> SessionQueryRequest {
+        let searcher = RecordingQuerySearcher()
         _ = try await callAsCaller([("query", query)] + fields, searcher: searcher, in: directory)
         return try await onlyRequest(of: searcher)
     }
@@ -161,10 +156,30 @@ struct SessionsToolSearchTests {
     ///   - session: The session.
     ///   - hits: The hits of the result.
     /// - Returns: The page.
-    private static func page(of session: ULID, hits: [SessionSearchHit]) -> SessionSearchPage {
-        SessionSearchPage(
-            sessions: [SessionSearchResult(session: session, hitCount: hitCount, hits: hits)],
-            nextCursor: nil, unavailableFolders: [])
+    private static func page(of session: ULID, hits: [SessionSearchHit]) -> SessionQueryPage {
+        SessionQueryPage(
+            sessions: [SessionQueryResult(session: session, hitCount: hitCount, hits: hits)], externalSessions: [],
+            nextCursor: nil, unavailableFolders: [], unknownKeys: [])
+    }
+
+    /// A page with only sessions of other agents.
+    ///
+    /// - Parameter externalSessions: The sessions of other agents.
+    /// - Returns: The page.
+    private static func page(of externalSessions: [ExternalSessionQueryResult]) -> SessionQueryPage {
+        SessionQueryPage(
+            sessions: [], externalSessions: externalSessions, nextCursor: nil, unavailableFolders: [],
+            unknownKeys: [])
+    }
+
+    /// The query of a text, as the registry parses it in the time zone of the
+    /// tool.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The query.
+    /// - Throws: The error of the parse.
+    private static func query(of text: String) throws -> SearchQuery {
+        try SearchQuery(parsing: text, timeZone: .current)
     }
 
     /// The day of `date` as the answer gives it: `YYYY-MM-DD` in the time
@@ -183,7 +198,7 @@ struct SessionsToolSearchTests {
         let directory = InMemorySessionDirectory()
         let found = Fixtures.summary(title: Self.foundTitle)
         directory.register(found)
-        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: Self.hits()))
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: Self.hits()))
 
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
@@ -205,10 +220,9 @@ struct SessionsToolSearchTests {
         directory.register(found)
         var page = Self.page(of: found.id, hits: [])
         page.externalSessions = [
-            ExternalSessionSearchResult(
-                session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
+            ExternalSessionQueryResult(session: Self.externalSession, field: ExternalSessionQueryResult.titleField)
         ]
-        let searcher = RecordingTranscriptSearcher(page: page)
+        let searcher = RecordingQuerySearcher(page: page)
 
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
@@ -225,12 +239,10 @@ struct SessionsToolSearchTests {
 
     @Test("search sessions with only external sessions gives their lines, not the line that no session matches")
     func onlyExternalSessionsAreNotNoMatch() async throws {
-        let page = SessionSearchPage(
-            sessions: [], nextCursor: nil, unavailableFolders: [],
-            externalSessions: [ExternalSessionSearchResult(session: Self.externalSession, field: nil)])
+        let page = Self.page(of: [ExternalSessionQueryResult(session: Self.externalSession, field: nil)])
 
         let output = try await Self.callAsCaller(
-            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+            [("query", Self.queryText)], searcher: RecordingQuerySearcher(page: page))
 
         #expect(!output.contains("No session matches"), "output was: \(output)")
         #expect(output.contains("codex \(Self.externalSession.sourceID) "), "output was: \(output)")
@@ -241,41 +253,17 @@ struct SessionsToolSearchTests {
         let externals = Self.rankedExternalIDs.map { id in
             var session = Self.externalSession
             session.sourceID = id
-            return ExternalSessionSearchResult(session: session, field: nil)
+            return ExternalSessionQueryResult(session: session, field: nil)
         }
-        let page = SessionSearchPage(
-            sessions: [], nextCursor: nil, unavailableFolders: [], externalSessions: externals)
+        let page = Self.page(of: externals)
 
         let output = try await Self.callAsCaller(
-            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+            [("query", Self.queryText)], searcher: RecordingQuerySearcher(page: page))
 
         let lineIDs = output.split(separator: "\n").compactMap { line in
             Self.rankedExternalIDs.first { line.hasPrefix("codex \($0) ") }
         }
         #expect(lineIDs == Self.rankedExternalIDs, "output was: \(output)")
-    }
-
-    @Test("a coded page with no externalSessions key decodes with no external session")
-    func aPageWithNoExternalKeyDecodesAsEmpty() throws {
-        let data = Data(#"{"sessions":[],"unavailableFolders":[]}"#.utf8)
-
-        let page = try JSONDecoder().decode(SessionSearchPage.self, from: data)
-
-        #expect(page.externalSessions == [])
-    }
-
-    @Test("a coded page keeps its external sessions")
-    func aPageKeepsItsExternalSessionsInCode() throws {
-        let page = SessionSearchPage(
-            sessions: [], nextCursor: nil, unavailableFolders: [],
-            externalSessions: [
-                ExternalSessionSearchResult(
-                    session: Self.externalSession, field: ExternalSessionSearchResult.titleField)
-            ])
-
-        let decoded = try JSONDecoder().decode(SessionSearchPage.self, from: try JSONEncoder().encode(page))
-
-        #expect(decoded == page)
     }
 
     @Test("a hit with no message number gives its entry id, so a read can start there")
@@ -286,7 +274,7 @@ struct SessionsToolSearchTests {
         let hit = SessionSearchHit(
             entryID: "tool-1", kind: .tool, author: nil, date: Fixtures.fixedDate, snippet: "swift test", ranges: [],
             terms: [])
-        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: [hit]))
 
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
@@ -301,7 +289,7 @@ struct SessionsToolSearchTests {
         let hit = SessionSearchHit(
             entryID: "tool-1", kind: .tool, author: nil, date: Fixtures.fixedDate, snippet: "swift test", ranges: [],
             terms: [], messageNumber: 12)
-        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: [hit]))
         let tool = try SessionsTool(directory: directory, searcher: searcher)
 
         let answer = try await tool.run(
@@ -319,7 +307,7 @@ struct SessionsToolSearchTests {
             SessionSearchHit(
                 entryID: entryID, kind: kind, author: nil, date: nil, snippet: "swift test", ranges: [], terms: [])
         }
-        let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: hits))
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: hits))
 
         let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
 
@@ -327,10 +315,25 @@ struct SessionsToolSearchTests {
             output.contains("\n  session: \"swift test\"\n  tool: \"swift test\"\n"), "output was: \(output)")
     }
 
+    @Test("a hit with matched keys gives them sorted before its author or kind")
+    func aHitGivesItsMatchedKeys() async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let hit = SessionSearchHit(
+            entryID: nil, kind: .session, author: nil, date: nil, snippet: "swift test", ranges: [], terms: [],
+            matchedKeys: ["title", "tag"])
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: [hit]))
+
+        let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
+
+        #expect(output.contains("\n  keys tag title, session: \"swift test\"\n"), "output was: \(output)")
+    }
+
     @Test("search sessions with no hit gives the query and the limit line")
     func theAnswerWithNoHitGivesTheQuery() async throws {
         let output = try await Self.callAsCaller(
-            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher())
+            [("query", Self.queryText)], searcher: RecordingQuerySearcher())
 
         #expect(output == "No session matches the query \"\(Self.queryText)\".\n\(Self.limitLine)")
     }
@@ -345,39 +348,60 @@ struct SessionsToolSearchTests {
     @Test("a tool with no searcher uses the searcher that the endpoint of its directory keeps")
     func theEndpointKeepsTheSearcher() async throws {
         let directory = InMemorySessionDirectory()
-        let searcher = RecordingTranscriptSearcher()
+        let searcher = RecordingQuerySearcher()
         let endpoint = SessionsGraph.endpoint(of: directory, searcher: searcher)
 
         _ = try await Self.callAsCaller([("query", Self.queryText)], searcher: nil, in: directory)
 
-        #expect(await searcher.requests.count == 1)
+        #expect(await searcher.queryRequests.count == 1)
         withExtendedLifetime(endpoint) {}
     }
 
     @Test("the verb grep is an alias of search")
     func grepIsAnAliasOfSearch() async throws {
-        let searcher = RecordingTranscriptSearcher()
+        let searcher = RecordingQuerySearcher()
 
         _ = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, op: "grep sessions")
 
-        #expect(await searcher.requests.count == 1)
+        #expect(await searcher.queryRequests.count == 1)
     }
 
-    // MARK: - archived
+    // MARK: - trashed
 
-    @Test("search sessions with no archived argument does not include the archived sessions")
-    func noArchivedArgumentExcludesTheArchived() async throws {
-        #expect(try await Self.request().includeArchived == false)
+    @Test("search sessions with no trashed argument adds nothing to the query")
+    func noTrashedArgumentAddsNothing() async throws {
+        #expect(try await Self.request().query == (try Self.query(of: Self.queryText)))
     }
 
-    @Test("search sessions with archived true includes the archived sessions")
-    func archivedTrueIncludesTheArchived() async throws {
-        #expect(try await Self.request([("archived", true)]).includeArchived)
+    @Test("search sessions with trashed true adds is:trashed || not:trashed", arguments: ["trashed", "includeTrashed"])
+    func trashedTrueAddsTheTrash(_ name: String) async throws {
+        let expected = SearchQuery.Expression.and(
+            try Self.query(of: Self.queryText).expression.conjuncts
+                + [try Self.query(of: "is:trashed || not:trashed").expression])
+
+        #expect(try await Self.request([(name, true)]).query.expression == expected)
     }
 
-    @Test("the token is:archived includes the archived sessions")
-    func theArchivedTokenIncludesTheArchived() async throws {
-        #expect(try await Self.request(of: "budget is:archived").includeArchived)
+    @Test(
+        "archived and includeArchived are no parameters: the answer names them as ignored",
+        arguments: ["archived", "includeArchived"])
+    func archivedIsIgnored(_ name: String) async throws {
+        let searcher = RecordingQuerySearcher()
+
+        let answer = try await Self.callAsCaller([("query", Self.queryText), (name, true)], searcher: searcher)
+
+        #expect(answer.contains("ignored: \(name) "), "answer: \(answer)")
+        #expect(try await Self.onlyRequest(of: searcher).query == (try Self.query(of: Self.queryText)))
+    }
+
+    // MARK: - filter
+
+    @Test("search sessions gives its filter to the searcher apart from the query")
+    func theFilterGoesToTheSearcher() async throws {
+        let request = try await Self.request([("filter", "#\(Self.tag)")])
+
+        #expect(request.filter == (try Self.query(of: "#\(Self.tag)")))
+        #expect(request.query == (try Self.query(of: Self.queryText)))
     }
 
     // MARK: - limit
@@ -396,7 +420,7 @@ struct SessionsToolSearchTests {
         directory.register(Fixtures.summary(id: session))
 
         let answer = try await Self.callAsCaller(
-            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page), in: directory)
+            [("query", Self.queryText)], searcher: RecordingQuerySearcher(page: page), in: directory)
 
         #expect(answer.contains("use search sessions with the same query and cursor page-2."), "answer: \(answer)")
     }
@@ -409,16 +433,17 @@ struct SessionsToolSearchTests {
         let externals = (1...Self.manyExternalSessions).map { number in
             var session = Self.externalSession
             session.sourceID = "external-\(number)"
-            return ExternalSessionSearchResult(session: session, field: nil)
+            return ExternalSessionQueryResult(session: session, field: nil)
         }
-        let searcher = PagingTranscriptSearcher(
-            sessions: [SessionSearchResult(session: found.id, hitCount: 1, hits: [])],
+        let searcher = PagingQuerySearcher(
+            sessions: [SessionQueryResult(session: found.id, hitCount: 1, hits: [])],
             externalSessions: externals)
         let tool = try SessionsTool(directory: directory, searcher: searcher)
         let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
         let whole = try await tool.run(call)
 
-        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2)) {
+        // No folder: the sessions tool has no root folder.
+        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2), workingDirectory: nil) {
             try await tool.run(call)
         }
 
@@ -433,7 +458,7 @@ struct SessionsToolSearchTests {
         page.nextCursor = "page-2"
 
         let answer = try await Self.callAsCaller(
-            [("query", Self.queryText)], searcher: RecordingTranscriptSearcher(page: page))
+            [("query", Self.queryText)], searcher: RecordingQuerySearcher(page: page))
 
         #expect(!answer.contains("No session matches"), "answer: \(answer)")
     }
@@ -448,72 +473,7 @@ struct SessionsToolSearchTests {
         #expect(try await Self.request([("limit", limit.given)]).limit == limit.asked)
     }
 
-    // MARK: - The session filter
-
-    @Test("search sessions with no session token and no folder gives no session filter")
-    func noTokenGivesNoFilter() async throws {
-        #expect(try await Self.request().sessions == nil)
-    }
-
-    @Test("the folder argument keeps the sessions of that folder")
-    func theFolderArgumentKeepsItsSessions() async throws {
-        let directory = InMemorySessionDirectory()
-        let inFolder = Fixtures.summary(folder: Self.otherFolder)
-        directory.register(inFolder)
-        directory.register(Fixtures.summary())
-
-        let request = try await Self.request([("folder", Self.otherFolder.path)], in: directory)
-
-        #expect(request.sessions == [inFolder.id])
-    }
-
-    @Test("the token folder:. keeps the sessions of the folder of the caller")
-    func theDotFolderTokenKeepsTheCallerFolder() async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(folder: Self.otherFolder))
-
-        let request = try await Self.request(of: "budget folder:.", in: directory)
-
-        let callerFolderSessions = try await directory.sessions(
-            matching: SessionQuery(workingDirectory: Fixtures.workingFolder, includesRecorded: true))
-        #expect(request.sessions == Set(callerFolderSessions.map(\.id)))
-    }
-
-    @Test("the tag token keeps the sessions with that tag")
-    func theTagTokenKeepsItsSessions() async throws {
-        let directory = InMemorySessionDirectory()
-        let tagged = Fixtures.summary(tags: [Self.tag])
-        directory.register(tagged)
-        directory.register(Fixtures.summary())
-
-        let request = try await Self.request(of: "budget #\(Self.tag)", in: directory)
-
-        #expect(request.sessions == [tagged.id])
-    }
-
-    @Test("the agent token keeps the sessions of that agent")
-    func theAgentTokenKeepsItsSessions() async throws {
-        let directory = InMemorySessionDirectory()
-        let ofAgent = Fixtures.summary(agent: Self.otherAgent)
-        directory.register(ofAgent)
-        directory.register(Fixtures.summary())
-
-        let request = try await Self.request(of: "budget agent:\(Self.otherAgent)", in: directory)
-
-        #expect(request.sessions == [ofAgent.id])
-    }
-
-    @Test("the token @<slug> keeps the session that the resolver names")
-    func theSlugTokenKeepsItsSession() async throws {
-        let directory = InMemorySessionDirectory()
-        let named = Fixtures.summary(title: Self.foundTitle)
-        directory.register(named)
-        directory.register(Fixtures.summary())
-
-        let request = try await Self.request(of: "budget @\(named.slug)", in: directory)
-
-        #expect(request.sessions == [named.id])
-    }
+    // MARK: - The session names
 
     @Test("a token @<slug> that names two sessions gives the ambiguous corrective and does not search")
     func anAmbiguousSlugIsACorrective() async throws {
@@ -521,13 +481,13 @@ struct SessionsToolSearchTests {
         let first = Fixtures.summary(title: Self.foundTitle)
         directory.register(first)
         directory.register(Fixtures.summary(title: Self.foundTitle))
-        let searcher = RecordingTranscriptSearcher()
+        let searcher = RecordingQuerySearcher()
 
         let output = try await Self.callAsCaller(
             [("query", "budget @\(first.slug)")], searcher: searcher, in: directory)
 
         #expect(output.contains(Self.ambiguousWords), "output was: \(output)")
-        #expect(await searcher.requests.isEmpty)
+        #expect(await searcher.queryRequests.isEmpty)
     }
 
     // MARK: - The preferred folder
@@ -541,32 +501,32 @@ struct SessionsToolSearchTests {
 
     @Test("a wrong date in the query gives the corrective that names the token and does not search")
     func aWrongDateIsACorrective() async throws {
-        let searcher = RecordingTranscriptSearcher()
+        let searcher = RecordingQuerySearcher()
 
         let output = try await Self.callAsCaller(
             [("query", "budget \(Self.wrongDateToken)")], searcher: searcher)
 
         #expect(output.contains(Self.wrongDateToken), "output was: \(output)")
-        #expect(await searcher.requests.isEmpty)
+        #expect(await searcher.queryRequests.isEmpty)
     }
 }
 
 /// A fake searcher that gives pages: each list of a page has at most the
 /// limit of the request, and the cursor is the place of the next item in the
 /// two lists.
-private actor PagingTranscriptSearcher: SessionTranscriptSearcher {
+private actor PagingQuerySearcher: SessionQuerySearcher {
     /// The sessions of this server that match, the best first.
-    let sessions: [SessionSearchResult]
+    let sessions: [SessionQueryResult]
 
     /// The sessions of other agents that match, the best first.
-    let externalSessions: [ExternalSessionSearchResult]
+    let externalSessions: [ExternalSessionQueryResult]
 
     /// Makes the searcher.
     ///
     /// - Parameters:
     ///   - sessions: The sessions of this server that match.
     ///   - externalSessions: The sessions of other agents that match.
-    init(sessions: [SessionSearchResult], externalSessions: [ExternalSessionSearchResult]) {
+    init(sessions: [SessionQueryResult], externalSessions: [ExternalSessionQueryResult]) {
         self.sessions = sessions
         self.externalSessions = externalSessions
     }
@@ -575,12 +535,13 @@ private actor PagingTranscriptSearcher: SessionTranscriptSearcher {
     ///
     /// - Parameter request: The request of the search.
     /// - Returns: The page.
-    func search(_ request: SessionSearchRequest) async throws -> SessionSearchPage {
+    func search(_ request: SessionQueryRequest) async throws -> SessionQueryPage {
         let start = request.cursor.flatMap { Int($0) } ?? 0
         let end = start + request.limit
         let hasMore = end < max(sessions.count, externalSessions.count)
-        return SessionSearchPage(
-            sessions: Array(sessions.dropFirst(start).prefix(request.limit)), nextCursor: hasMore ? String(end) : nil,
-            unavailableFolders: [], externalSessions: Array(externalSessions.dropFirst(start).prefix(request.limit)))
+        return SessionQueryPage(
+            sessions: Array(sessions.dropFirst(start).prefix(request.limit)),
+            externalSessions: Array(externalSessions.dropFirst(start).prefix(request.limit)),
+            nextCursor: hasMore ? String(end) : nil, unavailableFolders: [], unknownKeys: [])
     }
 }

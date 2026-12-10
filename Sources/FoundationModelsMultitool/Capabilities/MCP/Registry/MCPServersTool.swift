@@ -85,10 +85,25 @@ public struct MCPServersTool: Tool, OperationDescribing {
     ///   operations cannot be fused.
     public init(registry: MCPServerRegistry, approve: @escaping MCPServerApprover = askTheUser) throws {
         endpoint = MCPServersGraph.endpoint(of: registry)
-        operationTool = try OperationTool(
-            name: Self.toolName,
-            description: Self.toolDescription,
-            context: MCPServersToolContext(registry: registry, approve: approve),
+        operationTool = try Self.makeOperationTool(
+            context: MCPServersToolContext(registry: registry, approve: approve))
+    }
+
+    /// Makes the tool that resolves and dispatches each call of the
+    /// `mcpServers` tool over a context. The tool and the marks of the
+    /// `mcpServers` group (``MCPServersGraph/describedMarks()``) make it in
+    /// the same way, so the marks read the declarations of the real
+    /// operations.
+    ///
+    /// - Parameter context: The context of each operation.
+    /// - Returns: The tool.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    static func makeOperationTool(context: MCPServersToolContext) throws -> OperationTool<MCPServersToolContext> {
+        try OperationTool(
+            name: toolName,
+            description: toolDescription,
+            context: context,
             operations: [
                 AnyOperation(ListMCPServers.self),
                 AnyOperation(ShowMCPServer.self),

@@ -274,6 +274,90 @@ struct SessionsToolReadTests {
         #expect(!output.contains(session.id.ulidString), "output was: \(output)")
     }
 
+    /// The fields after the op of a show with no id, as JSON: no `id`, and a
+    /// null `id`.
+    static let absentIDFields = ["", #", "id": null"#]
+
+    /// A host runs the show (`perform`), as a field of the `sessions` group
+    /// does. With no id, the operation tool of Extras gives the first page of
+    /// `list sessions`.
+    @Test("a host show of a session gives the list when it has no id", arguments: showOps, absentIDFields)
+    func showWithNoIDGivesTheList(_ op: String, _ fields: String) async throws {
+        let (tool, id) = try Self.toolWithOneSession()
+
+        let expected = try await tool.perform(Fixtures.payload("list sessions"))
+        let output = try await tool.perform(try GeneratedContent(json: #"{"op": "\#(op)"\#(fields)}"#))
+
+        #expect(expected.contains(id.ulidString), "output was: \(expected)")
+        #expect(output == expected)
+    }
+
+    /// Makes a tool over a directory with one session, which has the title
+    /// ``reviewTitle``.
+    ///
+    /// - Returns: The tool, and the id of the session.
+    /// - Throws: What the tool throws when it starts.
+    private static func toolWithOneSession() throws -> (tool: SessionsTool, id: ULID) {
+        let directory = InMemorySessionDirectory()
+        let session = Fixtures.summary(title: reviewTitle)
+        directory.register(session)
+        return (try SessionsTool(directory: directory), session.id)
+    }
+
+    /// Runs a payload for a host over a tool over a directory with one
+    /// session, which has the title ``reviewTitle``.
+    ///
+    /// - Parameter payload: Gives the payload of the call from the id of the
+    ///   session.
+    /// - Returns: The answer of the tool.
+    /// - Throws: What the payload or the tool throws.
+    private static func performWithOneSession(_ payload: (ULID) throws -> GeneratedContent) async throws -> String {
+        let (tool, id) = try toolWithOneSession()
+        return try await tool.perform(try payload(id))
+    }
+
+    /// The blank texts of an `id`: empty, and only space.
+    static let blankIDTexts = ["", "  "]
+
+    @Test(
+        "a host show of a session gives the refusal of show for a blank id", arguments: showOps, blankIDTexts)
+    func showWithABlankIDGivesTheRefusal(_ op: String, _ blankID: String) async throws {
+        let output = try await Self.performWithOneSession { _ in Fixtures.payload(op, [("id", blankID)]) }
+
+        #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
+    }
+
+    /// The blank values of an `id`, as JSON.
+    static let blankIDs = [#""""#, #"" ""#, "null"]
+
+    @Test(
+        "a blank id of a host show does not hide an alias of the id that has a value", arguments: showOps, blankIDs)
+    func showWithAnIDGivesTheFacts(_ op: String, _ blankID: String) async throws {
+        let output = try await Self.performWithOneSession { id in
+            try GeneratedContent(json: #"{"op": "\#(op)", "id": \#(blankID), "sessionId": "\#(id.ulidString)"}"#)
+        }
+
+        #expect(output.contains("Title: \"\(Self.reviewTitle)\""), "output was: \(output)")
+    }
+
+    @Test(
+        "a host show of the sessions with no id gives the first page with no filter, and the note of each ignored filter",
+        arguments: showOps)
+    func showWithNoIDIgnoresTheFilters(_ op: String) async throws {
+        let directory = InMemorySessionDirectory()
+        let tagged = Fixtures.summary(tags: [Self.reviewTag])
+        let other = Fixtures.summary()
+        directory.register(tagged)
+        directory.register(other)
+        let tool = try SessionsTool(directory: directory)
+        let all = try await tool.perform(Fixtures.payload("list sessions"))
+
+        let output = try await tool.perform(Fixtures.payload(op, [("tag", Self.reviewTag)]))
+
+        #expect([tagged, other].allSatisfy { all.contains($0.id.ulidString) }, "list was: \(all)")
+        #expect(output == (try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)))
+    }
+
     @Test("an operation that is not show session gives NOT_FOUND for an unknown id")
     func trashOfAnUnknownSessionGivesNotFound() async throws {
         let directory = InMemorySessionDirectory()

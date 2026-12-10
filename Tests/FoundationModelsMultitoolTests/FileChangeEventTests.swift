@@ -11,7 +11,7 @@
 // the journal for `drain()`, as `FileChangeSetTests` reads them.
 //
 // The ground of each test is the one `FilesCapabilityTests` mounts a verb on:
-// a stub run from `makeStubRun()`, and `context.mount(verb, as: .synchronous)`.
+// a stub run from `makeStubRun(workingDirectory:in:runClock:)`, and `context.mount(verb, as: .synchronous)`.
 
 import Foundation
 import FoundationModels
@@ -83,7 +83,8 @@ struct FileChangeEventTests {
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
         let capability = try FilesCapability(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .testProcessWatcher)
-        try await withStubRun { run in
+        // The folder of the session is the files root.
+        try await withStubRun(workingDirectory: root) { run in
             try await body(Ground(run: run, capability: capability, root: root))
         }
     }

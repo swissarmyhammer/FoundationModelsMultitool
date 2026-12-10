@@ -174,7 +174,7 @@ extension MultiTool {
         /// drives exactly this contract —
         /// `IntegrationTests/Tests/FoundationModelsMultitoolIntegrationTests/
         /// Support/ScenarioRunner.swift` builds every scenario session as
-        /// `profile.standard.makeSession(tools:discoveryPriming:)` with no
+        /// `profile.standard.makeSession(workingDirectory:tools:discoveryPriming:)` with no
         /// instructions, then drains `streamEvents`.
         ///
         /// The order here is deliberately not `affordances`'s. That property
@@ -361,12 +361,12 @@ public struct RunCodeArguments {
 /// 2. runs the glue followed by the snippet in a fresh `Interpreter` sandbox
 ///    as jobs on an event loop, so a snippet that waits holds no thread
 ///    (see "Running the snippet"), with
-///    `help()`/`docs()` and the five ambient globals — `status()`,
-///    `cancel()`, `elicit()`, `notify()`, `progress()`, see
+///    `help()`/`docs()` and the four ambient globals — `status()`,
+///    `cancel()`, `notify()`, `progress()`, see
 ///    `MultiTool+SandboxGlobals.swift` — also installed, together with the
-///    `wait` name that only tells a snippet that `wait()` is removed.
-///    `elicit()` is installed only when a user is present: a session whose
-///    `ToolContext.userPresence` is `.headless` gets no `elicit` global;
+///    `wait` name that only tells a snippet that `wait()` is removed. A
+///    question for the user is a call of the `ask` tool (`tools.ask.<verb>`),
+///    which a host mounts only when a person is present (see ``AskTool``);
 /// 3. renders the result, or a thrown `InterpreterError`, through
 ///    `ResultRenderer`.
 ///
@@ -608,9 +608,8 @@ public struct MultiTool: Tool {
         // starts from a JSC callback, outside every task tree, where
         // `ToolContext.current` is `nil` — see `RunBinding`.
         let binding = RunBinding.ambient(settlingWithin: configuration.inlineSettleGrace)
-        // Read from the binding. A headless session gets no `elicit` global,
-        // and its `docs()` does not declare one (see
-        // `MultiTool+SandboxGlobals.swift`).
+        // Read from the binding. It only picks the hint of a failed
+        // `tools.ask` call (see `AskToolHint`).
         let asksUser = Self.asksUser(binding)
         // A snippet that only stands by while other background work of the
         // session is still going is the model's way of waiting: answer it
@@ -664,13 +663,13 @@ public struct MultiTool: Tool {
             outputLosses: outputLosses, snippetEnd: snippetEnd)
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
-            installing: Self.makeHelpDocsHostFunctions(for: bundle.registry, asksUser: asksUser)
+            installing: Self.makeHelpDocsHostFunctions(for: bundle.registry)
                 + Self.makeNoticeHostFunctions(outbox: notices)
                 + Self.makeFullTextHostFunctions(reading: fullTexts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
                 + Self.makeBackgroundRunHostFunctions(
-                    binding: binding, asksUser: asksUser, reportingTo: outputLosses, over: bundle.shellStores),
+                    binding: binding, reportingTo: outputLosses, over: bundle.shellStores),
             using: interpreter,
             cancelling: inFlight
         )
@@ -740,14 +739,13 @@ public struct MultiTool: Tool {
             if let resolution {
                 Self.logImaginedTool(resolution)
             }
-            // The `tools.*` hint comes first. A message that names an
-            // unknown path is about that path, and a message about a missing
-            // Node.js global (see ``UnavailableGlobalHint``) names no path.
-            // An `elicit` that is missing because no user is present gets its
-            // own hint: the static rows of `UnavailableGlobalHint` hold only
-            // names that are missing in each sandbox.
-            let hint = resolution?.text
-                ?? Self.headlessElicitHint(message: interpreterError.message, asksUser: asksUser)
+            // A `tools.ask` call in a run with no user gets the no-user hint
+            // first: a search can find no `ask` tool there. The `tools.*` hint
+            // comes next. A message that names an unknown path is about that
+            // path, and a message about a missing Node.js global (see
+            // ``UnavailableGlobalHint``) names no path.
+            let hint = AskToolHint.headless(message: interpreterError.message, asksUser: asksUser)
+                ?? resolution?.text
                 ?? UnavailableGlobalHint.hint(message: interpreterError.message)
                 ?? EmptyListHint.hint(message: interpreterError.message, snippet: arguments.code)
             let repair = ResultRenderer.closing(hint: hint, directive: resolution?.directive ?? .repairSnippet)
@@ -1286,9 +1284,8 @@ public struct MultiTool: Tool {
     ///     rather than bound to a host function that was never installed.
     /// - Returns: the JS preamble, one `tools.*` assignment per entry with a
     ///   live tool, preceded by `globalThis.tools = {};`, by the void
-    ///   re-binding of every name in `voidGlobalNames`, by the move of each
-    ///   elicit helper onto `elicit` (`elicitationPreamble`), and by the
-    ///   sibling paths this tool binds itself.
+    ///   re-binding of every name in `voidGlobalNames`, and by the sibling
+    ///   paths this tool binds itself.
     ///
     /// Internal, not `private`: `RegistryBundle.init` builds the preamble.
     static func makePreamble(for registry: Registry, bindsSearchTools: Bool) -> String {
@@ -1313,13 +1310,8 @@ public struct MultiTool: Tool {
         // as little as possible.
         var lines = [
             "globalThis.tools = {};",
-            // The elicit helpers install under dotted names, and the end of
-            // this line moves each one onto `elicit` (see
-            // `elicitationPreamble`). It shares the line of the void
-            // re-binding, for the same reason of line numbers.
-            (voidGlobalNames
+            voidGlobalNames
                 .map { "globalThis.\($0) = (function (send) { return function (detail) { send(detail); }; })(globalThis.\($0));" }
-                + [elicitationPreamble])
                 .joined(separator: " "),
         ]
         // Emitted before the registry's own entries, so a host that mounts a
@@ -1657,16 +1649,12 @@ public struct MultiTool: Tool {
     /// plan-and-stop happens at the `searchTools` → `runCode` submission boundary,
     /// and this path removes the boundary.
     ///
-    /// Built for each `runCode` invocation, because the `docs()` text of the
-    /// ambient globals changes with the user presence of the session.
+    /// Built for each `runCode` invocation, over the registry that the
+    /// invocation read.
     ///
-    /// - Parameters:
-    ///   - registry: the catalog that `help()` lists and `docs()` reads.
-    ///   - asksUser: tells if the sandbox has the `elicit` global (see
-    ///     ``asksUser(_:)``). When it is `false`, `docs()` does not declare
-    ///     `elicit`.
+    /// - Parameter registry: the catalog that `help()` lists and `docs()` reads.
     /// - Returns: the host functions named `"help"` and `"docs"`.
-    static func makeHelpDocsHostFunctions(for registry: Registry, asksUser: Bool) -> [HostFunction] {
+    static func makeHelpDocsHostFunctions(for registry: Registry) -> [HostFunction] {
         [
             HostFunction(name: helpGlobalName) { _ in
                 .array(registry.surface.entries.map { .string($0.path) })
@@ -1674,8 +1662,7 @@ public struct MultiTool: Tool {
             HostFunction(name: docsGlobalName) { arguments in
                 .string(
                     renderDocs(
-                        for: arguments.first, in: registry.surface, asksUser: asksUser,
-                        hasDiscovery: registry.supportsSearchTools))
+                        for: arguments.first, in: registry.surface, hasDiscovery: registry.supportsSearchTools))
             },
         ]
     }
@@ -1692,17 +1679,16 @@ public struct MultiTool: Tool {
     /// - Parameters:
     ///   - argument: the argument of the `docs()` call.
     ///   - surface: the catalog the entries are read from.
-    ///   - asksUser: tells if the sandbox has the `elicit` global.
     ///   - hasDiscovery: tells if the session has `searchTools`, for the general answer of a name
     ///     that is no tool.
     /// - Returns: the documentation, or an error text.
     private static func renderDocs(
-        for argument: InterpreterValue?, in surface: APISurface, asksUser: Bool, hasDiscovery: Bool
+        for argument: InterpreterValue?, in surface: APISurface, hasDiscovery: Bool
     ) -> String {
         // `tools.docs()` (noturn24): no name is the globals page and every
         // path, the same lists `docs("globals")` and `help()` give.
         if argument == nil || argument == .null {
-            let globals = sandboxGlobalsDocumentation(for: sandboxGlobalsDocsTopic, asksUser: asksUser) ?? ""
+            let globals = sandboxGlobalsDocumentation(for: sandboxGlobalsDocsTopic) ?? ""
             let paths = surface.entries.map { "tools.\($0.path)" }.joined(separator: "\n")
             return globals + "\n\nEvery tool, by path (docs(\"<group>\") gives one group's functions):\n" + paths
         }
@@ -1725,7 +1711,7 @@ public struct MultiTool: Tool {
         // After the catalog, never before it: a wrapped tool actually named
         // `globals` keeps its own block, and the ambient page is what `name`
         // resolves to only when no entry claimed it.
-        if let globals = sandboxGlobalsDocumentation(for: name, asksUser: asksUser) {
+        if let globals = sandboxGlobalsDocumentation(for: name) {
             return globals
         }
 

@@ -149,7 +149,8 @@ struct WebToolSearchTests {
         let whole = try await fixture.callWeb("search web", Self.fields())
         let tokens = whole.utf16.count / 2
 
-        let cut = try await withModelTextBudget(.units(tokens)) { try await fixture.searchWeb() }
+        // No folder: the web tools have no root folder.
+        let cut = try await withModelTextBudget(.units(tokens), workingDirectory: nil) { try await fixture.searchWeb() }
         let cursor = try #require(cut.nextCursor)
         let next = try await fixture.searchWeb(Self.fields(cursor: cursor))
 

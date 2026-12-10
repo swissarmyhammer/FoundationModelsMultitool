@@ -141,8 +141,9 @@ struct IntegrationNestedGenerationTool: Tool {
         // thus it keeps no hold of the profile after this call.
         // It has no tool, so no corrective retry cap; it states the settle
         // period that the tests ran on, and has no person to notify.
+        // It has no folder: it has no tool, thus no root folder exists.
         let nested = slot.makeSession(
-            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+            workingDirectory: nil, inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
             personNoticeSink: DroppingPersonNoticeSink())
         do {
             _ = try await nested.respond(

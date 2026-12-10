@@ -82,7 +82,8 @@ struct ShellCommandLeaseTests {
 
     @Test("a pending shell command holds a shellCommand lease until it exits and its report settled")
     func aPendingShellCommandHoldsALeaseUntilItSettles() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
         let gate = try ShellCommandGate()
 
@@ -103,7 +104,8 @@ struct ShellCommandLeaseTests {
 
     @Test("a failed shell command ends its lease when its report settled")
     func aFailedShellCommandEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
 
         let token = try await Self.startPending(
@@ -119,7 +121,8 @@ struct ShellCommandLeaseTests {
 
     @Test("a shell command that cannot start ends its lease")
     func aShellCommandThatCannotStartEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
         let recorder = WorkTransitionsRecorder(session.registry)
         let missing = TestRunFolder.temporary
@@ -137,7 +140,8 @@ struct ShellCommandLeaseTests {
 
     @Test("a cancel of a pending shell command ends its lease when the process ended")
     func aCancelOfAPendingShellCommandEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
         let gate = try ShellCommandGate()
 
@@ -155,7 +159,8 @@ struct ShellCommandLeaseTests {
 
     @Test("a shell command that hits its time limit ends its lease when its report settled")
     func aTimedOutShellCommandEndsItsLease() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
         let gate = try ShellCommandGate()
         let clock = GatedClock()
@@ -174,7 +179,8 @@ struct ShellCommandLeaseTests {
 
     @Test("getLines of a finished command holds no lease")
     func getLinesOfAFinishedCommandHoldsNoLease() async throws {
-        let session = LeasedSession()
+        // No folder: the shell of these tests has no default folder.
+        let session = LeasedSession(workingDirectory: nil)
         let state = try makeState()
         let token = try await Self.startPending(
             ExecuteArguments(command: "echo leased"), on: ShellExecuteVerb.makeVerb(over: state), in: session)
@@ -194,8 +200,10 @@ struct ShellCommandLeaseTests {
 
     @Test("a call in a child session leases in the registry of the child only")
     func aCallInAChildSessionLeasesInTheChildOnly() async throws {
-        let parent = LeasedSession()
-        let child = try await parent.makeChild()
+        // No folder: the shell of these tests has no default folder.
+        let parent = LeasedSession(workingDirectory: nil)
+        // No folder: the child has no folder of its own.
+        let child = try await parent.makeChild(workingDirectory: nil)
         let state = try makeState()
         let gate = try ShellCommandGate()
         #expect(child.context.parentSessionID == parent.sessionID)

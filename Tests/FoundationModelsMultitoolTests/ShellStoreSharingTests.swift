@@ -331,8 +331,10 @@ struct ShellStoreSharingTests {
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
         let capability = try ShellCapability(store: store, sessionID: { Self.sessionA })
         let runner = try Self.runner(of: capability)
-        let root = LeasedSession()
-        let child = try await root.makeChild()
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        let root = LeasedSession(workingDirectory: nil)
+        // No folder: the child has no folder of its own.
+        let child = try await root.makeChild(workingDirectory: nil)
 
         let rootToken = try await ToolContext.$current.withValue(root.context) {
             try await Self.run("echo \(Self.sharedMarker)", with: runner)
@@ -362,7 +364,8 @@ struct ShellStoreSharingTests {
                 tool: "test", op: "test",
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink(), toolOutputFolder: folder)
+                // No folder: the shell has no default folder; `folder` holds only the tool output of the session.
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: nil, toolOutputFolder: folder)
             let token = try await ToolContext.$current.withValue(context) {
                 try await Self.run("echo \(name)", with: runner)
             }

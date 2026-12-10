@@ -57,6 +57,7 @@ struct ToolParameterDescriptionTests {
             .withCapability(try SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
+            .withAsk(AskTool())
         let registered = builder.registrySource.registrations.flatMap { registration -> [any Tool] in
             guard case .capability(let capability) = registration else { return [] }
             return capability.tools

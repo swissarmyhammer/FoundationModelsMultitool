@@ -3,7 +3,7 @@
 //
 // It reads the payload one time, and gives one field for each parameter of the
 // operation, under the name of the parameter. Each operation reads only this
-// result. It has six rules:
+// result. It has five rules:
 //
 // - A key with no value never hides a key with a value. The resolver takes the
 //   name of a parameter before its aliases, also when the name has no value.
@@ -22,10 +22,6 @@
 // - An alias of a whole op, for example `unshare session` for `remove share`,
 //   runs its target (``SessionNames/opAliases``). The resolver maps a verb and
 //   a noun one at a time, so it cannot read such an alias.
-// - `show sessions` with no `id` gives the list, as `list sessions` does. The
-//   resolver reads only the `op` to choose an operation, and `show sessions` is
-//   `show session` for it. Thus the step changes the op. Then the filters of
-//   the call reach `list sessions`.
 //
 // A field has no value when it is null, or a text with only space. An empty
 // list is a value: `tags: []` of `edit session` removes each tag.
@@ -35,7 +31,9 @@
 // `arguments` wrapper, takes the payload out of the wrapper, and removes each
 // blank op in each spelling of `op`. The resolver of Extras infers the
 // operation of a call with no op past a key with no value. This step does not
-// do these again.
+// do these again. The operation tool of Extras gives the first page of
+// `list sessions` for `show session` with no `id`, and the show refuses a blank
+// `id`.
 
 import Foundation
 import FoundationModels
@@ -95,25 +93,19 @@ struct SessionsPayloadReader: Sendable {
     ///   key, or `arguments` with no change when it names no operation.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
         guard case .structure(let given, _) = ParameterReader.payload(of: arguments).kind,
-            var opString = opString(of: given)
+            let opString = opString(of: given)
         else {
             return arguments
         }
         let fields = given.filter { key, _ in !Self.isOpKey(key) }
         var read = read(fields, of: opString)
-        if opString == ShowSession.opString, read[SessionNames.sessionKeyName].map(Self.isBlank) ?? true {
-            opString = ListSessions.opString
-            read[SessionNames.sessionKeyName] = nil
-            read = self.read(read, of: opString)
-        }
         read[OperationKeys.opFieldName] = GeneratedContent(opString)
         return Self.payload(of: read)
     }
 
-    /// The op string of the operation that a payload names, before the show
-    /// of a list becomes the list: the op of the payload through the rules of
-    /// this file, or the operation that the keys of a payload with no op
-    /// choose.
+    /// The op string of the operation that a payload names: the op of the
+    /// payload through the rules of this file, or the operation that the keys
+    /// of a payload with no op choose.
     ///
     /// - Parameter arguments: The payload of the model, or that payload in one
     ///   `arguments` key or in a JSON text.

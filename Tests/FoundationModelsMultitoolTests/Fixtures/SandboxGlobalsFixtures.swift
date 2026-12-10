@@ -9,8 +9,8 @@ import FoundationModelsRouter
 // globals")
 //
 // The background runs a snippet's `status()`/`cancel()` observe are
-// the session's own runs, and the answer its `elicit()` waits for arrives
-// through the same run plane of the session. Both are scripted here rather than
+// the session's own runs, and the answer that a `tools.ask` call waits for
+// arrives through the same run plane of the session. Both are scripted here rather than
 // simulated: a real run plane, a real background run, and a real elicitation
 // reply — so what these tests exercise is the actual Router surface, not a
 // stand-in.

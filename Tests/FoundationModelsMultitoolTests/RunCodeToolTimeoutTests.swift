@@ -34,7 +34,8 @@ struct RunCodeToolTimeoutTests {
     @Test("a mounted runCode that spins with no progress ends as timedOut at the engine clock")
     func spinningSnippetEndsAtTheEngineClock() async throws {
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).buildRegistry(),
                 window: MountedRunCode.stallWindowSeconds,
@@ -65,7 +66,8 @@ struct RunCodeToolTimeoutTests {
     @Test("a spinning runCode run ends at the engine clock also when the test throws after the call")
     func aThrowAfterTheCallStillEndsTheWindow() async throws {
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).buildRegistry(),
                 window: MountedRunCode.stallWindowSeconds,
@@ -122,7 +124,8 @@ struct RunCodeToolTimeoutTests {
             configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration,
             resolver: PublicHostResolver())
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).withCapability(web).buildRegistry(),
                 window: MountedRunCode.stallWindowSeconds,
@@ -165,7 +168,8 @@ struct RunCodeToolTimeoutTests {
         let pause = PacedPauseTool(name: "pause", turns: Self.turnCount)
         let sink = ProgressSignalSink()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).addTool(pause).buildRegistry(),
                 window: Self.progressWindowSeconds,
@@ -349,7 +353,8 @@ struct RunCodeToolTimeoutTests {
         let latch = ToolReleaseLatch()
         let gated = GatedTool(latch: latch)
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try mount(try MultiTool.Builder(mode: .open).addTool(gated).buildRegistry(), context)
 
             let rendered = try await mounted.call(arguments: RunCodeArguments(code: "return await tools.gated();"))

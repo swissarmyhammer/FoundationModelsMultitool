@@ -133,7 +133,8 @@ struct FilesCapabilityTests {
         let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
         try Self.sharedContextContent.write(toFile: path, atomically: true, encoding: .utf8)
-        try await withOuterRunContext { context in
+        // The folder of the session is the files root.
+        try await withOuterRunContext(workingDirectory: root) { context in
             let read = try #require(
                 context.mount(try Self.verb(Read.self, in: capability), as: .synchronous)
                     as? any Tool<ReadArguments, ReadResult>

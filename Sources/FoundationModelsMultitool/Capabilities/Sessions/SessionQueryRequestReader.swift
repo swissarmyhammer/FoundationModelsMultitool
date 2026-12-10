@@ -61,6 +61,21 @@ extension SessionsVisibility {
         return SearchQuery(expression: expression.replacingTerms(with: terms), timeZone: timeZone)
     }
 
+    /// The filter of a search, with each value that depends on the caller
+    /// resolved as in the query: the same reader as
+    /// ``query(of:callerFolder:timeZone:)``.
+    ///
+    /// - Parameter arguments: What the search asks for.
+    /// - Returns: The filter, or `nil` for a filter that is `nil` or blank,
+    ///   which is no filter.
+    /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws.
+    func filter(of arguments: SessionSearchArguments) async throws -> SearchQuery? {
+        guard let text = CatalogListFilter.text(of: arguments.filter) else {
+            return nil
+        }
+        return try await query(of: text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+    }
+
     /// The query of a text, as the registry parses it.
     ///
     /// - Parameters:
@@ -161,12 +176,15 @@ extension SessionsVisibility {
     ///   - arguments: What the search asks for.
     ///   - query: The query of the text of the arguments, from
     ///     ``query(of:callerFolder:timeZone:)``.
+    ///   - filter: The filter of the arguments, from ``filter(of:)``, or `nil`.
     /// - Returns: The request for the searcher of the host.
     /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute.
     func queryRequest(
-        for arguments: SessionSearchArguments, query: SearchQuery
+        for arguments: SessionSearchArguments, query: SearchQuery, filter: SearchQuery?
     ) throws(SessionsRefusal) -> SessionQueryRequest {
         let expression = query.expression.adding(try Self.addedTerms(of: arguments))
+        let canMatchExternalSession =
+            expression.canMatchExternalSession && (filter?.expression.canMatchExternalSession ?? true)
         return SessionQueryRequest(
             query: SearchQuery(expression: expression, timeZone: query.timeZone),
             visible: nil,
@@ -174,10 +192,11 @@ extension SessionsVisibility {
             session: arguments.session,
             limit: SessionsToolInput.listLimit(arguments.limit) ?? SessionsToolInput.defaultPageSize,
             cursor: arguments.cursor,
-            includesExternalSessions: arguments.session == nil && expression.canMatchExternalSession)
+            includesExternalSessions: arguments.session == nil && canMatchExternalSession,
+            filter: filter)
     }
 
-    /// The terms that the `folder` argument and the `archived` argument add to a
+    /// The terms that the `folder` argument and the `trashed` argument add to a
     /// query.
     ///
     /// - Parameter arguments: What the search asks for.
@@ -192,8 +211,8 @@ extension SessionsVisibility {
                 path, callerFolder: arguments.callerFolder, outcome: SessionsToolText.searchNotRunSentence)
             terms.append(.term(.folder(folder)))
         }
-        if arguments.includeArchived {
-            terms.append(.archivedOrNot)
+        if arguments.includeTrashed {
+            terms.append(.trashedOrNot)
         }
         return terms
     }
@@ -224,9 +243,6 @@ extension SearchQuery.Term {
 
     /// The metadata key of the agent of a session.
     private static let agentKey = "agent"
-
-    /// The metadata key that is true for an archived session.
-    fileprivate static let archivedKey = "archived"
 
     /// The keys of the facts that only a session of this server has.
     private static let ownSessionKeys: Set = [SearchMetadata.Key.tags, agentKey, folderKey]
@@ -273,11 +289,11 @@ extension SearchQuery.Term {
 }
 
 extension SearchQuery.Expression {
-    /// `is:archived || not:archived`: each session. A catalog that hides the
-    /// archived sessions by default does not hide them for a query that names
-    /// the key.
-    fileprivate static let archivedOrNot: Self = {
-        let key = SearchQuery.Term.archivedKey
+    /// `is:trashed || not:trashed`: each session. The registry hides the
+    /// sessions in the Trash by default, but not for a query that names the key
+    /// `trashed`.
+    fileprivate static let trashedOrNot: Self = {
+        let key = SearchMetadata.Key.trashed
         return .or([
             .term(SearchQuery.Term(text: "is:\(key)", test: .isTrue(key: key))),
             .term(SearchQuery.Term(text: "not:\(key)", test: .isNotTrue(key: key))),

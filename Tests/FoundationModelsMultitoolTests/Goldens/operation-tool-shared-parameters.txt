@@ -83,8 +83,8 @@ mcpServers.filter
   operations: list mcp servers, search mcp servers
   reason: A list keeps each server that matches it, in the stored order; a search ranks by its query, and the filter only tests.
   text:
-    list: Optional. Only the MCP servers that match this query; none gives each live server, and is:trashed gives the Trash, the newest first. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. The query. Terms: `word`, `"two words"`, `#<tag>`, `^<id>`, `@<moniker or id>`, `<key>:<value>`, `after:<date>`, `before:<date>`, `created:<date>`, `updated:<date>`, `is:<key>`, `not:<key>`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
-    search: Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter that asks for the Trash (the Trash is list mcp servers with is:trashed). INVALID_CURSOR for a cursor of another query or filter.
+    list: Optional. Only the MCP servers that match this query; none gives each live server, and `is:trashed` gives the Trash, the newest first. `updated` is the time that a record went to the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`, `updated:<date>`, `after:<date>`, `before:<date>`. Keys: `name`, `transport`, `enabled`, `command`, `url`, `tags`, `trashed`, `updated`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    search: Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query or filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`. Keys: `name`, `transport`, `enabled`, `command`, `url`, `tags`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". In a tag, letter case does not count, and a space, - and _ are the same.
 
 mcpServers.id
   operations: show mcp server, add mcp server, edit mcp server, trash mcp server, restore mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
@@ -207,3 +207,75 @@ sessions.toolOutput
   reason: A new share has a default, and an edit keeps the old value.
   text:
     Optional. True to put the output of the tool calls in the share. The default is true.
+
+ask.max
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
+  text:
+    number: Optional. The highest number that the user can give.
+    choose many: Optional. The most options that the user can pick: a whole number, 0 or more.
+
+ask.message
+  operations: text ask, number ask, confirm ask, choose ask, choose many ask, form ask
+  text:
+    The question that the user reads.
+
+ask.min
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
+  text:
+    number: Optional. The lowest number that the user can give.
+    choose many: Optional. The fewest options that the user must pick: a whole number, 0 or more.
+
+ask.options
+  operations: choose ask, choose many ask
+  text:
+    The options that the user picks from: one or more different strings.
+
+files.content
+  operations: write file, edit file
+  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
+  text:
+    write: The full content of the file. It replaces the file that is there.
+    edit: Optional. The full new content of the file, in place of find and replace. The file must be there.
+
+files.cursor
+  operations: search files, list files
+  text:
+    Optional. The nextCursor of the page before. Leave it out for the first page.
+
+files.limit
+  operations: search files, list files
+  text:
+    Optional. The most items of the page. The default is 10.
+
+files.path
+  operations: search files, read file, write file, edit file, list files, trash file
+  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
+  text:
+    search: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
+    read, write: The path of the file, relative to the session folder: the id of the file.
+    edit: The path of the file to change. Give it with find and replace, or with content.
+    list: Optional. The folder to list. None: the session folder.
+    trash: The path of the file or the folder to move to the Trash.
+
+shell.commandID
+  operations: read shell, search shell
+  reason: A read needs the command, and a search with no command searches each command.
+  text:
+    read: The commandID of the command whose output to read — the identifier run shell answered with.
+    search: The completion token of one command to search inside. Omit it to search every command of this session.
+
+web.cursor
+  operations: search web, read web
+  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
+  text:
+    search: Optional. The nextCursor of the page before. Leave it out for the first page.
+    read: Optional. The nextCursor of the part before, from a read of the same url and format.
+
+web.limit
+  operations: search web, read web
+  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
+  text:
+    search: Optional. The most items of the page. The default is 10.
+    read: Optional. The most characters of the part. Omit it to get the whole page.

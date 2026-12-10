@@ -206,7 +206,7 @@ struct BackgroundSettleGraceTests {
     }
 
     /// Makes a Router session over a mail probe backend, as
-    /// `makeMailProbeSession(mounting:inlineSettleGrace:prompts:step:)` does,
+    /// `makeMailProbeSession(workingDirectory:mounting:inlineSettleGrace:prompts:step:)` does,
     /// on the run clock `clock`, and gives it to `body`.
     ///
     /// The helper closes the session when `body` returns or throws. A session
@@ -236,8 +236,9 @@ struct BackgroundSettleGraceTests {
             loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"),
             runClock: clock)
         let session = profile.standard.makeSession(
+            // No folder: the session of these tests has no folder, and no tool of it reads one.
             configuration: SessionConfiguration(
-                tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                workingDirectory: nil, tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
                 personNoticeSink: DroppingPersonNoticeSink()))
         return try await closing(session) { try await body(session) }
     }

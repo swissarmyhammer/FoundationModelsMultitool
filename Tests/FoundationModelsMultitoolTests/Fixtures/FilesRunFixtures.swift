@@ -4,7 +4,7 @@
 // A suite that proves what the files verbs deliver to a session needs the
 // same ground each time: a canonical root the test owns, a registry built
 // with `MultiTool.Builder(mode: .open).withFiles(root:recordsChanges:deniedPaths:folderWatch:)` over it, the
-// change journal of that registry, and a stub run from `makeStubRun()` whose
+// change journal of that registry, and a stub run from `makeStubRun(workingDirectory:in:runClock:)` whose
 // transcript the suite reads back. `makeFilesRun(named:recordsChanges:alongside:)`
 // is that ground, built one time here rather than once for each suite.
 //
@@ -72,7 +72,8 @@ func makeFilesRun(
         .addTools(tools)
         .buildRegistry()
     let files = try #require((registry.tools[writeVerbPath] as? OperationVerbTool)?.parent as? FilesTool)
-    let run = try await makeStubRun()
+    // The folder of the session is the files root.
+    let run = try await makeStubRun(workingDirectory: root)
     return FilesRun(run: run, registry: registry, root: root, journal: files.context.changes)
 }
 

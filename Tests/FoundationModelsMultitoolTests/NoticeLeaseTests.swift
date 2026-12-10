@@ -18,7 +18,8 @@ struct NoticeLeaseTests {
     @Test("a notice that waits for its delivery holds a noticeDelivery lease until it is delivered")
     func aNoticeHoldsALeaseUntilItIsDelivered() async throws {
         let delivery = TestGate()
-        let session = LeasedSession(holdingProgress: delivery)
+        // No folder: a notice has no root folder.
+        let session = LeasedSession(workingDirectory: nil, holdingProgress: delivery)
         let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).buildRegistry())
         let context = session.context
         let sink = session.sink.recording
@@ -43,7 +44,8 @@ struct NoticeLeaseTests {
     @Test("a notice that waits for its delivery is not work after the registry closed")
     func aNoticeIsNotWorkAfterTheRegistryClosed() async throws {
         let delivery = TestGate()
-        let session = LeasedSession(holdingProgress: delivery)
+        // No folder: a notice has no root folder.
+        let session = LeasedSession(workingDirectory: nil, holdingProgress: delivery)
         let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).buildRegistry())
         let context = session.context
         let sink = session.sink.recording

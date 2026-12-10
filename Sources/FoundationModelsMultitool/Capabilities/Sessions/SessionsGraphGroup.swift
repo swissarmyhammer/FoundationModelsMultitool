@@ -12,7 +12,7 @@
 
 import FoundationModelsExtras
 
-extension SessionsGraph {
+extension SessionsGraph: StaticallyMarkedGroupSource {
     /// The columns of the catalog noun `session` in the group: the search
     /// and the Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = [.search, .trash]
@@ -85,34 +85,68 @@ extension SessionsGraph {
     /// The name hints of the group and of each endpoint, from the noun
     /// tables of the `sessions` tool (``GroupNameHints``). They read only the
     /// static SDL, marks and tables, so they are the same for each directory,
-    /// and the process makes them one time, over an empty directory in
-    /// memory, as ``endpointFieldMarks``.
-    static let endpointNameHints = GroupNameHints(
-        of: endpoint(of: InMemorySessionDirectory()).group(marks: endpointFieldMarks), tables: SessionNames.tables)
+    /// and the process makes them one time, as ``endpointFieldMarks``.
+    static let endpointNameHints = describedNameHints(marks: endpointFieldMarks)
 
-    /// The group of this endpoint, of the form `catalog`, with some marks.
+    /// The name hints of the group with some marks, from the noun tables of
+    /// the `sessions` tool (``GroupNameHints``). They read only static values.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The hints.
+    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
+        GroupNameHints(of: describedGroup(marks: marks), tables: SessionNames.tables)
+    }
+
+    /// The schema-only form of the group `sessions`: the same group as
+    /// ``catalogGroup``, with an endpoint that refuses each call with
+    /// `STORE_NOT_BOUND`. It reads no session directory and starts no change
+    /// feed. The host binds the endpoint of its directory at the call with
+    /// `with(endpoint:)`.
+    ///
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        try makeSchemaOnlyGroup()
+    }
+
+    /// The group of this endpoint, with some marks. The group gives this
+    /// endpoint for each session, because the host has one directory of
+    /// sessions.
+    ///
+    /// - Parameter marks: The marks of the group.
+    /// - Returns: The group.
+    func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+        Self.group(marks: marks, endpoint: { [self] _ in self })
+    }
+
+    /// The group `sessions`, of the form `catalog`, with some marks, over an
+    /// endpoint resolver.
     ///
     /// The standard fields come from the noun table ``SessionNames/session``
     /// and ``catalogColumns``: `list`, `show`, `search`, `cursor`, `add`,
     /// `update`, `trash`, `restore` and `emptyTrash`. A session keeps its id
     /// in the Trash. The other fields are ``declaredExtraFields``. The SDL of
     /// the group is the SDL of the endpoint, which is the same for each
-    /// directory. The group gives this endpoint for each session, because the
-    /// host has one directory of sessions.
+    /// directory.
     ///
-    /// - Parameter marks: The marks of the group.
+    /// - Parameters:
+    ///   - marks: The marks of the group.
+    ///   - endpoint: Gives the endpoint of the group for the id of a session,
+    ///     or for `nil`.
     /// - Returns: The group.
-    func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+    static func group(
+        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+    ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
-            name: Self.endpointName,
+            name: endpointName,
             owner: GraphQLCatalogGroup.multitoolOwner,
             noun: SessionNames.session,
-            scope: scope,
-            sdl: schema,
-            standardFields: GraphQLCatalogGroup.standardFields(of: SessionNames.session, columns: Self.catalogColumns),
-            declaredExtraFields: Self.declaredExtraFields,
-            feeds: GraphQLCatalogGroup.feeds(ofGroup: Self.endpointName, extraFeeds: Self.extraFeeds),
+            scope: endpointScope,
+            sdl: schemaText,
+            standardFields: GraphQLCatalogGroup.standardFields(of: SessionNames.session, columns: catalogColumns),
+            declaredExtraFields: declaredExtraFields,
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName, extraFeeds: extraFeeds),
             fieldMarks: marks,
-            endpoint: { [self] _ in self })
+            endpoint: endpoint)
     }
 }

@@ -73,6 +73,8 @@ struct SharedParameterTextTests {
         "mcpServers.env": "An edit removes each variable that the call does not give, also each secret one.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
+        "ask.max": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
+        "ask.min": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
         "files.content": "A write makes or replaces the file, and an edit replaces only a file that is there.",
         "files.path":
             "A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search "
@@ -121,7 +123,7 @@ struct SharedParameterTextTests {
         #expect(parameters.filter(\.hasDifferentTexts).map(\.name).sorted() == Self.reasons.keys.sorted())
         #expect(
             Set(parameters.map { $0.name.prefix { $0 != "." } })
-                == ["sessions", "mcpServers", "files", "shell", "web"])
+                == ["sessions", "mcpServers", "files", "shell", "web", "ask"])
     }
 
     @Test("the text of each shared parameter is the text that a person read for each of its operations")

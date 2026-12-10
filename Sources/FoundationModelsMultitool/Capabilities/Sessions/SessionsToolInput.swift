@@ -343,9 +343,10 @@ enum SessionsToolInput {
     /// The number of items of a page of the tool that names no limit: the
     /// sessions of `list sessions`, `list external sessions` and
     /// `search sessions`, the messages of `read session`, and the turns or the
-    /// messages of `read external session`. The decision of the user of
-    /// 2026-12-07 (card ^w21dqj, "pages of 10 with a cursor").
-    static let defaultPageSize = 10
+    /// messages of `read external session`. It is the one standard size of
+    /// FoundationModelsExtras, `ListPaging.defaultSize`; this package keeps no
+    /// copy of the number.
+    static let defaultPageSize = ListPaging.defaultSize
 
     /// The limit of one listing. A limit has no maximum.
     ///

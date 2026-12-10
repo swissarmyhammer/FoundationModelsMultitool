@@ -7,6 +7,7 @@
 import struct Foundation.Data
 import Logging
 import MCP
+import MCPTestServer
 
 /// A `Transport` wrapper whose `connect()` blocks until ``release()`` is
 /// called, then delegates to the wrapped transport — a test controls exactly

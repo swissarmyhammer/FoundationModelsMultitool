@@ -209,7 +209,8 @@ enum SessionsToolFixtures {
         in directory: InMemorySessionDirectory, title: String? = nil, folder: URL = workingFolder,
         _ body: (ULID) async throws -> Result
     ) async throws -> Result {
-        try await withOuterRunContext { context in
+        // The folder of the caller session is its working folder.
+        try await withOuterRunContext(workingDirectory: folder) { context in
             directory.register(summary(id: context.sessionID, title: title, folder: folder))
             return try await ToolContext.$current.withValue(context) { try await body(context.sessionID) }
         }

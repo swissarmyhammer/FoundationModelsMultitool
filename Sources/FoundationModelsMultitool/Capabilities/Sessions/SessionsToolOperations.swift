@@ -129,31 +129,27 @@ extension ListSessions {
 @Operation(
     verb: "show", noun: "session",
     description: """
-        Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
-        With no id, it gives the list of the sessions, as `list sessions` does.
+        Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits.
         """,
     isReadOnly: true, exposure: .graphQL)
 struct ShowSession {
-    /// The session to show: its id, its short id or its slug, or `nil` for
-    /// the list of the sessions.
+    /// The session to show: its id, its short id or its slug. With no id,
+    /// the operation tool of Extras gives the first page of `list sessions`.
     @Guide(description: SessionsToolText.shownSessionReference)
-    var id: String?
+    var id: String
 }
 
 extension ShowSession {
     /// Gives the facts of the session `id`, and the count of the unread
     /// messages from that session to the caller when the call has a caller.
-    /// With no `id`, gives what ``ListSessions`` with no filter gives.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The facts. A corrective that starts with `NOT_FOUND` and
     ///   names `list` for an id that names no session, the corrective
     ///   with each match for an id that names more than one session, or a
-    ///   corrective for another error of the directory.
+    ///   corrective for another error of the directory. A blank `id` names
+    ///   no session.
     func execute(in context: SessionsToolContext) async throws -> String {
-        guard let id else {
-            return try await ListSessions().execute(in: context)
-        }
         do {
             let callerID = context.callerID
             let sessionID = try await context.sessions.sessionID(referencedBy: id, callerID: callerID)

@@ -290,7 +290,8 @@ struct SessionsPageSizeTests {
     private static func call(
         _ list: ToolList, in world: World, _ extra: Fields = [], budget: Int? = nil
     ) async throws -> String {
-        try await withModelTextBudget(budget.map { .units($0) }) {
+        // No folder: the sessions tool has no root folder.
+        try await withModelTextBudget(budget.map { .units($0) }, workingDirectory: nil) {
             try await world.tool.run(
                 Fixtures.payload(list.opString, fields(of: list, in: world) + extra))
         }

@@ -10,6 +10,11 @@
 // The endpoint has no caller session. Thus the `folder` argument is the
 // folder of the tab of the client: its sessions come first (D207 (d)), and
 // the `folder:.` token of the query names it.
+//
+// The field has the page standard of Extras for a search (`docs/SHARED-
+// SURFACES.md`, "The unified namespace", part 4): `query`, `filter`, `first`
+// with the default of `ListPaging` and `after`, and a page with `items`,
+// `nextCursor`, `unknownKeys` and `total`.
 
 import Foundation
 import FoundationModelsExtras
@@ -21,8 +26,12 @@ import ULID
 
 /// The arguments of `Query.searchSessions`.
 struct SessionsGraphSearchArguments: Codable, Sendable {
-    /// The text of the query, in the syntax of ``SessionSearchQuery``.
+    /// The text of the query, in the one query syntax of the metadata
+    /// registry.
     let query: String
+
+    /// The text of the filter, or `nil` for no filter.
+    let filter: String?
 
     /// The folder of the tab of the client, or `nil` for none.
     let folder: String?
@@ -30,8 +39,8 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     /// The one session whose hits the search gives, or `nil`.
     let session: ToolkitID?
 
-    /// True to include the archived sessions, or `nil` for false.
-    let archived: Bool?
+    /// True to also search the sessions in the Trash, or `nil` for false.
+    let trashed: Bool?
 
     /// The most sessions of the page, or `nil` for the default.
     let first: Int?
@@ -42,11 +51,16 @@ struct SessionsGraphSearchArguments: Codable, Sendable {
     /// The arguments of the shared search.
     ///
     /// - Returns: The arguments.
-    /// - Throws: ``SessionsRefusal`` for a folder that is not absolute, or
-    ///   for a session that is not a session id.
-    func searchArguments() throws(SessionsRefusal) -> SessionSearchArguments {
-        SessionSearchArguments(
-            text: query, includeArchived: archived ?? false, limit: first,
+    /// - Throws: `PageError.pageSizeBelowOne` (`INVALID_PAGE_SIZE`) for a
+    ///   `first` below 1, as each list of the page standard; ``SessionsRefusal``
+    ///   for a folder that is not absolute, or for a session that is not a
+    ///   session id.
+    func searchArguments() throws -> SessionSearchArguments {
+        // The cursor of a search is the text of the host, not a cursor of the
+        // page standard, so only the size goes through the page request.
+        let size = try PageRequest(size: first, cursor: nil).size
+        return SessionSearchArguments(
+            text: query, filter: filter, includeTrashed: trashed ?? false, limit: size,
             callerFolder: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
             session: try SessionsToolInput.sessionID(session?.text, parameter: "session"),
             cursor: after)
@@ -137,6 +151,9 @@ struct SessionsGraphSearchHit: Sendable {
     /// The number of the message that holds the snippet, or `nil`.
     let messageNumber: Int?
 
+    /// The metadata keys that the hit matched, in sorted order.
+    let matchedKeys: [String]
+
     /// Makes the object of a hit of the searcher.
     ///
     /// - Parameter hit: The hit.
@@ -149,6 +166,7 @@ struct SessionsGraphSearchHit: Sendable {
         ranges = hit.ranges.map(SessionsGraphTextRange.init)
         terms = hit.terms
         messageNumber = hit.messageNumber
+        matchedKeys = hit.matchedKeys
     }
 }
 
@@ -193,15 +211,16 @@ struct SessionsGraphExternalSearchResult: Sendable {
 }
 
 /// The `SessionSearchConnection` type: one page of the sessions that match a
-/// search.
+/// search, with the four fields of the page standard and two fields of its
+/// own.
 struct SessionsGraphSearchConnection: Sendable {
     /// The sessions that match and that the viewer can see.
-    let results: [SessionsGraphSearchResult]
+    let items: [SessionsGraphSearchResult]
 
     /// The cursor of the next page, or `nil` when this page is the last.
     let nextCursor: String?
 
-    /// The paths of the folders of ``results`` that the server cannot read
+    /// The paths of the folders of ``items`` that the server cannot read
     /// now.
     let unavailableFolders: [String]
 
@@ -226,7 +245,7 @@ struct SessionsGraphSearchConnection: Sendable {
     /// - Parameter outcome: The page of the searcher and its visible results.
     init(_ outcome: SessionSearchOutcome) {
         let visibleFolders = Set(outcome.matches.map { Self.path(of: $0.summary.workingDirectory) })
-        results = outcome.matches.map(SessionsGraphSearchResult.init)
+        items = outcome.matches.map(SessionsGraphSearchResult.init)
         nextCursor = outcome.page.nextCursor
         unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
         externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
@@ -252,12 +271,13 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility and
     ///     the searcher.
-    ///   - arguments: The query, the folder of the tab, the session, the
-    ///     archived flag and the page.
+    ///   - arguments: The query, the filter, the folder of the tab, the
+    ///     session, the trashed flag and the page.
     /// - Returns: The page.
-    /// - Throws: ``SessionsRefusal`` with the code `MISSING_SEARCHER` when the
-    ///   endpoint has no searcher, each other refusal of the search, and an
-    ///   error of the directory.
+    /// - Throws: `PageError.pageSizeBelowOne` for a `first` below 1;
+    ///   ``SessionsRefusal`` with the code `MISSING_SEARCHER` when the endpoint
+    ///   has no searcher, each other refusal of the search, and an error of the
+    ///   directory.
     func searchSessions(
         context: SessionsGraphContext, arguments: SessionsGraphSearchArguments
     ) async throws -> SessionsGraphSearchConnection {
@@ -278,7 +298,8 @@ extension SessionsGraphAPI {
                 .description(
                     "The search text: words, \"a phrase\" and -word, and the tokens @<session>, #<tag>, agent:<id>, "
                         + "folder:<path> (folder:. is the folder argument), from:<kind>, after:YYYY-MM-DD, "
-                        + "before:YYYY-MM-DD and is:archived.")
+                        + "before:YYYY-MM-DD and is:trashed (only the sessions in the Trash).")
+            Argument(PageList.filterArgument, at: \.filter).description(SessionsToolText.searchFilter)
             Argument("folder", at: \.folder)
                 .description(
                     "The absolute path of the folder of your tab. Each of its sessions comes before the sessions of "
@@ -286,20 +307,23 @@ extension SessionsGraphAPI {
                         + "folder of its first page. ~ expands.")
             Argument("session", at: \.session)
                 .description("One session id. The field then gives each hit of that session, up to first.")
-            Argument("archived", at: \.archived)
+            Argument("trashed", at: \.trashed)
                 .defaultValue(false)
-                .description("True to also search the archived sessions.")
-            Argument("first", at: \.first)
-                .defaultValue(SessionsVisibility.defaultSearchLimit)
-                .description("The most sessions to give, or with session the most hits: 1 or more.")
-            Argument("after", at: \.after)
-                .description("The nextCursor of the page before, or no cursor for the first page.")
+                .description(SessionsToolText.searchTrashed)
+            Argument(GraphQLPage.firstArgument, at: \.first)
+                .defaultValue(ListPaging.defaultSize)
+                .description(
+                    "The most sessions to give, or with session the most hits. The default is "
+                        + "\(ListPaging.defaultSize). \(PageError.pageSizeBelowOne.code) below 1.")
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
             "The sessions on this server whose transcripts match the query by their words or by their meaning, "
                 + "each with its hits. The sessions of the folder argument come first. The search "
-                + "covers only the sessions that this server records. MISSING_SEARCHER when this server cannot search. "
-                + "INVALID_CURSOR for a wrong after. SEARCH_FAILED when the search fails.")
+                + "covers only the sessions that this server records, and not the Trash unless the query or the "
+                + "filter names trashed. MISSING_SEARCHER when this server cannot search. INVALID_QUERY for a "
+                + "query or a filter that does not parse. INVALID_CURSOR for a wrong after. SEARCH_FAILED when the "
+                + "search fails.")
     }
 
     /// The `SessionSearchHitKind` enum.
@@ -358,6 +382,10 @@ extension SessionsGraphAPI {
                     change later, so also give entryId as the entry of messages. For a hit in a thought, also give \
                     thoughts true to messages.
                     """)
+            Field("matchedKeys", at: \.matchedKeys)
+                .description(
+                    "The metadata keys that the hit matched, for example title or tag, in sorted order. Empty when "
+                        + "the hit matched no key.")
         }
         .description("One hit in the transcript of a session.")
     }
@@ -398,12 +426,11 @@ extension SessionsGraphAPI {
     /// - Returns: The type.
     static func searchConnectionType() -> SchemaType {
         Type(SessionsGraphSearchConnection.self, as: "SessionSearchConnection") {
-            Field("results", at: \.results)
+            Field(GraphQLPage.itemsField, at: \.items)
                 .description(
                     "The sessions that match: first each session of the folder argument, over all the pages, then the "
                         + "others, the best one of each group first.")
-            Field("nextCursor", at: \.nextCursor)
-                .description("The cursor of the next page, or null when this page is the last.")
+            Field(GraphQLPage.nextCursorField, at: \.nextCursor).description(GraphQLPage.nextCursorText)
             Field("unavailableFolders", at: \.unavailableFolders)
                 .description("The paths of the folders of the results that this server cannot read now.")
             Field("externalSessions", at: \.externalSessions)
@@ -412,15 +439,16 @@ extension SessionsGraphAPI {
                         + "of the folder argument, over all the pages, then the others, the best one of each group "
                         + "first. A query with a @<session>, #<tag>, agent: or folder: token, or with the session argument, "
                         + "gives none.")
-            Field("unknownKeys", at: \.unknownKeys)
+            Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)
                 .description(
-                    "The keys of the query, as in key:value, that no session has which you can see. A term "
+                    "The keys of the query and of the filter, as in key:value, that no session has which you can "
+                        + "see. archived is such a key: the Trash is trashed. A term "
                         + "key:value with such a key matches no session, and not:key matches each session. "
                         + "To search for the text, write the term in quotes.")
             Field(GraphQLPage.totalField, at: \.total)
                 .description(
                     "The count of the sessions of this server that match, or null when the host does not count "
-                        + "them.")
+                        + "them. It counts sessions, not the matches of the search.")
         }
         .description("One page of the sessions that match a search.")
     }

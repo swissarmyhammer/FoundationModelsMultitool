@@ -323,9 +323,11 @@ struct GitDiffTests {
     @Test("the contents of a direct call fit in the budget of the host, and the change says that they are cut")
     func theContentsOfADirectCallFitInTheBudget() async throws {
         let (left, right) = Self.longVersions()
+        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let result = try await withModelTextBudget(.units(Self.budgetTokens)) {
-            try await Self.inlineDiff(left: left, right: right, language: "rust")
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.units(Self.budgetTokens), workingDirectory: root) {
+            try await Self.inlineDiff(left: left, right: right, language: "rust", root: root)
         }
 
         let modified = try #require(result.changes.first)
@@ -365,8 +367,11 @@ struct GitDiffTests {
         let whole = try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
         let tokens = ModelTextBudget.countWithoutEscapes(whole.generatedContent.jsonString) - 1
 
-        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) {
-            try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
+        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
+
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: root) {
+            try await Self.inlineDiff(left: version(1), right: version(2), language: "rust", root: root)
         }
 
         #expect(result.changes.count == rowCount)
@@ -712,10 +717,15 @@ struct GitDiffTests {
     ///   - left: The text of the old side.
     ///   - right: The text of the new side.
     ///   - language: The language of the two texts.
+    ///   - root: The git root of the call, in no repository. The default is a new temporary folder.
     /// - Returns: The result of the verb.
-    private static func inlineDiff(left: String, right: String, language: String) async throws -> GitDiffResult {
+    private static func inlineDiff(
+        left: String, right: String, language: String,
+        root: URL = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
+    ) async throws -> GitDiffResult {
         try await diff(
-            arguments(leftText: left, rightText: right, language: language), in: contextOutsideAnyRepository())
+            arguments(leftText: left, rightText: right, language: language),
+            in: contextOutsideAnyRepository(root: root))
     }
 
     /// The arguments of one call, with `nil` for each argument not given.
@@ -736,9 +746,12 @@ struct GitDiffTests {
 
     /// A context whose root is in no repository.
     ///
+    /// - Parameter root: The root of the context. The default is a new temporary folder.
     /// - Returns: The context.
-    private static func contextOutsideAnyRepository() -> GitContext {
-        GitContext(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
+    private static func contextOutsideAnyRepository(
+        root: URL = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
+    ) -> GitContext {
+        GitContext(root: root, deniedPaths: .none)
     }
 
     /// A repository with ``firstSwift`` and then ``secondSwift`` committed to

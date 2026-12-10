@@ -1,5 +1,4 @@
-// `WrappingTransport` — the delegation every transport double of this target
-// shares.
+// `WrappingTransport` — the delegation that each transport double shares.
 //
 // The source of these doubles (`GatedConnectTransport`,
 // `GatedDisconnectTransport` and `DisposableSpyTransport` of
@@ -8,6 +7,11 @@
 // receive stream, three times. Here the delegation stands one time, in an
 // `Actor`-constrained protocol extension, so each method runs on the isolation
 // of the conforming double. A double overrides the one operation it scripts.
+//
+// Test support — see the header of `ScriptedServer.swift`. The protocol is
+// public, because the unit test target of this package and the tests of other
+// packages (ACPAgent) write their own doubles over it. `SendReportingTransport`
+// and `ReceiveRecordingTransport` of this target conform to it too.
 //
 // **`import Logging` names ONE type, and logs nothing.** The sdk's `Transport`
 // protocol requires `var logger: Logging.Logger`, so a double names the type
@@ -26,7 +30,7 @@ import MCP
 /// the receive stream of the wrapped transport right after it delegates the
 /// connect, which mirrors how every real caller sequences `connect()` before
 /// `receive()`, and ``receive()`` returns the cached stream.
-protocol WrappingTransport: Actor, Transport {
+public protocol WrappingTransport: Actor, Transport {
     /// The transport every unscripted operation delegates to.
     var wrapped: any Transport { get }
 
@@ -40,13 +44,13 @@ extension WrappingTransport {
     /// stream for ``receive()``.
     ///
     /// - Throws: What the `connect()` of the wrapped transport throws.
-    func connectWrapped() async throws {
+    public func connectWrapped() async throws {
         try await wrapped.connect()
         wrappedReceiveStream = await wrapped.receive()
     }
 
     /// Delegates the disconnect to the wrapped transport.
-    func disconnect() async {
+    public func disconnect() async {
         await wrapped.disconnect()
     }
 
@@ -54,7 +58,7 @@ extension WrappingTransport {
     ///
     /// - Parameter data: The raw bytes to send.
     /// - Throws: What the `send(_:)` of the wrapped transport throws.
-    func send(_ data: Data) async throws {
+    public func send(_ data: Data) async throws {
         try await wrapped.send(data)
     }
 
@@ -63,7 +67,7 @@ extension WrappingTransport {
     ///
     /// - Returns: The cached stream, or a finished empty stream when no
     ///   connect succeeded yet.
-    func receive() -> AsyncThrowingStream<Data, Swift.Error> {
+    public func receive() -> AsyncThrowingStream<Data, Swift.Error> {
         guard let wrappedReceiveStream else {
             return AsyncThrowingStream { $0.finish() }
         }
@@ -76,7 +80,47 @@ extension WrappingTransport {
     ///
     /// - Parameter label: The label of the logger.
     /// - Returns: A logger that writes nothing.
-    static func noOpLogger(label: String) -> Logger {
+    public static func noOpLogger(label: String) -> Logger {
         Logger(label: label, factory: { _ in SwiftLogNoOpLogHandler() })
+    }
+
+    /// The receive stream of the wrapped transport, through a relay that
+    /// gives each message to `observe` and then gives it on.
+    ///
+    /// The relay ends on the first of two events: the wrapped stream ends —
+    /// the disconnect of the wrapped transport ends it — or the reader of
+    /// this stream stops. In each case the relay then calls `end`. Thus a
+    /// double that must know of the close of the wrapped transport knows of
+    /// it, also when a caller disconnects the wrapped transport and not the
+    /// double.
+    ///
+    /// - Parameters:
+    ///   - observe: Gets each message, before the reader of the stream gets
+    ///     it.
+    ///   - end: Called one time, after the relay ended.
+    /// - Returns: The relayed stream, or a finished empty stream when no
+    ///   connect succeeded yet. That stream calls neither closure.
+    func relayWrappedReceive(
+        observing observe: @escaping @Sendable (Data) async -> Void,
+        ending end: @escaping @Sendable () async -> Void
+    ) -> AsyncThrowingStream<Data, Swift.Error> {
+        guard let upstream = wrappedReceiveStream else {
+            return AsyncThrowingStream { $0.finish() }
+        }
+        let (stream, continuation) = AsyncThrowingStream<Data, Swift.Error>.makeStream()
+        let relay = Task {
+            do {
+                for try await data in upstream {
+                    await observe(data)
+                    continuation.yield(data)
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+            await end()
+        }
+        continuation.onTermination = { _ in relay.cancel() }
+        return stream
     }
 }

@@ -89,7 +89,8 @@ struct FileChangeDisplayTests {
         }
         let context = FileContext(
             root: root, readOnly: readOnly, recordsChanges: recordsChanges, deniedPaths: .none)
-        try await withStubRun { run in
+        // The folder of the session is the files root.
+        try await withStubRun(workingDirectory: root) { run in
             try await body(
                 Ground(run: run, context: context, root: root, sink: RecordingEventSink()))
         }

@@ -150,21 +150,36 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
             externalSessionHost: externalSessionHost, messageSource: messageSource)
-        operationTool = try OperationTool(
-            name: Self.toolName,
-            description: SessionsToolText.toolDescription,
+        operationTool = try Self.makeOperationTool(
             context: SessionsToolContext(
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
-                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource),
-            operations: Self.operations,
+                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource))
+        payloadReader = SessionsPayloadReader(tool: operationTool)
+    }
+
+    /// Makes the tool that resolves and dispatches each call of the `sessions`
+    /// tool over a context. The tool and the marks of the `sessions` group
+    /// (``SessionsGraph/describedMarks()``) make it in the same way, so the
+    /// marks read the declarations of the real operations.
+    ///
+    /// - Parameter context: The context of each operation.
+    /// - Returns: The tool.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    static func makeOperationTool(context: SessionsToolContext) throws -> OperationTool<SessionsToolContext> {
+        try OperationTool(
+            name: toolName,
+            description: SessionsToolText.toolDescription,
+            context: context,
+            operations: operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables,
                 defaultOp: SessionNames.defaultOp),
@@ -173,8 +188,7 @@ public struct SessionsTool: Tool, OperationDescribing {
             namesOperationsInTexts: true,
             // The nouns of the tool (a share, an external session, a message) are in one group, `sessions`, so the
             // corrective of a GraphQL-only operation names that group and not the plural of its noun.
-            graphQLGroup: Self.toolName)
-        payloadReader = SessionsPayloadReader(tool: operationTool)
+            graphQLGroup: toolName)
     }
 
     /// The model-facing name of the tool: `sessions`.

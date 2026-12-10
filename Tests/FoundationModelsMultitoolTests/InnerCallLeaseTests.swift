@@ -16,7 +16,8 @@ struct InnerCallLeaseTests {
 
     @Test("an inner call that outlives its snippet holds an innerCall lease until it ends")
     func anUnawaitedInnerCallHoldsALeaseUntilItEnds() async throws {
-        let session = LeasedSession()
+        // No folder: an inner call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let delayed = DelayedTool()
         let snippetEnded = TestGate()
         let multiTool = MultiTool(
@@ -41,7 +42,8 @@ struct InnerCallLeaseTests {
 
     @Test("an awaited inner call holds no lease")
     func anAwaitedInnerCallHoldsNoLease() async throws {
-        let session = LeasedSession()
+        // No folder: an inner call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let delayed = DelayedTool()
         let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).addTool(delayed).buildRegistry())
         let context = session.context
@@ -58,7 +60,8 @@ struct InnerCallLeaseTests {
 
     @Test("a cancel of the run ends the lease of an inner call that outlives its snippet")
     func aCancelEndsTheLeaseOfAnUnawaitedInnerCall() async throws {
-        let session = LeasedSession()
+        // No folder: an inner call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let delayed = DelayedTool()
         let snippetEnded = TestGate()
         let multiTool = MultiTool(
@@ -86,7 +89,8 @@ struct InnerCallLeaseTests {
 
     @Test("a background runCode run holds only the backgroundRun lease of the run plane")
     func aBackgroundRunCodeRunHoldsOneLease() async throws {
-        let session = LeasedSession()
+        // No folder: an inner call has no root folder.
+        let session = LeasedSession(workingDirectory: nil)
         let delayed = DelayedTool()
         let multiTool = MultiTool(
             registry: try MultiTool.Builder(mode: .open).addTool(delayed).buildRegistry(),

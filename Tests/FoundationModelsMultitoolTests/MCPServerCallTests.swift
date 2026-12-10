@@ -285,7 +285,8 @@ struct MCPServerCallTests {
     func aCallReturnsTheServersResult() async throws {
         let (scripted, server) = try await Self.connected(serving: [ScriptedServer.echoTool()])
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 let result = try await Self.call(
                     server, tool: ScriptedServer.echoToolName,
                     arguments: [ScriptedServer.echoTextArgument: .string(Self.echoText)],
@@ -304,7 +305,8 @@ struct MCPServerCallTests {
     func anIsErrorResultReturnsAsAValue() async throws {
         let (scripted, server) = try await Self.connected(serving: [Self.failingTool])
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 let result = try await Self.call(server, tool: Self.failingToolName, under: context)
 
                 #expect(result.isError == true)
@@ -323,7 +325,8 @@ struct MCPServerCallTests {
             await Self.addProgressTool(to: scripted)
             // `settledOperationEvents(of:ofKind:)` closes the session before it
             // reads. The scope also closes the session when the call throws.
-            try await withStubRun { run in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { run in
                 let context = run.context
 
                 _ = try await Self.call(server, tool: Self.progressToolName, under: context)
@@ -346,7 +349,8 @@ struct MCPServerCallTests {
         let (scripted, server) = try await Self.connected(serving: [held.scriptedTool])
         try await MCPTestSupport.withConnection(of: server) {
             try await ensuring({ await held.release() }) {
-                try await withOuterRunContext { context in
+                // No folder: an MCP call has no root folder.
+                try await withOuterRunContext(workingDirectory: nil) { context in
                     let callTask = try await Self.watchHeldCall(on: held) {
                         try await Self.call(server, tool: Self.heldToolName, under: context)
                     }.task
@@ -368,7 +372,8 @@ struct MCPServerCallTests {
         let (scripted, server) = try await Self.connected(serving: [])
         try await MCPTestSupport.withConnection(of: server) {
             await scripted.addTransportDroppingTool(named: Self.droppingToolName)
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 let thrown = await MCPCallProbe.thrownError {
                     _ = try await Self.call(server, tool: Self.droppingToolName, under: context)
                 }
@@ -394,7 +399,8 @@ struct MCPServerCallTests {
             let registry = try MultiTool.Builder(mode: .open)
                 .addTool(Self.probe(server, tool: Self.droppingToolName))
                 .buildRegistry()
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 // A settle period of 0 sends the run to the background at once, so that
                 // the drop settles a background run and not the call itself.
                 let runCode = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
@@ -428,7 +434,8 @@ struct MCPServerCallTests {
     func aCallOnAServerThatIsNotReadyAnswersInBand() async throws {
         let (scripted, server) = try await Self.connected(serving: [ScriptedServer.echoTool()])
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 await server.disconnect()
 
                 let result = try await Self.call(server, tool: ScriptedServer.echoToolName, under: context)
@@ -630,7 +637,8 @@ struct MCPServerCallTests {
         let (scripted, server) = try await Self.connected(serving: [Self.hangingTool(arrival: arrival)])
         let clock = ManualRunClock()
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext(runClock: clock) { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
                 let binding = RunBinding(context: context, innerMount: Self.shortInnerCallMount)
                 let sleepersBefore = clock.sleeperCount
 
@@ -683,7 +691,8 @@ struct MCPServerCallTests {
         try await MCPTestSupport.withConnection(of: server) {
             await Self.addProgressTool(to: scripted)
             let sink = RecordingEventSink()
-            try await withOuterRunContext { context in
+            // No folder: an MCP call has no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 let engine = MCPCallProbe.mountedRunToCompletion(
                     Self.probe(server, tool: Self.progressToolName), on: context,
                     postingTo: sink)
@@ -707,7 +716,8 @@ struct MCPServerCallTests {
         let (scripted, server) = try await Self.connected(serving: [])
         try await MCPTestSupport.withConnection(of: server) {
             await Self.addProgressTool(to: scripted)
-            try await withStubRun { run in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { run in
                 // A caller-supplied sink, because this is the assertion that needs the
                 // UNSTAMPED correlation: the mount's own sink re-stamps every event
                 // onto the mounting run's token, which collapses two concurrent runs to

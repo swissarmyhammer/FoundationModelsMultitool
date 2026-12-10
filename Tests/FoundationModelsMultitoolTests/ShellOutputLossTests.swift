@@ -77,7 +77,8 @@ struct ShellOutputLossTests {
         let gate = try ShellCommandGate()
         let line = "\(first); \(gate.waitCommand); \(command)"
 
-        async let report = withModelTextBudget(budget) {
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        async let report = withModelTextBudget(budget, workingDirectory: nil) {
             try await verb.call(arguments: ExecuteArguments(command: line, timeout: timeout))
         }
         let token = try #require(await state.waitForCommand(holding: gate.waitCommand))

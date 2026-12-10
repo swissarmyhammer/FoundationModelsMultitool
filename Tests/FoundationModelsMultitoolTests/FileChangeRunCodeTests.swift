@@ -242,7 +242,8 @@ struct FileChangeRunCodeTests {
             named: Self.testDirectoryName, recordsChanges: true,
             alongside: [RendezvousTool(rendezvous: rendezvous)]
         ) { first in
-            try await withStubRun { second in
+            // The second session runs the same files tools: its folder is the files root.
+            try await withStubRun(workingDirectory: first.root) { second in
                 let multiTool = MultiTool(registry: first.registry)
 
                 async let firstOutput = runSnippet(

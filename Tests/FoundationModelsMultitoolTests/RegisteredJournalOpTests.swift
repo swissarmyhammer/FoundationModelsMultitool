@@ -142,7 +142,8 @@ struct RegisteredJournalOpTests {
         let registry = try MultiTool.Builder(mode: .open)
             .register(noun: Self.demoNoun, tool: probe)
             .buildRegistry()
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             try await Self.run(
                 "return await tools.\(Self.demoNoun).\(Self.demoVerb)();",
                 over: registry,
@@ -160,7 +161,8 @@ struct RegisteredJournalOpTests {
         let registry = try MultiTool.Builder(mode: .open)
             .addTool(probe)
             .buildRegistry()
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             try await Self.run("return await tools.\(Self.demoVerb)();", over: registry, under: context)
         }
 
@@ -179,7 +181,8 @@ struct RegisteredJournalOpTests {
     func anInnerShellRunStaysOffTheRunPlane() async throws {
         let probe = JournalOpProbe()
         let registry = try Self.makeShellRegistry(in: scratch, observedBy: probe)
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             // The wait for the probe also ends when the run ends.
             let run = try await EventRace.watch(
                 {
@@ -216,7 +219,8 @@ struct RegisteredJournalOpTests {
     func aShellRunCarriesThePairIntoItsOwnCall() async throws {
         let probe = JournalOpProbe()
         let registry = try Self.makeShellRegistry(in: scratch, observedBy: probe)
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             try await Self.run(
                 """
                 return await tools.\(Self.shellNoun).\(Self.executeVerb)({ \
@@ -260,7 +264,8 @@ struct RegisteredJournalOpTests {
                 .buildRegistry()
             // The `ensuring` releases the held call on each path.
             return try await ensuring({ await held.release() }) {
-                try await withOuterRunContext { context in
+                // No folder: the tools of this test have no root folder.
+                try await withOuterRunContext(workingDirectory: nil) { context in
                     // The server records the call in flight before it sends the request,
                     // thus when the call arrives at the held tool, the record stands.
                     // The wait for the arrival also ends when the run ends.

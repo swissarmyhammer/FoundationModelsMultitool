@@ -12,6 +12,7 @@
 import Foundation
 import Logging
 import MCP
+import MCPTestServer
 
 /// A `Transport` over a real, connectible transport, whose send throws
 /// `CancellationError` when the task that sends is cancelled.

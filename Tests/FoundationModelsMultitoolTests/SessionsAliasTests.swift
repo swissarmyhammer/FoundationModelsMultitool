@@ -104,7 +104,7 @@ struct SessionsAliasTests {
             "thoughts": ["includeThoughts"], "cursor": ["after"],
         ],
         "search sessions": [
-            "query": ["text", "q"], "folder": ["cwd"], "archived": ["includeArchived"], "limit": ["first"],
+            "query": ["text", "q"], "folder": ["cwd"], "trashed": ["includeTrashed"], "limit": ["first"],
             "cursor": ["after"],
         ],
         "export session": [

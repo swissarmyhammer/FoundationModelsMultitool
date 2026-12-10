@@ -814,8 +814,15 @@ endpoint takes the name of each field alone:
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
 - A model never gives a secret value. The tool takes the NAMES of the secrets in
   `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
-  values. The endpoint takes the VALUES from a client in `headerSecrets` and
-  `envSecrets`, and its `headers` hold only `keychain:` references. The tool takes
+  values. The endpoint takes the VALUES from a person (a client with a viewer)
+  in `headerSecrets` and `envSecrets`, and its `headers` hold only `keychain:`
+  references. A call with no viewer (a model) that gives a value in
+  `headerSecrets` or `envSecrets` gets `SECRET_VALUE_REFUSED` at each door (the
+  endpoint, the composed endpoint, `graphql` and `tools.graphql`), before the
+  gate, the checks of the host and the engine read the document, so the value
+  goes to no Keychain item, no stored server, no notice and no error text (the
+  user's D100 (d)). A model can still give a `keychain:` reference in `headers`
+  or `env`, or an empty or left-out secret input. The tool takes
   `env` as a list of `NAME=value` texts, because the operation macro takes no list
   of objects; the endpoint takes a list of `{name value}`.
 - A client that follows the servers does three steps. First it queries `cursor`,
@@ -849,6 +856,7 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
+| `SECRET_VALUE_REFUSED` | A call with no viewer (a model) gave a value in `headerSecrets` or `envSecrets`. Only a person gives a secret value. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
@@ -1067,7 +1075,7 @@ each argument and input field alone:
 | a session | `replace` | `overwrite` |
 | `add session` | `message` | `firstMessage`, `prompt`, `text` |
 | `fork session` | `message` | `firstPrompt`, `prompt`, `text` |
-| `search sessions` | `archived` | `includeArchived` |
+| `search sessions` | `trashed` | `includeTrashed` |
 | `empty trash` | `ids` | `id` |
 | a message | `to` | `address`, `target`, `recipient` |
 | a message | `message` | `text`, `content`, `body` |
@@ -1211,7 +1219,6 @@ a fresh `runCode` sandbox can reach:
 - `status`
 - `wait`
 - `cancel`
-- `elicit`
 - `notify`
 - `progress`
 - `fullText`
@@ -1267,38 +1274,34 @@ it. The name stays only so that a call to `wait()` fails with a repair text:
 return the completion token, and the result comes back as mail. The repair
 text then gives the same pending text that each pending result gives.
 
-`elicit` is installed only when a user can answer. In a session whose
-`ToolContext.userPresence` is `.headless`, the sandbox has no `elicit` global,
-and `docs("globals")` does not declare it. A snippet there that calls
-`elicit()` fails with a `ReferenceError` and the hint "elicit is not
-available: no user is present in this session". A `MultiTool` that is called
-outside each session keeps `elicit`, which then rejects with a no-session
-error.
+A model asks the user a question with the `ask` tool, not with a global: a
+direct tool of the session, and `tools.ask.<verb>` in a snippet. A host mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
+and gives the same `AskTool` as a direct tool only when the user presence of the
+session is not `.headless`. The tool has six operations. Each one is tool only.
+The noun `ask` is the noun of the tool, thus the `op` of a direct call is the
+verb alone (`ask({ op: "confirm", message })`), and the snippet name is the
+camelCase of the verb:
 
-`elicit()` and each helper resolve to an object with three keys:
-`{ action, content, reason }`. `action` is `"accept"`, `"decline"` or
-`"cancel"`. Read `action` first. `content` is `null` unless the user accepted.
-`reason` is the reason of a decline or a cancel, and `null` when there is no
-reason.
+| Op | Snippet call | `content` of an accept |
+|---|---|---|
+| `text` | `await tools.ask.text({ message, format, pattern })` | the text |
+| `number` | `await tools.ask.number({ message, min, max, integer })` | the number |
+| `confirm` | `await tools.ask.confirm({ message })` | `true` or `false` |
+| `choose` | `await tools.ask.choose({ message, options })` | the chosen string |
+| `choose many` | `await tools.ask.chooseMany({ message, options, min, max })` | the array of the chosen strings |
+| `form` | `await tools.ask.form({ message, requestedSchema, sensitive })` | the object of the fields |
 
-`elicit("question")` asks the user for a text. It sends a form with one
-required string field, `answer`. On an accept, `content` is the text itself,
-not an object. A snippet that needs a form of its own calls
-`elicit({ message, requestedSchema })`, and on an accept `content` is the object
-of the fields. `elicit({ message, url })` starts a URL flow, and on an accept
-`content` is `null`. The `url` must be an absolute `http` or `https` URL with a
-host. Another value throws an argument error before the request goes to the
-user. The `elicit` function also holds five typed helpers:
-`elicit.confirm()`, `elicit.choose()`, `elicit.chooseMany()`,
-`elicit.askText()` and `elicit.askNumber()`. Each helper sends a form with the
-one required field `answer`, and on an accept `content` is the plain value of
-that field: a boolean for `confirm`, a string for `choose` and `askText`, an
-array of strings for `chooseMany`, and a number for `askNumber`. An accept that
-is not a valid answer to the form becomes a decline with a reason.
-`docs("elicit")` and `docs("elicit.<name>")` give the full text. The helpers
-are properties of `elicit` and not globals of their own, thus the list above
-does not name them. A headless session has no helper, because it has no
-`elicit`.
+Each operation goes to `ToolContext.elicit`, and each question has the `source`
+`model`. Each answer is `{ action, content, reason }`. `action` is `"accept"`,
+`"decline"` or `"cancel"`. Read `action` first: `content` is `null` unless the
+user accepted. `reason` is the reason of a decline or a cancel, and `null` when
+there is no reason. An accept that is not a valid answer to the form becomes a
+decline with a reason. Arguments that are not a question that the form can hold
+give a corrective text, and no question goes to the user. `form` has no
+`url`: a model has no URL flow to complete.
+
+A `tools.ask` call in a headless session fails with the hint
+"tools.ask is not available: no user is present in this session".
 
 This list is not documentation alone. `HardeningTests` parses it out of this
 file and asserts it is set-equal to the globals the sandbox enumerates at

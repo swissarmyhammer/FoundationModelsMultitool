@@ -206,9 +206,13 @@ struct UnknownCallerTests {
         case .person, .unknown:
             json = try await call()
         case .rootModel:
-            json = try await ToolContext.$current.withValue(LeasedSession().context) { try await call() }
+            // No folder: the calls of this session have no root folder.
+            json = try await ToolContext.$current.withValue(LeasedSession(workingDirectory: nil).context) {
+                try await call()
+            }
         case .childRun:
-            let child = try await LeasedSession().makeChild()
+            // No folder: the calls of these sessions have no root folder.
+            let child = try await LeasedSession(workingDirectory: nil).makeChild(workingDirectory: nil)
             json = try await ToolContext.$current.withValue(child.context) { try await call() }
         }
         return Outcome(codes: try GraphQLReply(json: json).codes, applied: try await probe.applied())
