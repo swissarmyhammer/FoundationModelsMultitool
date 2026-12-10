@@ -279,7 +279,7 @@ extension ListMCPServerDiagnostics {
     description: """
         Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it. \
         Give a command (a program on this Mac) or a url (a remote server), not both.
-        """, facts: [.change, .network], exposure: .both)
+        """, facts: [.read, .change, .network], exposure: .both)
 struct AddMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -349,7 +349,7 @@ extension AddMCPServer {
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
         between command and url removes the old settings, each with its secrets and with no undo. The other fields \
         stay. A new command, args or url needs the approval of the user.
-        """, facts: [.change, .delete, .network], exposure: .both)
+        """, facts: [.read, .change, .delete, .network], exposure: .both)
 struct EditMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -436,7 +436,7 @@ extension EditMCPServer {
         Move one MCP server with all its settings from this Mac to the Trash. It deletes nothing: restore mcp \
         server puts it back. To keep it in the list, use disable mcp server. When the host gives its running \
         sessions, each session that runs now disconnects the server at once.
-        """, facts: [.change, .network], exposure: .both)
+        """, facts: [.read, .change, .network], exposure: .both)
 struct TrashMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -468,7 +468,7 @@ extension TrashMCPServer {
         than one record of the name. When the host gives its running sessions, each server that the trash of this \
         record disconnected in a session that runs now makes a new connect when the server is on, and stays \
         disconnected when it is off.
-        """, facts: [.change, .network], exposure: .both)
+        """, facts: [.read, .change, .network], exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -501,7 +501,7 @@ extension RestoreMCPServer {
     description: """
         Delete for good the MCP servers in the Trash. They cannot come back. Give ids for some records, or omit it \
         for each record.
-        """, facts: [.delete], exposure: .both)
+        """, facts: [.read, .delete], exposure: .both)
 struct EmptyMCPServersTrash {
     /// The records to delete, or `nil` for each record.
     @Guide(
@@ -537,7 +537,7 @@ extension EmptyMCPServersTrash {
     description: """
         Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval. \
         When the host gives its running sessions, a session that runs now and had the server makes a new connect.
-        """, facts: [.change, .network], exposure: .both)
+        """, facts: [.read, .change, .network], exposure: .both)
 struct EnableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -566,7 +566,7 @@ extension EnableMCPServer {
     verb: "disable", noun: "mcp server",
     description: """
         Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
-        """, facts: [.change, .network], exposure: .both)
+        """, facts: [.read, .change, .network], exposure: .both)
 struct DisableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -594,7 +594,7 @@ extension DisableMCPServer {
 @Operation(
     verb: "tag", noun: "mcp server",
     description: "Add tags to one MCP server. The other tags stay. Gives the tags after the call.",
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct TagMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -624,7 +624,7 @@ extension TagMCPServer {
 @Operation(
     verb: "untag", noun: "mcp server",
     description: "Remove only the named tags from one MCP server. The other tags stay. Gives the tags after the call.",
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct UntagMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
