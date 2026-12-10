@@ -20,6 +20,7 @@ import Foundation
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Behavioral tests for the `tools.files.write` verb.
 ///
@@ -86,7 +87,7 @@ import Testing
     @Test func writesANewFile() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let path = root.appendingPathComponent("new.txt", isDirectory: false).path
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: path, content: "hello\nworld\n", in: context)
 
@@ -100,7 +101,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("existing.txt", isDirectory: false)
         try Data("stale contents that are longer\n".utf8).write(to: url)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "fresh\n", in: context)
 
@@ -113,7 +114,7 @@ import Testing
 
     /// A blank path comes back as a correction, not as a thrown error.
     @Test func blankPathIsCorrective() async throws {
-        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"))
+        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FilesWriteTests"), deniedPaths: .none)
 
         let result = try await Self.write(path: "   ", content: "x", in: context)
         let message = try #require(result.correction)
@@ -128,7 +129,7 @@ import Testing
     @Test func contentPastTheRustSizeIsWrittenWhole() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let path = root.appendingPathComponent("large.txt", isDirectory: false).path
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
         let large = String(repeating: "a", count: Self.rustContentByteCount + 1)
 
         let result = try await Self.write(path: path, content: large, in: context)
@@ -145,7 +146,7 @@ import Testing
         let url = root.appendingPathComponent("locked.txt", isDirectory: false)
         try Data("original\n".utf8).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: Self.readOnlyFileMode], ofItemAtPath: url.path)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "overwrite\n", in: context)
         let message = try #require(result.correction)
@@ -163,7 +164,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let directoryTarget = root.appendingPathComponent("target-dir", isDirectory: true)
         try FileManager.default.createDirectory(at: directoryTarget, withIntermediateDirectories: true)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: directoryTarget.path, content: "data\n", in: context)
         let message = try #require(result.correction)
@@ -188,7 +189,7 @@ import Testing
                 [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: readOnlyDirectory.path)
         }
         let target = readOnlyDirectory.appendingPathComponent("blocked.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: target.path, content: "data\n", in: context)
         let message = try #require(result.correction)
@@ -208,7 +209,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("unicode.txt", isDirectory: false)
         let text = "h\u{00E9}llo \u{1F30D}\n\u{0441}\u{0432}\u{0456}\u{0442}\n"
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: text, in: context)
 
@@ -227,7 +228,7 @@ import Testing
     @Test func emptyContentWritesAnEmptyFile() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("empty.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "", in: context)
 
@@ -251,7 +252,7 @@ import Testing
         let url = root.appendingPathComponent("script.sh", isDirectory: false)
         try Data("#!/bin/sh\necho old\n".utf8).write(to: url)
         try FileManager.default.setAttributes([.posixPermissions: Self.executableFileMode], ofItemAtPath: url.path)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "#!/bin/sh\necho new\n", in: context)
 
@@ -270,7 +271,7 @@ import Testing
         let url = root.appendingPathComponent("bytes.txt", isDirectory: false)
         // A multi-byte scalar makes byte count differ from character count.
         let text = "a\u{1F30D}b"
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: text, in: context)
 
@@ -291,7 +292,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("hash.txt", isDirectory: false)
         let text = "alpha\nbeta\ngamma\n"
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let writeResult = try await Self.write(path: url.path, content: text, in: context)
         #expect(writeResult.correction == nil)
@@ -307,7 +308,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("tagged.txt", isDirectory: false)
         let text = "first line\nsecond line\nthird line\n"
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let writeResult = try await Self.write(path: url.path, content: text, in: context)
         #expect(writeResult.correction == nil)
@@ -327,7 +328,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let outside = TestSupport.makeTemporaryDirectory(named: "FilesWriteTestsOutside")
         let outsidePath = outside.appendingPathComponent("escape.txt", isDirectory: false).path
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: outsidePath, content: "data\n", in: context)
         let message = try #require(result.correction)
@@ -341,7 +342,7 @@ import Testing
     @Test func readOnlyContextIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let path = root.appendingPathComponent("forbidden.txt", isDirectory: false).path
-        let context = FileContext(root: root, readOnly: true)
+        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
 
         let result = try await Self.write(path: path, content: "data\n", in: context)
         let message = try #require(result.correction)
@@ -357,7 +358,7 @@ import Testing
     @Test func aRecordingContextRecordsAnAddChange() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("added.txt", isDirectory: false)
-        let context = FileContext(root: root, recordsChanges: true)
+        let context = FileContext(root: root, recordsChanges: true, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "fresh\n", in: context)
         #expect(result.correction == nil)
@@ -377,7 +378,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("modified.txt", isDirectory: false)
         try Data("old\n".utf8).write(to: url)
-        let context = FileContext(root: root, recordsChanges: true)
+        let context = FileContext(root: root, recordsChanges: true, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "new\n", in: context)
         #expect(result.correction == nil)
@@ -395,7 +396,7 @@ import Testing
     @Test func aDisabledJournalRecordsNothing() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
         let url = root.appendingPathComponent("unrecorded.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.write(path: url.path, content: "data\n", in: context)
         #expect(result.correction == nil)
@@ -412,7 +413,7 @@ import Testing
         let path = TestSupport.path("file.txt", in: root)
         defer { TestSupport.setImmutable(path, to: false) }
 
-        let result = try await Write(context: FileContext(root: root))
+        let result = try await Write(context: FileContext(root: root, deniedPaths: .none))
             .write(
                 WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
                 steps: .withNewFileThatStays)
@@ -430,7 +431,7 @@ import Testing
         defer { TestSupport.unlockTemporaryFileLeftovers(in: root) }
 
         let error = await #expect(throws: AtomicWriter.DestinationExistsError.self) {
-            try await Write(context: FileContext(root: root))
+            try await Write(context: FileContext(root: root, deniedPaths: .none))
                 .write(
                     WriteArguments(path: "file.txt", content: "new\n"), existingFile: .refused,
                     steps: .withTakenPathAndTemporaryFileThatStays)
@@ -456,10 +457,10 @@ import Testing
     /// capability, such as the shell.
     @Test func everyPathTheDescriptionNamesIsAFilesVerb() {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let capability = FilesCapability(root: root)
+        let capability = FilesCapability(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
         let filesPaths = Set(capability.tools.map { "\(capability.noun).\($0.name)" })
 
-        let named = Self.pathsNamedByTheDescription(in: FileContext(root: root))
+        let named = Self.pathsNamedByTheDescription(in: FileContext(root: root, deniedPaths: .none))
 
         #expect(
             named.isSubset(of: filesPaths),

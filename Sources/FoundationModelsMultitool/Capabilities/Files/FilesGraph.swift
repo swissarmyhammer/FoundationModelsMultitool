@@ -13,7 +13,6 @@
 // each mutation and each search query calls the verb that does its work, over
 // the same `FileContext`.
 
-import FolderWatch
 import Foundation
 import FoundationModelsExtras
 import GraphQL
@@ -26,7 +25,7 @@ import Logging
 /// session gives it, and a call reaches the files that the model of that
 /// session can see, and no more. The paths go through the `PathGuard` of the
 /// capability, so a path outside the root set of the session gives
-/// `PATH_REFUSED`.
+/// `PATH_REFUSED`, and a denied path of the host gives `PATH_DENIED`.
 ///
 /// - `Query.files(path:filter:first:after:)` gives one page of one level of
 ///   the file tree, in path order: each file and each folder that the ignore
@@ -64,18 +63,12 @@ import Logging
 /// removed. The endpoint starts its watch of the disk at the first `cursor`
 /// or `changes` call.
 ///
-/// The name rewrite takes the names of ``FileNames``, the one alias table of
-/// the noun `file`: for example `tree` and `listFiles` for `files`, `writeFile`
-/// for `addFile`, `since` for the `after` of `changes`, and `id` for a `path`.
-/// The verbs of `tools.files` read the same table, so a field and its verb take
-/// the same names for a parameter.
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field, argument and input field has one name. A wrong name fails
+/// validation, with a correction that names the real names.
 public struct FilesGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "files"
-
-    /// The other names that a call can write for the names of the schema: the
-    /// table of the noun `file`, which the verbs of `tools.files` read too.
-    static let rules = GraphQLNameRules(nouns: [FileNames.file])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -89,14 +82,6 @@ public struct FilesGraph: GraphQLEndpoint {
     /// The root resolver over the file context.
     private let resolver: FilesGraphResolver
 
-    /// The folder watcher of the `files` endpoints of this package when the
-    /// host gives none: one for the process. Each such endpoint watches its
-    /// session folder with it, so these endpoints have one FSEvents stream
-    /// for all session folders (FolderWatch, "One watcher for each process").
-    /// It is the default value of the `folderWatcher` parameter of
-    /// ``FilesCapability`` and `withFiles`, so it is `@usableFromInline`.
-    @usableFromInline static let processWatcher = FolderWatcher()
-
     /// The change feed of the session folder, which the watch of the disk
     /// feeds.
     let changes: FilesGraphChangeFeed
@@ -105,22 +90,40 @@ public struct FilesGraph: GraphQLEndpoint {
     /// (``marks(of:)``). The gate reads them, and the group gives the same.
     public private(set) var fieldMarks: GraphQLFieldMarks
 
+    /// The name hints of the group `files` and of this endpoint alone, from
+    /// the noun table of a file (``GroupNameHints``). The initializer makes
+    /// them one time, after the marks.
+    private(set) var groupNameHints: GroupNameHints
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``FilesGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: FilesGraphAPI.builtSchema)
+
     /// Makes the endpoint over the file context of a files capability.
     ///
     /// - Parameters:
     ///   - context: The file context that the verbs of the capability share.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk. The default is
-    ///     ``processWatcher``.
+    ///   - folderWatch: How the change feed watches the session folder: with
+    ///     the folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library. A test gives the
     ///     logger of its capture.
-    init(context: FileContext, watcher: FolderWatcher? = FilesGraph.processWatcher, batchLogger: Logger? = nil) {
+    init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger? = nil) {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
-            context: context, watcher: watcher, batchLogger: batchLogger)
+            context: context, folderWatch: folderWatch, batchLogger: batchLogger)
         fieldMarks = .none
+        groupNameHints = .none
         fieldMarks = Self.marks(of: group(marks: .none))
+        groupNameHints = GroupNameHints(
+            of: group(marks: fieldMarks), operationVerbs: FileNames.toolOperationVerbs,
+            fieldVerbs: FileNames.namedFieldVerbNames)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -137,44 +140,69 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     endpoint does not read it: each caller has full access.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///     Each known caller has full access.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context)
+        }
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its alias
-    /// `fileChanges`. The stream gives one response for each change of the
-    /// tree, and ends with one `RESYNC_REQUIRED` response when the change log
-    /// cannot resume after the cursor. The log keeps the newest change of
-    /// each path, and no count (``IDChangeLog``).
+    /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
+    /// one response for each change of the tree, and ends with one
+    /// `RESYNC_REQUIRED` response when the change log cannot resume after the
+    /// cursor. The log keeps the newest change of each path, and no count
+    /// (``IDChangeLog``).
+    ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     endpoint does not read it: each caller has full access.
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context)
+        }
     }
 
     /// The context of one call: the change feed of this endpoint.
@@ -194,11 +222,14 @@ public struct FilesGraph: GraphQLEndpoint {
 
 /// The coded errors of the `files` endpoint, each with an `UPPER_SNAKE` code
 /// in `extensions.code`.
-enum FilesGraphError: CodedError, Equatable {
+enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
     /// The code of each case.
     enum Code: String, CaseIterable {
         /// The code of ``FilesGraphError/pathRefused(reason:)``.
         case pathRefused = "PATH_REFUSED"
+
+        /// The code of ``FilesGraphError/pathDenied(reason:)``.
+        case pathDenied = "PATH_DENIED"
 
         /// The code of ``FilesGraphError/unreadableFile(path:reason:)``.
         case unreadableFile = "FILE_UNREADABLE"
@@ -226,6 +257,14 @@ enum FilesGraphError: CodedError, Equatable {
     /// `PATH_REFUSED`: the `PathGuard` of the files capability refuses the
     /// path, for example a path outside the root set of the session.
     case pathRefused(reason: String)
+
+    /// `PATH_DENIED`: the host denies the path to the session
+    /// (``FilesDeniedPaths``). It has its own code because no correction of
+    /// the call gets to the path, and the path can be in the session folder:
+    /// the advice of `PATH_REFUSED` ("give a path in the session folder")
+    /// does not apply, and a client shows the person that the host keeps
+    /// the path.
+    case pathDenied(reason: String)
 
     /// `FILE_UNREADABLE`: the file is at the path, but it cannot be read.
     case unreadableFile(path: String, reason: String)
@@ -259,6 +298,7 @@ enum FilesGraphError: CodedError, Equatable {
     var code: String {
         switch self {
         case .pathRefused: Code.pathRefused.rawValue
+        case .pathDenied: Code.pathDenied.rawValue
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .readOnly: Code.readOnly.rawValue
@@ -281,6 +321,8 @@ enum FilesGraphError: CodedError, Equatable {
         switch self {
         case .pathRefused(let reason):
             "The path is not one that this session can read: \(reason) Give a path in the session folder."
+        case .pathDenied(let reason):
+            reason
         case .unreadableFile(let path, let reason):
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):

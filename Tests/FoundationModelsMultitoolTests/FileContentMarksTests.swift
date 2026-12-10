@@ -80,8 +80,10 @@ struct FileContentMarksTests {
         deniesUnresolved: Bool = true
     ) async -> String? {
         await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil,
-            checks: [DenyingCheck(opString: opString, deniesUnresolved: deniesUnresolved)]
+            query: document, variables: [:], operationName: nil, endpoint: endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint), viewer: nil,
+            checks: [DenyingCheck(opString: opString, deniesUnresolved: deniesUnresolved)],
+            isChildRun: false, refusesUnknownCaller: false, nameHints: [:]
         )?.code
     }
 
@@ -153,7 +155,7 @@ struct FileContentMarksTests {
         switch endpoint {
         case .files: files
         case .snapshots: snapshots
-        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
         }
     }
 
@@ -277,7 +279,7 @@ struct FileContentMarksTests {
 
     @Test("the diff of a changed file of the status runs read file")
     func theDiffOfTheStatusIsARead() async {
-        let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
+        let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName), deniedPaths: .none)
 
         let code = await Self.denialCode(of: "{ status { files { items { diff } } } }", on: git)
 
@@ -286,7 +288,7 @@ struct FileContentMarksTests {
 
     @Test("the paths of the changed files of the status run no read")
     func thePathsOfTheStatusAreNoRead() async throws {
-        let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
+        let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName), deniedPaths: .none)
         let document = "{ status { files { items { path } } } }"
         try Self.requireValid(document, on: git)
 
@@ -308,7 +310,7 @@ struct FileContentMarksTests {
             let snapshots = Self.snapshots
             return (snapshots.fieldMarks, snapshots.catalogGroup.fieldMarks)
         case GitGraph.endpointName:
-            let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+            let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
             return (git.fieldMarks, git.catalogGroup.fieldMarks)
         default:
             let environment = EnvironmentGraph()

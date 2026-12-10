@@ -145,9 +145,9 @@ struct SharedArgumentAliasTests {
 
     /// The groups of verbs of this package.
     static let verbGroups = [
-        VerbGroup(name: "files") { FilesCapability(root: $0).tools },
+        VerbGroup(name: "files") { FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools },
         VerbGroup(name: "shell") { try ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools },
-        VerbGroup(name: "git") { GitCapability(root: $0).tools },
+        VerbGroup(name: "git") { GitCapability(root: $0, deniedPaths: .none).tools },
         VerbGroup(name: SessionsTool.toolName) { _ in
             try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))
         },
@@ -402,7 +402,8 @@ struct SharedArgumentAliasTests {
     func existsTakesFileBeforeFilePath() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "shared-path-order"))
         try Data("x".utf8).write(to: root.appendingPathComponent("first.txt"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .buildRegistry()
 
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

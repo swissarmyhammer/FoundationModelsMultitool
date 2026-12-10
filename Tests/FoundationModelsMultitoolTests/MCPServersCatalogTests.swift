@@ -30,6 +30,9 @@ struct MCPServersCatalogTests {
         /// The servers of each new connect, in order.
         private let reconnects = Mutex<[String]>([])
 
+        /// The server and the refusal of each disconnect, in order.
+        private let disconnects = Mutex<[(server: String, refusal: MCPServerDisabledRefusal)]>([])
+
         /// Makes the port.
         ///
         /// - Parameter fixed: The connections of each server.
@@ -52,6 +55,114 @@ struct MCPServersCatalogTests {
 
         func reconnect(_ server: String) async {
             reconnects.withLock { $0.append(server) }
+        }
+
+        /// The servers of each disconnect.
+        var disconnected: [String] {
+            disconnects.withLock { $0.map(\.server) }
+        }
+
+        /// The server that the refusal of each disconnect names.
+        var refusedServers: [String] {
+            disconnects.withLock { $0.map(\.refusal.server) }
+        }
+
+        /// The trash id of each trash, in order.
+        private let trashes = Mutex<[String]>([])
+
+        /// The trash id and the switch of each restore, in order.
+        private let restores = Mutex<[(trashID: String, enabled: Bool)]>([])
+
+        /// The trash id of each trash.
+        var trashedIDs: [String] {
+            trashes.withLock { $0 }
+        }
+
+        /// The switch of the server of each restore.
+        var restoredSwitches: [Bool] {
+            restores.withLock { $0.map(\.enabled) }
+        }
+
+        /// The trash id of each restore.
+        var restoredIDs: [String] {
+            restores.withLock { $0.map(\.trashID) }
+        }
+
+        /// Records the trash as a disconnect with its trash id.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the record.
+        ///   - refusal: The refusal of a later call.
+        func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {
+            trashes.withLock { $0.append(trashID) }
+            await disconnect(server, refusing: refusal)
+        }
+
+        /// Records the restore.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server.
+        ///   - trashID: The trash id of the restored record.
+        ///   - enabled: The switch of the server.
+        func restore(_ server: String, trashID: String, enabled: Bool) async {
+            restores.withLock { $0.append((trashID, enabled)) }
+        }
+
+        /// The code of the refusal of each disconnect.
+        var refusalCodes: [String] {
+            disconnects.withLock { $0.map(\.refusal.code) }
+        }
+
+        /// Records the disconnect.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - refusal: The refusal of a later call.
+        func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {
+            disconnects.withLock { $0.append((server, refusal)) }
+        }
+
+        /// The server name and the new entry of each edit, in order.
+        private let edits = Mutex<[(server: String, entry: MCPServerEntry)]>([])
+
+        /// The new entry of each edit.
+        var editedEntries: [MCPServerEntry] {
+            edits.withLock { $0.map(\.entry) }
+        }
+
+        /// The server name of each edit.
+        var editedServers: [String] {
+            edits.withLock { $0.map(\.server) }
+        }
+
+        /// The name of each change of the secrets, in order.
+        private let secretChanges = Mutex<[String]>([])
+
+        /// The name of each change of the secrets.
+        var secretsChangedNames: [String] {
+            secretChanges.withLock { $0 }
+        }
+
+        /// Records the change of the secrets.
+        ///
+        /// - Parameter server: The name of the servers.
+        func secretsChanged(of server: String) async {
+            secretChanges.withLock { $0.append(server) }
+        }
+
+        /// True: the recording port stands for a port with a maker.
+        var connectsWithNewSettings: Bool {
+            true
+        }
+
+        /// Records the edit.
+        ///
+        /// - Parameters:
+        ///   - server: The name of the server in the sessions.
+        ///   - entry: The server after the change.
+        func edit(_ server: String, to entry: MCPServerEntry) async {
+            edits.withLock { $0.append((server, entry)) }
         }
     }
 
@@ -499,6 +610,35 @@ struct MCPServersCatalogTests {
         #expect(await iterator.next()?.entry.enabled == false)
     }
 
+    @Test("enabled false disconnects the server, in each form")
+    func enabledFalseDisconnects() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("disable mcp server", [("id", "github")])
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("enabled", false)])
+        _ = try await setup.run("mutation { updateMCPServer(input: {id: \"github\", enabled: false}) { id } }")
+
+        #expect(setup.connections.disconnected == ["github", "github", "github"])
+    }
+
+    @Test("a rename that turns a server off disconnects the old name, and the refusal names the new one")
+    func aRenameThatTurnsOffNamesBoth() async throws {
+        let setup = try Setup([Self.server("github")])
+
+        _ = try await setup.call("edit mcp server", [("id", "github"), ("newName", "gh"), ("enabled", false)])
+
+        #expect([setup.connections.disconnected, setup.connections.refusedServers] == [["github"], ["gh"]])
+    }
+
+    @Test("enabled true on a server that is off starts a new connect")
+    func enabledTrueOnAServerThatIsOffReconnects() async throws {
+        let setup = try Setup([Self.server("github", enabled: false)])
+
+        _ = try await setup.call("enable mcp server", [("id", "github")])
+
+        #expect(setup.connections.reconnected == ["github"])
+    }
+
     @Test("show and the endpoint give the connections of a server, with the reason of a fault")
     func theConnectionsShow() async throws {
         let connections = RecordingConnections([
@@ -618,8 +758,8 @@ struct MCPServersCatalogTests {
         #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
-    @Test("the texts of the switch say that a change applies to the sessions that start after it")
-    func theTextsOfTheSwitchSayLaterSessions() throws {
+    @Test("the texts of the switch say that an enable applies to later sessions, and a disable disconnects now")
+    func theTextsOfTheSwitchSayWhatTheyApplyTo() throws {
         let setup = try Setup([])
         let ops: Set = ["add mcp server", "edit mcp server", "enable mcp server", "disable mcp server"]
         let operations = setup.tool.operationDescriptors.filter { ops.contains($0.opString) }
@@ -635,7 +775,8 @@ struct MCPServersCatalogTests {
         let edit = try #require(operations.first { $0.opString == "edit mcp server" })
         let editedEnabled = try #require(edit.parameters.first { $0.name == "enabled" }).description
         #expect(editedEnabled.contains("start after the change"), "text: \(editedEnabled)")
-        #expect(trash.description.contains("Sessions that run now do not change."))
+        #expect(editedEnabled.contains("disconnects it from each session that runs now"), "text: \(editedEnabled)")
+        #expect(trash.description.contains("each session that runs now disconnects the server at once."))
     }
 
     @Test("edit mcp server and updateMCPServer add and remove only the named tags")

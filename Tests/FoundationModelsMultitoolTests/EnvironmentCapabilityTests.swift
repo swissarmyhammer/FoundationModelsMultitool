@@ -116,7 +116,7 @@ struct EnvironmentCapabilityTests {
 
     /// A second `withEnvironment()` is a second claim on the same noun. Its
     /// verbs collide path by path, so `buildRegistry()` reports the first
-    /// path collision, the same as a second `withGit(root:)` — loudly, and
+    /// path collision, the same as a second `withGit(root: , deniedPaths: .none)` — loudly, and
     /// never a quiet merge.
     @Test("a second withEnvironment registration makes buildRegistry() throw")
     func aSecondWithEnvironmentRegistrationThrows() {

@@ -5,8 +5,9 @@
 // A query calls its verb, and the fields of its result are the fields of the
 // result of the verb. The verb gives a refusal in band, as a `correction`;
 // the query gives it as `INVALID_FILE`. A `path` goes through the guard
-// before the verb runs, so a path outside the session gives `PATH_REFUSED`,
-// the same code as the other queries.
+// before the verb runs, so a path outside the session gives `PATH_REFUSED` and
+// a path that the host denies gives `PATH_DENIED`, the same codes as the other
+// queries.
 
 import Foundation
 import FoundationModelsExtras
@@ -130,7 +131,7 @@ extension FilesGraphAPI {
     /// - Returns: The text.
     private static func searchPathDescription(of target: String) -> String {
         "\(target) to search, relative to the session folder. None: the session folder. A path outside "
-            + "the folders of the session gives PATH_REFUSED."
+            + "the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED."
     }
 
     /// The `GlobResult` type: the result of the `glob` verb.
@@ -147,6 +148,10 @@ extension FilesGraphAPI {
                 .description("The number of matching files of the whole search, not of the page.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
+            Field("skipped", at: \.skipped)
+                .description(
+                    "The denied paths that hold a matching file, each one time with the reason denied, or null when "
+                        + "the search skipped no file.")
         }
         .description("The result of glob: one page of the result of tools.files.glob.")
     }

@@ -174,9 +174,9 @@ struct SessionsGraphSearchTests {
         query($query: String!) { searchSessions(query: $query) { unavailableFolders } }
         """
 
-    /// The document with the aliases of the arguments and of the fields.
-    private static let aliasQuery = """
-        { searchSessions(text: "retry budget", limit: 5) { nodes { session { id } } endCursor } }
+    /// The document with the old name `text` of the argument `query`.
+    private static let oldArgumentQuery = """
+        { searchSessions(text: "retry budget") { nextCursor } }
         """
 
     // MARK: - Helpers
@@ -597,18 +597,34 @@ struct SessionsGraphSearchTests {
         #expect(reply.messages == [SessionsToolText.noSearcher])
     }
 
-    // MARK: - The aliases
+    // MARK: - The old names
 
-    @Test("the aliases text, limit, items and endCursor reach the names of the schema")
-    func theAliasesReachTheSchema() async throws {
+    @Test("searchSessions refuses text with a correction that names query")
+    func searchSessionsRefusesText() async throws {
         let setup = Setup()
 
-        let reply = try await GraphQLReply.run(Self.aliasQuery, on: setup.graph)
+        let reply = try await GraphQLReply.run(Self.oldArgumentQuery, on: setup.graph)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try await setup.onlyRequest().limit == Self.firstLimit)
-        #expect(reply.rewrote("text", to: "query"))
-        #expect(reply.rewrote("nodes", to: "items"))
+        #expect(reply.refusesWrongName(correctingTo: "query"), "errors: \(reply.messages)")
+    }
+
+    /// The tool takes `includeTrashed` for `trashed`, but the endpoint has no
+    /// alias: each wrong name of the page and of the Trash fails, and its
+    /// correction names the real name.
+    @Test(
+        "searchSessions refuses a wrong name of the page or of the Trash with a correction that names the real name",
+        arguments: [
+            (#"{ searchSessions(query: "a") { nodes { hitCount } } }"#, GraphQLPage.itemsField),
+            (#"{ searchSessions(query: "a") { results { hitCount } } }"#, GraphQLPage.itemsField),
+            (#"{ searchSessions(query: "a", includeTrashed: true) { nextCursor } }"#, "trashed"),
+            (#"{ searchSessions(query: "a", archived: true) { nextCursor } }"#, "trashed"),
+        ])
+    func searchSessionsCorrectsAWrongName(_ document: String, realName: String) async throws {
+        let setup = Setup()
+
+        let reply = try await GraphQLReply.run(document, on: setup.graph)
+
+        #expect(reply.refusesWrongName(correctingTo: realName), "errors: \(reply.messages)")
     }
 
     // MARK: - The schema

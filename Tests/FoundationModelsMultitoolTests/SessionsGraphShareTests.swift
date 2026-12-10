@@ -323,25 +323,25 @@ struct SessionsGraphShareTests {
         #expect(reply.messages == [answer])
     }
 
-    // MARK: - The aliases
+    // MARK: - The old names
 
-    /// A mutation that writes an alias, the alias, and the name of the
-    /// schema that the alias reaches (D86).
+    /// A document that writes an old name, the old name, and the name of
+    /// the schema that the correction gives (D86).
     struct AliasCase: Sendable, CustomTestStringConvertible {
         /// The document, with the variable `$id`.
         let document: String
 
-        /// The alias that the document writes.
+        /// The old name that the document writes.
         let from: String
 
-        /// The name of the schema that the alias reaches.
+        /// The name of the schema that the correction gives.
         let to: String
 
         /// The name of the case in the test report.
         var testDescription: String { "\(from) to \(to)" }
     }
 
-    /// The aliases of the mutation names and of the input fields.
+    /// The old names of the mutations, of the input fields and of a query.
     static let aliasCases = [
         AliasCase(
             document: "mutation($id: ID!) { editShare(input: {id: $id}) { id } }", from: "editShare",
@@ -362,15 +362,14 @@ struct SessionsGraphShareTests {
     ]
 
     @Test(
-        "each alias of a share mutation reaches its name, and the response reports the rewrite",
+        "each old name of a share is refused with a correction that names the name of the schema",
         arguments: aliasCases)
-    func eachAliasReachesItsName(_ alias: AliasCase) async throws {
+    func eachOldNameIsRefused(_ alias: AliasCase) async throws {
         let setup = Setup(sharedWith: .defaults)
 
         let reply = try await setup.run(alias.document)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(alias.from, to: alias.to), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: alias.to), "\(alias.from): \(reply.messages)")
     }
 
     // MARK: - The change feed

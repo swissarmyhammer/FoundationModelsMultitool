@@ -54,7 +54,7 @@ import Testing
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        return (FileContext(root: root, recordsChanges: recordsChanges), root)
+        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), root)
     }
 
     /// Run the `write` verb against a context.

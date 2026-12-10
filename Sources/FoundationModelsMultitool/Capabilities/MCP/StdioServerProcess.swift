@@ -43,7 +43,10 @@
 // `terminateIfCurrent(pid:)` for a transport that tears down only its own
 // pid — so a call to any of them, in any order, any number of times, is safe:
 //
-//   1. Explicit `shutdown()` — a host tears the server down on purpose.
+//   1. Explicit `shutdown()` — a host tears the server down on purpose,
+//      through the value or through its `ShutdownHandle`. This trigger, and
+//      only this one, is final: it drops the env, thus a later `respawn()`
+//      throws `shutDown`. The other three triggers keep the env.
 //   2. Connection teardown — the vended transport's own `disconnect()`, which a
 //      host's disconnect of the server built over it reaches, even when the
 //      host never calls `shutdown()` directly. It tears down the pid of that
@@ -57,6 +60,14 @@
 //      retains that closure is itself gone, with no other host-held reference
 //      to the `StdioServerProcess` value, ARC drops the last strong reference
 //      and `deinit` fires with no call from anyone.
+//
+// **The env stays private, and a shutdown drops it.** An env value can be a
+// secret that a host resolved from the Keychain. Thus no public property
+// gives the env, and one private object keeps it: each copy of the value
+// keeps that object, because a respawn needs the env. The
+// `ShutdownHandle` that a session pool keeps holds the process state and
+// only a weak reference to the env. A shutdown, through the value or
+// through the handle, drops the env, and a later respawn throws.
 //
 // **The host pipe ends close one time, at the teardown of the transport.**
 // The process teardowns above end the child, and they do not touch the two
@@ -108,7 +119,8 @@ import System
 public struct StdioServerProcess: Sendable {
     /// One environment variable to layer onto the inherited environment of
     /// the spawned subprocess — a list of pairs, not a dictionary, so an
-    /// order and a repeat both keep their meaning (see ``env``).
+    /// order and a repeat both keep their meaning (see the `env` parameter of
+    /// ``init(command:args:env:name:crashRecordDirectory:mode:)``).
     public struct EnvVariable: Sendable, Equatable, Hashable {
         /// The name of the variable.
         public var name: String
@@ -179,6 +191,19 @@ public struct StdioServerProcess: Sendable {
         /// the mode of a value never changes, so a retry gives the same error.
         case notAvailable(mode: ToolMode)
 
+        /// ``respawn()`` was called after a shutdown ended the value for
+        /// good; carries the `command` of the value.
+        ///
+        /// A shutdown (``shutdown()``, or the ``ShutdownHandle/shutdown()``
+        /// that `MCPServerPool.shutdownAll()` calls) drops the env of the
+        /// value. Thus a later ``respawn()`` cannot start the server with its
+        /// env, and it throws this error before `posix_spawn`, and no process
+        /// starts. To start the server again, a host makes a new value.
+        ///
+        /// Conforms to `NonRetryableConnectError` (see the extension below):
+        /// a value that was shut down never spawns again.
+        case shutDown(command: String)
+
         /// A human-readable description of this error.
         public var description: String {
             switch self {
@@ -193,6 +218,9 @@ public struct StdioServerProcess: Sendable {
             case .notAvailable(let mode):
                 return
                     "StdioServerProcess cannot start a child process in the \(mode.rawValue) tool mode. Connect the MCP server over HTTP, or use the \(ToolMode.open.rawValue) tool mode."
+            case .shutDown(let command):
+                return
+                    "StdioServerProcess \"\(command)\" was shut down, and it does not start again. Make a new StdioServerProcess to start the server again."
             }
         }
     }
@@ -205,16 +233,15 @@ public struct StdioServerProcess: Sendable {
     /// The arguments passed to ``command`` on every spawn.
     public let args: [String]
 
-    /// Environment variables layered onto the inherited environment of the
-    /// spawned subprocess.
+    /// The env of each spawn: the only object that keeps it. It is private,
+    /// because an env value can be a secret that a host resolved from the
+    /// Keychain.
     ///
-    /// **Augments, never replaces**, the parent environment: MCP servers
-    /// commonly need inherited variables (`PATH`, `HOME`, a locale, the
-    /// credential helpers a server shells out to) that an environment built
-    /// from nothing would drop in silence. An entry here wins over an
-    /// inherited variable of the same name; when ``env`` itself repeats a
-    /// name, the later entry wins.
-    public let env: [EnvVariable]
+    /// Each copy of this value, and thus the transport factory
+    /// `stdio.respawn`, keeps it, because a respawn needs it. A
+    /// ``ShutdownHandle`` keeps no strong reference to it. A shutdown empties
+    /// it, and ARC frees it with the last copy of this value.
+    private let environment: SpawnEnvironment
 
     /// The human-readable server name — the identity of the server a host
     /// builds over this process.
@@ -245,6 +272,13 @@ public struct StdioServerProcess: Sendable {
     ///   - args: Arguments passed to `command` on every spawn. None by default.
     ///   - env: Environment variables layered onto (never in place of) the
     ///     inherited environment of the spawned subprocess. None by default.
+    ///     **Augments, never replaces**, the parent environment: MCP servers
+    ///     commonly need inherited variables (`PATH`, `HOME`, a locale, the
+    ///     credential helpers a server shells out to) that an environment
+    ///     built from nothing would drop in silence. An entry here wins over
+    ///     an inherited variable of the same name; when `env` itself repeats
+    ///     a name, the later entry wins. The value keeps `env` privately for
+    ///     each ``respawn()``, and a shutdown drops it.
     ///   - name: The human-readable server name.
     ///   - crashRecordDirectory: A directory for the record files of the
     ///     spawned servers, or `nil` for none. With a directory, each spawn
@@ -294,6 +328,9 @@ public struct StdioServerProcess: Sendable {
     ///     time. A no-op by default.
     ///   - onRespawnStep: Awaited at each step of a ``respawn()`` call. A test
     ///     holds a call there. A no-op by default.
+    ///   - didReleaseEnvironment: Called when ARC frees the object that keeps
+    ///     `env`: then no object holds it. A test waits for this event, and
+    ///     not for a time. A no-op by default.
     /// - Throws: ``StdioServerProcessError/commandNotAbsolute(_:)`` when
     ///   `command` is not an absolute path.
     init(
@@ -305,14 +342,15 @@ public struct StdioServerProcess: Sendable {
         registry: ProcessRegistry,
         mode: ToolMode = .open,
         didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
-        onRespawnStep: @escaping @Sendable (RespawnStep) async -> Void = { _ in }
+        onRespawnStep: @escaping @Sendable (RespawnStep) async -> Void = { _ in },
+        didReleaseEnvironment: @escaping @Sendable () -> Void = {}
     ) throws {
         guard command.hasPrefix("/") else {
             throw StdioServerProcessError.commandNotAbsolute(command)
         }
         self.command = command
         self.args = args
-        self.env = env
+        self.environment = SpawnEnvironment(env, didRelease: didReleaseEnvironment)
         self.name = name
         self.mode = mode
         self.onRespawnStep = onRespawnStep
@@ -328,6 +366,16 @@ public struct StdioServerProcess: Sendable {
     /// through it. A host never needs it to use ``respawn()`` and
     /// ``shutdown()`` correctly.
     var currentPid: pid_t? { state.pid }
+
+    /// What a host keeps to end this process at the end of a session: the
+    /// handle that `MCPServerPool.add(process:)` takes.
+    ///
+    /// The handle keeps the pid bookkeeping that the teardown needs, and no
+    /// command, no arguments and no env. Thus a pool that keeps it keeps no
+    /// secret of the server.
+    public var shutdownHandle: ShutdownHandle {
+        ShutdownHandle(state: state, environment: environment)
+    }
 
     /// Spawns a fresh server subprocess in its own process group and vends a
     /// transport wired to its stdio pipes, wrapped so that its own
@@ -350,11 +398,14 @@ public struct StdioServerProcess: Sendable {
     /// and this is what does that.
     ///
     /// In ``ToolMode/sandboxed`` mode it spawns nothing and tears nothing
-    /// down: it throws before all other work.
+    /// down: it throws before all other work. After a shutdown it spawns
+    /// nothing and tears nothing down: the env is gone, and it throws.
     ///
     /// - Returns: A `Transport` wired to the freshly spawned subprocess.
     /// - Throws: ``StdioServerProcessError/notAvailable(mode:)`` when
     ///   ``mode`` is `sandboxed`.
+    ///   ``StdioServerProcessError/shutDown(command:)`` when a shutdown ended
+    ///   this value.
     ///   ``StdioServerProcessError/pipeCreationFailed(errno:)`` when a
     ///   pipe cannot be created, or
     ///   ``StdioServerProcessError/spawnFailed(command:errno:)`` when
@@ -368,7 +419,14 @@ public struct StdioServerProcess: Sendable {
         guard mode == .open else {
             throw StdioServerProcessError.notAvailable(mode: mode)
         }
+        // The ticket comes before the read of the env, and a shutdown drops
+        // the env before it takes its ticket. Thus a call that reads the env
+        // has an earlier ticket than each shutdown that did not drop it yet,
+        // and that shutdown tears down the process of the call.
         let ticket = state.takeTicket()
+        guard let env = environment.variables else {
+            throw StdioServerProcessError.shutDown(command: command)
+        }
         await onRespawnStep(.started)
         await state.terminateCurrent(ticket: ticket)
         let spawned = try Self.spawn(command: command, args: args, env: env)
@@ -386,8 +444,45 @@ public struct StdioServerProcess: Sendable {
     /// in place of a disconnect of the server built over it, so the
     /// subprocess goes away promptly instead of waiting for connection
     /// teardown or owner teardown to catch it.
+    ///
+    /// The shutdown is for good: it drops the env, and a later ``respawn()``
+    /// throws ``StdioServerProcessError/shutDown(command:)``.
     public func shutdown() async {
-        await state.terminateCurrent(ticket: state.takeTicket())
+        await shutdownHandle.shutdown()
+    }
+
+    /// What a host keeps to end one ``StdioServerProcess`` for good: the pid
+    /// bookkeeping that a terminate and a reap need, and nothing that can
+    /// hold a secret — no command, no arguments and no env.
+    ///
+    /// `MCPServerPool` keeps this handle, and not the value. Thus a resolved
+    /// Keychain secret in the env of a server cannot be read from the pool.
+    public struct ShutdownHandle: Sendable {
+        /// The shared pid bookkeeping of the value.
+        private let state: ProcessState
+
+        /// The env of the value, which ``shutdown()`` drops. A weak
+        /// reference: the handle does not keep the env alive.
+        private weak var environment: SpawnEnvironment?
+
+        /// Makes the handle of one value.
+        ///
+        /// - Parameters:
+        ///   - state: The shared pid bookkeeping of the value.
+        ///   - environment: The env of the value.
+        fileprivate init(state: ProcessState, environment: SpawnEnvironment) {
+            self.state = state
+            self.environment = environment
+        }
+
+        /// Drops the env of the value, then group-terminates and reaps
+        /// whatever subprocess the value fronts — a no-op on the process
+        /// when nothing is live. After this call, ``respawn()`` of the value
+        /// throws ``StdioServerProcessError/shutDown(command:)``.
+        public func shutdown() async {
+            environment?.drop()
+            await state.terminateCurrent(ticket: state.takeTicket())
+        }
     }
 
     // MARK: - Spawning
@@ -435,7 +530,9 @@ public struct StdioServerProcess: Sendable {
     ///   - command: The absolute path to the executable.
     ///   - args: The arguments to pass.
     ///   - env: The environment variables to layer onto the inherited
-    ///     environment (see ``env`` for the augment-not-replace decision).
+    ///     environment (see the `env` parameter of
+    ///     ``init(command:args:env:name:crashRecordDirectory:mode:)`` for the
+    ///     augment-not-replace decision).
     /// - Returns: The spawned pid and its wired-up transport.
     /// - Throws: ``StdioServerProcessError/pipeCreationFailed(errno:)`` when a
     ///   pipe cannot be created, or
@@ -637,7 +734,8 @@ public struct StdioServerProcess: Sendable {
     /// Builds a null-terminated `"KEY=VALUE"` environment array: the inherited
     /// environment of this process (`environ`) with `overrides` on top, the
     /// later entry winning on a name collision — the mechanics behind the
-    /// augment-not-replace contract of ``env``.
+    /// augment-not-replace contract of the `env` parameter of
+    /// ``init(command:args:env:name:crashRecordDirectory:mode:)``.
     ///
     /// - Parameter overrides: The variables to layer onto the inherited
     ///   environment.
@@ -683,7 +781,8 @@ public struct StdioServerProcess: Sendable {
 /// `commandNotAbsolute`, `notAvailable` and the `spawnFailed` of a bad
 /// `command` are permanent configuration failures, not flaky connections: a
 /// bad `command` path never spawns, however often it is retried, and the tool
-/// mode of a value never changes. `pipeCreationFailed`, and `spawnFailed` with
+/// mode of a value never changes. `shutDown` is permanent too: a value that a
+/// shutdown ended never spawns again. `pipeCreationFailed`, and `spawnFailed` with
 /// an `errno` of too many open files, are left out on purpose — fd exhaustion
 /// in THIS process or in the system is plausibly transient, unlike a `command`
 /// that will never exist.
@@ -694,19 +793,59 @@ extension StdioServerProcess.StdioServerProcessError: NonRetryableConnectError {
     private static let tooManyOpenFilesErrors: Set<Int32> = [EBADF, EMFILE, ENFILE]
 
     /// Whether this error is a permanent configuration failure
-    /// (``commandNotAbsolute(_:)``, ``notAvailable(mode:)`` and the
+    /// (``commandNotAbsolute(_:)``, ``notAvailable(mode:)``,
+    /// ``shutDown(command:)`` and the
     /// ``spawnFailed(command:errno:)`` of a bad `command`) or a transient,
     /// retryable condition (``pipeCreationFailed(errno:)`` and the
     /// ``spawnFailed(command:errno:)`` of too many open files).
     public var isNonRetryable: Bool {
         switch self {
-        case .commandNotAbsolute, .notAvailable:
+        case .commandNotAbsolute, .notAvailable, .shutDown:
             return true
         case .spawnFailed(_, let errno):
             return !Self.tooManyOpenFilesErrors.contains(errno)
         case .pipeCreationFailed:
             return false
         }
+    }
+}
+
+/// The env of the spawns of one `StdioServerProcess`, and the only object
+/// that keeps it.
+///
+/// Each copy of the value keeps it, because each ``StdioServerProcess/respawn()``
+/// reads it. A `StdioServerProcess.ShutdownHandle` keeps only a weak
+/// reference, thus a pool that keeps the handle does not keep the env alive.
+/// A shutdown empties it, and ARC frees it with the last copy of the value.
+private final class SpawnEnvironment: Sendable {
+    /// The env, or `nil` after a shutdown dropped it.
+    private let storage: Mutex<[StdioServerProcess.EnvVariable]?>
+
+    /// Called at the deinit: then no object holds the env.
+    private let didRelease: @Sendable () -> Void
+
+    /// Keeps `variables`.
+    ///
+    /// - Parameters:
+    ///   - variables: The env of each spawn.
+    ///   - didRelease: Called at the deinit.
+    init(_ variables: [StdioServerProcess.EnvVariable], didRelease: @escaping @Sendable () -> Void) {
+        storage = Mutex(variables)
+        self.didRelease = didRelease
+    }
+
+    /// The env, or `nil` after a shutdown dropped it.
+    var variables: [StdioServerProcess.EnvVariable]? {
+        storage.withLock { $0 }
+    }
+
+    /// Drops the env for good.
+    func drop() {
+        storage.withLock { $0 = nil }
+    }
+
+    deinit {
+        didRelease()
     }
 }
 

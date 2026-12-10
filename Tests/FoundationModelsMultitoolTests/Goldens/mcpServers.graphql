@@ -346,7 +346,7 @@ input AddMCPServerInput {
 The fields of one MCP server to change. A field that is not given does not change.
 """
 input UpdateMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: String!
 
   """The new name, which is the new id."""
@@ -378,7 +378,7 @@ input UpdateMCPServerInput {
   envSecrets: [MCPServerSettingInput!]
 
   """
-  True turns the server on, false turns it off, for the sessions that start after the change; a session that runs now keeps its connections.
+  True turns the server on: the sessions that start after the change have it, and a session that runs now and had it makes a new connect. False turns it off and disconnects it from each session that runs now.
   """
   enabled: Boolean
 
@@ -395,13 +395,13 @@ input UpdateMCPServerInput {
 
 """The fields of trashMCPServer."""
 input TrashMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: ID!
 }
 
 """The fields of restoreMCPServer."""
 input RestoreMCPServerInput {
-  """The id of the MCP server: its name. name is an alias."""
+  """The id of the MCP server: its name."""
   id: ID!
 
   """The record to put back. Omit it for the newest record of the id."""
@@ -457,7 +457,7 @@ type Query {
 
   """One MCP server, or null when no server has the id."""
   mcpServer(
-    """The id of the MCP server: its name. name is an alias."""
+    """The id of the MCP server: its name."""
     id: String!
   ): MCPServer
 
@@ -504,7 +504,7 @@ type Mutation {
   ): MCPServer!
 
   """
-  Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer puts it back. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives MCP_SERVERS_UNAVAILABLE.
+  Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer puts it back. When the host gives its running sessions, each session that runs now disconnects the server at once. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives MCP_SERVERS_UNAVAILABLE.
   """
   trashMCPServer(
     """The server to move to the Trash."""
@@ -512,7 +512,7 @@ type Mutation {
   ): MCPServer
 
   """
-  Puts one MCP server back from the Trash, at its old place in the list or at the end of a shorter list. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the id, or MCP_SERVERS_UNAVAILABLE for a host with no Trash.
+  Puts one MCP server back from the Trash, at its old place in the list or at the end of a shorter list. When the host gives its running sessions, each server that the trash of this record disconnected in a session that runs now makes a new connect when the server is on, and stays disconnected when it is off. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the id, or MCP_SERVERS_UNAVAILABLE for a host with no Trash.
   """
   restoreMCPServer(
     """The server to put back."""

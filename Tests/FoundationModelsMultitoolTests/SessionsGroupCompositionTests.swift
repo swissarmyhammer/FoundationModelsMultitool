@@ -2,9 +2,10 @@
 // GraphQL endpoint `sah` (Extras `docs/SHARED-SURFACES.md`, "The unified
 // namespace", part 5; card 01M9B5X1D5DZMNG7END1EZ7EQN): a host that mounts the
 // `sessions` tool gets the group, a document of the group runs on the
-// endpoint of the directory, and the gate reads the content marks of the
-// group. `ComposedGraphQLReleaseTests` shows that the end of a composed
-// endpoint releases the endpoint of the group.
+// endpoint of the directory, a near-miss name is refused with a correction
+// (Extras SHARED-SURFACES, "GraphQL is strict"), and the gate reads the
+// content marks of the group. `ComposedGraphQLReleaseTests` shows that the
+// end of a composed endpoint releases the endpoint of the group.
 //
 // Each case uses its own `InMemorySessionDirectory`. No case reads a clock or
 // waits for a time.
@@ -16,7 +17,7 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-@Suite("SessionsGroupCompositionTests")
+@Suite("SessionsGroupCompositionTests", .ownsTemporaryDirectories)
 struct SessionsGroupCompositionTests {
     /// The decoded response of a call.
     typealias Response = ComposedGraphQLPrePassTests.Response
@@ -59,7 +60,8 @@ struct SessionsGroupCompositionTests {
         /// - Returns: The endpoint.
         /// - Throws: An error of the build of the endpoint.
         func composed() throws -> ComposedGraphQLEndpoint {
-            try ComposedGraphQLEndpoint(groups: [SessionsGraph.endpoint(of: directory).catalogGroup])
+            try ComposedGraphQLEndpoint(
+                groups: [SessionsGraph.endpoint(of: directory).catalogGroup], gate: .rootRunWithNoHostRule)
         }
     }
 
@@ -79,7 +81,10 @@ struct SessionsGroupCompositionTests {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(
             denial: ComposedGraphQLPrePassTests.denial, deniedOp: ReadSession.opString)
         return try await ComposedGraphQLReleaseTests.run(
-            query, on: endpoint.with(session: session, gate: ComposedGraphQLGate(checks: [check])))
+            query,
+            on: endpoint.with(
+                session: session,
+                gate: .rootRun(checks: [check])))
     }
 
     /// The value of the field `sessions` of the `data` of a response.
@@ -148,7 +153,77 @@ struct SessionsGroupCompositionTests {
             #"mutation { sessions { start(input: {message: "\#(Self.firstMessage)"}) { id } } }"#,
             on: try Setup().composed(), viewer: Self.clientViewer)
 
-        #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
+        #expect(response.firstCode == GraphQLReply.validationFailedCode)
+    }
+
+    // MARK: - The strict names
+
+    @Test("sessions { delete } is refused with GRAPHQL_VALIDATION_FAILED")
+    func deleteIsRefused() async throws {
+        let setup = Setup()
+
+        let response = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
+
+        #expect(response.firstCode == GraphQLReply.validationFailedCode)
+    }
+
+    @Test("the correction of sessions { delete } names trash")
+    func deleteCorrectionNamesTrash() async throws {
+        let setup = Setup()
+
+        let response = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
+
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.trash), "names: \(realNames)")
+    }
+
+    @Test("sessions { delete } trashes no session")
+    func deleteTrashesNothing() async throws {
+        let setup = Setup()
+
+        _ = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
+        let summary = try #require(try await setup.directory.summary(of: setup.summary.id))
+
+        #expect(summary.trashedAt == nil)
+    }
+
+    @Test("the correction of sessions { listSessions } names list among the fields of the group")
+    func listSessionsCorrectionNamesList() async throws {
+        let response = try await ComposedGraphQLReleaseTests.run(
+            "{ sessions { listSessions { items { id } } } }", on: try Setup().composed())
+
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.list), "names: \(realNames)")
+    }
+
+    @Test("sessions { trash }, the exact name, trashes the session")
+    func trashRuns() async throws {
+        let setup = Setup()
+
+        let composed = try setup.composed()
+        let response = try await SessionsToolFixtures.asCaller(in: setup.directory) { _ in
+            try await ComposedGraphQLReleaseTests.run(
+                #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, on: composed)
+        }
+
+        #expect(
+            Self.group(of: response)?.dictionary?["trash"]?.dictionary?["id"]?.string == setup.id,
+            "errors: \(response.errors ?? [])")
+    }
+
+    @Test("a refused near-miss name gives no extensions.rewrites")
+    func aRefusalHasNoRewrites() async throws {
+        let setup = Setup()
+
+        let response = try await ComposedGraphQLReleaseTests.run(
+            #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
+
+        #expect(response.extensions?.dictionary?["rewrites"] == nil)
     }
 
     // MARK: - The gate

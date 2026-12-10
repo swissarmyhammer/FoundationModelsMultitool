@@ -21,13 +21,6 @@ struct ShellCommandLeaseTests {
     /// The name prefix of the temporary directory of one test.
     private static let testDirectoryNamePrefix = "worklease-tests"
 
-    /// The exit code of the failing command.
-    private static let failingExitCode = 3
-
-    /// The time limit of the timed-out command, in seconds. The gated clock
-    /// of the runner ends a sleep of this length at once.
-    private static let timeLimitSeconds = 7
-
     // MARK: - Helpers
 
     /// Makes a shell store in a temporary directory that this test owns.
@@ -38,18 +31,6 @@ struct ShellCommandLeaseTests {
         try ShellState(
             preferredDirectory: scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
                 .appendingPathComponent(".shell"))
-    }
-
-    /// The `execute` verb over `state`, with a private process registry.
-    ///
-    /// - Parameters:
-    ///   - state: The store of the runs.
-    ///   - clock: The clock of the time limit and of the progress interval.
-    /// - Returns: The verb.
-    private static func makeVerb(over state: ShellState, pacedBy clock: GatedClock = GatedClock()) -> Execute {
-        var runner = ShellRunner(state: state, registry: ProcessRegistry())
-        runner.clock = clock
-        return Execute(runner: runner)
     }
 
     /// Calls the mounted verb, which goes to the background at once, and
@@ -82,11 +63,9 @@ struct ShellCommandLeaseTests {
     private static func waitForStart(
         of gate: ShellCommandGate, in state: ShellState, token: String, session: LeasedSession
     ) async throws {
-        let path = gate.path
-        try await EventRace.firstOf(
-            { _ = await state.waitForCommand(holding: path) },
-            or: { await TerminalDetail.waitForEnd(of: token, in: session.context) })
-        try #require(await state.record(commandID: token)?.status == .running, "the command ended before the test read it")
+        let context = session.context
+        try await ShellExecuteVerb.waitForStart(
+            of: gate, in: state, commandID: token, orUntil: { await TerminalDetail.waitForEnd(of: token, in: context) })
     }
 
     /// The lease of the shell command of `token` in `session`.
@@ -108,7 +87,7 @@ struct ShellCommandLeaseTests {
         let gate = try ShellCommandGate()
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: gate.waitCommand), on: Self.makeVerb(over: state), in: session)
+            ExecuteArguments(command: gate.waitCommand), on: ShellExecuteVerb.makeVerb(over: state), in: session)
         try await Self.waitForStart(of: gate, in: state, token: token, session: session)
 
         #expect(session.registry.openWork.contains(Self.shellLease(of: token, in: session)))
@@ -128,10 +107,11 @@ struct ShellCommandLeaseTests {
         let state = try makeState()
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: "exit \(Self.failingExitCode)"), on: Self.makeVerb(over: state), in: session)
+            ExecuteArguments(command: "exit \(ShellExecuteVerb.failingExitCode)"),
+            on: ShellExecuteVerb.makeVerb(over: state), in: session)
         _ = try await TerminalDetail.settledEvent(of: token, in: session.context)
 
-        #expect(await state.record(commandID: token)?.exitCode == Self.failingExitCode)
+        #expect(await state.record(commandID: token)?.exitCode == ShellExecuteVerb.failingExitCode)
         let terminal = try #require(session.sink.terminalSnapshot(of: token))
         #expect(terminal.openWork.contains(Self.shellLease(of: token, in: session)))
         #expect(session.registry.openWork.isEmpty)
@@ -146,7 +126,7 @@ struct ShellCommandLeaseTests {
             .appendingPathComponent("worklease-missing-\(UUID().uuidString)").path
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: "true", workingDirectory: missing), on: Self.makeVerb(over: state),
+            ExecuteArguments(command: "true", workingDirectory: missing), on: ShellExecuteVerb.makeVerb(over: state),
             in: session)
         _ = try await TerminalDetail.settledEvent(of: token, in: session.context)
 
@@ -162,7 +142,7 @@ struct ShellCommandLeaseTests {
         let gate = try ShellCommandGate()
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: gate.waitCommand), on: Self.makeVerb(over: state), in: session)
+            ExecuteArguments(command: gate.waitCommand), on: ShellExecuteVerb.makeVerb(over: state), in: session)
         try await Self.waitForStart(of: gate, in: state, token: token, session: session)
         #expect(session.registry.openWork.contains(Self.shellLease(of: token, in: session)))
 
@@ -179,11 +159,11 @@ struct ShellCommandLeaseTests {
         let state = try makeState()
         let gate = try ShellCommandGate()
         let clock = GatedClock()
-        clock.open(sleepsOf: .seconds(Self.timeLimitSeconds))
+        clock.open(sleepsOf: .seconds(ShellExecuteVerb.timeLimitSeconds))
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: gate.waitCommand, timeout: Self.timeLimitSeconds),
-            on: Self.makeVerb(over: state, pacedBy: clock), in: session)
+            ExecuteArguments(command: gate.waitCommand, timeout: ShellExecuteVerb.timeLimitSeconds),
+            on: ShellExecuteVerb.makeVerb(over: state, pacedBy: clock), in: session)
         _ = try await TerminalDetail.settledEvent(of: token, in: session.context)
 
         #expect(await state.record(commandID: token)?.status == .timedOut)
@@ -197,7 +177,7 @@ struct ShellCommandLeaseTests {
         let session = LeasedSession()
         let state = try makeState()
         let token = try await Self.startPending(
-            ExecuteArguments(command: "echo leased"), on: Self.makeVerb(over: state), in: session)
+            ExecuteArguments(command: "echo leased"), on: ShellExecuteVerb.makeVerb(over: state), in: session)
         _ = try await TerminalDetail.settledEvent(of: token, in: session.context)
         let recorder = WorkTransitionsRecorder(session.registry)
 
@@ -221,7 +201,7 @@ struct ShellCommandLeaseTests {
         #expect(child.context.parentSessionID == parent.sessionID)
 
         let token = try await Self.startPending(
-            ExecuteArguments(command: gate.waitCommand), on: Self.makeVerb(over: state), in: child)
+            ExecuteArguments(command: gate.waitCommand), on: ShellExecuteVerb.makeVerb(over: state), in: child)
         try await Self.waitForStart(of: gate, in: state, token: token, session: child)
 
         #expect(child.registry.openWork.contains(Self.shellLease(of: token, in: child)))

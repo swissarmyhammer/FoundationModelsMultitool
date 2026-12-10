@@ -73,7 +73,7 @@ extension MCPServersGraph {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `mcpServers` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`,
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`,
     /// with ``markOperations`` and the standard selections of Extras), and the
     /// marks of ``readFields``.
     ///
@@ -82,15 +82,39 @@ extension MCPServersGraph {
     ///   - tool: The operation tool of the `mcpServers` tool.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
-        let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         return GraphQLFieldMarks(derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
     }
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``).
+    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        group(marks: fieldMarks)
+        groupNameHints.applied(to: group(marks: fieldMarks))
     }
+
+    /// The name hints of the group and of this endpoint alone
+    /// (``endpointNameHints``).
+    var groupNameHints: GroupNameHints {
+        Self.endpointNameHints
+    }
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``MCPServersGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: MCPServersGraphAPI.builtSchema)
+
+    /// The name hints of the group and of each endpoint, from the noun
+    /// table of the `mcpServers` tool (``GroupNameHints``). They read only
+    /// the static SDL, marks and table, so they are the same for each
+    /// registry, and the process makes them one time, over an empty registry
+    /// in memory, as ``endpointFieldMarks``.
+    static let endpointNameHints = GroupNameHints(
+        of: endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).group(marks: endpointFieldMarks))
 
     /// The group of this endpoint, of the form `catalog`, with some marks.
     ///

@@ -92,7 +92,8 @@ extension GitContext {
     /// `: <libgit2 error>` suffix.
     private static let failedStatusDescription = "git status failed"
 
-    /// Reads the uncommitted files below the root.
+    /// Reads the uncommitted files below the root, with no file in a denied
+    /// path of the host.
     ///
     /// - Returns: The status, with each path relative to the root, or the
     ///   correction for a root in no repository and for a status that libgit2
@@ -100,7 +101,8 @@ extension GitContext {
     func status() -> Result<GitStatus, CorrectiveRejection> {
         repository.flatMap { location in
             do {
-                return .success(try Self.readStatus(in: location))
+                return .success(
+                    try Self.readStatus(in: location, omitting: deniedPathCheck(below: location.workDirectory)))
             } catch {
                 return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
             }
@@ -117,13 +119,22 @@ extension GitContext {
     /// a `nil` branch and keeps the lists, and is recorded
     /// (``currentBranchName(of:)``).
     ///
-    /// - Parameter location: The repository of the root.
+    /// - Parameters:
+    ///   - location: The repository of the root.
+    ///   - isOmitted: Tells if a path relative to the work folder is left
+    ///     out, or `nil` to keep each path: each list leaves out the file at that path, and each staged
+    ///     rename from or to that path (``LibGit2Status/omitting(_:)``). The
+    ///     verbs give the denied paths of the host (card `^n6fen6w`).
     /// - Returns: The status, with each path relative to the root.
     /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
     ///   text can have a path of the disk.
-    static func readStatus(in location: GitRepositoryLocation) throws(LibGit2Error) -> GitStatus {
+    static func readStatus(
+        in location: GitRepositoryLocation,
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
+    ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-        let status = try repository.status()
+        let read = try repository.status()
+        let status = isOmitted.map(read.omitting) ?? read
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }

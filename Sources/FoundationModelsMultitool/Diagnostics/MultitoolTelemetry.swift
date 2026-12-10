@@ -496,6 +496,10 @@ enum MultitoolTelemetry {
         /// A host reconnect of an MCP server succeeded. Level: `info`.
         case mcpReconnected = "mcp server reconnected"
 
+        /// A new connect of an MCP server after an enable failed, and the
+        /// server stays off or faulted. Level: `warning`.
+        case mcpReconnectAfterEnableFailed = "mcp server reconnect after enable failed"
+
         /// The `initialize` handshake and the tool discovery of a connect
         /// succeeded. Level: `debug`.
         case mcpServerInitialized = "mcp server initialized"

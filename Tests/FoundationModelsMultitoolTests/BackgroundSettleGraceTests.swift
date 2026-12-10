@@ -214,7 +214,8 @@ struct BackgroundSettleGraceTests {
     ///
     /// - Parameters:
     ///   - tools: The tools the session mounts.
-    ///   - inlineSettleGrace: The settle period of the session, in seconds.
+    ///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+    ///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
     ///   - prompts: Where the backend records each prompt.
     ///   - step: What each submission does.
     ///   - clock: The run clock of the session.
@@ -223,7 +224,7 @@ struct BackgroundSettleGraceTests {
     /// - Throws: What resolving the stub profile throws, or what `body` threw.
     private static func withSession<Result>(
         mounting tools: [any Tool],
-        inlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace,
+        inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
         prompts: MailProbePrompts,
         step: @escaping MailProbeToolsStep,
         clock: ManualRunClock,
@@ -234,7 +235,9 @@ struct BackgroundSettleGraceTests {
             loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"),
             runClock: clock)
         let session = profile.standard.makeSession(
-            configuration: SessionConfiguration(tools: tools, inlineSettleGrace: inlineSettleGrace))
+            configuration: SessionConfiguration(
+                tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink()))
         return try await closing(session) { try await body(session) }
     }
 
@@ -625,11 +628,5 @@ struct BackgroundSettleGraceTests {
             #expect(fields["exitCode"] == .number(0))
             #expect(fields["output"] == .array([.string("1: done")]))
         }
-    }
-
-    @Test("SessionConfiguration and MultiToolConfiguration take the one hosting default")
-    func theStockSettlePeriodIsTheHostingDefault() {
-        #expect(SessionConfiguration().inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
-        #expect(MultiToolConfiguration.default.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
     }
 }

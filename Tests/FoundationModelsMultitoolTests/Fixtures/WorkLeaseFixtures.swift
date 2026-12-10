@@ -130,14 +130,15 @@ struct LeasedSession: Sendable {
     ) {
         let sessionID = ULID()
         let registry = WorkRegistry(sessionID: sessionID)
-        let runPlane = RunPlane(clock: runClock, workRegistry: registry)
+        let runPlane = RunPlane(clock: runClock, userPresence: .interactive, workRegistry: registry)
         let sink = LeaseRecordingSink(registry: registry, holdingProgress: holdingProgress)
         self.init(
             sessionID: sessionID, registry: registry, runPlane: runPlane, sink: sink,
             context: ToolContext(
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: Self.probeTool, op: Self.probeTool,
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
-                inlineSettleGrace: inlineSettleGrace))
+                inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink()))
     }
 
     /// Makes a session from its parts.
@@ -175,7 +176,7 @@ struct LeasedSession: Sendable {
     func makeChild() async throws -> LeasedSession {
         let childID = ULID()
         let registry = WorkRegistry(sessionID: childID)
-        let runPlane = RunPlane(workRegistry: registry)
+        let runPlane = RunPlane(userPresence: .interactive, workRegistry: registry)
         let sink = LeaseRecordingSink(registry: registry)
         let site = context.childSite(sessionID: childID, runPlane: runPlane, sink: sink)
         let box = CapturedContextBox()

@@ -406,6 +406,13 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The tags to remove.
     let removeTags: [String]?
 
+    /// What this input does to the server, for the notice for the person: the rule of
+    /// ``MCPServerUpdate/noticeKind(givesSecrets:)`` on the change that the registry writes (``update``) and the
+    /// secrets, so each field of the input that changes the server counts.
+    var noticeKind: PersonNotice.Kind {
+        update.noticeKind(givesSecrets: !mcpServersGraphSecrets(headers: headerSecrets, env: envSecrets).isEmpty)
+    }
+
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(
@@ -527,5 +534,20 @@ struct MCPServersRefusal: CodedError {
             kind = .unavailable
         }
         return MCPServersRefusal(kind: kind, message: error.description)
+    }
+}
+
+extension MCPServerUpdate {
+    /// What this change does to the server, for the notice for the person (D78 (c)): a change of only the switch
+    /// (`enabled`), with no secret, turns the server on or off, and each other change changes it. The `updateMCPServer`
+    /// mutation and the `edit mcp server` operation use this one rule.
+    ///
+    /// - Parameter givesSecrets: True when the change also writes a secret.
+    /// - Returns: The kind of the notice.
+    func noticeKind(givesSecrets: Bool) -> PersonNotice.Kind {
+        guard let enabled, self == MCPServerUpdate(enabled: enabled), !givesSecrets else {
+            return .changed
+        }
+        return enabled ? .turnedOn : .turnedOff
     }
 }

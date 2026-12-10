@@ -18,10 +18,6 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "mcpServers"
 
-    /// The name rules: the aliases of ``MCPServerNames``, which the
-    /// `mcpServers` tool reads too.
-    static let rules = GraphQLNameRules(nouns: MCPServerNames.tables)
-
     /// The name of the endpoint.
     public let name = endpointName
 
@@ -132,43 +128,71 @@ public final class MCPServersGraph: GraphQLEndpoint {
 
     /// Runs a query or a mutation.
     ///
-    /// - Parameters:
-    ///   - query: The document.
-    ///   - variables: The values of the variables.
-    ///   - operationName: The operation to run.
-    ///   - viewer: The client of the call, or `nil` for the agent. The
-    ///     endpoint does not read it: each caller has full access.
-    /// - Returns: The JSON response.
-    /// - Throws: An error of the engine.
-    public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
-    ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
-    }
-
-    /// Runs a subscription.
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables.
     ///   - operationName: The operation to run.
-    ///   - viewer: The client of the call, or `nil` for the agent. The
-    ///     endpoint does not read it: each caller has full access.
+    ///   - viewer: The client of the call, or `nil` for the agent. Each
+    ///     known caller has full access.
+    /// - Returns: The JSON response.
+    /// - Throws: An error of the engine.
+    public func execute(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+    ) async throws -> String {
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
+    }
+
+    /// Runs a subscription.
+    ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables.
+    ///   - operationName: The operation to run.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The stream of the JSON responses.
     /// - Throws: An error of the engine.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
     /// The context of one call.
-    private var context: MCPServersGraphContext {
-        MCPServersGraphContext(registry: registry, log: log)
+    ///
+    /// - Parameter viewer: The client of the call, or `nil` for the agent.
+    /// - Returns: The context.
+    private func context(of viewer: GraphQLViewer?) -> MCPServersGraphContext {
+        MCPServersGraphContext(registry: registry, log: log, viewer: viewer)
     }
 
     /// The engine.
@@ -201,6 +225,19 @@ struct MCPServersGraphContext: GraphQLRunContext {
 
     /// The change log of the endpoint.
     let log: IDChangeLog
+
+    /// The client of the call, or `nil` for the agent. A change of the agent gives a notice for the person.
+    let viewer: GraphQLViewer?
+
+    /// Notes a change of a server for the person (D78 (c)) after it is written. A change of a client, the person's
+    /// own change, gives no notice.
+    ///
+    /// - Parameters:
+    ///   - entry: The server after the change, or the server that the change deleted.
+    ///   - kind: What the change did.
+    func noteChange(of entry: MCPServerEntry, as kind: PersonNotice.Kind) {
+        ResolverNotices.noteModelChange(viewer: viewer, entry.personNotice(as: kind))
+    }
 
     /// Runs work, with each refusal of the registry as a coded error.
     ///
@@ -325,13 +362,16 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            return try await context.server(try await context.registry.add(try input.entry(), secrets: secrets))
+            let entry = try await context.registry.add(try input.entry(), secrets: secrets)
+            context.noteChange(of: entry, as: .added)
+            return try await context.server(entry)
         }
     }
 
     /// Resolves `Mutation.updateMCPServer`. `enabled` true on a server that
     /// is on writes nothing, and starts a new connect where the connection
-    /// faulted or disconnected.
+    /// faulted or disconnected. `enabled` false disconnects the server in each
+    /// live session that has it.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -345,13 +385,14 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            return try await context.server(
-                try await context.registry.update(named: input.id, with: input.update, secrets: secrets))
+            let entry = try await context.registry.update(named: input.id, with: input.update, secrets: secrets)
+            context.noteChange(of: entry, as: input.noticeKind)
+            return try await context.server(entry)
         }
     }
 
     /// Resolves `Mutation.trashMCPServer`, at the time of the clock of the
-    /// registry.
+    /// registry. The server is disconnected in each live session that has it.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -366,11 +407,13 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let record = try await context.registry.trash(
                 named: arguments.input.id.text, at: context.registry.now())
+            context.noteChange(of: record.item, as: .movedToTrash)
             return MCPServersGraphServer(record.item, trash: record)
         }
     }
 
-    /// Resolves `Mutation.restoreMCPServer`.
+    /// Resolves `Mutation.restoreMCPServer`. A server that is on starts a
+    /// new connect in each live session where it is disconnected.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -384,8 +427,9 @@ struct MCPServersGraphResolver: Sendable {
     ) async throws -> MCPServersGraphServer? {
         try await context.coded {
             let input = arguments.input
-            return try await context.server(
-                try await context.registry.restore(named: input.id.text, trashID: input.trashID?.text))
+            let entry = try await context.registry.restore(named: input.id.text, trashID: input.trashID?.text)
+            context.noteChange(of: entry, as: .putBack)
+            return try await context.server(entry)
         }
     }
 
@@ -401,8 +445,11 @@ struct MCPServersGraphResolver: Sendable {
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphEmptyTrashInput>
     ) async throws -> MCPServersGraphEmptyTrashPayload? {
         try await context.coded {
-            MCPServersGraphEmptyTrashPayload(
-                try await context.registry.emptyTrash(ids: arguments.input.ids?.map(\.text)))
+            let deleted = try await context.registry.emptyTrash(ids: arguments.input.ids?.map(\.text))
+            for record in deleted {
+                context.noteChange(of: record.item, as: .deletedForGood)
+            }
+            return MCPServersGraphEmptyTrashPayload(deleted)
         }
     }
 
@@ -416,5 +463,19 @@ struct MCPServersGraphResolver: Sendable {
         context: MCPServersGraphContext, arguments: MCPServersGraphChangesArguments
     ) async -> IDChangeLog.Changes {
         await context.log.changes(after: arguments.after, for: .trusted)
+    }
+}
+
+extension MCPServerEntry {
+    /// The noun of a server in the text of a notice for the person.
+    static let noticeNoun = "MCP server"
+
+    /// The notice for the person (D78 (c)) of a model's change of this server. The `mcpServers` endpoint and the
+    /// `mcpServers` tool give the same notice.
+    ///
+    /// - Parameter kind: What the change did.
+    /// - Returns: The notice, with the name of the server as its id and its name.
+    func personNotice(as kind: PersonNotice.Kind) -> PersonNotice {
+        PersonNotice(noun: Self.noticeNoun, itemID: name, itemName: name, kind: kind)
     }
 }

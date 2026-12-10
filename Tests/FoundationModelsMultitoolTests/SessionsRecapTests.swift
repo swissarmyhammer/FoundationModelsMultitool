@@ -37,9 +37,9 @@ struct SessionsRecapTests {
     /// The `session` query of the recap facts of one session.
     private static let recapQuery = "query($id: ID!) { session(id: $id) { recap recapAt } }"
 
-    /// The `session` query of the recap facts of one session, with the
-    /// aliases of the two fields.
-    private static let recapAliasQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
+    /// The `session` query of the recap facts of one session, with the old
+    /// names `sessionRecap` and `recapTime` of the two fields.
+    private static let recapOldNamesQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
 
     /// The "Recap:" line of `check session` for a session with no recap,
     /// then the start of the next line.
@@ -131,16 +131,18 @@ struct SessionsRecapTests {
         #expect(session["recapAt"] is NSNull)
     }
 
-    /// The aliases `sessionRecap` and `recapTime` (D86) reach `recap` and
-    /// `recapAt`, and the response names each rewrite.
-    @Test("the aliases sessionRecap and recapTime reach recap and recapAt")
-    func theAliasesReachTheRecapFields() async throws {
+    /// The old names `sessionRecap` and `recapTime` (D86): a document is
+    /// strict, so the endpoint refuses them with a correction that names
+    /// `recap` and `recapAt`.
+    @Test("the old names sessionRecap and recapTime are refused with a correction that names recap and recapAt")
+    func theOldNamesAreRefused() async throws {
         let setup = try Setup(recap: Self.recap)
 
-        let reply = try await GraphQLReply.run(Self.recapAliasQuery, variables: setup.variables, on: setup.graph)
+        let reply = try await GraphQLReply.run(Self.recapOldNamesQuery, variables: setup.variables, on: setup.graph)
 
-        #expect(reply.rewrote("sessionRecap", to: "recap"), "errors: \(reply.messages)")
-        #expect(reply.rewrote("recapTime", to: "recapAt"), "errors: \(reply.messages)")
+        #expect(
+            reply.refusesWrongName(correctingTo: "recap") && reply.refusesWrongName(correctingTo: "recapAt"),
+            "errors: \(reply.messages)")
     }
 
     // MARK: - check session

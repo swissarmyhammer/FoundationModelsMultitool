@@ -340,10 +340,14 @@ extension GitGraphResolver {
     ///   - context: The context of the call.
     ///   - arguments: The sides of the diff, or none for the working tree.
     /// - Returns: The diff.
-    /// - Throws: ``GitGraphError/invalidRequest(correction:)`` for a
+    /// - Throws: ``GitGraphError/pathDenied(reason:)`` for a side in a denied
+    ///   path; ``GitGraphError/invalidRequest(correction:)`` for a
     ///   correction of the verb, for example a missing side or a side that
     ///   cannot be read.
     func diff(context _: GitGraphContext, arguments: GitGraphDiffArguments) async throws -> GitGraphDiff {
+        for side in [arguments.left, arguments.right].compactMap(\.self) {
+            try checkPath(DiffFileSpec(parsing: side).path, refusing: [.denied])
+        }
         let verb = Diff(context: git)
         let verbArguments = DiffArguments(
             left: arguments.left, right: arguments.right, leftText: arguments.leftText,
@@ -434,7 +438,7 @@ extension GitGraphAPI {
             Field("isClean", at: \.status.isClean)
                 .description("True when no file below the session folder differs from HEAD.")
             Field("files", at: GitGraphStatus.files) { return pageArguments(of: PageArguments.self) }
-                .description("Each uncommitted file below the session folder, in path order.")
+                .description("Each uncommitted file below the session folder, in path order. " + deniedFilesSentence)
         }
         .description("The working tree of the session folder: its uncommitted files.")
     }

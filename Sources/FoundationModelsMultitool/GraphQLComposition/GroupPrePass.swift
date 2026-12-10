@@ -23,6 +23,9 @@ struct GroupPrePass {
     /// The gate of the call.
     let gate: ComposedGraphQLGate
 
+    /// The schema of the package of each group, by the name of the group (``ComposedGraphQLSchema/gateSchemas``).
+    let gateSchemas: [String: GraphQLGateSchema]
+
     /// Checks each group selection of a call, and gives what the run sends for each one.
     ///
     /// The pre-pass calls the endpoint resolver of a group one time for each selection that has a package
@@ -31,13 +34,15 @@ struct GroupPrePass {
     /// - Parameter plans: The plan of each group selection, in the order of the document.
     /// - Returns: The delegation of each selection, by the response key of its group.
     /// - Throws: The first denial: a ``ComposedGraphQLRefusal`` of the scope of a group, a ``GraphQLFieldDenial`` of
-    ///   the gate of a package document, or a ``GraphQLFieldDenial`` of the folder hook.
+    ///   the gate of a package document, or a ``GraphQLFieldDenial`` of the folder hook; `INTERNAL` for a group with no
+    ///   package schema in ``gateSchemas``.
     func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
-            if case .package(let document, let endpoint) = delegation,
-                let denial = await gateDenial(of: document, on: endpoint, in: plan)
+            if case .package(let document, let endpoint, _) = delegation,
+                let denial = await gateDenial(
+                    of: document, on: endpoint, in: plan, schema: try gateSchema(of: plan.group.name))
             {
                 throw denial
             }
@@ -55,6 +60,22 @@ struct GroupPrePass {
     /// - Returns: The error.
     static func responseError(of denial: any CodedError) -> GraphQLError {
         GraphQLError(message: denial.message, originalError: denial).codedAsResultError()
+    }
+
+    /// Gives the schema of the package of one group, which the composition built.
+    ///
+    /// - Parameter group: The name of the group.
+    /// - Returns: The schema.
+    /// - Throws: `INTERNAL` when ``gateSchemas`` has no schema of the group: the gate fails closed, and no group runs.
+    ///   That is a fault of the code: it is logged, and a debug build stops.
+    private func gateSchema(of group: String) throws -> GraphQLGateSchema {
+        guard let schema = gateSchemas[group] else {
+            let message = "The composed schema has no package schema of the group \(group)."
+            MultitoolTelemetry.logger.error("\(message)")
+            assertionFailure(message)
+            throw GraphQLToolkitError.internalFailure(detail: message)
+        }
+        return schema
     }
 
     /// Checks the scope of one group selection.
@@ -77,28 +98,47 @@ struct GroupPrePass {
     /// - Parameter plan: The plan of the selection.
     /// - Returns: The delegation.
     private func delegation(of plan: GroupSelectionPlan) -> GroupDelegation {
-        plan.document.map { document in .package(document, plan.group.endpoint(session)) } ?? .empty
+        plan.document.map { document in
+            .package(document, plan.group.endpoint(session), noticePath: plan.noticePath)
+        } ?? .empty
     }
 
     /// Runs `GraphQLGate.check` on one package document, with the viewer, the checks and the child-run flag of the
     /// call, and the group path of each root field of the document, for example `mutation.notes.trash`.
     ///
+    /// The composed endpoint is the one endpoint of a host, so the gate refuses the mutation of a call whose origin
+    /// is not known (`UNKNOWN_CALLER`): a call with no viewer, no `ToolContext` and no child run. A gate with
+    /// ``ComposedGraphQLGate/isChildRun`` and no `ToolContext` passes this rule, but a package endpoint that refuses
+    /// an unknown caller itself (for example `files`) reads only the viewer and the `ToolContext`, and refuses the
+    /// mutation.
+    ///
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
     /// A group must give the same marks as the endpoint of its package.
+    ///
+    /// The gate fails closed for what it cannot examine: a package document that does not validate gets a denial.
+    /// The gate checks the document against the schema of its package, which the composition built one time, so the
+    /// gate builds no schema for a call.
+    ///
+    /// The name hints are `[:]` ON PURPOSE: the composer writes each package document from a composed document that
+    /// passed validation, so the package document has no wrong name to correct. The correction of a wrong name comes
+    /// from the validation of the composed document, with the hints of the groups
+    /// (`ComposedGraphQLSchema.coded(_:groups:)`).
     ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package, whose marks the gate reads.
     ///   - plan: The plan of the group selection.
+    ///   - schema: The schema of the package of the group (``gateSchemas``).
     /// - Returns: The denial, or `nil` when the document can run.
     private func gateDenial(
-        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
+        schema: GraphQLGateSchema
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
-            viewer: viewer, checks: gate.checks,
+            schema: schema, viewer: viewer, checks: gate.checks,
             groupPaths: plan.fieldPaths,
-            isChildRun: gate.isChildRun)
+            isChildRun: gate.isChildRun, refusesUnknownCaller: true, nameHints: [:])
     }
 
     /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the

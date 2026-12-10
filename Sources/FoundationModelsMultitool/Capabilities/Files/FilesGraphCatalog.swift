@@ -410,7 +410,8 @@ extension FilesGraphAPI {
             Argument("path", at: \.path)
                 .description(
                     "The file or the folder to search, relative to the session folder. None: the session folder. A "
-                        + "path outside the folders of the session gives PATH_REFUSED.")
+                        + "path outside the folders of the session gives PATH_REFUSED, and a path that the host denies "
+                        + "gives PATH_DENIED.")
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most hits of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")

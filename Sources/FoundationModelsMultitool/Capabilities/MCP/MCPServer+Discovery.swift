@@ -119,8 +119,8 @@ extension MCPServer {
     /// because there is no ``identity`` to snapshot yet.
     ///
     /// The one emission point: a connect that reaches `.ready`, a connect
-    /// that fails after a prior success, and a coalesced re-list all funnel
-    /// through here, so ``catalogEpoch`` only ever advances beside an actual
+    /// that fails after a prior success, a coalesced re-list, and a
+    /// `disconnect(refusing:)` all funnel through here, so ``catalogEpoch`` only ever advances beside an actual
     /// emission.
     func emitCatalogSnapshot() {
         guard let identity else { return }

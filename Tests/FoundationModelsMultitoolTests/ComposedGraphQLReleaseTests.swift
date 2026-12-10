@@ -79,7 +79,9 @@ struct ComposedGraphQLReleaseTests {
     static func run(_ query: String, on endpoint: ComposedGraphQLEndpoint, viewer: GraphQLViewer? = nil) async throws
         -> Response
     {
-        let json = try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
+        let json = try await asRootModel(viewer: viewer) {
+            try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: viewer)
+        }
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
     }
 
@@ -112,7 +114,8 @@ struct ComposedGraphQLReleaseTests {
             watches.probe = probe
             watches.graph = graph
             watches.sessions = sessions
-            endpoint = try ComposedGraphQLEndpoint(groups: try groups(probe: probe, graph: graph, sessions: sessions))
+            endpoint = try ComposedGraphQLEndpoint(
+                groups: try groups(probe: probe, graph: graph, sessions: sessions), gate: .rootRunWithNoHostRule)
         }
         _ = try await run(listQuery, on: endpoint)
         endpoint.close()
@@ -134,7 +137,7 @@ struct ComposedGraphQLReleaseTests {
             watches.graph = graph
             watches.sessions = sessions
             let endpoint = try ComposedGraphQLEndpoint(
-                groups: try groups(probe: probe, graph: graph, sessions: sessions))
+                groups: try groups(probe: probe, graph: graph, sessions: sessions), gate: .rootRunWithNoHostRule)
             _ = try await run(listQuery, on: endpoint)
         }
         return watches
@@ -179,7 +182,8 @@ struct ComposedGraphQLReleaseTests {
         let notes = try CompositionGroups.notes(probe: probe)
         let closing = ClosingEndpoint(base: notes.endpoint(nil), closer: closer)
         let endpoint = try ComposedGraphQLEndpoint(
-            groups: [notes.with(endpoint: { _ in closing }), try CompositionGroups.tags(probe: probe)])
+            groups: [notes.with(endpoint: { _ in closing }), try CompositionGroups.tags(probe: probe)],
+            gate: .rootRunWithNoHostRule)
         closer.watch(endpoint)
         return try await run(twoGroupMutation, on: endpoint)
     }
@@ -245,7 +249,8 @@ struct ComposedGraphQLReleaseTests {
     @Test("a query before the close gives its data")
     func queryBeforeTheCloseGivesItsData() async throws {
         let endpoint = try ComposedGraphQLEndpoint(
-            groups: Self.groups(probe: CompositionProbe(), graph: Self.makeGraph(), sessions: Self.makeSessions()))
+            groups: Self.groups(probe: CompositionProbe(), graph: Self.makeGraph(), sessions: Self.makeSessions()),
+            gate: .rootRunWithNoHostRule)
 
         let response = try await Self.run(Self.listQuery, on: endpoint)
 
@@ -264,7 +269,7 @@ struct ComposedGraphQLReleaseTests {
     @Test("a query after the close on a copy of the endpoint for a call gives ENDPOINT_CLOSED")
     func queryOnACopyAfterTheCloseGivesEndpointClosed() async throws {
         let closed = try await Self.closedEndpoint()
-        let copy = closed.endpoint.with(session: "session-1", gate: ComposedGraphQLGate())
+        let copy = closed.endpoint.with(session: "session-1", gate: .rootRunWithNoHostRule)
 
         let response = try await Self.run(Self.listQuery, on: copy)
 
@@ -374,6 +379,11 @@ struct ClosingEndpoint: GraphQLEndpoint {
         base.scope
     }
 
+    /// The name hints of the base endpoint.
+    var nameHints: [String: String] {
+        base.nameHints
+    }
+
     /// The SDL of the base endpoint.
     var schema: String {
         base.schema
@@ -382,11 +392,6 @@ struct ClosingEndpoint: GraphQLEndpoint {
     /// The marks of the base endpoint, so that the gate sees the operation of each mutation of the base.
     var fieldMarks: GraphQLFieldMarks {
         base.fieldMarks
-    }
-
-    /// The name rules of the base endpoint, so that the gate finds the canonical name of each field of the base.
-    var nameRules: GraphQLNameRules {
-        base.nameRules
     }
 
     /// The count of the stored responses of a subscription of the base endpoint.

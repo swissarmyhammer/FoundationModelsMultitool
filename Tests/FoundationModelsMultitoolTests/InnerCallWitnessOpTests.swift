@@ -6,6 +6,7 @@ import ULID
 import os
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The `(tool, op)` pair a `ToolCallWitness` sees for each inner `tools.*`
 /// call of one `runCode` snippet.
@@ -85,7 +86,7 @@ struct InnerCallWitnessOpTests {
     @Test("a witness over an inner call of an operation tool sees the operation that the call resolves to")
     func aWitnessSeesTheResolvedOperationOfAnInnerCall() async throws {
         let session = WitnessedSession()
-        let files = try FilesTool(root: try makeSeededRoot())
+        let files = try FilesTool(root: try makeSeededRoot(), deniedPaths: .none)
         let edit = GeneratedContent(
             properties: [
                 "op": Self.shortEditOp, "path": Seed.seededFileName, "find": Seed.findText,
@@ -137,7 +138,7 @@ struct InnerCallWitnessOpTests {
     ///   `buildRegistry()` throws.
     private func makeRegistry() throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: try makeSeededRoot())
+            .withFiles(root: try makeSeededRoot(), deniedPaths: .none, folderWatch: .testProcessWatcher)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }
@@ -196,7 +197,7 @@ private struct WitnessedSession {
     let sessionID = ULID()
 
     /// The run plane of the session.
-    let runPlane = RunPlane()
+    let runPlane = RunPlane(userPresence: .interactive)
 
     /// The sink of the session.
     let sink = RecordingEventSink()
@@ -209,7 +210,9 @@ private struct WitnessedSession {
 
     /// Makes the session, with ``witness`` on its site.
     init() {
-        site = MountSite(sessionID: sessionID, runPlane: runPlane, sink: sink, callWitness: witness)
+        site = MountSite(
+            sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), callWitness: witness)
     }
 
     /// Mounts a `MultiTool` over `registry` on ``site``, calls it once with

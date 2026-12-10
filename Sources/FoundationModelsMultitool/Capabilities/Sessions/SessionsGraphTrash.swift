@@ -109,7 +109,10 @@ extension SessionsGraphResolver {
             if let ids = arguments.input.ids {
                 targets = try await context.referencedSessions(ids, scope: .inTrash)
             }
-            return SessionsGraphEmptyTrashPayload(try await context.actions.emptyTrash(targets, by: mover))
+            return SessionsGraphEmptyTrashPayload(
+                try await context.sessions.notingEachDelete {
+                    try await context.actions.emptyTrash(targets, by: mover)
+                })
         }
     }
 }

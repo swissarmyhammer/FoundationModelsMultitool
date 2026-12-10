@@ -110,8 +110,8 @@ struct SandboxedRegistryNoProcessTests {
         let builder = try await MultiTool.Builder(
             mode: .sandboxed, sandboxProbe: sandboxedProcess, spawnObserver: { spawns.increment() }
         )
-        .withFiles(root: root)
-        .withGit(root: root)
+        .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        .withGit(root: root, deniedPaths: .none)
         .withEnvironment(context: InjectedEnvironment.context())
         .withWeb(
             configuration: stub.inPageDirectory(WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),

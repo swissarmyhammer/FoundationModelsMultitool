@@ -13,7 +13,10 @@
 // The Trash is the settings form of Extras (`docs/SHARED-SURFACES.md`, "The
 // Trash", form 2): `TrashList` has the rules, and a storage that adopts
 // `TrashStorage` keeps the records. A trash gives the change `removed`, a
-// restore gives `added`, and an empty of the Trash gives no change.
+// restore gives `added`, and an empty of the Trash gives no change. Through
+// the port of the live sessions (`MCPServerConnections`), a trash disconnects
+// the server in each running session, as a disable does, and a restore
+// connects it again only when the server is on.
 
 import Foundation
 import FoundationModelsExtras
@@ -187,6 +190,19 @@ public actor MCPServerRegistry {
     /// The live connections of the servers in the sessions of the host.
     nonisolated let connections: any MCPServerConnections
 
+    /// True when the host gave a port of live sessions, so that a switch
+    /// changes the sessions that run now; false for
+    /// ``NoMCPServerConnections``.
+    nonisolated var hasLiveSessions: Bool {
+        !(connections is NoMCPServerConnections)
+    }
+
+    /// True when the port of the host connects a server with its new
+    /// settings after an edit (``MCPServerConnections/connectsWithNewSettings``).
+    nonisolated var connectsWithNewSettings: Bool {
+        connections.connectsWithNewSettings
+    }
+
     /// True when the host can start the program of a stdio server: false in
     /// the `sandboxed` mode of the tools, where no program starts.
     private let canRunPrograms: Bool
@@ -305,6 +321,23 @@ public actor MCPServerRegistry {
         case search
     }
 
+    /// Gives the live sessions the settings of the stored server of a name
+    /// (``MCPServerConnections/edit(_:to:)``), in the chain of the changes:
+    /// the read of the server and the edit end before a later change starts,
+    /// so the sessions never get settings older than the stored ones. A name
+    /// with no stored server changes nothing. An error of the storage changes
+    /// nothing either.
+    ///
+    /// - Parameter name: The name of the server.
+    func refreshSessions(of name: String) async {
+        _ = try? await oneAtATime {
+            guard let stored = try await self.storage.loadServers().first(where: { $0.name == name }) else {
+                return
+            }
+            await self.connections.edit(name, to: stored)
+        }
+    }
+
     /// Runs one change of the stored list after the change before it ends.
     ///
     /// A change loads the list, changes it and saves it, with an `await` at
@@ -388,9 +421,16 @@ public actor MCPServerRegistry {
     /// each secret key, and saves.
     ///
     /// A change that gives the server as it is writes nothing and gives no
-    /// change. A change with `enabled` true of a server that is on starts a
-    /// new connect in each live session where the connection is faulted or
-    /// disconnected (``MCPServerConnections/reconnect(_:)``).
+    /// change. A change with `enabled` true starts a new connect in each live
+    /// session where the connection is faulted or disconnected
+    /// (``MCPServerConnections/reconnect(_:)``), also for a server that is
+    /// on. A change with `enabled` false disconnects the server in each live
+    /// session that has it, and returns when each connection is closed
+    /// (``MCPServerConnections/disconnect(_:refusing:)``). A change of the
+    /// transport, or a reference of a new secret value, gives the new
+    /// settings to each live session first
+    /// (``MCPServerConnections/edit(_:to:)``). The live sessions know the
+    /// server by the name that it had before the change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -403,21 +443,50 @@ public actor MCPServerRegistry {
     func update(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
     ) async throws -> MCPServerEntry {
+        try await edit(named: name, with: update, references: references).entry
+    }
+
+    /// The result of one change: the server after it, and whether the
+    /// change gave the live sessions new settings.
+    struct Edit: Sendable {
+        /// The server after the change.
+        let entry: MCPServerEntry
+
+        /// True when the change gave the server a new transport or a
+        /// reference of a new secret value, so the registry called
+        /// ``MCPServerConnections/edit(_:to:)``.
+        let givesNewSettings: Bool
+    }
+
+    /// Changes one server as ``update(named:with:references:)`` does, and
+    /// also tells if the change gave the server new settings.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the server.
+    ///   - update: The change.
+    ///   - references: The reference of each secret key.
+    /// - Returns: The server after the change, and whether it has new
+    ///   settings.
+    /// - Throws: What ``update(named:with:references:)`` throws.
+    func edit(
+        named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
+    ) async throws -> Edit {
         try await oneAtATime { try await self.updateNow(named: name, with: update, references: references) }
     }
 
-    /// The work of ``update(named:with:references:)``, which
+    /// The work of ``edit(named:with:references:)``, which
     /// ``oneAtATime(_:)`` runs.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
     ///   - references: The reference of each secret key.
-    /// - Returns: The server after the change.
+    /// - Returns: The server after the change, and whether it has new
+    ///   settings.
     /// - Throws: What ``update(named:with:references:)`` throws.
     private func updateNow(
         named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
-    ) async throws -> MCPServerEntry {
+    ) async throws -> Edit {
         var servers = try await storage.loadServers()
         let index = try Self.index(of: name, in: servers)
         let old = servers[index]
@@ -428,10 +497,19 @@ public actor MCPServerRegistry {
             try await storage.saveServers(servers)
             publish(.updated(changed, previousName: name))
         }
-        if update.enabled == true, old.enabled {
-            await connections.reconnect(changed.name)
+        let givesNewSettings = changed.transport != old.transport || !references.isEmpty
+        if givesNewSettings {
+            await connections.edit(name, to: changed)
         }
-        return changed
+        switch update.enabled {
+        case true?:
+            await connections.reconnect(name)
+        case false?:
+            await connections.disconnect(name, refusing: MCPServerDisabledRefusal(server: changed.name))
+        case nil:
+            break
+        }
+        return Edit(entry: changed, givesNewSettings: givesNewSettings)
     }
 
     /// Adds tags to one server. A tag that the server has stays one time.
@@ -569,6 +647,13 @@ public actor MCPServerRegistry {
     /// makes a new record with its own trash id, also for a name that is in
     /// the Trash already. The live list and the Trash change in one write.
     ///
+    /// Then the server is disconnected in each live session that has it, as
+    /// for a disable, and the call returns when each connection is closed
+    /// (``MCPServerConnections/trash(_:trashID:refusing:)``). A later call of
+    /// one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/trashedCode``, and no new connect connects
+    /// it again until a restore of this record.
+    ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - date: The time of the trash. The host gives it, so a test needs no
@@ -591,12 +676,25 @@ public actor MCPServerRegistry {
             }
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.removed(record.item))
+            await self.connections.trash(
+                record.item.name, trashID: record.trashID,
+                refusing: MCPServerDisabledRefusal(server: record.item.name, cause: .trashed))
             return record
         }
     }
 
     /// Puts one server back from the Trash, at its old index, clamped to the
     /// end of the live list.
+    ///
+    /// Then the live sessions get back the servers that the trash of this
+    /// record disconnected (``MCPServerConnections/restore(_:trashID:enabled:)``):
+    /// a server that is on starts a new connect, and a server that is off
+    /// stays disconnected, and a later call of one of its tools is refused
+    /// with ``MCPServerDisabledRefusal/disabledCode``. A server whose settings
+    /// a change of a secret value of the name took away, on or off, gets no
+    /// connect, and a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``. A server that the trash of
+    /// another record disconnected does not change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -615,6 +713,7 @@ public actor MCPServerRegistry {
         let trashStorage = try requireTrash()
         return try await oneAtATime {
             var list = try await self.trashList(in: trashStorage)
+            let records = list.records
             let entry: MCPServerEntry
             do throws(TrashError) {
                 entry = try list.restore(id: name, trashID: trashID)
@@ -625,13 +724,32 @@ public actor MCPServerRegistry {
             try await self.check(entry)
             try await trashStorage.save(live: list.live, trash: list.records)
             await self.publish(.added(entry))
+            if let restored = Self.removedRecord(from: records, in: list) {
+                await self.connections.restore(entry.name, trashID: restored.trashID, enabled: entry.enabled)
+            }
             return entry
         }
     }
 
+    /// The record that a restore took out of the Trash: the one record of
+    /// the Trash before the restore that the Trash after it does not have.
+    ///
+    /// - Parameters:
+    ///   - records: The records of the Trash before the restore.
+    ///   - list: The lists after the restore.
+    /// - Returns: The record, or `nil` when no record left.
+    private static func removedRecord(
+        from records: [TrashedItem<MCPServerEntry>], in list: TrashList<MCPServerEntry>
+    ) -> TrashedItem<MCPServerEntry>? {
+        let kept = Set(list.records.map(\.trashID))
+        return records.first { !kept.contains($0.trashID) }
+    }
+
     /// Deletes records of the Trash for good. It is the only call that
     /// deletes a server for good. The live list does not change, so the
-    /// subscribers get no change.
+    /// subscribers get no change. The live sessions do not change either: the
+    /// trash disconnected each server of a record already, and only a restore
+    /// connects one again.
     ///
     /// - Parameter ids: Names and trash ids: a name selects each record of
     ///   that server, and a trash id selects one record. `nil` selects each

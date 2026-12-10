@@ -70,7 +70,7 @@ extension FilesGraph {
 
     /// The marks of the endpoint and of its group: the marks that the group
     /// derives from the operations of the `files` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`),
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`),
     /// the marks of ``readFields``, and the mark `read file` of each field of
     /// ``contentFields``.
     ///
@@ -78,7 +78,7 @@ extension FilesGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
         let tool = FileContentMarks.describingTool()
-        let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         let reads = GraphQLToolFieldMarks.readMarks(of: readFields)
         return GraphQLFieldMarks(
             derived.merging(reads) { group, _ in group }
@@ -86,9 +86,9 @@ extension FilesGraph {
     }
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``).
+    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        group(marks: fieldMarks)
+        groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
     /// The group of this endpoint, with some marks.

@@ -206,7 +206,7 @@ extension MCPServer {
     ) async throws -> CallTool.Result {
         try Task.checkCancellation()
         guard case .ready = state else {
-            return Self.toolErrorResult(toolName: name, reason: notReadyReason)
+            return notReadyResult(toolName: name)
         }
         // The one read of the current client: the call uses this client to
         // its end, even when a new connect installs a new client meanwhile.
@@ -595,6 +595,21 @@ extension MCPServer {
         CallTool.Result(
             content: [.text(text: "Tool \"\(toolName)\" \(reason)", annotations: nil, _meta: nil)],
             isError: true)
+    }
+
+    /// The in-band result of a call on a server that is not `.ready`: the
+    /// two-part answer of the refusal of `disconnect(refusing:)` while the
+    /// server is `.disconnected` because the user turned it off, and else the
+    /// text of ``notReadyReason``.
+    ///
+    /// - Parameter toolName: The name of the tool the call names.
+    /// - Returns: The result, with `isError` set.
+    private func notReadyResult(toolName: String) -> CallTool.Result {
+        guard state == .disconnected, let offRefusal else {
+            return Self.toolErrorResult(toolName: toolName, reason: notReadyReason)
+        }
+        return CallTool.Result(
+            content: [.text(text: offRefusal.toolAnswer, annotations: nil, _meta: nil)], isError: true)
     }
 
     /// The reason of the in-band result of a call on a server that is not

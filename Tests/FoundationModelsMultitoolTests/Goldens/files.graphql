@@ -191,7 +191,7 @@ The file or the folder to move to the Trash: the parameters of trash file of too
 """
 input TrashFileInput {
   """
-  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   id: ID!
 
@@ -263,7 +263,7 @@ The file to make, and its content: the parameters of tools.files.write.
 """
 input AddFileInput {
   """
-  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   id: ID!
 
@@ -276,7 +276,7 @@ The file to change, and its full content or the edits: the parameters of tools.f
 """
 input UpdateFileInput {
   """
-  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   id: ID!
 
@@ -309,7 +309,7 @@ The file to delete: the parameters of tools.files.delete. A folder is removeFold
 """
 input RemoveFileInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 }
@@ -325,7 +325,7 @@ input PatchFilesInput {
 """The folder to make: the parameters of tools.files.makeDirectory."""
 input AddFolderInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 
@@ -336,7 +336,7 @@ input AddFolderInput {
 """The folder to remove: the parameters of tools.files.removeDirectory."""
 input RemoveFolderInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 
@@ -414,6 +414,11 @@ type GlobResult {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The denied paths that hold a matching file, each one time with the reason denied, or null when the search skipped no file.
+  """
+  skipped: GrepSkipped
 }
 
 """One matched line or context line of grep."""
@@ -441,7 +446,7 @@ type GrepSkippedFile {
   file: String!
 
   """
-  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read).
+  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read), denied (the host denies the path to the session).
   """
   reason: String!
 }
@@ -488,7 +493,7 @@ type Query {
   """
   files(
     """
-    The folder whose items to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The path of each item in the session folder stays relative to it; the path of each other item is absolute.
+    The folder whose items to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. The path of each item in the session folder stays relative to it; the path of each other item is absolute.
     """
     path: String
 
@@ -509,7 +514,7 @@ type Query {
   """
   file(
     """
-    The id of the item: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The id of the item: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     id: ID!
   ): File
@@ -522,7 +527,7 @@ type Query {
   """The diff of one file, or null when the file does not differ from HEAD."""
   diff(
     """
-    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
   ): FileDiff
@@ -540,7 +545,7 @@ type Query {
     glob: String
 
     """
-    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String
 
@@ -566,7 +571,7 @@ type Query {
     pattern: String
 
     """
-    The folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String
 
@@ -591,7 +596,7 @@ type Query {
     pattern: String!
 
     """
-    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String
 
@@ -621,7 +626,7 @@ type Query {
 
 type Mutation {
   """
-  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -629,7 +634,7 @@ type Mutation {
   ): File!
 
   """
-  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
     """The file, and its full content or the edits."""
@@ -637,7 +642,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -645,7 +650,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
@@ -653,7 +658,7 @@ type Mutation {
   ): PatchFilesPayload!
 
   """
-  Makes a folder, as tools.files.makeDirectory does. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a folder, as tools.files.makeDirectory does. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFolder(
     """The folder."""
@@ -661,7 +666,7 @@ type Mutation {
   ): AddFolderPayload!
 
   """
-  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFolder(
     """The folder."""
@@ -669,7 +674,7 @@ type Mutation {
   ): RemoveFolderPayload!
 
   """
-  Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. Gives the item as it was before the move, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. Gives the item as it was before the move, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   trashFile(
     """The file or the folder."""

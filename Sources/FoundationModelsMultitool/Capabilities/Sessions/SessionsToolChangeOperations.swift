@@ -67,7 +67,8 @@ struct AddSession {
 
 extension AddSession {
     /// Starts the session, started by the caller, with the origin `tool`. A
-    /// start by a model opens no tab (D90).
+    /// start by a model opens no tab (D90). The person gets a notice that the
+    /// agent added the session (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The new session, its agent and its folder. A corrective for
@@ -78,7 +79,9 @@ extension AddSession {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let arguments = SessionStartArguments(
                 agent: agent, folder: folder, message: message, tags: tags, title: title)
-            return SessionsToolText.started(try await context.start(with: arguments, by: .session(callerID)))
+            let started = try await context.start(with: arguments, by: .session(callerID))
+            context.sessions.noteChange(of: started, as: .added)
+            return SessionsToolText.started(started)
         }
     }
 }

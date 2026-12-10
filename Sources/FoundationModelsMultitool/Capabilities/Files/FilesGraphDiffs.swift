@@ -101,11 +101,16 @@ struct FilesGraphDiffReader {
     ///   read the status or a file of HEAD; `CancellationError` when the
     ///   task of the call is cancelled.
     func diffs() throws -> [FilesGraphDiff] {
-        guard case .success(let location) = GitContext(root: root).repository else {
+        guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return []
         }
         let (status, repository) = try Self.reading("the status of the repository") { () throws(LibGit2Error) in
-            (try GitContext.readStatus(in: location), try LibGit2Repository(discoveringFrom: location.workDirectory))
+            // The resolver of `Query.diffs` leaves out each diff of a denied
+            // path itself, with the path guard of the files capability.
+            (
+                try GitContext.readStatus(in: location, omitting: nil),
+                try LibGit2Repository(discoveringFrom: location.workDirectory)
+            )
         }
         let diffs = try status.allFiles.map { path throws(FilesGraphError) in
             try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
@@ -125,7 +130,7 @@ struct FilesGraphDiffReader {
     ///   open the repository or read the file in HEAD; `CancellationError`
     ///   when the task of the call is cancelled.
     func diff(ofPath path: String, renamedFrom oldPath: String?) throws -> FilesGraphDiff? {
-        guard case .success(let location) = GitContext(root: root).repository else {
+        guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return nil
         }
         let repository = try Self.reading("the repository") { () throws(LibGit2Error) in

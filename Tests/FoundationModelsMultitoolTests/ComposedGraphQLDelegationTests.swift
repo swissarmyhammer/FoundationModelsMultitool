@@ -5,12 +5,13 @@ import Testing
 import ULID
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the run of a document on the composed schema (M3 of the
 /// unified namespace): the delegation of each group selection to ONE package
 /// document, the variables, the fragments, the order of the writes, the error
-/// paths, the merged extensions, the feeds, the forgiving names, and the
-/// introspection of the composed schema.
+/// paths, the merged extensions, the feeds, the strict names with their
+/// corrections, and the introspection of the composed schema.
 ///
 /// No package gives a group yet, so each case runs over the small Graphiti
 /// packages of `ComposedGraphQLTestEndpoints.swift`.
@@ -57,8 +58,11 @@ struct ComposedGraphQLDelegationTests {
     private func run(
         _ query: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil, session: String? = nil
     ) async throws -> String {
-        try await composed.execute(
-            query: query, variables: variables, viewer: viewer, session: session, formattedWith: .sortedKeys)
+        try await asRootModel(viewer: viewer) {
+            try await composed.execute(
+                query: query, variables: variables, viewer: viewer, session: session, gate: .rootRunWithNoHostRule,
+                formattedWith: .sortedKeys)
+        }
     }
 
     /// Runs a document on the composed schema, and gives the decoded response.
@@ -77,7 +81,7 @@ struct ComposedGraphQLDelegationTests {
     /// - Throws: A fault of the run, or a stream with no response.
     private func firstEvent(of query: String) async throws -> String {
         let stream = try await composed.subscribe(
-            query: query, viewer: nil, session: nil, formattedWith: .sortedKeys)
+            query: query, viewer: nil, session: nil, gate: .rootRunWithNoHostRule, formattedWith: .sortedKeys)
         var iterator = stream.makeAsyncIterator()
         return try #require(try await iterator.next())
     }
@@ -224,7 +228,8 @@ struct ComposedGraphQLDelegationTests {
         let endpoint = RootNamedEndpoint()
         let labels = endpoint.group
         _ = try await ComposedGraphQLSchema(groups: [labels]).execute(
-            query: "{ labels { ...All } } fragment All on LabelsQuery { list }", viewer: nil, session: nil)
+            query: "{ labels { ...All } } fragment All on LabelsQuery { list }", viewer: nil, session: nil,
+            gate: .rootRunWithNoHostRule)
 
         #expect(endpoint.documents.current == ["query { ...All } fragment All on RootQuery { list: labels }"])
     }
@@ -322,7 +327,8 @@ struct ComposedGraphQLDelegationTests {
 
         #expect(
             try await ComposedGraphQLSchema(groups: [endpoint.group]).execute(
-                query: "{ labels { list } }", viewer: nil, session: nil, formattedWith: .sortedKeys)
+                query: "{ labels { list } }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule,
+                formattedWith: .sortedKeys)
                 == #"{"data":{"labels":null},"#
                 + #""errors":[{"extensions":{"code":"BOOM"},"message":"Boom.","path":["labels"]}]}"#)
     }
@@ -347,11 +353,11 @@ struct ComposedGraphQLDelegationTests {
         #expect(extensions?["warnings", 0, "code"] == .string(CompositionNotesResolver.pinWarningCode))
     }
 
-    @Test("the rewrites of a package go into the composed response, with the group at the start of the path")
-    func packageRewritesAreMergedUnderTheGroup() async throws {
+    @Test("the composed response has no extensions.rewrites")
+    func composedResponseHasNoRewrites() async throws {
         let extensions = try await response(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#).extensions
 
-        #expect(extensions?["rewrites", 0, "path"] == ["notes", "pinNote", "input", "id"])
+        #expect(extensions?.dictionary?["rewrites"] == nil)
     }
 
     @Test("a package warning starts with the group in the composed response")
@@ -370,6 +376,7 @@ struct ComposedGraphQLDelegationTests {
         #expect(
             try await transactions.execute(
                 query: "{ a: notes { cursor } b: notes { cursor } }", viewer: nil, session: nil,
+                gate: .rootRunWithNoHostRule,
                 formattedWith: .sortedKeys)
                 == #"{"data":{"a":{"cursor":"2"},"b":{"cursor":"2"}},"#
                 + #""extensions":{"groups":{"a":{"txn":"t1"},"b":{"txn":"t1"}}}}"#)
@@ -383,6 +390,7 @@ struct ComposedGraphQLDelegationTests {
         #expect(
             try await transactions.execute(
                 query: "{ notes { cursor } tags { list(first: 1) { name } } }", viewer: nil, session: nil,
+                gate: .rootRunWithNoHostRule,
                 formattedWith: .sortedKeys)
                 == #"{"data":{"notes":{"cursor":"2"},"tags":{"list":[{"name":"red"}]}},"#
                 + #""extensions":{"groups":{"notes":{"txn":"t1"}}}}"#)
@@ -393,7 +401,8 @@ struct ComposedGraphQLDelegationTests {
         let endpoint = RootNamedEndpoint()
         let labels = endpoint.group
         var events = try await ComposedGraphQLSchema(groups: [labels]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil, formattedWith: .sortedKeys
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule,
+            formattedWith: .sortedKeys
         ).makeAsyncIterator()
 
         #expect(
@@ -402,14 +411,26 @@ struct ComposedGraphQLDelegationTests {
                 + #""warnings":[{"code":"LATE","message":"In the group `labels`: Late."}]}}"#)
     }
 
-    @Test("an event of a feed gives the warnings of the name rewrite of the composed document")
-    func feedEventGivesTheRewriteWarnings() async throws {
+    @Test("a feed document with a variable that it does not read fails validation")
+    func feedWithAnUnreadVariableFailsValidation() async throws {
         var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
-            query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil
+            query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil,
+            gate: .rootRunWithNoHostRule
         ).makeAsyncIterator()
         let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
 
-        #expect(event.extensions?["warnings", 0, "code"] == .string(DocumentRewriter.unreadVariableWarningCode))
+        #expect(event.errors?.first?["extensions", "code"] == .string(GraphQLReply.validationFailedCode))
+    }
+
+    @Test("a near-miss name of a feed is refused with a correction that names the feed")
+    func nearMissFeedNameIsRefused() async throws {
+        var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
+            query: "subscription { labelChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule
+        ).makeAsyncIterator()
+        let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
+        let realNames = GraphQLReply.names(in: event.errors?.first?["extensions", "correction"].string ?? "")
+
+        #expect(realNames.contains("labelsChanged"), "names: \(realNames)")
     }
 
     // MARK: - Feeds
@@ -458,7 +479,7 @@ struct ComposedGraphQLDelegationTests {
             }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
         let reader = Task {
             for try await _ in stream {}
         }
@@ -475,7 +496,7 @@ struct ComposedGraphQLDelegationTests {
             AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedFault()) }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
 
         await #expect(throws: CompositionFeedFault.self) {
             for try await _ in stream {}
@@ -489,7 +510,7 @@ struct ComposedGraphQLDelegationTests {
             AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedCodedFault()) }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
         let codes = try await stream.reduce(into: [Map]()) { codes, event in
             let response = try JSONDecoder().decode(Response.self, from: Data(event.utf8))
             codes += (response.errors ?? []).map { error in error["extensions", "code"] }
@@ -507,32 +528,41 @@ struct ComposedGraphQLDelegationTests {
 
     // MARK: - Names and introspection
 
-    @Test("a forgiving name of a group field finds the field")
-    func forgivingNameFindsTheGroupField() async throws {
-        #expect(
-            try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).data
-                == ["notes": ["create": ["id": "new-x"]]])
+    @Test("a near-miss name of a group field runs no package document")
+    func nearMissNameRunsNoPackageDocument() async throws {
+        _ = try await run(#"mutation { notes { create(input: {title: "x"}) { id } } }"#)
+
+        #expect(documents.isEmpty)
     }
 
-    @Test("an alias of a group field finds the field")
-    func aliasOfAGroupFieldFindsTheField() async throws {
-        _ = try await run(#"mutation { notes { delete(input: {id: "n1"}) { id } } }"#)
+    @Test("a near-miss name of a group field fails validation")
+    func nearMissNameFailsValidation() async throws {
+        let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
 
-        #expect(documents == [#"mutation { delete: trashNote(input: { id: "n1" }) { id } }"#])
+        #expect(errors?.map { error in error["extensions", "code"] } == [.string(GraphQLReply.validationFailedCode)])
     }
 
-    @Test("the exact name of a group field wins over an alias of another field")
-    func exactGroupFieldNameWinsOverAnAlias() async throws {
+    @Test("the correction of a near-miss name of a group field lists the real fields of the group")
+    func nearMissNameCorrectionListsTheFields() async throws {
+        let errors = try await response(#"mutation { notes { create(input: {title: "x"}) { id } } }"#).errors
+
+        let realNames = GraphQLReply.names(in: errors?.first?["extensions", "correction"].string ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.add), "names: \(realNames)")
+    }
+
+    @Test("the correction of a wrong name of a group field gives the name hint of the group")
+    func wrongNameCorrectionGivesTheNameHint() async throws {
+        let errors = try await response(#"mutation { notes { delete(input: {id: "n1"}) { id } } }"#).errors
+
+        #expect(errors?.first?["extensions", "correction"].string?.contains(#"Did you mean "trash"?"#) == true)
+    }
+
+    @Test("the exact name of a group field runs")
+    func exactGroupFieldNameRuns() async throws {
         _ = try await run(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#)
 
         #expect(documents == [#"mutation { pin: pinNote(input: { id: "n1" }) { id } }"#])
-    }
-
-    @Test("an alias of two group fields is a tie, and the document does not run")
-    func sharedAliasOfTwoGroupFieldsIsATie() async throws {
-        let errors = try await response(#"mutation { notes { discard(input: {id: "n1"}) { id } } }"#).errors
-
-        #expect(errors?.map { error in error["extensions", "code"] } == ["AMBIGUOUS_NAME"])
     }
 
     @Test("introspection runs on the composed schema")
@@ -569,8 +599,11 @@ struct ComposedGraphQLDelegationTests {
     @Test("the tool context of the call reaches the package resolver")
     func toolContextReachesThePackageResolver() async throws {
         let context = ToolContext(
-            sessionID: ULID(), runPlane: RunPlane(), sink: RecordingEventSink(), tool: "graphql", op: "graphql",
-            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+            sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
+            tool: "graphql", op: "graphql",
+            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink())
         _ = try await ToolContext.$current.withValue(context) {
             try await run("{ notes { list(first: 1) { items { id } } } }")
         }

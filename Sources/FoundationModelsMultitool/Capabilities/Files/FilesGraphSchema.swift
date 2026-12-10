@@ -254,12 +254,25 @@ struct FilesGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The diffs, in path order, or none for a folder in no
-    ///   repository.
+    ///   repository. A diff of a denied path, before or after a rename, is
+    ///   not in the list.
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
     ///   read the repository; `CancellationError` when the task of the call
     ///   is cancelled (the toolkit gives it the code `INTERNAL`).
     func diffs(context _: FilesGraphContext, arguments _: NoArguments) throws -> [FilesGraphDiff] {
-        try FilesGraphDiffReader(root: root).diffs()
+        try FilesGraphDiffReader(root: root).diffs().filter { diff in deniedViolation(of: diff) == nil }
+    }
+
+    /// The refusal of a diff whose path, or whose path before a rename, is
+    /// denied, or `nil` when the diff is open. The guard follows a symbolic
+    /// link, because the reader of a diff reads the file through it.
+    ///
+    /// - Parameter diff: The diff.
+    /// - Returns: The violation of the first denied path of the diff.
+    private func deniedViolation(of diff: FilesGraphDiff) -> PathViolation? {
+        [diff.path, diff.oldPath].compactMap(\.self).lazy
+            .compactMap { path in context.pathGuard.deniedViolation(root.appendingPathComponent(path, isDirectory: false).path) }
+            .first
     }
 
     /// Resolves `Query.diff`: the diff of one file.
@@ -269,12 +282,18 @@ struct FilesGraphResolver: Sendable {
     ///   - arguments: The path.
     /// - Returns: The diff, or `nil` when the file does not differ from HEAD.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses; ``FilesGraphError/gitFailed(reason:)`` when libgit2
+    ///   guard refuses; ``FilesGraphError/pathDenied(reason:)`` for a denied
+    ///   path, and for a staged rename from a denied path;
+    ///   ``FilesGraphError/gitFailed(reason:)`` when libgit2
     ///   cannot read the repository; `CancellationError` when the task of the
     ///   call is cancelled (the toolkit gives it the code `INTERNAL`).
     func diff(context _: FilesGraphContext, arguments: FilesGraphPathArguments) throws -> FilesGraphDiff? {
         let path = clientPath(of: try guardedURL(of: arguments.path))
-        return try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+        let diff = try FilesGraphDiffReader(root: root).diffs().first { $0.path == path }
+        if let diff, let violation = deniedViolation(of: diff) {
+            throw FilesGraphError.refusing(violation)
+        }
+        return diff
     }
 
     /// Sends a path through the `PathGuard` of the files capability. The
@@ -284,14 +303,10 @@ struct FilesGraphResolver: Sendable {
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses.
+    ///   guard refuses, and ``FilesGraphError/pathDenied(reason:)`` for a
+    ///   denied path.
     func guardedURL(of path: String) throws -> URL {
-        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url):
-            return url
-        case .failure(let violation):
-            throw FilesGraphError.pathRefused(reason: violation.correctiveMessage)
-        }
+        try FilesGraphError.guardedURL(of: path, by: context.pathGuard)
     }
 
     /// The path of a location that a client sees: relative to the session
@@ -322,7 +337,8 @@ struct FilesGraphAPI: API {
 
     /// The text of the description of the `path` argument.
     static let pathDescription =
-        "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED."
+        "The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, "
+        + "and a path that the host denies gives PATH_DENIED."
 
     /// The root resolver.
     let resolver: FilesGraphResolver
@@ -401,8 +417,9 @@ struct FilesGraphAPI: API {
             Argument("path", at: \.path)
                 .description(
                     "The folder whose items to give, relative to the session folder. None: the session folder. A "
-                        + "path outside the folders of the session gives PATH_REFUSED. The path of each item in the "
-                        + "session folder stays relative to it; the path of each other item is absolute.")
+                        + "path outside the folders of the session gives PATH_REFUSED, and a path that the host denies "
+                        + "gives PATH_DENIED. The path of each item in the session folder stays relative to it; the "
+                        + "path of each other item is absolute.")
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most items of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
@@ -430,7 +447,7 @@ struct FilesGraphAPI: API {
             Argument("id", at: \.id)
                 .description(
                     "The id of the item: its path, relative to the session folder. A path outside the folders of "
-                        + "the session gives PATH_REFUSED.")
+                        + "the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.")
         }
         .description(
             "One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read "

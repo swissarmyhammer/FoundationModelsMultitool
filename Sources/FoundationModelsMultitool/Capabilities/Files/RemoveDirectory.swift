@@ -158,7 +158,8 @@ extension RemoveDirectory {
     ///
     /// Refuses a path with nothing at it, a regular file (with the name of
     /// the verb that deletes a file), any other entry that is not a
-    /// directory, and a root of the session.
+    /// directory, a root of the session, and a folder that holds a denied
+    /// path (``PathGuard/deniedFolderViolation(_:)``).
     ///
     /// - Parameters:
     ///   - url: the resolved, validated URL.
@@ -174,6 +175,9 @@ extension RemoveDirectory {
         }
         guard !pathGuard.isRoot(url) else {
             return .failure(violation(rootDescription, path: path))
+        }
+        if let denied = pathGuard.deniedFolderViolation(url) {
+            return .failure(denied)
         }
         return pathGuard.checkPermission(url, for: .directory).map { Target.directory(url) }
     }

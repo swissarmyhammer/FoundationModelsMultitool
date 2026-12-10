@@ -523,7 +523,8 @@ struct ContinueExternalSession {
 }
 
 extension ContinueExternalSession {
-    /// Copies the external session into a new session.
+    /// Copies the external session into a new session. The person gets a
+    /// notice that the agent added the session (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The short id, the name, the id and the folder of the new
@@ -535,8 +536,10 @@ extension ContinueExternalSession {
         await context.answer(asCallerOf: Self.opString) { _ in
             let arguments = ExternalSessionContinueArguments(
                 source: source, id: id, folder: folder, name: name, callerFolder: try await context.callerFolder())
-            return SessionsToolText.continuedExternalSession(
-                try await SessionsToolContext.continueExternalSession(arguments, with: context.externalSessionHost))
+            let outcome = try await SessionsToolContext.continueExternalSession(
+                arguments, with: context.externalSessionHost)
+            context.sessions.noteChange(of: outcome.summary, as: .added)
+            return SessionsToolText.continuedExternalSession(outcome)
         }
     }
 }

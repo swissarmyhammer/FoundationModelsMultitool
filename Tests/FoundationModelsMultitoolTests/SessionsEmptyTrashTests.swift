@@ -200,18 +200,21 @@ struct SessionsEmptyTrashTests {
         #expect(try await setup.has(setup.first.id))
     }
 
-    @Test("empty trash with no caller session gives MISSING_CALLER, and deletes nothing")
+    /// The tool, with no caller session, gives the corrective of
+    /// `MISSING_CALLER`. The mutation, with no viewer and no `ToolContext`,
+    /// has no known origin, and gives `UNKNOWN_CALLER` first.
+    @Test("empty trash with no caller session is refused by the tool and the mutation, and deletes nothing")
     func anEmptyTrashWithNoCallerIsRefused() async throws {
         let setup = Setup()
         try await setup.trashTwo()
 
         let answer = try await SessionsTool(directory: setup.directory).call(
             arguments: Fixtures.payload(SessionsEmptyTrashTests.emptyOp))
-        let reply = try await GraphQLReply.run(
+        let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { emptyTrash(input: {}) { count } }", on: SessionsGraph.endpoint(of: setup.directory))
 
-        #expect(reply.codes == ["MISSING_CALLER"])
-        #expect(reply.messages == [answer])
+        #expect(answer == SessionsToolText.noCallerSession(EmptyTrash.opString))
+        #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await setup.has(setup.first.id))
     }
 
@@ -229,17 +232,29 @@ struct SessionsEmptyTrashTests {
         #expect(try await setup.has(setup.live.id))
     }
 
-    @Test("emptyTrash takes id as an alias of ids", arguments: ["ids", "id"])
-    func theMutationTakesTheIDs(_ name: String) async throws {
+    @Test("emptyTrash takes ids")
+    func theMutationTakesTheIDs() async throws {
         let setup = Setup()
         try await setup.trashTwo()
 
         let reply = try await setup.run(
-            "mutation { emptyTrash(input: {\(name): [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
+            "mutation { emptyTrash(input: {ids: [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
         let payload = try reply.object("emptyTrash")
 
         #expect(payload["ids"] as? [String] == [setup.first.id.ulidString], "errors: \(reply.messages)")
         #expect(try await setup.has(setup.second.id))
+    }
+
+    @Test("emptyTrash refuses id with a correction that names ids, and deletes nothing")
+    func theMutationRefusesID() async throws {
+        let setup = Setup()
+        try await setup.trashTwo()
+
+        let reply = try await setup.run(
+            "mutation { emptyTrash(input: {id: [\"\(setup.first.id.ulidString)\"]}) { count ids } }")
+
+        #expect(reply.refusesWrongName(correctingTo: "ids"), "errors: \(reply.messages)")
+        #expect(try await setup.has(setup.first.id))
     }
 
     @Test("emptyTrash with the id of a session that is not in the Trash gives NOT_IN_TRASH with the text of the tool")

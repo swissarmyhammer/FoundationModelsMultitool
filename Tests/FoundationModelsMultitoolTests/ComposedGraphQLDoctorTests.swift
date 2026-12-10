@@ -1,7 +1,7 @@
 // `ComposedGraphQLDoctorTests` — the doctor of the one GraphQL endpoint `sah`
 // and the wire list of its groups (card 01M9BDR3H9VS8RSRT0CRZVW336; ACPAgent
 // need B). The doctor composes the groups through
-// `ComposedGraphQLEndpoint(groups:)` and gives Extras `HealthCheck` rows: an
+// `ComposedGraphQLEndpoint(groups:gate:)` and gives Extras `HealthCheck` rows: an
 // error for a composition that fails, a pass for each group, and a warning for
 // each group that the host left out. The wire list gives the name, the scope,
 // the owner and the version of each group, sorted by name.
@@ -89,7 +89,7 @@ struct ComposedGraphQLDoctorTests {
                 store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
                 sessionKey: { _ in nil }
             ).catalogGroup,
-            GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup,
+            GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none).catalogGroup,
             EnvironmentGraph().catalogGroup,
         ]
     }
@@ -219,14 +219,14 @@ struct ComposedGraphQLDoctorTests {
 
     @Test("the wire list of the endpoint is sorted by the name of each group")
     func theWireListIsSorted() throws {
-        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups())
+        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups(), gate: .rootRunWithNoHostRule)
 
         #expect(endpoint.wireGroups.map(\.name) == Self.realGroups.map(\.name))
     }
 
     @Test("the JSON of the wire list of the real groups is stable")
     func theJSONOfTheWireListIsStable() throws {
-        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups())
+        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups(), gate: .rootRunWithNoHostRule)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
 
@@ -237,7 +237,7 @@ struct ComposedGraphQLDoctorTests {
 
     @Test("the JSON of the wire list decodes to the same list")
     func theJSONOfTheWireListDecodes() throws {
-        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups())
+        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups(), gate: .rootRunWithNoHostRule)
 
         let decoded = try JSONDecoder().decode(
             [ComposedGraphQLWireGroup].self, from: try JSONEncoder().encode(endpoint.wireGroups))
@@ -247,7 +247,7 @@ struct ComposedGraphQLDoctorTests {
 
     @Test("the wire list stays after the close of the endpoint")
     func theWireListStaysAfterTheClose() throws {
-        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups())
+        let endpoint = try ComposedGraphQLEndpoint(groups: Self.makeRealGroups(), gate: .rootRunWithNoHostRule)
 
         endpoint.close()
 

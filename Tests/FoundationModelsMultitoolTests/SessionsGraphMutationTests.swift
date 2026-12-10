@@ -525,20 +525,20 @@ struct SessionsGraphMutationTests {
         #expect(try await Self.facts(of: directory, known: known) == staged)
     }
 
-    /// The agent, a call with no viewer, acts as its own session, so a call
-    /// with no caller session gets `MISSING_CALLER` with the corrective of
-    /// the tool, and starts nothing.
-    @Test("a start by the agent with no caller session gives MISSING_CALLER with the corrective of the tool")
+    /// The tool, with no caller session, gives the corrective of
+    /// `MISSING_CALLER`. The mutation, with no viewer and no `ToolContext`,
+    /// has no known origin, and gives `UNKNOWN_CALLER` first. Nothing starts.
+    @Test("a start with no viewer and no caller session is refused by the tool and the mutation")
     func aStartWithNoCallerGivesMissingCaller() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let answer = try await Self.callTool(
             Fixtures.payload("start session", [("message", Self.firstMessage)]), on: directory)
-        let reply = try await GraphQLReply.run(
+        let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { startSession(input: \(Self.startInput)) { id } }", on: SessionsGraph.endpoint(of: directory))
 
-        #expect(reply.codes == ["MISSING_CALLER"])
-        #expect(reply.messages == [answer])
+        #expect(answer == SessionsToolText.noCallerSession(AddSession.opString))
+        #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await directory.sessions(matching: SessionQuery(includesRecorded: true)).isEmpty)
     }
 
@@ -930,12 +930,12 @@ struct SessionsGraphMutationTests {
         #expect(inbox.map(\.from) == [.session(caller)])
     }
 
-    /// Each alias of `fromSession` names the field, and the response tells
-    /// the rewrite in `extensions.rewrites`.
+    /// Each old name of `fromSession`: a document is strict, so the endpoint
+    /// refuses it with a correction that names `fromSession`.
     @Test(
-        "each alias of fromSession works and shows in extensions.rewrites",
+        "each old name of fromSession is refused with a correction that names fromSession",
         arguments: ["fromSessionId", "from_session"])
-    func eachAliasOfTheSourceSessionWorks(_ alias: String) async throws {
+    func eachOldNameOfTheSourceSessionIsRefused(_ oldName: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let source = Fixtures.summary()
         let target = Fixtures.summary(title: Self.fixTitle)
@@ -943,17 +943,16 @@ struct SessionsGraphMutationTests {
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
-            Self.sourceSendDocument(from: source.id, field: alias), viewer: Self.clientViewer,
+            Self.sourceSendDocument(from: source.id, field: oldName), viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
-        let inbox = try await directory.inbox(of: target.id, markRead: false)
 
-        #expect(reply.rewrote(alias, to: "fromSession"))
-        #expect(inbox.map(\.sourceSession) == [source.id])
+        #expect(reply.refusesWrongName(correctingTo: "fromSession"), "errors: \(reply.messages)")
     }
 
-    // MARK: - Aliases
+    // MARK: - Old names
 
-    /// One bare verb of session.md section 14 and the mutation it names.
+    /// One bare verb or old name of session.md section 14 and the mutation
+    /// that the correction names.
     struct AliasCase: Sendable, CustomTestStringConvertible {
         /// The bare verb.
         let verb: String
@@ -1019,10 +1018,10 @@ struct SessionsGraphMutationTests {
             selection: "outcome"),
     ]
 
-    /// Each bare verb names its mutation, and the response tells the rewrite
-    /// in `extensions.rewrites`.
-    @Test("each bare verb works and shows in extensions.rewrites", arguments: aliasCases)
-    func eachBareVerbWorks(_ alias: AliasCase) async throws {
+    /// Each bare verb and each old name: a document is strict, so the
+    /// endpoint refuses it with a correction that names its mutation.
+    @Test("each bare verb is refused with a correction that names its mutation", arguments: aliasCases)
+    func eachBareVerbIsRefused(_ alias: AliasCase) async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await Self.inScenes([directory]) { scenes in
@@ -1031,28 +1030,22 @@ struct SessionsGraphMutationTests {
                 on: SessionsGraph.endpoint(of: directory))
         }
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.data?[alias.verb] != nil)
-        #expect(reply.rewrote(alias.verb, to: alias.mutation))
+        #expect(reply.refusesWrongName(correctingTo: alias.mutation), "\(alias.verb): \(reply.messages)")
     }
 
-    /// The input of a start takes the names of the arguments of the tool op:
-    /// `agent`, `folder` and `prompt`.
-    @Test("the input of startSession takes the aliases of the tool op")
-    func theStartInputTakesTheAliasesOfTheOp() async throws {
+    /// The input of a start takes its own names only: `agent` is a name of
+    /// the tool op, so the endpoint refuses it with a correction that names
+    /// `agentId`.
+    @Test("the input of startSession refuses agent with a correction that names agentId")
+    func theStartInputRefusesTheNamesOfTheOp() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
         let reply = try await GraphQLReply.run(
-            "mutation { startSession(input: {agent: \"\(Fixtures.agentID)\", folder: \"\(Self.namedFolder.path)\", "
-                + "prompt: \"\(Self.firstMessage)\"}) { agentId cwd } }", viewer: Self.clientViewer,
+            "mutation { startSession(input: {agent: \"\(Fixtures.agentID)\", cwd: \"\(Self.namedFolder.path)\", "
+                + "message: \"\(Self.firstMessage)\"}) { agentId cwd } }", viewer: Self.clientViewer,
             on: SessionsGraph.endpoint(of: directory))
 
-        let session = try reply.object("startSession")
-        #expect(session["agentId"] as? String == Fixtures.agentID)
-        #expect(session["cwd"] as? String == Self.namedFolder.path)
-        #expect(reply.rewrote("agent", to: "agentId"))
-        #expect(reply.rewrote("folder", to: "cwd"))
-        #expect(reply.rewrote("prompt", to: "message"))
+        #expect(reply.refusesWrongName(correctingTo: "agentId"), "errors: \(reply.messages)")
     }
 
     /// `startSession` keeps its own input type, so a document that names the
@@ -1080,23 +1073,21 @@ struct SessionsGraphMutationTests {
         #expect(session["cwd"] as? String == Self.namedFolder.path)
         #expect(session["origin"] as? String == "CLIENT")
         #expect(try added.object("addSession") as? [String: String] == session as? [String: String])
-        #expect(reply.rewrites.isEmpty && added.rewrites.isEmpty)
     }
 
-    /// The input of a send takes the names of the arguments of the tool op:
-    /// `address` and `text`.
-    @Test("the input of sendMessage takes the aliases of the tool op")
-    func theSendInputTakesTheAliasesOfTheOp() async throws {
+    /// The input of a send takes its own names only: `address` is a name of
+    /// the tool op, so the endpoint refuses it with a correction that names
+    /// `to`.
+    @Test("the input of sendMessage refuses address with a correction that names to")
+    func theSendInputRefusesTheNamesOfTheOp() async throws {
         let directory = Fixtures.directoryWithLauncher()
         let target = Fixtures.summary()
         directory.register(target)
 
         let reply = try await GraphQLReply.run(
-            "mutation { sendMessage(input: {address: \"\(target.id.ulidString)\", text: \"\(Self.messageText)\"}) "
+            "mutation { sendMessage(input: {address: \"\(target.id.ulidString)\", message: \"\(Self.messageText)\"}) "
                 + "{ outcome } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
 
-        #expect(try reply.list("sendMessage").map { $0["outcome"] as? String } == ["DELIVERED"])
-        #expect(reply.rewrote("address", to: "to"))
-        #expect(reply.rewrote("text", to: "message"))
+        #expect(reply.refusesWrongName(correctingTo: "to"), "errors: \(reply.messages)")
     }
 }

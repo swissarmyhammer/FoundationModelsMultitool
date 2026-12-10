@@ -31,8 +31,9 @@ struct SessionsGraphChangesTests {
     private static let changesDocument =
         "subscription($after: String) { changes(after: $after) { cursor at added changed removed } }"
 
-    /// The aliases of the subscription `changes`.
-    static let changesAliases = ["sessionChanges", "sessionsChanges"]
+    /// The old names of the subscription `changes`. A document is strict, so
+    /// the endpoint refuses each one.
+    static let changesOldNames = ["sessionChanges", "sessionsChanges"]
 
     /// The tag that a tag case adds.
     private static let reviewTag = "review"
@@ -658,26 +659,34 @@ struct SessionsGraphChangesTests {
         #expect(replies.map(\.codes) == [[Self.resyncRequired]])
     }
 
-    // MARK: - The alias
+    // MARK: - The old names
 
-    /// Each alias of `changes` with the alias `since` of `after`: the
-    /// subscription runs, and the response reports the rewrites.
-    @Test("each alias of changes works, with the alias since of after", arguments: changesAliases)
-    func eachAliasOfChangesWorks(_ alias: String) async throws {
-        let directory = Fixtures.directoryWithLauncher()
-        let marker = Fixtures.summary()
-        directory.register(marker)
-        let graph = SessionsGraph.endpoint(of: directory)
+    /// Each old name of `changes`: a document is strict, so the subscription
+    /// does not start, and its one response is the correction that names
+    /// `changes`.
+    @Test("each old name of changes is refused with a correction that names changes", arguments: changesOldNames)
+    func eachOldNameOfChangesIsRefused(_ oldName: String) async throws {
+        let graph = SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher())
         var subscription = try await Self.subscribe(
             to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
-            document: "subscription($after: String) { \(alias)(since: $after) { cursor at added changed removed } }")
+            document: "subscription($after: String) { \(oldName)(after: $after) { cursor } }")
 
-        try await Self.mark(marker, in: directory)
         let reply = try await subscription.nextReply()
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(alias, to: "changes"))
-        #expect(try reply.object(alias)["changed"] as? [String] == [marker.id.ulidString])
+        #expect(reply.refusesWrongName(correctingTo: "changes"), "errors: \(reply.messages)")
+    }
+
+    /// `since` is no argument of `changes`: the correction names `after`.
+    @Test("changes refuses since with a correction that names after")
+    func changesRefusesSince() async throws {
+        let graph = SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher())
+        var subscription = try await Self.subscribe(
+            to: graph, after: try await GraphQLReply.cursor(of: graph, viewer: .testClient),
+            document: "subscription($after: String) { changes(since: $after) { cursor } }")
+
+        let reply = try await subscription.nextReply()
+
+        #expect(reply.refusesWrongName(correctingTo: GraphQLPage.afterArgument), "errors: \(reply.messages)")
     }
 
     // MARK: - One change log for each directory

@@ -72,7 +72,10 @@ struct FilesGraphGroupTests {
     func theCapabilityGivesTheGroup() {
         let setup = Setup()
 
-        #expect(FilesCapability(root: setup.root).graphQLGroups.map(\.name) == [FilesGraph.endpointName])
+        #expect(
+            FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).graphQLGroups.map(\.name) == [
+                FilesGraph.endpointName
+            ])
     }
 
     @Test("the group check finds no problem")
@@ -80,7 +83,7 @@ struct FilesGraphGroupTests {
         let setup = Setup()
 
         let problems = await GraphQLCatalogGroupConformance.problems(
-            group: setup.graph.catalogGroup, tool: try FilesTool(root: setup.root), noun: FileNames.file,
+            group: setup.graph.catalogGroup, tool: try FilesTool(root: setup.root, deniedPaths: .none), noun: FileNames.file,
             columns: FilesGraph.catalogColumns, exceptions: FilesGraph.standardFieldExceptions,
             operations: Self.toolOperations)
 
@@ -130,13 +133,13 @@ struct FilesGraphGroupTests {
         #expect(file["kind"] as? String == "FILE")
     }
 
-    @Test("file with the old argument path fails validation, with no rewrite")
+    @Test("file with the old argument path is refused with a correction that names id")
     func fileWithPathFailsValidation() async throws {
         let setup = try Self.nestedTree()
 
         let reply = try await setup.run(#"{ file(path: "README.md") { id } }"#)
 
-        #expect(reply.data?["file"] == nil && !reply.messages.isEmpty && reply.rewrites.isEmpty)
+        #expect(reply.data?["file"] == nil && reply.refusesWrongName(correctingTo: "id"), "errors: \(reply.messages)")
     }
 
     @Test("text gives the whole text of a file")

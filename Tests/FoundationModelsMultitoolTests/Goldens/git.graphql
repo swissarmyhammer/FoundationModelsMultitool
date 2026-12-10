@@ -50,7 +50,7 @@ type GitCommit {
   parents: [GitCommit!]!
 
   """
-  The files that the commit changed against its first parent, in path order, with the paths of the session folder. A file outside the session folder is not in the list.
+  The files that the commit changed against its first parent, in path order, with the paths of the session folder. A file outside the session folder is not in the list. A file in a path that the host denies is not in it.
   """
   files(
     """The most items of the page. The default is 10."""
@@ -61,11 +61,11 @@ type GitCommit {
   ): GitCommitFilePage!
 
   """
-  The unified diff of the commit against its first parent, as git show prints it, with the paths of the repository. Empty for a commit that changed no file of the path.
+  The unified diff of the commit against its first parent, as git show prints it, with the paths of the repository. Empty for a commit that changed no file of the path. A file in a path that the host denies is not in it.
   """
   diff(
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. None: each file of the session folder.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. None: each file of the session folder.
     """
     path: String
   ): String!
@@ -75,7 +75,7 @@ type GitCommit {
   """
   blame(
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
 
@@ -208,7 +208,7 @@ type GitChanges {
   range: String
 
   """
-  Each changed file, relative to the session folder, in path order: the committed files and each uncommitted file (staged, unstaged, renamed or untracked).
+  Each changed file, relative to the session folder, in path order: the committed files and each uncommitted file (staged, unstaged, renamed or untracked). A file in a path that the host denies is not in it.
   """
   files(
     """The most items of the page. The default is 10."""
@@ -257,7 +257,9 @@ type GitStatus {
   """True when no file below the session folder differs from HEAD."""
   isClean: Boolean!
 
-  """Each uncommitted file below the session folder, in path order."""
+  """
+  Each uncommitted file below the session folder, in path order. A file in a path that the host denies is not in it.
+  """
   files(
     """The most items of the page. The default is 10."""
     first: Int = 10
@@ -501,7 +503,7 @@ type Query {
     ref: String
 
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. Only the commits that change the file, or a file below the folder.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. Only the commits that change the file, or a file below the folder.
     """
     path: String
 
@@ -537,7 +539,7 @@ type Query {
     ref: String
 
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
 

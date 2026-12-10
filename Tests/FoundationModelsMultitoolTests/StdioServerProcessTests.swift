@@ -191,17 +191,24 @@ struct StdioServerProcessTests {
     ///
     /// - Parameters:
     ///   - name: The server name of the process.
+    ///   - env: The env of each spawn. None by default.
     ///   - didReap: Called after each teardown reaped and deregistered a
     ///     pid. A no-op by default.
+    ///   - onRespawnStep: Awaited at each step of a `respawn()` call. A
+    ///     no-op by default.
+    ///   - didReleaseEnvironment: Called when no object holds the env any
+    ///     more. A no-op by default.
     /// - Returns: The process, not yet spawned.
     /// - Throws: What `StdioServerProcess.init` throws.
     private func makeHeldChild(
-        named name: String, didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
-        onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in }
+        named name: String, env: [StdioServerProcess.EnvVariable] = [],
+        didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
+        onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in },
+        didReleaseEnvironment: @escaping @Sendable () -> Void = {}
     ) throws -> StdioServerProcess {
         try StdioServerProcess(
-            command: Self.holdCommand, args: holdArguments, name: name, registry: Self.sharedRegistry,
-            didReap: didReap, onRespawnStep: onRespawnStep)
+            command: Self.holdCommand, args: holdArguments, env: env, name: name, registry: Self.sharedRegistry,
+            didReap: didReap, onRespawnStep: onRespawnStep, didReleaseEnvironment: didReleaseEnvironment)
     }
 
     /// Whether `pid` names no live process and no zombie — see
@@ -1230,6 +1237,139 @@ struct StdioServerProcessTests {
             await stdio.shutdown()
             Self.confirmNoLeaks()
         }
+    }
+
+    // MARK: - The pool keeps a shutdown handle, and no env
+
+    /// The env variable of the tests of the shutdown handle: a stand-in for
+    /// a secret that a host resolved from the Keychain.
+    private static let secretEnv = StdioServerProcess.EnvVariable(
+        name: "STDIOSERVERPROCESS_TEST_TOKEN", value: "resolved-secret-value")
+
+    /// After a pool that holds only the shutdown handle of a process takes
+    /// it, and the host releases the process, no object that the pool
+    /// reaches holds the env: the object that holds it is freed. Its deinit
+    /// opens a gate, and the test waits for the gate, not for a time.
+    @Test(
+        "after add(process:), no object that a pool of shutdown handles reaches holds the env",
+        .timeLimit(.minutes(1)))
+    func noObjectThatThePoolReachesHoldsTheEnv() async throws {
+        let envReleased = TestGate()
+        let pool = MCPServerPool()
+        try await ensuring({ await pool.shutdownAll() }) {
+            try await Self.spawnIntoPool(
+                makeHeldChild(
+                    named: "pool-env-test", env: [Self.secretEnv], didReleaseEnvironment: { envReleased.open() }),
+                pool: pool)
+
+            try await envReleased.wait()
+
+            #expect(await pool.processCount == 1)
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// `shutdownAll()` ends the process of a shutdown handle. The test waits
+    /// for the reap event of the pid, not for a time.
+    @Test("shutdownAll ends and reaps the process of a shutdown handle", .timeLimit(.minutes(1)))
+    func shutdownAllReapsTheProcessOfAShutdownHandle() async throws {
+        let (reaps, reapsContinuation) = AsyncStream.makeStream(of: pid_t.self)
+        let stdio = try makeHeldChild(named: "pool-reap-test", didReap: { reapsContinuation.yield($0) })
+        let pool = MCPServerPool()
+        try await ensuring({ await stdio.shutdown() }) {
+            _ = try await stdio.respawn()
+            let pid = try #require(stdio.currentPid)
+            await pool.add(process: stdio.shutdownHandle)
+
+            await pool.shutdownAll()
+            var iterator = reaps.makeAsyncIterator()
+            let reaped = await iterator.next()
+
+            #expect(reaped == pid)
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// A respawn after the pool took the shutdown handle still gets the env:
+    /// the second spawn, which tore the first one down, prints the value.
+    @Test("a respawn after add(process:) still gets the env", .timeLimit(.minutes(1)))
+    func aRespawnStillGetsTheEnv() async throws {
+        let stdio = try StdioServerProcess(
+            command: Self.shellCommand,
+            args: [Self.shellScriptFlag, "printf '%s\\n' \"$\(Self.secretEnv.name)\"; \(holdShellCommand)"],
+            env: [Self.secretEnv], name: "respawn-env-test", registry: Self.sharedRegistry)
+        let pool = MCPServerPool()
+        await pool.add(process: stdio.shutdownHandle)
+        try await ensuring({ await pool.shutdownAll() }) {
+            _ = try await stdio.respawn()
+            let transport = try await stdio.respawn()
+            try await ensuring({ await transport.disconnect() }) {
+                try await transport.connect()
+
+                let lines = try await Self.readLines(count: 1, from: transport)
+
+                #expect(lines == [Self.secretEnv.value])
+            }
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// How a test ends a process for good.
+    enum FinalShutdown: CaseIterable, Sendable {
+        /// The `shutdown()` of the value.
+        case value
+
+        /// The `shutdownAll()` of a pool that holds the shutdown handle.
+        case pool
+
+        /// Ends `stdio` for good on this path.
+        ///
+        /// - Parameter stdio: The process to end.
+        func end(_ stdio: StdioServerProcess) async {
+            switch self {
+            case .value:
+                await stdio.shutdown()
+            case .pool:
+                let pool = MCPServerPool()
+                await pool.add(process: stdio.shutdownHandle)
+                await pool.shutdownAll()
+            }
+        }
+    }
+
+    /// A shutdown drops the env. Thus a later `respawn()` spawns nothing, and
+    /// it does not start the server with no env: it throws `shutDown`.
+    ///
+    /// - Parameter shutdown: How the test ends the process.
+    @Test("after a shutdown, respawn() throws shutDown", arguments: FinalShutdown.allCases)
+    func aRespawnAfterAShutdownThrows(_ shutdown: FinalShutdown) async throws {
+        let stdio = try makeHeldChild(named: "shutdown-env-test", env: [Self.secretEnv])
+        _ = try await stdio.respawn()
+        await shutdown.end(stdio)
+
+        await #expect(throws: StdioServerProcess.StdioServerProcessError.shutDown(command: Self.holdCommand)) {
+            _ = try await stdio.respawn()
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// `shutDown` is permanent: a value that was shut down never spawns
+    /// again, however often a server retries it.
+    @Test func aShutDownErrorIsNonRetryable() {
+        #expect(StdioServerProcess.StdioServerProcessError.shutDown(command: Self.holdCommand).isNonRetryable)
+    }
+
+    /// Spawns `stdio`, gives its shutdown handle to `pool`, and discards the
+    /// value and the vended transport, thus no copy of either escapes into
+    /// the scope of the caller.
+    ///
+    /// - Parameters:
+    ///   - stdio: The process to spawn.
+    ///   - pool: The pool that takes the shutdown handle.
+    /// - Throws: What `respawn()` throws.
+    private static func spawnIntoPool(_ stdio: StdioServerProcess, pool: MCPServerPool) async throws {
+        _ = try await stdio.respawn()
+        await pool.add(process: stdio.shutdownHandle)
     }
 
     // MARK: - Reading helpers

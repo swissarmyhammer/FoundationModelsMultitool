@@ -46,7 +46,8 @@ struct FilesConformanceTests {
     func eachMutationTakesTheParametersOfItsVerb(_ toolVerb: String) throws {
         let setup = Setup()
         let field = try #require(FileNames.operations.first { $0.toolVerb == toolVerb }?.field)
-        let verb = try #require(FilesCapability(root: setup.root).tools.first { $0.name == toolVerb })
+        let verb = try #require(
+            FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).tools.first { $0.name == toolVerb })
         let mutations = try #require(try buildSchema(source: setup.graph.schema).mutationType).fields()
         let input = try #require(mutations[field.name]?.args["input"])
         let inputType = try #require(getNamedType(type: input.type) as? GraphQLInputObjectType)
@@ -152,7 +153,8 @@ struct FilesConformanceTests {
     func theVerbAndTheMutationGiveTheSameDisk(_ writeCase: WriteCase) async throws {
         let tool = try Self.makeSetup()
         let endpoint = try Self.makeSetup()
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: tool.root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: tool.root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .buildRegistry()
 
         let answer = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(code: "return await tools.files.\(writeCase.verb)(\(writeCase.parameters));"))

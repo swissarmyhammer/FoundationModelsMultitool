@@ -48,7 +48,7 @@ import Testing
         let root = try makeRoot()
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code(root)))

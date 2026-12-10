@@ -115,7 +115,8 @@ extension SearchFiles {
     /// names match ``glob``, newest first. With no `glob`, each file under
     /// ``path``. The verb cuts the page from its whole sorted list, with
     /// ``limit`` and ``cursor``. A bad page is
-    /// ``FilesPage/refused(_:)``, the form of the text search.
+    /// ``FilesPage/refused(_:)``, the form of the text search. The page names
+    /// the denied paths that the verb skipped, as a text search does.
     ///
     /// - Parameter context: The session context of the tool.
     /// - Returns: One page of the paths, or the correction.
@@ -135,7 +136,9 @@ extension SearchFiles {
         if let correction = result.correction {
             return .corrected(correction)
         }
-        return FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
+        var page = FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
+        page.skipped = result.skipped
+        return page
     }
 
     /// The identity of the list of the search: each argument but the page.

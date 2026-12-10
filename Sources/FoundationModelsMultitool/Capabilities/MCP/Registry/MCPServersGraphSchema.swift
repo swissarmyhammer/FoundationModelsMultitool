@@ -24,7 +24,7 @@ struct MCPServersGraphAPI: API {
     typealias SchemaField = FieldComponent<MCPServersGraphResolver, MCPServersGraphContext>
 
     /// The text of the id of a server.
-    private static let idDescription = "The id of the MCP server: its name. name is an alias."
+    private static let idDescription = "The id of the MCP server: its name."
 
     /// The text of the secret inputs.
     private static let secretDescription =
@@ -111,14 +111,19 @@ struct MCPServersGraphAPI: API {
                 }
                 .description(
                     "Moves one MCP server with all its settings to the Trash. It deletes nothing: restoreMCPServer "
-                        + "puts it back. Gives the server with its trashID, or NOT_FOUND. A host with no Trash gives "
+                        + "puts it back. When the host gives its running sessions, each session that runs now "
+                        + "disconnects the server at once. Gives the server with its trashID, or NOT_FOUND. A host with "
+                        + "no Trash gives "
                         + "\(MCPServersRefusal.Kind.unavailable.code).")
                 Field("restoreMCPServer", at: MCPServersGraphResolver.restoreMCPServer) {
                     Argument("input", at: \.input).description("The server to put back.")
                 }
                 .description(
                     "Puts one MCP server back from the Trash, at its old place in the list or at the end of a "
-                        + "shorter list. Gives the server, or NOT_FOUND, MCP_SERVER_EXISTS when a live server has the "
+                        + "shorter list. When the host gives its running sessions, each server that the trash of this "
+                        + "record disconnected in a session that runs now makes a new connect when the server is on, "
+                        + "and stays disconnected when it is off. Gives the server, or NOT_FOUND, "
+                        + "MCP_SERVER_EXISTS when a live server has the "
                         + "id, or \(MCPServersRefusal.Kind.unavailable.code) for a host with no Trash.")
                 Field(GraphQLCatalogGroup.Standard.emptyTrash, at: MCPServersGraphResolver.emptyTrash) {
                     Argument("input", at: \.input).description("The records to delete.")
@@ -345,8 +350,9 @@ struct MCPServersGraphAPI: API {
             InputField("envSecrets", at: \.envSecrets).description(secretDescription)
             InputField("enabled", at: \.enabled)
                 .description(
-                    "True turns the server on, false turns it off, for the sessions that start after the change; a "
-                        + "session that runs now keeps its connections.")
+                    "True turns the server on: the sessions that start after the change have it, and a session "
+                        + "that runs now and had it makes a new connect. False turns it off and disconnects it from "
+                        + "each session that runs now.")
             InputField("addTags", at: \.addTags)
                 .description(
                     "The tags to add. The other tags stay. A tag that the server has, also in another case or with "

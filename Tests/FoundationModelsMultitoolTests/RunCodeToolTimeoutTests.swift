@@ -35,9 +35,9 @@ struct RunCodeToolTimeoutTests {
     func spinningSnippetEndsAtTheEngineClock() async throws {
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let mounted = try Self.mountedRunCode(
+            let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).buildRegistry(),
-                window: Self.stallWindowSeconds,
+                window: MountedRunCode.stallWindowSeconds,
                 on: context
             )
 
@@ -49,7 +49,7 @@ struct RunCodeToolTimeoutTests {
             // from the engine clock.
             let terminal = try await Self.terminal(of: rendered, on: context)
             #expect(terminal.outcome == .timedOut)
-            #expect(terminal.detail == Self.timedOutText(window: Self.stallWindowSeconds))
+            #expect(terminal.detail == Self.timedOutText(window: MountedRunCode.stallWindowSeconds))
         }
     }
 
@@ -66,9 +66,9 @@ struct RunCodeToolTimeoutTests {
     func aThrowAfterTheCallStillEndsTheWindow() async throws {
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let mounted = try Self.mountedRunCode(
+            let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).buildRegistry(),
-                window: Self.stallWindowSeconds,
+                window: MountedRunCode.stallWindowSeconds,
                 on: context
             )
             let start = clock.now
@@ -77,14 +77,14 @@ struct RunCodeToolTimeoutTests {
                 try await Self.callEndingOneWindow(of: clock, on: context) { () async throws -> String in
                     let rendered = try await mounted.call(arguments: RunCodeArguments(code: "while (true) {}"))
                     let runEnded = try TerminalDetail.runEnd(of: rendered, in: context)
-                    await clock.waitForSleepers(atLeast: Self.timeoutSleepers, orUntil: runEnded)
+                    await clock.waitForSleepers(atLeast: MountedRunCode.timeoutSleepers, orUntil: runEnded)
                     throw InjectedStepFailure()
                 }
             }
 
-            let windowEnded = clock.now >= start.advanced(by: .seconds(Self.stallWindowSeconds))
+            let windowEnded = clock.now >= start.advanced(by: .seconds(MountedRunCode.stallWindowSeconds))
             if !windowEnded {
-                clock.advance(by: .seconds(Self.stallWindowSeconds))
+                clock.advance(by: .seconds(MountedRunCode.stallWindowSeconds))
             }
             #expect(windowEnded, "the window of the run did not end on the throw path")
         }
@@ -96,7 +96,7 @@ struct RunCodeToolTimeoutTests {
     @Test("a mounted runCode that awaits a tools.* call that never completes ends as timedOut at the engine clock")
     func pendingToolCallEndsAtTheEngineClock() async throws {
         try await Self.expectGatedCallEndsAtTheEngineClock { registry, context in
-            try Self.mountedRunCode(registry: registry, window: Self.stallWindowSeconds, on: context)
+            try MountedRunCode.mounted(registry: registry, window: MountedRunCode.stallWindowSeconds, on: context)
         }
     }
 
@@ -123,9 +123,9 @@ struct RunCodeToolTimeoutTests {
             resolver: PublicHostResolver())
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let mounted = try Self.mountedRunCode(
+            let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).withCapability(web).buildRegistry(),
-                window: Self.stallWindowSeconds,
+                window: MountedRunCode.stallWindowSeconds,
                 on: context
             )
 
@@ -140,7 +140,7 @@ struct RunCodeToolTimeoutTests {
 
             let terminal = try await Self.terminal(of: rendered, on: context)
             #expect(terminal.outcome == .timedOut)
-            #expect(terminal.detail == Self.timedOutText(window: Self.stallWindowSeconds))
+            #expect(terminal.detail == Self.timedOutText(window: MountedRunCode.stallWindowSeconds))
             // The event of the stub: the session stopped the request.
             try await stub.waitForStop()
             #expect(stub.stoppedURLs == [Self.hangingPageURL])
@@ -166,7 +166,7 @@ struct RunCodeToolTimeoutTests {
         let sink = ProgressSignalSink()
         let clock = ManualRunClock()
         try await withOuterRunContext(runClock: clock) { context in
-            let mounted = try Self.mountedRunCode(
+            let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open).addTool(pause).buildRegistry(),
                 window: Self.progressWindowSeconds,
                 on: context,
@@ -184,9 +184,9 @@ struct RunCodeToolTimeoutTests {
                 try await EventRace.requireOpen(
                     pause.hold(turn: turn).arrival, orFirstOf: runEnded,
                     orFail: "the run ended before the pause of turn \(turn)")
-                await clock.waitForSleepers(atLeast: Self.timeoutSleepers, orUntil: runEnded)
+                await clock.waitForSleepers(atLeast: MountedRunCode.timeoutSleepers, orUntil: runEnded)
                 clock.advance(by: Self.pauseStep)
-                await clock.waitForSleepers(atLeast: Self.timeoutSleepers, orUntil: runEnded)
+                await clock.waitForSleepers(atLeast: MountedRunCode.timeoutSleepers, orUntil: runEnded)
                 pause.hold(turn: turn).release.open()
             }
 
@@ -197,13 +197,6 @@ struct RunCodeToolTimeoutTests {
     }
 
     // MARK: - Fixtures
-
-    /// The engine window of the tests with no progress, in seconds.
-    ///
-    /// A run with no progress ends after one window. The clock is a
-    /// `ManualRunClock`, thus the value is a number in the timeout text and
-    /// no real wait.
-    private static let stallWindowSeconds: TimeInterval = 0.3
 
     /// The configured `executionTimeLimit` of the long host config, in
     /// seconds.
@@ -234,11 +227,6 @@ struct RunCodeToolTimeoutTests {
     /// How far the clock moves while one pause holds: one part of
     /// ``progressWindowSeconds`` in ``pausesPerWindow``.
     private static let pauseStep: Duration = .seconds(progressWindowSeconds / Double(pausesPerWindow))
-
-    /// How many waits the run clock holds while a run is in flight: the
-    /// timeout of the run. The settle period of each mount here is `0`, thus
-    /// it adds no wait.
-    private static let timeoutSleepers = 1
 
     /// The snippet of the progress test.
     ///
@@ -281,8 +269,8 @@ struct RunCodeToolTimeoutTests {
     private static func endOneWindow(
         of clock: ManualRunClock, orUntil runEnded: @escaping @Sendable () async -> Void
     ) async {
-        await clock.waitForSleepers(atLeast: timeoutSleepers, orUntil: runEnded)
-        clock.advance(by: .seconds(stallWindowSeconds))
+        await clock.waitForSleepers(atLeast: MountedRunCode.timeoutSleepers, orUntil: runEnded)
+        clock.advance(by: .seconds(MountedRunCode.stallWindowSeconds))
     }
 
     /// Runs `call`, and then ends one stall window of the run that `call`
@@ -317,42 +305,12 @@ struct RunCodeToolTimeoutTests {
         }, after: call)
     }
 
-    /// Mounts a `runCode` tool the way a Router session mounts every tool.
-    ///
-    /// The sandbox of its interpreter has no clock, thus only the engine clock
-    /// can end a run.
-    ///
-    /// - Parameters:
-    ///   - registry: The registry that the snippets call into.
-    ///   - window: The engine window: the configured `executionTimeLimit`.
-    ///   - context: The session context that tracks the runs.
-    ///   - sink: The sink that each run of the mount posts to, or `nil` for
-    ///     the sinks of the session.
-    /// - Returns: The composed, model-facing `runCode`.
-    private static func mountedRunCode(
-        registry: MultiTool.Registry, window: TimeInterval, on context: ToolContext,
-        postingTo sink: (any OperationEventSink)? = nil
-    ) throws -> any Tool<RunCodeArguments, String> {
-        // A settle period of 0 sends each run to the background at once, so that
-        // the terminal event of the run plane holds the outcome of the clock.
-        let runCode = MultiTool(
-            registry: registry,
-            configuration: MultiToolConfiguration(executionTimeLimit: window, inlineSettleGrace: 0),
-            interpreter: JSCInterpreter()
-        )
-        guard let sink else {
-            return try #require(context.mount(runCode, as: .synchronous) as? any Tool<RunCodeArguments, String>)
-        }
-        return try #require(
-            context.mount(runCode, as: .synchronous, postingTo: sink) as? any Tool<RunCodeArguments, String>)
-    }
-
     /// Mounts a ``SmallClockRunCode`` the way a Router session mounts every
     /// tool.
     ///
     /// The wrapped `runCode` has the long host config
     /// (``longHostWindowSeconds``). The small test clock
-    /// (``stallWindowSeconds``) is the outer clock of the call.
+    /// (``MountedRunCode/stallWindowSeconds``) is the outer clock of the call.
     ///
     /// - Parameters:
     ///   - registry: The registry that the snippets call into.
@@ -367,7 +325,7 @@ struct RunCodeToolTimeoutTests {
                 configuration: MultiToolConfiguration(executionTimeLimit: longHostWindowSeconds),
                 interpreter: JSCInterpreter()
             ),
-            window: stallWindowSeconds
+            window: MountedRunCode.stallWindowSeconds
         )
         // A settle period of 0 sends each run to the background at once, so that
         // the terminal event of the run plane holds the outcome of the clock.
@@ -376,7 +334,7 @@ struct RunCodeToolTimeoutTests {
     }
 
     /// Runs a snippet that awaits a `tools.gated` call that never completes,
-    /// and expects the outer clock of ``stallWindowSeconds`` to end the run.
+    /// and expects the outer clock of ``MountedRunCode/stallWindowSeconds`` to end the run.
     ///
     /// The clock moves only after the gated call started. The run ends as
     /// `.timedOut` with the timeout text of the outer `runCode` clock.
@@ -403,7 +361,7 @@ struct RunCodeToolTimeoutTests {
 
             let terminal = try await Self.terminal(of: rendered, on: context)
             #expect(terminal.outcome == .timedOut)
-            #expect(terminal.detail == Self.timedOutText(window: Self.stallWindowSeconds))
+            #expect(terminal.detail == Self.timedOutText(window: MountedRunCode.stallWindowSeconds))
             #expect(!latch.isReleased)
             try await gated.waitUntilCancelled()
         }

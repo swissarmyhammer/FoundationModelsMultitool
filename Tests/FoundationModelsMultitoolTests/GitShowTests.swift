@@ -50,7 +50,7 @@ struct GitShowTests {
     func showWithNoRefGivesTheFileAtHead() async throws {
         let repository = try Self.repositoryWithTwoCommits()
 
-        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.path == Self.filePath)
@@ -67,7 +67,7 @@ struct GitShowTests {
         try FileManager.default.removeItem(
             at: repository.workDirectory.appendingPathComponent(Self.filePath, isDirectory: false))
         try repository.commit(message: "remove")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let parent = try await Self.show(Self.filePath, in: context, ref: "HEAD~1")
         let grandparent = try await Self.show(Self.filePath, in: context, ref: "HEAD~2")
@@ -86,7 +86,7 @@ struct GitShowTests {
     func showOfAFileWhoseFolderALaterCommitRemovedReadsTheOlderRef() async throws {
         let (repository, _) = try GitTestHistory.makeRemovedFolder(
             firstText: Self.firstText, secondText: Self.secondText)
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
         let path = GitTestHistory.removedFolderFile
 
         let parent = try await Self.show(path, in: context, ref: "HEAD~1")
@@ -106,7 +106,7 @@ struct GitShowTests {
         let repository = try Self.repositoryWithTwoCommits()
 
         let result = try await Self.show(
-            Self.filePath, in: GitContext(root: repository.workDirectory), ref: GitTestHistory.featureBranch)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), ref: GitTestHistory.featureBranch)
 
         #expect(result.correction == nil)
         #expect(result.content == Self.firstText)
@@ -119,7 +119,7 @@ struct GitShowTests {
         let repository = try Self.repositoryWithTwoCommits()
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let result = try await Self.show("a.txt", in: GitContext(root: root))
+        let result = try await Self.show("a.txt", in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.path == "a.txt")
@@ -135,7 +135,7 @@ struct GitShowTests {
         let lines = Self.numberedLines(Self.longFileLineCount)
         let repository = try Self.repository(holding: lines)
 
-        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.content == lines.joined())
         #expect(!result.isCapped)
@@ -149,7 +149,7 @@ struct GitShowTests {
         let repository = try Self.repository(holding: lines)
 
         let result = try await Self.show(
-            Self.filePath, in: GitContext(root: repository.workDirectory), offset: 2, limit: 2)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), offset: 2, limit: 2)
 
         #expect(result.content == lines[1...2].joined())
         #expect(result.isCapped)
@@ -162,7 +162,7 @@ struct GitShowTests {
         let lines = Self.numberedLines(5)
         let repository = try Self.repository(holding: lines)
 
-        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory), offset: 4)
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), offset: 4)
 
         #expect(result.content == lines[3...].joined())
         #expect(!result.isCapped)
@@ -177,7 +177,7 @@ struct GitShowTests {
         let repository = try Self.repository(holding: lines)
 
         let result = try await Self.show(
-            Self.filePath, in: GitContext(root: repository.workDirectory), limit: Int.max)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: Int.max)
 
         #expect(result.content == lines.joined())
         #expect(!result.isCapped)
@@ -189,7 +189,7 @@ struct GitShowTests {
     func anOffsetAfterTheLastLineIsACorrection() async throws {
         let repository = try Self.repository(holding: Self.numberedLines(3))
 
-        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory), offset: 5)
+        let result = try await Self.show(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), offset: 5)
 
         try Self.expectCorrection(result, contains: "which has 3 lines")
     }
@@ -199,7 +199,7 @@ struct GitShowTests {
     @Test("an offset or a limit below 1 is a correction")
     func anOffsetOrALimitBelowOneIsACorrection() async throws {
         let repository = try Self.repository(holding: Self.numberedLines(3))
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let offset = try await Self.show(Self.filePath, in: context, offset: 0)
         let limit = try await Self.show(Self.filePath, in: context, limit: 0)
@@ -216,7 +216,7 @@ struct GitShowTests {
         let repository = try Self.repositoryWithTwoCommits()
 
         let result = try await Self.show(
-            Self.filePath, in: GitContext(root: repository.workDirectory), ref: "no-such-ref")
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), ref: "no-such-ref")
 
         try Self.expectCorrection(result, contains: "no-such-ref")
     }
@@ -227,7 +227,7 @@ struct GitShowTests {
     func anUnknownPathIsACorrection() async throws {
         let repository = try Self.repositoryWithTwoCommits()
 
-        let result = try await Self.show("src/missing.txt", in: GitContext(root: repository.workDirectory))
+        let result = try await Self.show("src/missing.txt", in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "src/missing.txt")
         try Self.expectCorrection(result, contains: Self.defaultRef)
@@ -238,7 +238,7 @@ struct GitShowTests {
     func aFolderPathIsACorrection() async throws {
         let repository = try Self.repositoryWithTwoCommits()
 
-        let result = try await Self.show("src", in: GitContext(root: repository.workDirectory))
+        let result = try await Self.show("src", in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "folder")
     }
@@ -251,7 +251,7 @@ struct GitShowTests {
         let repository = try Self.repositoryWithTwoCommits()
         try repository.write("b\n", to: "b.txt")
         try repository.commit(message: "b")
-        let context = GitContext(root: repository.workDirectory.appendingPathComponent("src", isDirectory: true))
+        let context = GitContext(root: repository.workDirectory.appendingPathComponent("src", isDirectory: true), deniedPaths: .none)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outsideFile = outside.appendingPathComponent("x.txt", isDirectory: false)
         try "x\n".write(to: outsideFile, atomically: true, encoding: .utf8)
@@ -274,7 +274,8 @@ struct GitShowTests {
         let (repository, _) = try GitTestHistory.makeRemovedFolder(
             firstText: Self.firstText, secondText: Self.secondText)
         let context = GitContext(
-            root: repository.workDirectory.appendingPathComponent(GitTestHistory.keptFolder, isDirectory: true))
+            root: repository.workDirectory.appendingPathComponent(GitTestHistory.keptFolder, isDirectory: true),
+            deniedPaths: .none)
         let removedFile = repository.workDirectory.appendingPathComponent(
             GitTestHistory.removedFolderFile, isDirectory: false)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
@@ -299,7 +300,7 @@ struct GitShowTests {
             to: repository.workDirectory.appendingPathComponent("blob.bin", isDirectory: false))
         try repository.commit(message: "binary")
 
-        let result = try await Self.show("blob.bin", in: GitContext(root: repository.workDirectory))
+        let result = try await Self.show("blob.bin", in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "binary")
     }
@@ -309,7 +310,7 @@ struct GitShowTests {
     func aRootInNoRepositoryIsACorrection() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let result = try await Self.show("a.txt", in: GitContext(root: outside))
+        let result = try await Self.show("a.txt", in: GitContext(root: outside, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "not in a git repository")
     }

@@ -383,6 +383,6 @@ struct GitChangesTests {
     ///   - range: The range argument, or `nil`.
     /// - Returns: The result of the verb.
     private static func changes(in root: URL, branch: String? = nil, range: String? = nil) async throws -> ChangesResult {
-        try await Changes(context: GitContext(root: root)).call(arguments: ChangesArguments(branch: branch, range: range))
+        try await Changes(context: GitContext(root: root, deniedPaths: .none)).call(arguments: ChangesArguments(branch: branch, range: range))
     }
 }

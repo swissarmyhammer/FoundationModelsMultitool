@@ -2,20 +2,20 @@
 // does the work of a write verb of `tools.files`, over the same
 // `FileContext`.
 //
-// A mutation calls its verb, so the `PathGuard`, the refusals and the
-// change journal are the code of the verb. The verb gives a refusal
-// in band, as a `correction`; the mutation gives it as `INVALID_FILE`. Before
-// the verb runs, the mutation refuses a read-only session (`FILE_READ_ONLY`),
-// and it sends the path through the guard, so a path outside the session
-// gives `PATH_REFUSED`, the same code as the queries. The change feed runs the
-// mutations one after the other and reads the tree again after each one, so
-// each mutation gives one change, which is in the feed when the response
-// comes. The checks of a mutation run in that same line, so no other mutation
-// can make or remove the file between the check and the write. Another writer,
-// for example a verb of the model or an editor, does not use that line: the
-// write of `addFile` is exclusive, so the file system refuses to replace a file
-// that such a writer makes after the check. `patchFiles` writes an added file in
-// the same exclusive way.
+// A mutation calls its verb, so the `PathGuard`, the refusals and the change
+// journal are the code of the verb. The verb gives a refusal in band, as a
+// `correction`; the mutation gives it as `INVALID_FILE`. Before the verb runs,
+// the mutation refuses a read-only session (`FILE_READ_ONLY`), and it sends
+// the path through the guard, so a path outside the session gives
+// `PATH_REFUSED` and a path that the host denies gives `PATH_DENIED`, the same
+// codes as the queries. The change feed runs the mutations one after the other
+// and reads the tree again after each one, so each mutation gives one change,
+// which is in the feed when the response comes. The checks of a mutation run
+// in that same line, so no other mutation can make or remove the file between
+// the check and the write. Another writer, for example a verb of the model or
+// an editor, does not use that line: the write of `addFile` is exclusive, so
+// the file system refuses to replace a file that such a writer makes after the
+// check. `patchFiles` writes an added file in the same exclusive way.
 //
 // The names come from the catalog contract (TestudoApp D250, D251): a verb
 // that does the work of a catalog operation of the `file` noun gives the
@@ -473,16 +473,21 @@ extension FilesGraphResolver {
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and the `NOT_FOUND` of the toolkit when nothing is at
-    ///   the path.
+    ///   guard refuses, ``FilesGraphError/pathDenied(reason:)`` for a denied
+    ///   path and for a folder that holds one, and the `NOT_FOUND` of the
+    ///   toolkit when nothing is at the path.
     private func removableURL(of path: String) throws -> URL {
         switch self.context.pathGuard.validateSymlinkLocation(path) {
         case .success(let link):
             return link
         case .failure(let violation):
-            throw FilesGraphError.pathRefused(reason: violation.correctiveMessage)
+            throw FilesGraphError.refusing(violation)
         case nil:
-            return try existingURL(of: path)
+            let url = try existingURL(of: path)
+            if let violation = self.context.pathGuard.deniedFolderViolation(url) {
+                throw FilesGraphError.refusing(violation)
+            }
+            return url
         }
     }
 
@@ -549,7 +554,7 @@ extension FilesGraphAPI {
     /// The text of the description of the `id` of a file in an input.
     static let idDescription =
         "The id of the file: its path, relative to the session folder. A path outside the folders of the session "
-        + "gives PATH_REFUSED."
+        + "gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED."
 
     /// The `TrashFileInput` input object.
     ///
@@ -694,7 +699,8 @@ extension FilesGraphAPI {
     /// that each mutation can give.
     private static let refusals =
         " FILE_READ_ONLY for a read-only session, PATH_REFUSED "
-        + "for a path outside the session, and INVALID_FILE with the correction of the verb."
+        + "for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the "
+        + "correction of the verb."
 
     /// The mutations.
     ///

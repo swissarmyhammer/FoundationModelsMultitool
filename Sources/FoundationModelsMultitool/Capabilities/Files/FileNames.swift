@@ -1,6 +1,7 @@
 // `FileNames` — the one alias table of the noun `file`: the verbs of
-// `tools.files` and the `files` GraphQL endpoint read it (TestudoApp D250,
-// D251).
+// `tools.files` read it (TestudoApp D250, D251). The `files` GraphQL endpoint
+// reads no alias: GraphQL is strict (Extras SHARED-SURFACES, "GraphQL is
+// strict").
 
 import Foundation
 import FoundationModels
@@ -10,10 +11,9 @@ import FoundationModelsExtras
 ///
 /// The package writes each alias one time. These read the table:
 ///
-/// - ``FilesGraph`` takes the root fields, the arguments and the parameters.
 /// - ``VerbSynonyms`` takes the other names of each verb of `tools.files`: the
 ///   aliases of its operation, and the names of the field that does the same
-///   work.
+///   work (``fieldVerbNames(of:)``).
 /// - ``ToolInvoker`` takes the aliases of the parameters of each ``FileVerb``.
 enum FileNames {
     // MARK: - The operations
@@ -66,10 +66,9 @@ enum FileNames {
     /// same intent in the words of a shell.
     ///
     /// In the tool, `listFiles` and `findFiles` are `glob`. `find` names a
-    /// search and never a list (catalog contract), so the endpoint has no
-    /// `findFiles`; it becomes the search of the files with card
-    /// 01M98A8VK8FJCHQJPRNJDXGEKT. `trash` is not an alias of `remove`: it
-    /// becomes the verb that moves a file to the trash.
+    /// search and never a list (catalog contract). The endpoint takes
+    /// `search` only: GraphQL is strict. `trash` is not an alias of `remove`:
+    /// it becomes the verb that moves a file to the trash.
     static let verbAliases: [String: [String]] = [
         "show": ["show", "get", "read", "cat", "view", "open", "readFile", "readText", "getFile"],
         "add": ["write", "save", "saveFile"],
@@ -83,12 +82,23 @@ enum FileNames {
 
     /// The verb aliases that the noun `file` adds and that call the verb
     /// only in the group `files`. In the tool, `allFiles` is `list`, as `all`
-    /// is. In the endpoint, `allFiles` is `files`.
+    /// is.
     static let groupVerbAliases: [String: [String]] = ["list": ["allFiles"]]
 
-    /// The aliases of the endpoint fields with no verb in them: each such
-    /// alias is the bare verb of the tool.
-    private static let bareFieldAliases = ["addFile": ["write"], "updateFile": ["edit"], "removeFile": ["delete"]]
+    /// The other names of the tool verbs whose endpoint field has no verb in
+    /// its name: each such name is the bare verb of the tool.
+    private static let bareFieldVerbNames = ["addFile": ["write"], "updateFile": ["edit"], "removeFile": ["delete"]]
+
+    /// The other names of the tool verbs whose endpoint field is not a field
+    /// of the catalog contract, by the name of the field: for example
+    /// `matchFiles` for the field `glob` of `files.glob`. A document of the
+    /// endpoint takes none of them: GraphQL is strict. The name hints of the
+    /// group give each one as a "Did you mean" of its field
+    /// (``GroupNameHints``).
+    static let namedFieldVerbNames = [
+        "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles"], "patchFiles": ["patch"],
+        "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
+    ]
 
     // MARK: - The table
 
@@ -103,8 +113,8 @@ enum FileNames {
     /// `search<Nouns>`, the long form that the group maps to ``searchField``.
     static let contractSearchField = "searchFiles"
 
-    /// The names of the search of the files that no other field takes as an
-    /// alias: ``searchField`` and ``contractSearchField``.
+    /// The names of the search of the files that no tool verb of another
+    /// field takes: ``searchField`` and ``contractSearchField``.
     static let searchNames = [searchField, contractSearchField]
 
     /// The parameter of the pattern of a search.
@@ -146,20 +156,17 @@ enum FileNames {
     /// The table of the noun `file`: the standard table of a catalog noun
     /// whose key is `path`, and the names that are special to a file.
     ///
-    /// A file has no layer, no diagnostics and no search of the contract, so
-    /// the table has no name for them. The table keeps the names of the tags
-    /// of the contract (Extras 4b2f916): the catalog check asks for them.
+    /// A file has no layer, and its search takes no parameter alias of the
+    /// contract, so the table has no name for them. The table keeps the
+    /// names of the tags of the contract (Extras 4b2f916): the catalog check
+    /// asks for them.
     static let file: NounAliasTable = {
         var catalog = NounAliasTable.makeCatalog(singular: "file", plural: "files", key: key)
         catalog.parameters["layer"] = nil
-        catalog.rootFields["Query"]?["diagnostics"] = nil
         // The standard table has the search of a catalog noun from Extras
-        // d89c69a. The root field `search` is the search of the files, and it
-        // takes no alias of the table: the names of a text search are the
-        // names of `grep`.
+        // d89c69a. The search of the files takes no parameter alias of that
+        // table: the names of a text search are the names of `grep`.
         catalog.operationParameters["search"] = nil
-        catalog.rootFields["Query"]?[contractSearchField] = nil
-        catalog.arguments["Query.\(contractSearchField)"] = nil
         let verbs = verbAliases.merging(groupVerbAliases, uniquingKeysWith: +).compactMap { verb, names in
             let aliases = names.filter { !NameMatcher.hasSameWords($0, as: verb) }
             return aliases.isEmpty ? nil : (verb, aliases)
@@ -170,28 +177,11 @@ enum FileNames {
                 patternParameter: patternAliases,
                 findParameter: ["oldText", "oldString", "old", "search", "from", "before", "original"],
                 replaceParameter: ["newText", "newString", "new", "to", "after", "replacement"],
-            ],
-            rootFields: [
-                "Query": [
-                    "files": ["tree", "fileTree"], "diffs": ["changedFiles"], "diff": [],
-                    "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles"],
-                ],
-                "Mutation": [
-                    "patchFiles": ["patch"], "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
-                ],
             ])
         let catalogKeyAliases = (catalog.parameters[key] ?? []).filter { alias in
             !pathAliases.contains { NameMatcher.hasSameWords($0, as: alias) }
         }
         table.parameters[key] = pathAliases + catalogKeyAliases
-        for operation in operations {
-            guard let (root, name) = operation.field, catalog.rootFields[root]?[name] != nil else {
-                continue
-            }
-            let aliases = table.fieldAliases(of: name, verb: operation.verb, nouns: [table.singular])
-                .filter { alias in !searchNames.contains { NameMatcher.hasSameWords(alias, as: $0) } }
-            table.rootFields[root]?[name] = aliases + (bareFieldAliases[name] ?? [])
-        }
         return table
     }()
 
@@ -239,12 +229,34 @@ enum FileNames {
     /// has the name of the noun, which is not the name of some work.
     ///
     /// - Parameter operation: The operation.
-    /// - Returns: The names, or none for an operation with no field.
+    /// - Returns: The name of the field and its other names as a tool verb
+    ///   (``fieldVerbNames(of:)``), or none for an operation with no field.
     private static func fieldNames(of operation: Operation) -> [String] {
-        guard let (root, name) = operation.field else {
+        guard let (_, name) = operation.field else {
             return []
         }
-        return (name == file.singular ? [] : [name]) + (file.rootFields[root]?[name] ?? [])
+        return (name == file.singular ? [] : [name]) + fieldVerbNames(of: operation)
+    }
+
+    /// The other names of a tool verb that come from the name of its endpoint
+    /// field: each name of the verb with the noun, for example `catFile` for
+    /// `files.read`, the bare verb of a field with no verb in its name, and
+    /// the names of a field that is not a field of the catalog contract
+    /// (``namedFieldVerbNames``). These names are for `tools.files` only: a
+    /// document of the endpoint takes the name of the field alone.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The names, or none for an operation with no field.
+    private static func fieldVerbNames(of operation: Operation) -> [String] {
+        guard let (_, name) = operation.field else {
+            return []
+        }
+        if let names = namedFieldVerbNames[name] {
+            return names
+        }
+        let verbNames = file.fieldAliases(of: name, verb: operation.verb, nouns: [file.singular])
+            .filter { alias in !searchNames.contains { NameMatcher.hasSameWords(alias, as: $0) } }
+        return verbNames + (bareFieldVerbNames[name] ?? [])
     }
 }
 

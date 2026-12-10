@@ -75,6 +75,11 @@ struct MCPServersUpdateMarksTests {
         #expect(try await Self.operations(of: "enabled: false").map(\.op) == [DisableMCPServer.opString])
     }
 
+    @Test("enabled false carries change and network")
+    func enabledFalseCarriesChangeAndNetwork() async throws {
+        #expect(Set(try await Self.operations(of: "enabled: false").flatMap(\.facts)) == [.change, .network])
+    }
+
     @Test(
         "each other input carries the whole set of the field",
         arguments: [

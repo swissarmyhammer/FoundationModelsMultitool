@@ -61,18 +61,12 @@ import GraphQL
 /// access. Thus each caller, the agent or a client, reads and rolls back each
 /// session, and gets the `owner` of each snapshot.
 ///
-/// The name rewrite takes `rollback`, `reset` and `rewind` for
-/// `rollbackTimeline`, `snapshotChanges` for `changes`, and the general query
-/// verbs, for example `listCheckpoints` for `checkpoints`.
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field and argument has one name. A wrong name fails validation, with a
+/// correction that names the real names.
 public struct SnapshotsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "snapshots"
-
-    /// The other names that a call can write for the names of the schema,
-    /// from the one alias table of the noun `snapshot` (``SnapshotNames``):
-    /// `rollback`, `reset` and `rewind` for the `rollbackTimeline` mutation,
-    /// and `snapshotChanges` for the `changes` subscription.
-    static let rules = GraphQLNameRules(nouns: [SnapshotNames.snapshot])
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -97,6 +91,21 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// (``marks(of:store:)``). The gate reads them, and the group gives the
     /// same.
     public private(set) var fieldMarks: GraphQLFieldMarks
+
+    /// The name hints of the group `snapshots` and of this endpoint alone,
+    /// from the noun table of a snapshot (``GroupNameHints``). The
+    /// initializer makes them one time, after the marks.
+    private(set) var groupNameHints: GroupNameHints
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``SnapshotsGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SnapshotsGraphAPI.builtSchema)
 
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
@@ -172,7 +181,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = .none
+        groupNameHints = .none
         fieldMarks = Self.marks(of: group(marks: .none), store: store)
+        groupNameHints = GroupNameHints(of: group(marks: fieldMarks))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -189,6 +200,14 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -198,32 +217,49 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context)
+        }
     }
 
-    /// Starts one GraphQL subscription: `changes(after:sessionId:)`, or its
-    /// alias `snapshotChanges`. The stream gives one response for each new
-    /// snapshot, and ends with one `RESYNC_REQUIRED` response when a change
-    /// after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:sessionId:)`. The
+    /// stream gives one response for each new snapshot, and ends with one
+    /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
+    ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context)
+        }
     }
 
     /// Gives this endpoint with a session of the call.

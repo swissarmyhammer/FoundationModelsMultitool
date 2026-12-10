@@ -1,10 +1,16 @@
 // `GitContext` — the shared per-session state of the git verbs.
 //
-// git.md § "Decisions", item 8: `MultiTool.Builder.withGit(root:)` takes its
-// own root, and does not need the `files` capability. `GitContext` holds that
-// root and one `PathGuard` with the same rules as `files`. Each path argument
-// goes through the guard. The repository is the one that contains the root,
-// and the root can be a subfolder of the repository.
+// git.md § "Decisions", item 8: `MultiTool.Builder.withGit(root:deniedPaths:)`
+// takes its own root, and does not need the `files` capability. `GitContext`
+// holds that root and one `PathGuard` with the same rules as `files`. Each path
+// argument goes through the guard. The repository is the one that contains the
+// root, and the root can be a subfolder of the repository.
+//
+// The guard also holds the denied paths of the host (`FilesDeniedPaths`, card
+// `^n6fen6w`): a repository at the home of the agent holds its secrets record.
+// A path argument in a denied path gets the refusal of the guard, and each
+// list and each patch of a verb leaves out each file in a denied path
+// (``GitContext/deniedPathCheck(below:)``).
 //
 // git.md § "Decisions", item 10: the libgit2 objects are not `Sendable`, thus
 // the context holds the location of the repository and not an open handle.
@@ -41,7 +47,8 @@ struct GitContext: Sendable {
     /// The validator every path argument passes through before a verb runs.
     ///
     /// Built from ``root`` as both the relative-path base and the workspace
-    /// boundary, with symlinks refused: the same rules as `FileContext`.
+    /// boundary, with symlinks refused, and with the denied paths of the
+    /// host: the same rules as `FileContext`.
     let pathGuard: PathGuard
 
     /// The repository that contains ``root``, or the correction that each
@@ -59,21 +66,51 @@ struct GitContext: Sendable {
     /// from `root` up to the repository). It never throws: a root in no
     /// repository gives a ``repository`` failure.
     ///
-    /// - Parameter root: the session working directory; also the
-    ///   ``pathGuard`` workspace boundary and relative-path base.
-    init(root: URL) {
+    /// - Parameters:
+    ///   - root: the session working directory; also the ``pathGuard``
+    ///     workspace boundary and relative-path base.
+    ///   - deniedPaths: the paths that the ``pathGuard`` refuses, with each
+    ///     path below them. No default: a caller that denies nothing gives
+    ///     ``FilesDeniedPaths/none``.
+    init(root: URL, deniedPaths: FilesDeniedPaths) {
         self.root = root
-        self.pathGuard = PathGuard(root: root, workspaceRoot: root)
+        self.pathGuard = PathGuard(root: root, workspaceRoot: root, deniedPaths: deniedPaths)
         self.repository = Self.locateRepository(containing: root)
     }
 
+    /// The check of one verb call: tells if a denied path of the host holds
+    /// a file, given by its path relative to `base`.
+    ///
+    /// The check resolves the denied paths one time, when it is made, so a
+    /// verb makes it one time for each list or patch and calls it for each
+    /// file. The guard resolves symbolic links, `.` and `..` parts and the
+    /// letter case, the same as for a path argument.
+    ///
+    /// - Parameter base: The folder that the paths are relative to: ``root``
+    ///   for a path of a result, or the work folder of the repository for a
+    ///   path that libgit2 gives.
+    /// - Returns: The check, or `nil` when the host denies no path: then a
+    ///   verb does no work for the denied paths. The check gives `true` when
+    ///   a denied path is the file or one of its folders.
+    func deniedPathCheck(below base: URL) -> ((_ relativePath: String) -> Bool)? {
+        let denied = pathGuard.resolvedDeniedPaths()
+        guard !denied.isEmpty else { return nil }
+        return { [pathGuard] relativePath in
+            pathGuard.isDenied(base.appendingPathComponent(relativePath, isDirectory: false).path, by: denied)
+        }
+    }
+
     /// Finds the repository that contains `root`.
+    ///
+    /// The reader of the diffs of the `files` endpoint
+    /// (`FilesGraphDiffReader`) calls it too: it needs the repository, and
+    /// it has its own path guard.
     ///
     /// - Parameter root: The session working directory.
     /// - Returns: The location of the repository, or the correction for a
     ///   root in no repository, for a bare repository, and for a repository
     ///   that libgit2 cannot open.
-    private static func locateRepository(
+    static func locateRepository(
         containing root: URL
     ) -> Result<GitRepositoryLocation, CorrectiveRejection> {
         let workDirectory: URL?

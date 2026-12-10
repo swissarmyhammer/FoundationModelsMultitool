@@ -24,7 +24,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "GroupAliasBindingTests")
         try Data("hello\nlabel = 1\n".utf8).write(to: root.appendingPathComponent("a.txt"))
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .addGroup(named: "web", [CatalogEntryTool(name: "search", description: "Searches the web.")])
             .addGroup(named: "code_context", [CatalogEntryTool(name: "grepCode", description: "Greps code.")])
             .buildRegistry()

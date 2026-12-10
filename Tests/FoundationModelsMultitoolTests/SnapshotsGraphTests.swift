@@ -95,9 +95,9 @@ struct SnapshotsGraphTests {
     /// The code of the toolkit for a fault that is not a coded error.
     private static let internalCode = GraphQLToolkitError.internalFailure(detail: "").code
 
-    /// The subscription of the `snapshotChanges` alias probe, after a cursor.
-    private static let snapshotChangesSubscription =
-        "subscription($after: String) { snapshotChanges(after: $after) { cursor added changed removed } }"
+    /// The subscription of the changes, after a cursor.
+    private static let changesSubscription =
+        "subscription($after: String) { changes(after: $after) { cursor added changed removed } }"
 
     /// Each error of the store, with the code that the endpoint gives for it.
     /// `unavailable` is the `NOT_FOUND` of the toolkit for the session.
@@ -421,47 +421,44 @@ struct SnapshotsGraphTests {
     }
 
     /// The endpoint conforms to the toolkit conventions, rule 9 among them.
-    /// The `listCheckpoints` probe checks that its response reports the
-    /// rewrite to `checkpoints` and has no error. The `snapshotChanges` probe
-    /// resumes after the cursor that the endpoint gave before one checkpoint
-    /// was taken, and checks that its first response reports the rewrite to
-    /// `changes` and has no error;
-    /// ``theFirstSnapshotChangesResponseAddsTheCheckpoint()`` checks its data.
-    @Test("the endpoint conforms, with the listCheckpoints and snapshotChanges alias probes")
+    @Test("the endpoint conforms")
     func theEndpointConforms() async throws {
         let setup = try await Self.checkpointAfterCursor()
-        let probes = [
-            GraphQLAliasProbe(
-                query: "{ listCheckpoints(sessionId: \"\(Self.sessionId)\") { id } }",
-                from: "listCheckpoints", to: "checkpoints"),
-            GraphQLAliasProbe(
-                query: Self.snapshotChangesSubscription, variables: ["after": .string(setup.cursor)],
-                from: "snapshotChanges", to: "changes", kind: .subscription),
-        ]
         let codes = Self.storeErrorCodes.map(\.code)
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: setup.fixture.graph, scope: .server, probes: probes, codes: codes, clock: ManualRunClock())
+            of: setup.fixture.graph, scope: .server, codes: codes, clock: ManualRunClock())
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// The first response of the subscription of the `snapshotChanges`
-    /// probe, after the same cursor, is the change of the checkpoint taken
-    /// after that cursor: `added` holds its id, and `changed` and `removed`
-    /// are empty.
-    @Test("the first response of the snapshotChanges probe subscription adds the checkpoint")
-    func theFirstSnapshotChangesResponseAddsTheCheckpoint() async throws {
+    /// `listCheckpoints` is the old long name of `checkpoints`: a document is
+    /// strict, so the endpoint refuses it.
+    @Test("listCheckpoints is refused with a correction that names checkpoints")
+    func listCheckpointsIsRefused() async throws {
+        let fixture = try await Self.makeFixture()
+
+        let reply = try await GraphQLReply.run(
+            "{ listCheckpoints(sessionId: \"\(Self.sessionId)\") { id } }", on: fixture.graph)
+
+        #expect(reply.refusesWrongName(correctingTo: "checkpoints"), "errors: \(reply.messages)")
+    }
+
+    /// The first response of the subscription of the changes, after a cursor,
+    /// is the change of the checkpoint taken after that cursor: `added` holds
+    /// its id, and `changed` and `removed` are empty.
+    @Test("the first response of the changes subscription adds the checkpoint")
+    func theFirstChangesResponseAddsTheCheckpoint() async throws {
         let setup = try await Self.checkpointAfterCursor()
         var responses = try await setup.fixture.graph.subscribe(
-            query: Self.snapshotChangesSubscription, variables: ["after": .string(setup.cursor)],
+            query: Self.changesSubscription, variables: ["after": .string(setup.cursor)],
             operationName: nil, viewer: nil
         ).makeAsyncIterator()
 
         let reply = try GraphQLReply(json: try #require(try await responses.next()))
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let change = try reply.object("snapshotChanges")
+        let change = try reply.object("changes")
         #expect(change["added"] as? [String] == ["\(Self.sessionId):\(Self.firstIndex)"])
         #expect(change["changed"] as? [String] == [])
         #expect(change["removed"] as? [String] == [])
@@ -778,28 +775,14 @@ struct SnapshotsGraphTests {
         try Self.expectInternalWithNoPath(reply, of: fixture)
     }
 
-    /// `rollback` is an alias of `rollbackTimeline`, and the response tells
-    /// the rewrite in `extensions.rewrites`.
-    @Test("rollback works through the alias and shows in extensions.rewrites")
-    func theRollbackAliasWorks() async throws {
-        let fixture = try await Self.makeFixture()
-        try await Self.makeTwoCheckpoints(in: fixture)
-
-        let reply = try await GraphQLReply.run(
-            "mutation { rollback(input: {sessionId: \"\(Self.sessionId)\", index: \(Self.firstIndex)}) { index } }",
-            on: fixture.graph)
-
-        #expect(try reply.object("rollback")["index"] as? Int == Self.rollbackIndex)
-        #expect(reply.rewrote("rollback", to: "rollbackTimeline"))
-    }
-
-    /// `reset` and `rewind` are aliases of `rollbackTimeline` in the endpoint
-    /// too, alone and with the noun `timeline`: the endpoint reads the one
-    /// table of the noun `snapshot` (``SnapshotNames``).
+    /// `rollback`, `reset` and `rewind` are other names of a rollback in the
+    /// tool only (``SnapshotNames``): a document is strict, so the endpoint
+    /// refuses each one, alone and with the noun `timeline`, and runs no
+    /// rollback.
     @Test(
-        "each other name of a rollback works in the endpoint",
-        arguments: ["reset", "rewind", "resetTimeline", "rewindTimeline"])
-    func eachRollbackNameWorks(_ name: String) async throws {
+        "each other name of a rollback is refused with a correction that names rollbackTimeline",
+        arguments: ["rollback", "reset", "rewind", "resetTimeline", "rewindTimeline"])
+    func eachRollbackNameIsRefused(_ name: String) async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
@@ -807,8 +790,7 @@ struct SnapshotsGraphTests {
             "mutation { \(name)(input: {sessionId: \"\(Self.sessionId)\", index: \(Self.firstIndex)}) { index } }",
             on: fixture.graph)
 
-        #expect(try reply.object(name)["index"] as? Int == Self.rollbackIndex)
-        #expect(reply.rewrote(name, to: "rollbackTimeline"))
+        #expect(reply.refusesWrongName(correctingTo: SnapshotNames.rollbackField), "errors: \(reply.messages)")
     }
 
     /// A rollback to an index that the timeline does not have gives

@@ -34,7 +34,7 @@ struct GitBlobReaderTests {
         try repository.commit(message: "first")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let blob = try GitContext(root: root).blob(path: "./a.txt", ref: Self.headRevision).get()
+        let blob = try GitContext(root: root, deniedPaths: .none).blob(path: "./a.txt", ref: Self.headRevision).get()
 
         #expect(blob == GitBlob(path: "a.txt", text: text))
     }
@@ -47,7 +47,7 @@ struct GitBlobReaderTests {
         try repository.write("text\u{0}with a NUL byte\n", to: "a.bin")
         try repository.commit(message: "first")
 
-        let blob = GitContext(root: repository.workDirectory).blob(path: "a.bin", ref: Self.headRevision)
+        let blob = GitContext(root: repository.workDirectory, deniedPaths: .none).blob(path: "a.bin", ref: Self.headRevision)
 
         let rejection = try #require(throws: CorrectiveRejection.self) { try blob.get() }
         #expect(rejection.correctiveMessage.contains("binary"), "was: \(rejection.correctiveMessage)")

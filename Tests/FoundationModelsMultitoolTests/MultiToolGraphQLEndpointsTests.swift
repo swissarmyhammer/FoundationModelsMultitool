@@ -32,6 +32,9 @@ struct MultiToolGraphQLEndpointsTests {
         /// The schema of the endpoint in SDL.
         let schema = "type Query { ping: String }"
 
+        /// The name hints of the endpoint: none.
+        let nameHints: [String: String] = [:]
+
         /// Gives an empty response: no case runs a document.
         func execute(
             query _: String,

@@ -43,7 +43,7 @@ struct GraphQLGraphGroupTests {
         var capability: any Capability {
             switch self {
             case .git:
-                GitCapability(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
+                GitCapability(root: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName), deniedPaths: .none)
             case .environment:
                 EnvironmentCapability()
             }

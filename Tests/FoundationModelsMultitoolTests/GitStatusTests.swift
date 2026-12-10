@@ -31,7 +31,7 @@ struct GitStatusTests {
     func aCleanRepositoryIsCleanAndListsNoFile() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.status(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.status(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.isClean)
@@ -47,7 +47,7 @@ struct GitStatusTests {
     func oneFileOfEachKindGoesInItsOwnList() async throws {
         let repository = try Self.makeOneFileOfEachKind(in: "")
 
-        let result = try await Self.status(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.status(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(!result.isClean)
@@ -65,7 +65,7 @@ struct GitStatusTests {
         try repository.write("outside\n", to: "outside.txt")
         let root = repository.workDirectory.appendingPathComponent(Self.rootFolder, isDirectory: true)
 
-        let result = try await Self.status(in: GitContext(root: root))
+        let result = try await Self.status(in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.staged == ["staged.txt"])
@@ -82,7 +82,7 @@ struct GitStatusTests {
         try repository.write("untracked\n", to: "u.txt")
         let root = repository.workDirectory.appendingPathComponent(Self.rootFolder, isDirectory: true)
 
-        let result = try await Self.status(in: GitContext(root: root))
+        let result = try await Self.status(in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.isClean)
@@ -93,7 +93,7 @@ struct GitStatusTests {
     func aRootInNoRepositoryIsACorrection() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let result = try await Self.status(in: GitContext(root: outside))
+        let result = try await Self.status(in: GitContext(root: outside, deniedPaths: .none))
 
         let correction = try #require(result.correction)
         #expect(correction.contains("not in a git repository"), "correction was: \(correction)")
@@ -111,7 +111,7 @@ struct GitStatusTests {
     @Test("on a branch, branch is that branch")
     func onABranchBranchIsThatBranch() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let result = try await Self.status(in: context)
 
@@ -127,7 +127,7 @@ struct GitStatusTests {
         try repository.detachHead()
         try repository.write("changed\n", to: "a.txt")
         try repository.write("untracked\n", to: "u.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let result = try await Self.status(in: context)
 
@@ -144,7 +144,7 @@ struct GitStatusTests {
     func inARepositoryWithNoCommitBranchIsTheCurrentBranchOfBranches() async throws {
         let repository = try TemporaryGitRepository()
         try repository.write("untracked\n", to: "u.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let result = try await Self.status(in: context)
 
@@ -157,7 +157,7 @@ struct GitStatusTests {
     @Test("a root in no repository gives a null branch")
     func aRootInNoRepositoryGivesANullBranch() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = GitContext(root: outside)
+        let context = GitContext(root: outside, deniedPaths: .none)
 
         let result = try await Self.status(in: context)
 
@@ -186,7 +186,7 @@ struct GitStatusTests {
     func theStatusDescriptionSaysANullBranchCanMeanHeadCouldNotBeRead() throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let description = Status(context: GitContext(root: outside)).description
+        let description = Status(context: GitContext(root: outside, deniedPaths: .none)).description
 
         #expect(description.contains(Self.unreadableHeadText), "description was: \(description)")
     }

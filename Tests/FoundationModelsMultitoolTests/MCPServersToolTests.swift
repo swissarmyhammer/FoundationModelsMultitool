@@ -24,6 +24,20 @@ struct MCPServersToolTests {
         name: "github",
         transport: .stdio(command: "/usr/local/bin/github-mcp", args: ["--stdio"], env: ["LOG": "info"]))
 
+    /// A port of live sessions with the maker of a host. Each factory that
+    /// it makes fails: no case of this suite connects a server.
+    private static var portWithMaker: MCPSessionConnections {
+        MCPSessionConnections(transports: { _ in { throw MCPServerError.neverConnected } })
+    }
+
+    /// The server ``github`` with its secret env variable `TOKEN`, as a
+    /// reference.
+    private static let githubWithToken = MCPServerEntry(
+        name: "github",
+        transport: .stdio(
+            command: "/usr/local/bin/github-mcp", args: ["--stdio"],
+            env: ["LOG": "info", "TOKEN": MCPSecretKey.env("TOKEN").keychainReference(server: "github")]))
+
     /// The value that the recording Keychain port gives for each request.
     private static let secretValue = "s3cr3t-t0ken-value"
 
@@ -70,13 +84,15 @@ struct MCPServersToolTests {
         ///   - userApproves: The answer of the approver.
         ///   - hostAsksForSecrets: True when the Keychain port asks the user
         ///     and gets each secret; false when it gives none.
+        ///   - connections: The port of the live sessions. The default has
+        ///     none.
         init(
             _ entries: [MCPServerEntry] = [MCPServersToolTests.github], userApproves: Bool = true,
-            hostAsksForSecrets: Bool = true
+            hostAsksForSecrets: Bool = true, connections: any MCPServerConnections = NoMCPServerConnections()
         ) throws {
             secrets = MCPServerSecretsTests.RecordingSecrets(userGives: hostAsksForSecrets)
             storage = InMemoryMCPServerStorage(entries)
-            registry = MCPServerRegistry(storage: storage, secrets: secrets)
+            registry = MCPServerRegistry(storage: storage, secrets: secrets, connections: connections)
             let questions = questions
             tool = try MCPServersTool(registry: registry) { message in
                 questions.record(message)
@@ -229,6 +245,88 @@ struct MCPServersToolTests {
         #expect([off, on, removed].allSatisfy { $0.hasSuffix(MCPServersToolText.nextSession) })
         #expect(try await setup.stored.isEmpty)
         #expect(setup.questions.all.isEmpty)
+    }
+
+    @Test("with a port of live sessions, a disable says that each running session disconnects the server")
+    func aDisableWithAPortSaysDisconnect() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let off = try await setup.call("disable mcp server", [("name", "github")])
+
+        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
+    }
+
+    @Test("with a port of live sessions, an enable says that a running session connects the server again")
+    func anEnableWithAPortSaysConnectAgain() async throws {
+        let setup = try Setup(connections: Self.portWithMaker)
+
+        let on = try await setup.call("enable mcp server", [("name", "github")])
+
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
+    }
+
+    @Test("with a port of live sessions, an edit that turns a server off says that each running session disconnects it")
+    func anEditThatTurnsOffSaysDisconnect() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let off = try await setup.call("edit mcp server", [("name", "github"), ("enabled", false)])
+
+        #expect(off.hasSuffix(MCPServersToolText.disconnectsNow), "output was: \(off)")
+    }
+
+    @Test("with a port of live sessions, an edit that turns a server on says that a running session connects it again")
+    func anEditThatTurnsOnSaysConnectAgain() async throws {
+        let setup = try Setup(connections: Self.portWithMaker)
+
+        let on = try await setup.call("edit mcp server", [("name", "github"), ("enabled", true)])
+
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgain), "output was: \(on)")
+    }
+
+    @Test("with a port of live sessions, an edit of the args says that a running session gets the new settings")
+    func anEditOfTheArgsWithAPortSaysNewSettings() async throws {
+        let setup = try Setup(connections: Self.portWithMaker)
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("args", ["--verbose"])])
+
+        #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
+    }
+
+    @Test("with a port of live sessions, an edit of a secret value alone says that a running session gets it")
+    func anEditOfASecretWithAPortSaysNewSettings() async throws {
+        let setup = try Setup([Self.githubWithToken], connections: Self.portWithMaker)
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("secretEnvNames", ["TOKEN"])])
+
+        #expect(try await setup.stored == [Self.githubWithToken])
+        #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
+    }
+
+    @Test("with a port of live sessions and no maker, an edit of the args says that a running session disconnects it")
+    func anEditOfTheArgsWithAPortWithNoMakerSaysDisconnect() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("args", ["--verbose"])])
+
+        #expect(edited.hasSuffix(MCPServersToolText.newSettingsNextSession), "output was: \(edited)")
+    }
+
+    @Test("with a port of live sessions and no maker, an enable says that an edited server comes back in a new session")
+    func anEnableWithAPortWithNoMakerSaysUnlessEdited() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let on = try await setup.call("enable mcp server", [("name", "github")])
+
+        #expect(on.hasSuffix(MCPServersToolText.connectsAgainUnlessEdited), "output was: \(on)")
+    }
+
+    @Test("with a port of live sessions, an edit of the tags alone says that the change applies to later sessions")
+    func anEditOfTheTagsWithAPortSaysNextSession() async throws {
+        let setup = try Setup(connections: MCPSessionConnections())
+
+        let edited = try await setup.call("edit mcp server", [("name", "github"), ("addTags", ["work"])])
+
+        #expect(edited.hasSuffix(MCPServersToolText.nextSession), "output was: \(edited)")
     }
 
     @Test("delete and get are aliases of trash and show")

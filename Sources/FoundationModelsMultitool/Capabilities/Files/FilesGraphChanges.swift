@@ -2,10 +2,10 @@
 // the `changes(after:)` subscription, the root `cursor` query, and the one
 // change log of the session folder.
 //
-// The watch of the disk is a watch of the shared `FolderWatcher` (package
-// FolderWatch). The feed reads no path and no flag of its batches: at each
-// batch, it reads the tree again and compares it with the tree that it read
-// before. One change holds the paths that the read added, changed and
+// The watch of the disk is a watch of the `FolderWatcher` (package
+// FolderWatch) that the host gives (`FilesFolderWatch`). The feed reads no
+// path and no flag of its batches: at each batch, it reads the tree again and
+// compares it with the tree that it read before. One change holds the paths that the read added, changed and
 // removed. The log keeps the newest change of each path, and no count
 // (`IDChangeLog`). A read that finds no difference, for example after a change in an
 // ignored folder, records no change. The reads run one after the other, so
@@ -65,14 +65,14 @@ final class FilesGraphChangeFeed: Sendable {
     ///
     /// - Parameters:
     ///   - context: The file context of the files capability.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk.
+    ///   - folderWatch: How the feed watches the session folder: with the
+    ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
-    init(context: FileContext, watcher: FolderWatcher?, batchLogger: Logger?) {
+    init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger?) {
         tree = FilesGraphTreeState(
-            root: context.root, excludePatterns: context.excludePatterns, log: log, watcher: watcher,
-            batchLogger: batchLogger)
+            root: context.root, excludePatterns: context.excludePatterns, pathGuard: context.pathGuard, log: log,
+            folderWatch: folderWatch, batchLogger: batchLogger)
     }
 
     /// The change log, once the watch runs and the first tree is read.
@@ -106,6 +106,15 @@ final class FilesGraphChangeFeed: Sendable {
         }
     }
 
+    /// `true` while the watch of the disk runs: the feed watches the session
+    /// folder with the folder watcher of the host. A test reads it to know
+    /// that a feed with no watch starts no stream.
+    var isWatchingTheDisk: Bool {
+        get async {
+            await tree.isWatchingTheDisk
+        }
+    }
+
     /// Reads the tree again, and records the difference as one change. A
     /// test calls this to know when each change is in the log. The batches of
     /// the watch go to the tree state directly.
@@ -135,6 +144,10 @@ actor FilesGraphTreeState {
     /// The host exclude patterns of the files capability.
     private let excludePatterns: ExcludePatterns
 
+    /// The path guard of the files capability: each read resolves its denied
+    /// paths again, so the feed gives no change of a denied path.
+    private let pathGuard: PathGuard
+
     /// The change log that each read appends to.
     private let log: IDChangeLog
 
@@ -160,6 +173,14 @@ actor FilesGraphTreeState {
 
     /// The state of the watch of the disk.
     private var watch: WatchState
+
+    /// `true` while the watch of the disk runs.
+    var isWatchingTheDisk: Bool {
+        guard case .watching = watch else {
+            return false
+        }
+        return true
+    }
 
     /// The error of a watch that could not start, or `nil`.
     var watchFailure: FilesGraphError? {
@@ -202,20 +223,28 @@ actor FilesGraphTreeState {
     /// - Parameters:
     ///   - root: The session folder.
     ///   - excludePatterns: The host exclude patterns.
+    ///   - pathGuard: The path guard of the files capability, with the
+    ///     denied paths.
     ///   - log: The change log.
-    ///   - watcher: The folder watcher that watches the session folder, or
-    ///     `nil` for no watch of the disk.
+    ///   - folderWatch: How the state watches the session folder: with the
+    ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
     init(
-        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog, watcher: FolderWatcher?,
-        batchLogger: Logger?
+        root: URL, excludePatterns: ExcludePatterns, pathGuard: PathGuard, log: IDChangeLog,
+        folderWatch: FilesFolderWatch, batchLogger: Logger?
     ) {
         self.root = root
         self.excludePatterns = excludePatterns
+        self.pathGuard = pathGuard
         self.log = log
         self.batchLogger = batchLogger
-        watch = watcher.map(WatchState.notStarted) ?? .noWatcher
+        switch folderWatch {
+        case .watcher(let watcher):
+            watch = .notStarted(watcher)
+        case .none:
+            watch = .noWatcher
+        }
     }
 
     deinit {
@@ -374,7 +403,8 @@ actor FilesGraphTreeState {
     /// - Returns: The items, by path.
     private func read() async -> [String: FilesGraphItem] {
         let read = await FilesGraphTree.items(
-            under: FilesGraphTreeRoot(root, sessionFolder: root, excluding: excludePatterns))
+            under: FilesGraphTreeRoot(
+                root, sessionFolder: root, excluding: excludePatterns, denying: pathGuard.resolvedDeniedPaths()))
         // The paths come from the disk, so a path that is there two times must
         // not stop the process.
         return Dictionary(read.map { item in (item.path, item) }, uniquingKeysWith: { _, later in later })

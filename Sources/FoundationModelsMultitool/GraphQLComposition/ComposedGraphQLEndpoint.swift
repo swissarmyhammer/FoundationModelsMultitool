@@ -38,6 +38,11 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// The composed SDL of the groups.
     public let schema: String
 
+    /// The name hints of the groups, by the types of the composed schema
+    /// (`GraphQLCatalogGroup.composedNameHints(of:)`), for example `SessionsMutation.delete` → `trash`. A door in
+    /// front of the endpoint gives them in its correction of a wrong name. The hints stay after ``close()``.
+    public let nameHints: [String: String]
+
     /// The entry of each group for the endpoint list of the host: the name, the scope, the owner and the version of
     /// the group, sorted by name. The entries stay after ``close()``.
     public let wireGroups: [ComposedGraphQLWireGroup]
@@ -59,11 +64,6 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         .server
     }
 
-    /// The rules of the name rewrite of the composed schema (``ComposedGraphQLSchema/nameRules``).
-    public var nameRules: GraphQLNameRules {
-        composed.nameRules
-    }
-
     /// Builds the endpoint from the static SDL of each group, with no session.
     ///
     /// The build calls the endpoint resolver of each group one time, with no session, for the version of its
@@ -71,12 +71,11 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     ///
     /// - Parameters:
     ///   - groups: The groups of the host and the session groups, in any order.
-    ///   - gate: The gate of each run. The default has no check, no child run, no limit on the groups, and no folder
-    ///     hook.
+    ///   - gate: The gate of each run. It has no default: the host states it.
     /// - Throws: ``GraphQLCompositionError/invalidVersionPart(group:text:)`` for a group name or a version that
     ///   `GraphQLCatalogGroup.isValidVersionPart(_:)` refuses, and each refusal of
     ///   ``ComposedGraphQLSchema/init(groups:)``.
-    public init(groups: [GraphQLCatalogGroup], gate: ComposedGraphQLGate = ComposedGraphQLGate()) throws(
+    public init(groups: [GraphQLCatalogGroup], gate: ComposedGraphQLGate) throws(
         GraphQLCompositionError
     ) {
         let wireGroups = groups.map { group in
@@ -92,8 +91,8 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         self.init(
             composed: composed,
             version: GraphQLCatalogGroup.composedVersion(of: wireGroups.map { part in (part.name, part.version) }),
-            schema: composed.sdl, wireGroups: wireGroups.sorted { first, second in first.name < second.name },
-            session: nil, gate: gate)
+            schema: composed.sdl, nameHints: GraphQLCatalogGroup.composedNameHints(of: groups),
+            wireGroups: wireGroups.sorted { first, second in first.name < second.name }, session: nil, gate: gate)
     }
 
     /// Makes an endpoint from its parts.
@@ -102,16 +101,18 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     ///   - composed: The composed schema.
     ///   - version: The composed version.
     ///   - schema: The composed SDL.
+    ///   - nameHints: The name hints of the groups.
     ///   - wireGroups: The entry of each group, sorted by name.
     ///   - session: The session of each run.
     ///   - gate: The gate of each run.
     private init(
-        composed: ComposedGraphQLSchema, version: String, schema: String, wireGroups: [ComposedGraphQLWireGroup],
-        session: String?, gate: ComposedGraphQLGate
+        composed: ComposedGraphQLSchema, version: String, schema: String, nameHints: [String: String],
+        wireGroups: [ComposedGraphQLWireGroup], session: String?, gate: ComposedGraphQLGate
     ) {
         self.composed = composed
         self.version = version
         self.schema = schema
+        self.nameHints = nameHints
         self.wireGroups = wireGroups
         self.session = session
         self.gate = gate
@@ -126,7 +127,8 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// - Returns: The endpoint of the call.
     public func with(session: String?, gate: ComposedGraphQLGate) -> ComposedGraphQLEndpoint {
         ComposedGraphQLEndpoint(
-            composed: composed, version: version, schema: schema, wireGroups: wireGroups, session: session, gate: gate)
+            composed: composed, version: version, schema: schema, nameHints: nameHints, wireGroups: wireGroups,
+            session: session, gate: gate)
     }
 
     /// Closes the endpoint: it releases each group, and so the graph of each group

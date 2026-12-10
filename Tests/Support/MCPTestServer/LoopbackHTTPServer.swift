@@ -115,6 +115,10 @@ public actor LoopbackHTTPServer {
     /// holds the event stream here.
     private let beforeEventStream: @Sendable () async -> Void
 
+    /// Gets each request before the server transport gets it. A test that
+    /// must know what the client sent, for example a header, reads it here.
+    private let didReceive: @Sendable (HTTPRequest) -> Void
+
     /// Makes the transport that ``scripted`` starts on, from ``transport``.
     private let wrapServerTransport: @Sendable (StatefulHTTPServerTransport) -> any Transport
 
@@ -142,13 +146,18 @@ public actor LoopbackHTTPServer {
     ///     know what the server sent gives a wrapper. Each HTTP request still
     ///     goes to the server transport itself. The default gives the server
     ///     transport with no wrapper.
+    ///   - didReceive: Gets each request, with each header that the client
+    ///     sent, before the server transport gets it. The default does
+    ///     nothing.
     public init(
         serving scripted: ScriptedServer,
         beforeEventStream: @escaping @Sendable () async -> Void = {},
-        wrapServerTransport: @escaping @Sendable (StatefulHTTPServerTransport) -> any Transport = { $0 }
+        wrapServerTransport: @escaping @Sendable (StatefulHTTPServerTransport) -> any Transport = { $0 },
+        didReceive: @escaping @Sendable (HTTPRequest) -> Void = { _ in }
     ) {
         self.scripted = scripted
         self.beforeEventStream = beforeEventStream
+        self.didReceive = didReceive
         self.wrapServerTransport = wrapServerTransport
         self.transport = StatefulHTTPServerTransport()
         self.host = Self.hostPrefix + UUID().uuidString.lowercased()
@@ -226,6 +235,7 @@ public actor LoopbackHTTPServer {
     /// - Parameter request: The request, converted from the `URLRequest`.
     /// - Returns: What the server transport answered.
     func handle(_ request: HTTPRequest) async -> HTTPResponse {
+        didReceive(request)
         let isEventStreamRequest = request.method == Self.eventStreamMethod
         if isEventStreamRequest {
             await beforeEventStream()

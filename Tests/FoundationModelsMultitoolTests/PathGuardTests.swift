@@ -49,7 +49,7 @@ import Testing
 
     @Test(arguments: traversalExemplars, [FileOperation.read, .write, .edit, .directory])
     func rejectsTraversalExemplarOnEveryOperation(path: String, operation: FileOperation) {
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"))
+        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"), deniedPaths: .none)
         let result = guardUnderTest.validate(path, for: operation)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -79,7 +79,7 @@ import Testing
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
         let path = Self.pathText(of: directory, byteCount: Int(PATH_MAX) - 1)
 
-        let url = try PathGuard(root: directory).validatePath(path).get()
+        let url = try PathGuard(root: directory, deniedPaths: .none).validatePath(path).get()
 
         #expect(url.lastPathComponent == directory.lastPathComponent)
     }
@@ -95,7 +95,7 @@ import Testing
         #expect(result == -1)
         #expect(errorNumber == ENAMETOOLONG)
 
-        let validation = PathGuard(root: directory).validatePath(path)
+        let validation = PathGuard(root: directory, deniedPaths: .none).validatePath(path)
 
         #expect(throws: PathViolation.self) { try validation.get() }
         if case .failure(let violation) = validation {
@@ -106,7 +106,7 @@ import Testing
     }
 
     @Test func rejectsEmptyAndWhitespacePath() {
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"))
+        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"), deniedPaths: .none)
         #expect(throws: PathViolation.self) { try guardUnderTest.validatePath("").get() }
         #expect(throws: PathViolation.self) { try guardUnderTest.validatePath("   ").get() }
         // Rust's `str::trim` covers the full Unicode whitespace set, and that
@@ -121,7 +121,7 @@ import Testing
         // not. The guard re-checks the resolved path, which matches the
         // nested length check of the Rust source.
         let longRoot = "/" + String(repeating: "a", count: 5000)
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: longRoot))
+        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: longRoot), deniedPaths: .none)
         let result = guardUnderTest.validatePath("file.txt")
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -130,7 +130,7 @@ import Testing
     }
 
     @Test func rejectsNullByte() {
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"))
+        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"), deniedPaths: .none)
         let result = guardUnderTest.validatePath("/tmp/foo\u{0}bar")
         #expect(throws: PathViolation.self) { try result.get() }
     }
@@ -141,7 +141,7 @@ import Testing
         // validation reaches the control-character gate and does not fail on
         // a missing parent first.
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.validatePath(directory.path + "/foo\u{07}bar")
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -156,7 +156,7 @@ import Testing
         let file = sessionRoot.appendingPathComponent("relative.txt")
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
-        let guardUnderTest = PathGuard(root: sessionRoot)
+        let guardUnderTest = PathGuard(root: sessionRoot, deniedPaths: .none)
         let resolved = try guardUnderTest.validatePath("relative.txt").get()
 
         // The relative path must resolve under the session root, never
@@ -172,7 +172,7 @@ import Testing
         try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
         try "content".write(to: nested.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
 
-        let guardUnderTest = PathGuard(root: sessionRoot)
+        let guardUnderTest = PathGuard(root: sessionRoot, deniedPaths: .none)
         let resolved = try guardUnderTest.validatePath("nested/file.txt").get()
         #expect(resolved.path.contains(Self.uniqueName(sessionRoot)))
         #expect(resolved.path.hasSuffix("/nested/file.txt"))
@@ -189,7 +189,7 @@ import Testing
         let target = directory.appendingPathComponent("does-not-exist.txt")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.validatePath(link.path)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -204,7 +204,7 @@ import Testing
         let link = directory.appendingPathComponent("link.txt")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        let guardUnderTest = PathGuard(root: directory, allowSymlinks: true)
+        let guardUnderTest = PathGuard(root: directory, allowSymlinks: true, deniedPaths: .none)
         let resolved = try guardUnderTest.validatePath(link.path).get()
         // The opt-in path resolves the symlink to its real target.
         #expect(resolved.lastPathComponent == "target.txt")
@@ -224,7 +224,7 @@ import Testing
         let target = workspace.appendingPathComponent("nowhere/evil.txt")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: true)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: true, deniedPaths: .none)
         let result = guardUnderTest.validatePath(link.path)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -236,7 +236,7 @@ import Testing
 
     @Test func acceptsNonexistentTargetInsideWorkspace() throws {
         let workspace = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         // A not-yet-created write target directly under the workspace passes.
         let target = workspace.appendingPathComponent("new-file.txt")
         let resolved = try guardUnderTest.validatePath(target.path).get()
@@ -252,7 +252,7 @@ import Testing
         let subdirectory = workspace.appendingPathComponent("subdir", isDirectory: true)
         try FileManager.default.createDirectory(at: subdirectory, withIntermediateDirectories: true)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         let target = subdirectory.appendingPathComponent("new-file.txt")
         let resolved = try guardUnderTest.validatePath(target.path).get()
         #expect(resolved.path.hasSuffix("/subdir/new-file.txt"))
@@ -264,7 +264,7 @@ import Testing
         let outsideFile = outside.appendingPathComponent("secret.txt")
         try "secret".write(to: outsideFile, atomically: true, encoding: .utf8)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         let result = guardUnderTest.validatePath(outsideFile.path)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -282,7 +282,7 @@ import Testing
         let subdirectory = outside.appendingPathComponent("subdir", isDirectory: true)
         try FileManager.default.createDirectory(at: subdirectory, withIntermediateDirectories: true)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         let target = subdirectory.appendingPathComponent("new-file.txt")
         let result = guardUnderTest.validatePath(target.path)
         #expect(throws: PathViolation.self) { try result.get() }
@@ -299,7 +299,7 @@ import Testing
     /// later commit can have removed its folders.
     @Test func acceptsAbsentFoldersInsideWorkspaceOnlyWhenTheRuleAcceptsThem() throws {
         let workspace = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
 
         let refusal = try #require(throws: PathViolation.self) {
             try guardUnderTest.validatePath("gone/dir/a.txt").get()
@@ -318,7 +318,7 @@ import Testing
         let outside = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
         let target = outside.appendingPathComponent("gone/dir/a.txt", isDirectory: false)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         let violation = try #require(throws: PathViolation.self) {
             try guardUnderTest.validatePath(target.path, absentFolders: .accepted).get()
         }
@@ -335,7 +335,7 @@ import Testing
         let link = workspace.appendingPathComponent("link", isDirectory: true)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, deniedPaths: .none)
         let violation = try #require(throws: PathViolation.self) {
             try guardUnderTest.validatePath("link/gone/a.txt", absentFolders: .accepted).get()
         }
@@ -353,7 +353,7 @@ import Testing
         let target = workspace.appendingPathComponent("nowhere", isDirectory: true)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: isSymlinkAllowed)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: isSymlinkAllowed, deniedPaths: .none)
         let violation = try #require(throws: PathViolation.self) {
             try guardUnderTest.validatePath("dangling/dir/a.txt", absentFolders: .accepted).get()
         }
@@ -377,7 +377,7 @@ import Testing
         try "content".write(to: siblingFile, atomically: true, encoding: .utf8)
 
         let guardUnderTest = PathGuard(
-            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary]
+            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary], deniedPaths: .none
         )
 
         // The secondary root validates the same way the primary root does.
@@ -404,7 +404,7 @@ import Testing
         try "secondary".write(to: secondary.appendingPathComponent("shared.txt"), atomically: true, encoding: .utf8)
 
         let guardUnderTest = PathGuard(
-            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary]
+            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary], deniedPaths: .none
         )
         let resolved = try guardUnderTest.validatePath("shared.txt").get()
         #expect(resolved.path.contains(Self.uniqueName(primary)))
@@ -423,7 +423,7 @@ import Testing
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
         let guardUnderTest = PathGuard(
-            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary]
+            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [secondary], deniedPaths: .none
         )
         let result = guardUnderTest.validatePath(link.path)
         #expect(throws: PathViolation.self) { try result.get() }
@@ -450,7 +450,7 @@ import Testing
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
         let guardUnderTest = PathGuard(
-            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [outer, inner]
+            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [outer, inner], deniedPaths: .none
         )
         // `outer` and `inner` both contain `file.txt`. Validation still
         // succeeds exactly once regardless of the overlap.
@@ -477,7 +477,7 @@ import Testing
         let missingRoot = primary.appendingPathComponent("does-not-exist-root", isDirectory: true)
 
         let guardUnderTest = PathGuard(
-            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [missingRoot]
+            root: primary, workspaceRoot: primary, additionalWorkspaceRoots: [missingRoot], deniedPaths: .none
         )
         let resolved = try guardUnderTest.validatePath(file.path).get()
         #expect(resolved.lastPathComponent == "ok.txt")
@@ -492,7 +492,7 @@ import Testing
         try "content".write(to: file, atomically: true, encoding: .utf8)
         let missingWorkspace = primary.appendingPathComponent("does-not-exist", isDirectory: true)
 
-        let guardUnderTest = PathGuard(root: primary, workspaceRoot: missingWorkspace)
+        let guardUnderTest = PathGuard(root: primary, workspaceRoot: missingWorkspace, deniedPaths: .none)
         let result = guardUnderTest.validatePath(file.path)
         #expect(throws: PathViolation.self) { try result.get() }
     }
@@ -501,7 +501,7 @@ import Testing
     /// `additionalWorkspaceRoots` argument) stays source-compatible.
     @Test func existingSingleRootConstructionRemainsSourceCompatible() {
         let workspace = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: true)
+        let guardUnderTest = PathGuard(root: workspace, workspaceRoot: workspace, allowSymlinks: true, deniedPaths: .none)
         #expect(guardUnderTest.workspaceRoot == workspace)
         #expect(guardUnderTest.additionalWorkspaceRoots.isEmpty)
     }
@@ -510,14 +510,14 @@ import Testing
 
     @Test(arguments: ["/", ".", ""])
     func refusesFilesystemRootAndUnresolvedSearchDirectory(searchDirectory: String) {
-        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"))
+        let guardUnderTest = PathGuard(root: URL(fileURLWithPath: "/tmp"), deniedPaths: .none)
         let result = guardUnderTest.rejectFilesystemRoot(searchDirectory)
         #expect(throws: PathViolation.self) { try result.get() }
     }
 
     @Test func acceptsNormalDirectoryAsSearchRoot() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.rejectFilesystemRoot(directory.path)
         #expect((try? result.get()) != nil)
     }
@@ -526,7 +526,7 @@ import Testing
 
     @Test func rejectsReadOfDirectoryAsNonRegularFile() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(directory, for: .read)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -541,7 +541,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(file, for: .read)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -556,7 +556,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(file, for: .write)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -566,7 +566,7 @@ import Testing
 
     @Test func rejectsWriteWithMissingParentDirectory() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let target = directory.appendingPathComponent("missing-parent/file.txt")
         let result = guardUnderTest.checkPermission(target, for: .write)
         #expect(throws: PathViolation.self) { try result.get() }
@@ -577,7 +577,7 @@ import Testing
 
     @Test func rejectsEditOfNonexistentFile() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let target = directory.appendingPathComponent("nope.txt")
         let result = guardUnderTest.checkPermission(target, for: .edit)
         #expect(throws: PathViolation.self) { try result.get() }
@@ -593,7 +593,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(file, for: .edit)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -608,14 +608,14 @@ import Testing
         let file = directory.appendingPathComponent("victim.txt")
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let resolved = try guardUnderTest.validate(file.path, for: .delete).get()
         #expect(resolved.lastPathComponent == "victim.txt")
     }
 
     @Test func rejectsDeleteOfNonexistentFile() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let target = directory.appendingPathComponent("nope.txt")
         let result = guardUnderTest.checkPermission(target, for: .delete)
         #expect(throws: PathViolation.self) { try result.get() }
@@ -626,7 +626,7 @@ import Testing
 
     @Test func rejectsDeleteOfDirectory() {
         let directory = TestSupport.makeTemporaryDirectory(named: "PathGuardTests")
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(directory, for: .delete)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -645,7 +645,7 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path) }
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let result = guardUnderTest.checkPermission(file, for: .delete)
         #expect(throws: PathViolation.self) { try result.get() }
         if case .failure(let violation) = result {
@@ -659,7 +659,7 @@ import Testing
         let file = directory.appendingPathComponent("ok.txt")
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
-        let guardUnderTest = PathGuard(root: directory)
+        let guardUnderTest = PathGuard(root: directory, deniedPaths: .none)
         let resolved = try guardUnderTest.validate(file.path, for: operation).get()
         #expect(resolved.lastPathComponent == "ok.txt")
     }

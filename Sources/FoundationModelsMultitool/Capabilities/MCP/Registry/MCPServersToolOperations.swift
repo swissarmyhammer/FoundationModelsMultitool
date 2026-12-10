@@ -8,6 +8,13 @@
 // Each answer is plain text, and each refusal is a corrective text. A text
 // names an env variable or a header, and never shows its value: a value can
 // be a secret.
+//
+// Each operation that changes a server notes the change for the person after
+// the write (D78 (c), `MCPServersToolContext.noteChange(of:as:)`), with the
+// kind of the mutation of the `mcpServers` endpoint: `.added`, `.changed`,
+// `.turnedOn`, `.turnedOff`, `.movedToTrash`, `.putBack` and
+// `.deletedForGood`. The operations do not run the resolvers of the
+// endpoint, so each change gives one notice.
 
 import Foundation
 import FoundationModels
@@ -75,8 +82,8 @@ private enum MCPServersParameterText {
 
     /// The `enabled` guide of `edit mcp server`.
     static let editedEnabled = """
-        Optional. True turns the server on, false turns it off, for the sessions that start after the change; a \
-        session that runs now keeps its connections.
+        Optional. True turns the server on: the sessions that start after the change have it, and a session that \
+        runs now and had it makes a new connect. False turns it off and disconnects it from each session that runs now.
         """
 
     /// The `addTags` guide of `edit mcp server`.
@@ -329,6 +336,7 @@ extension AddMCPServer {
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
             let references = try await context.registry.requestSecrets(keys, server: id)
             let added = try await context.registry.add(try entry.setting(references: references))
+            context.noteChange(of: added, as: .added)
             return "Added MCP server \(MCPServersToolText.line(added))\n\(MCPServersToolText.nextSession)"
         }
     }
@@ -407,9 +415,14 @@ extension EditMCPServer {
             if update.changesWhatRuns {
                 try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
-            let references = try await context.registry.requestSecrets(keys, server: changed.name)
-            let saved = try await context.registry.update(named: id, with: update, references: references)
-            return "Changed MCP server \(MCPServersToolText.line(saved))\n\(MCPServersToolText.nextSession)"
+            let saved = try await context.registry.withSessionsRefreshedOnFailure(of: changed.name) {
+                let references = try await context.registry.requestSecrets(keys, server: changed.name)
+                return try await context.registry.edit(named: id, with: update, references: references)
+            }
+            context.noteChange(of: saved.entry, as: update.noticeKind(givesSecrets: !keys.isEmpty))
+            let applies = MCPServersToolText.applies(
+                enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
+            return "Changed MCP server \(MCPServersToolText.line(saved.entry))\n\(applies)"
         }
     }
 }
@@ -422,8 +435,9 @@ extension EditMCPServer {
     verb: "trash", noun: "mcp server",
     description: """
         Move one MCP server with all its settings from this Mac to the Trash. It deletes nothing: restore mcp \
-        server puts it back. To keep it in the list, use disable mcp server. Sessions that run now do not change.
-        """, facts: [.change], exposure: .both)
+        server puts it back. To keep it in the list, use disable mcp server. When the host gives its running \
+        sessions, each session that runs now disconnects the server at once.
+        """, facts: [.change, .network], exposure: .both)
 struct TrashMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -439,8 +453,9 @@ extension TrashMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let record = try await context.registry.trash(named: id, at: context.registry.now())
+            context.noteChange(of: record.item, as: .movedToTrash)
             return "Moved MCP server \(record.item.name) to the Trash, trashID \(record.trashID). "
-                + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.nextSession)"
+                + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.trashApplies(in: context.registry))"
         }
     }
 }
@@ -451,8 +466,10 @@ extension TrashMCPServer {
     verb: "restore", noun: "mcp server",
     description: """
         Put one MCP server back from the Trash, at its old place in the list. Give trashID when the Trash has more \
-        than one record of the name.
-        """, facts: [.change], exposure: .both)
+        than one record of the name. When the host gives its running sessions, each server that the trash of this \
+        record disconnected in a session that runs now makes a new connect when the server is on, and stays \
+        disconnected when it is off.
+        """, facts: [.change, .network], exposure: .both)
 struct RestoreMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -471,7 +488,9 @@ extension RestoreMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.restore(named: id, trashID: trashID)
-            return "Put back MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            context.noteChange(of: server, as: .putBack)
+            return "Put back MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.restoreApplies(enabled: server.enabled, in: context.registry)
         }
     }
 }
@@ -502,7 +521,11 @@ extension EmptyMCPServersTrash {
     ///   corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.emptied(try await context.registry.emptyTrash(ids: ids))
+            let deleted = try await context.registry.emptyTrash(ids: ids)
+            for record in deleted {
+                context.noteChange(of: record.item, as: .deletedForGood)
+            }
+            return MCPServersToolText.emptied(deleted)
         }
     }
 }
@@ -513,7 +536,8 @@ extension EmptyMCPServersTrash {
 @Operation(
     verb: "enable", noun: "mcp server",
     description: """
-        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
+        Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval. \
+        When the host gives its running sessions, a session that runs now and had the server makes a new connect.
         """, facts: [.change, .network], exposure: .both)
 struct EnableMCPServer {
     /// The name of the server.
@@ -529,7 +553,9 @@ extension EnableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
-            return "Turned on MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            context.noteChange(of: server, as: .turnedOn)
+            return "Turned on MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: true, in: context.registry)
         }
     }
 }
@@ -541,7 +567,7 @@ extension EnableMCPServer {
     verb: "disable", noun: "mcp server",
     description: """
         Turn off and disconnect one MCP server and keep its settings, so that sessions do not have its tools.
-        """, facts: [.change], exposure: .both)
+        """, facts: [.change, .network], exposure: .both)
 struct DisableMCPServer {
     /// The name of the server.
     @Guide(description: MCPServersParameterText.id)
@@ -549,14 +575,17 @@ struct DisableMCPServer {
 }
 
 extension DisableMCPServer {
-    /// Turns the server off, as an edit with `enabled` false.
+    /// Turns the server off, as an edit with `enabled` false: each running
+    /// session disconnects it.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
-            return "Turned off MCP server \(MCPServersToolText.line(server))\n\(MCPServersToolText.nextSession)"
+            context.noteChange(of: server, as: .turnedOff)
+            return "Turned off MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: false, in: context.registry)
         }
     }
 }
@@ -584,7 +613,9 @@ extension TagMCPServer {
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.tags(of: try await context.registry.tag(tags, named: id))
+            let server = try await context.registry.tag(tags, named: id)
+            context.noteChange(of: server, as: .changed)
+            return MCPServersToolText.tags(of: server)
         }
     }
 }
@@ -612,7 +643,9 @@ extension UntagMCPServer {
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.tags(of: try await context.registry.untag(tags, named: id))
+            let server = try await context.registry.untag(tags, named: id)
+            context.noteChange(of: server, as: .changed)
+            return MCPServersToolText.tags(of: server)
         }
     }
 }
@@ -621,9 +654,138 @@ extension UntagMCPServer {
 
 /// The texts and the argument readers of the `mcpServers` tool.
 enum MCPServersToolText {
-    /// When a change applies: the host mounts the MCP servers when a session
-    /// starts, and does not change a running session.
+    /// When a change other than a switch applies: the host mounts the MCP
+    /// servers when a session starts, and the change does not change a
+    /// running session.
     static let nextSession = "The change applies to each session that starts after it, not to this session."
+
+    /// What a disable does now: each running session that has the server
+    /// disconnects it, and loses its tools at the next message.
+    static let disconnectsNow = """
+        Each session that runs now disconnects the server, and its tools go away at the next message. A call of one \
+        of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
+        """
+
+    /// What a trash does now: each running session that has the server
+    /// disconnects it at once, and loses its tools at the next message.
+    static let trashDisconnectsNow = """
+        Each session that runs now disconnects the server now, and its tools go away at the next message. A call of \
+        one of its tools is refused with \(MCPServerDisabledRefusal.trashedCode).
+        """
+
+    /// What an enable does: later sessions connect the server, and a running
+    /// session that had it connects it again.
+    static let connectsAgain = """
+        Each session that starts after the change has the server. A session that runs now and had the server makes \
+        a new connect; when the connect succeeds, its tools come back at the next message.
+        """
+
+    /// What an edit of the settings of a server does now: each running
+    /// session that has the server gets the new settings.
+    static let newSettingsNow = """
+        Each session that starts after the change has the new settings. A session that runs now and had the server \
+        gets them too: when the server is on, it makes a new connect with them now; when the server is off, an enable \
+        connects it with them.
+        """
+
+    /// What an edit of the settings of a server does now on a port that
+    /// cannot connect with new settings: each running session that has the
+    /// server disconnects it.
+    static let newSettingsNextSession = """
+        Each session that starts after the change has the new settings. A session that runs now and had the server \
+        cannot connect with them: it disconnects the server now, and its tools go away at the next message. A call of \
+        one of its tools is refused with \(MCPServerDisabledRefusal.editedCode).
+        """
+
+    /// What an enable does on a port that cannot connect with new settings:
+    /// a running session connects the server again, unless an edit gave the
+    /// server new settings in that session.
+    static let connectsAgainUnlessEdited = """
+        Each session that starts after the change has the server. A session that runs now and had the server makes \
+        a new connect; when the connect succeeds, its tools come back at the next message. A session in which an edit \
+        changed the settings of the server does not connect it: the server comes back in a new session.
+        """
+
+    /// The text of what a change applies to, after the switch of the change
+    /// and the port of the registry.
+    ///
+    /// - Parameters:
+    ///   - enabled: The new switch, or `nil` when the change does not give
+    ///     one.
+    ///   - newSettings: True when the change gives the server new settings:
+    ///     a new transport or a new secret value. The default is false.
+    ///   - registry: The registry, whose port tells if a switch changes the
+    ///     sessions that run now.
+    /// - Returns: ``nextSession`` with no port of live sessions. Else
+    ///   ``disconnectsNow`` for false; for a port that connects with new
+    ///   settings, ``connectsAgain`` for true and ``newSettingsNow`` for new
+    ///   settings with no switch; for a port that cannot,
+    ///   ``newSettingsNextSession`` for new settings and
+    ///   ``connectsAgainUnlessEdited`` for true. ``nextSession`` else.
+    static func applies(enabled: Bool?, newSettings: Bool = false, in registry: MCPServerRegistry) -> String {
+        guard registry.hasLiveSessions else {
+            return nextSession
+        }
+        guard enabled != false else {
+            return disconnectsNow
+        }
+        guard registry.connectsWithNewSettings else {
+            if newSettings {
+                return newSettingsNextSession
+            }
+            return enabled == true ? connectsAgainUnlessEdited : nextSession
+        }
+        if enabled == true {
+            return connectsAgain
+        }
+        return newSettings ? newSettingsNow : nextSession
+    }
+
+    /// What a restore of a server that is on does now: each server that the
+    /// trash of the record disconnected in a running session connects again.
+    static let restoreConnectsAgain = """
+        Each session that starts after the change has the server. Each server that the trash of this record \
+        disconnected in a session that runs now makes a new connect; when the connect succeeds, its tools come back at \
+        the next message. A server that another trash disconnected does not change. A server whose secret got a new \
+        value while it was in the Trash does not connect in a session that runs now: a call of one of its tools is \
+        refused with \(MCPServerDisabledRefusal.editedCode), and a new session has the server.
+        """
+
+    /// What a restore of a server that is off does now: each server that the
+    /// trash of the record disconnected stays disconnected.
+    static let restoreStaysOff = """
+        The server is off. Each server that the trash of this record disconnected in a session that runs now stays \
+        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode). A \
+        server whose secret got a new value while it was in the Trash is refused with \
+        \(MCPServerDisabledRefusal.editedCode): an enable does not connect it in a session that runs now, and a new \
+        session has the server.
+        """
+
+    /// The text of what a restore applies to, after the switch of the
+    /// server and the port of the registry.
+    ///
+    /// - Parameters:
+    ///   - enabled: The switch of the restored server.
+    ///   - registry: The registry, whose port tells if a restore changes the
+    ///     sessions that run now.
+    /// - Returns: ``restoreConnectsAgain`` or ``restoreStaysOff`` with a port
+    ///   of live sessions, and ``nextSession`` else.
+    static func restoreApplies(enabled: Bool, in registry: MCPServerRegistry) -> String {
+        guard registry.hasLiveSessions else {
+            return nextSession
+        }
+        return enabled ? restoreConnectsAgain : restoreStaysOff
+    }
+
+    /// The text of what a trash applies to, after the port of the registry.
+    ///
+    /// - Parameter registry: The registry, whose port tells if a trash
+    ///   changes the sessions that run now.
+    /// - Returns: ``trashDisconnectsNow`` with a port of live sessions, and
+    ///   ``nextSession`` else.
+    static func trashApplies(in registry: MCPServerRegistry) -> String {
+        registry.hasLiveSessions ? trashDisconnectsNow : nextSession
+    }
 
     /// One line for a server: its name, transport, switch, what runs, its
     /// tags, and the count of its connections by state. It names each env

@@ -11,8 +11,8 @@
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
 // `SessionsGraphTypes.swift`, its change feed and `changes` subscription
 // are in `SessionsGraphChanges.swift`, and its field marks are in
-// `SessionsGraphMarks.swift`. This file holds the endpoint, its name rules,
-// and the one endpoint of each directory.
+// `SessionsGraphMarks.swift`. This file holds the endpoint and the one
+// endpoint of each directory.
 
 import Foundation
 import FoundationModelsExtras
@@ -126,51 +126,13 @@ import Synchronization
 /// ``SessionsTool``, of each session and each fork, gives the same endpoint,
 /// with one change log and one cursor.
 ///
-/// The name rewrite takes the general query verbs, for example `listSessions`
-/// for `sessions`, and the aliases of ``rules``, which include the aliases
-/// of the `sessions` tool (``SessionNames``).
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field, argument and input field has one name. A wrong name, for example
+/// `listSessions` for `sessions`, fails validation, with a correction that
+/// names the real names.
 public final class SessionsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "sessions"
-
-    /// The other names that a call can write for the names of the schema
-    /// (D86).
-    ///
-    /// The aliases of the root fields, of the arguments and of the input
-    /// fields come from the tables of ``SessionNames``, which the `sessions`
-    /// tool reads too. The aliases here are only those of the result types:
-    /// the tool has no such names.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(byType: [
-            "Session": [
-                "agentId": ["agent"], "cwd": ["folder"], "shortId": ["short_id", "shortID"],
-                "export": SessionNames.session.fieldAliases(of: "export", for: ExportSession.self),
-                "messages": SessionNames.session.fieldAliases(of: "messages", for: ReadSession.self)
-                    + ["transcript", "read"],
-                "recap": ["sessionRecap"], "recapAt": ["recapTime"], "importedFrom": ["imported_from", "provenance"],
-            ],
-            "SessionImportProvenance": [
-                "sourceId": ["source_id", "sourceID"], "sourcePath": ["source_path"],
-                "sourceTitle": ["source_title"],
-                "sourceLastDate": ["source_last_date"], "importedAt": ["imported_at"],
-                "skippedRecordCount": ["skipped_record_count", "skipped"],
-            ],
-            "SessionPage": ["items": ["nodes"], "nextCursor": ["endCursor"]],
-            "SessionSearchConnection": ["items": ["nodes"], "nextCursor": ["endCursor"]],
-            "SessionSearchHit": ["at": ["date"]],
-            "TranscriptMessagePage": ["messages": ["items", "nodes"]],
-            "TranscriptMessage": ["at": ["date"]],
-            "ExternalSessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
-            "ExternalSession": [
-                "sourceId": ["sourceID", "source_id"], "cwd": ["folder"],
-                "continuedSessions": ["continued_sessions", "continuations"],
-                "filePath": ["file_path", "absolutePath"],
-            ],
-            "ExternalSessionContinuation": ["id": ["sessionId"], "createdAt": ["created_at"]],
-            "ExternalSessionKey": ["sourceId": ["sourceID", "source_id"]],
-            "ExternalSessionCounts": ["typedCount": ["typed"], "automatedCount": ["automated"]],
-        ]),
-        nouns: SessionNames.tables)
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -226,10 +188,11 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// Trash names of its search: it takes `filter`, a query that only tests;
     /// `first` has the default 10 in place of 20 and gives `INVALID_PAGE_SIZE`
     /// below 1; `SessionSearchConnection.results` is
-    /// `SessionSearchConnection.items`, with no alias `results`; the argument
-    /// `archived` is `trashed` (alias `includeTrashed`), and the query token
-    /// `is:archived` is `is:trashed`, with no alias. A query that names
-    /// `archived` gives that key in `unknownKeys`.
+    /// `SessionSearchConnection.items`; the argument `archived` is `trashed`;
+    /// and the query token `is:archived` is `is:trashed`. The endpoint has no
+    /// alias: a wrong name such as `results`, `nodes`, `archived` or
+    /// `includeTrashed` fails, and its correction names the real name. A
+    /// query that names `archived` gives that key in `unknownKeys`.
     public let version = "6"
 
     /// The scope of the endpoint: the server.
@@ -447,6 +410,14 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
+    ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
@@ -458,30 +429,47 @@ public final class SessionsGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its aliases
-    /// `sessionChanges` and `sessionsChanges`. `since` is an alias of `after`.
-    /// The stream gives one response for each change, and ends with one
-    /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
+    /// one response for each change, and ends with one `RESYNC_REQUIRED`
+    /// response when a change after the cursor is lost.
+    ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
     /// The context of one call: the directory with the viewer, the change

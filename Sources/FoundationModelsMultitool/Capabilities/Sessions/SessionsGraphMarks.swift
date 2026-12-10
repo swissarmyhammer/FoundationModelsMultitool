@@ -136,7 +136,7 @@ extension SessionsGraph {
     /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
     /// ``readFields``, and the marks that the group derives from the
     /// operations of the tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`)
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`)
     /// for each field that the table does not mark. Now the table marks each root
     /// field and each feed, so a derived mark goes only to a field of the
     /// group that comes later. The table wins: it names the renamed
@@ -154,7 +154,7 @@ extension SessionsGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }
-        let derived = group.derivedFieldMarks(tool: tool)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool)
         let selections = derived.compactMapValues { mark in mark.selections.isEmpty ? nil : mark.selections }
         let table = GraphQLToolFieldMarks.marks(
             operations, tool: tool, renamedParameters: renamedParameters, selections: selections

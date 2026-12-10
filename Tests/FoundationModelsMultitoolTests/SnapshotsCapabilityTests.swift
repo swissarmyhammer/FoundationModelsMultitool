@@ -273,7 +273,7 @@ struct SnapshotsCapabilityTests {
     /// - Throws: What the surface, the snippet or the store throws.
     private static func runSnippetThenTake(_ code: String, in fixture: Fixture) async throws -> String {
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: fixture.repository.workDirectory, readOnly: false)
+            .withFiles(root: fixture.repository.workDirectory, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withCapability(SnapshotsCapability(store: fixture.store))
             .buildRegistry()
         let multiTool = MultiTool(registry: registry)

@@ -40,8 +40,8 @@ import ULID
 ///
 /// The name of the mutation is the verb and the noun of the op in camel case
 /// (`addSession`), or a name of the form
-/// `verbNoun` that a mutation gives in its place. ``SessionNames`` has the
-/// aliases of the mutations and of the fields of their input objects.
+/// `verbNoun` that a mutation gives in its place. A mutation and the fields of
+/// its input object have one name each: a document is strict.
 struct SessionsGraphMutation: Sendable {
     /// The end of the name of the input object of a mutation.
     private static let inputSuffix = "Input"
@@ -187,12 +187,6 @@ struct SessionsGraphMutation: Sendable {
         inputName = Self.inputName(of: name)
     }
 
-    /// The verb and the noun of the work, as one text: two mutations with the
-    /// same work have the same text.
-    var work: String {
-        "\(verb) \(noun)"
-    }
-
     /// Gives the usual name of the input object of a mutation: the name of
     /// the mutation with an upper-case first letter and `Input`.
     ///
@@ -237,7 +231,9 @@ extension SessionsGraphContext {
     ///   no caller session.
     /// - Returns: The sender.
     /// - Throws: ``SessionsRefusal`` for a call with no viewer and no caller
-    ///   session.
+    ///   session. Only the `sessions` tool reaches this refusal: the endpoint
+    ///   refuses a mutation with no viewer and no `ToolContext` before it runs
+    ///   (`UNKNOWN_CALLER`).
     func actor(of mutation: SessionsGraphMutation) throws(SessionsRefusal) -> SessionMessageSender {
         guard let viewer = sessions.viewer else {
             return .session(try actions.callerID(for: mutation.toolOpString ?? mutation.name))
@@ -373,6 +369,20 @@ extension SessionsGraphContext {
     }
 }
 
+// MARK: - Notices
+
+extension SessionChanges {
+    /// What these changes do to the session, for the notice for the person: a trash moves it to the Trash, a restore
+    /// puts it back, and each other change changes it.
+    var noticeKind: PersonNotice.Kind {
+        switch trash?.trashed {
+        case true?: .movedToTrash
+        case false?: .putBack
+        case nil: .changed
+        }
+    }
+}
+
 // MARK: - Resolvers
 
 extension SessionsGraphResolver {
@@ -425,7 +435,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await coding {
             let starter = try context.actor(of: mutation)
-            return SessionsGraphSession(try await context.actions.start(with: arguments, by: starter))
+            let started = try await context.actions.start(with: arguments, by: starter)
+            context.sessions.noteChange(of: started, as: .added)
+            return SessionsGraphSession(started)
         }
     }
 
@@ -498,9 +510,10 @@ extension SessionsGraphResolver {
         try await Self.coding {
             let forker = try context.actor(of: .fork)
             let source = try await context.existingSummary(try await context.referencedSession(arguments.input.id)).id
-            return SessionsGraphSession(
-                try await context.actions.fork(
-                    session: source, at: .lastCompletedTurn, firstPrompt: arguments.input.message, by: forker))
+            let fork = try await context.actions.fork(
+                session: source, at: .lastCompletedTurn, firstPrompt: arguments.input.message, by: forker)
+            context.sessions.noteChange(of: fork, as: .added)
+            return SessionsGraphSession(fork)
         }
     }
 
@@ -608,7 +621,9 @@ extension SessionsGraphResolver {
             let changes = try changes()
             let target = try await context.referencedSession(id, scope: changes.scope)
             try await context.requireExisting(target)
-            return SessionsGraphSession(try await context.actions.change(session: target, with: changes))
+            let changed = try await context.actions.change(session: target, with: changes)
+            context.sessions.noteChange(of: changed, as: changes.noticeKind)
+            return SessionsGraphSession(changed)
         }
     }
 

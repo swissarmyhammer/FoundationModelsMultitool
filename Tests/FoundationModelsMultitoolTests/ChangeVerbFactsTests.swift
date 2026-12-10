@@ -1,6 +1,7 @@
-// `ChangeVerbFactsTests` — the facts of the change verbs `disable`, `tag` and
-// `untag mcp server`, `edit`, `tag` and `untag session`, and `export session`
-// (card 01M9DXHAE179Q5SSB8XS5NWJNH).
+// `ChangeVerbFactsTests` — the facts of the change verbs `disable`, `trash`,
+// `restore`, `tag` and `untag mcp server`, `edit`, `tag` and `untag session`,
+// and `export session` (card 01M9DXHAE179Q5SSB8XS5NWJNH; `trash` and `restore`:
+// card 01M9ED4VFJ0KM7KCRCAACVYDW9).
 //
 // A rule gate decides from the facts of an operation. Each verb declares its
 // facts in its `@Operation`, so the facts have one source: the gate of a model
@@ -46,9 +47,18 @@ struct ChangeVerbFactsTests {
     /// The fixed time of the directory, so that no case reads a clock.
     private static let fixedDate = Date(timeIntervalSince1970: 0)
 
-    /// The facts of each verb of the cases: each one changes something, and
-    /// none deletes, uses the network, sends or delegates.
-    private static let changeFacts: [OperationFact] = [.change]
+    /// The facts of each verb of the cases but `disable`, `trash` and
+    /// `restore mcp server`: each one changes something, and none deletes,
+    /// uses the network, sends or delegates.
+    static let changeFacts: [OperationFact] = [.change]
+
+    /// The facts of `disable mcp server`: it changes the setting, and it
+    /// closes the connection of the server in each running session, which can
+    /// be a network connection (card 01M9E6Q03JVVMP8C6NMQHFCKJM). `trash mcp
+    /// server` closes it too, and `restore mcp server` opens it again for a
+    /// server that is on (card 01M9ED4VFJ0KM7KCRCAACVYDW9), so they have the
+    /// same facts.
+    static let disableFacts: [OperationFact] = [.change, .network]
 
     // MARK: - The cases
 
@@ -76,6 +86,9 @@ struct ChangeVerbFactsTests {
         /// object.
         let members: String
 
+        /// The declared facts of the verb.
+        var facts: [OperationFact] = ChangeVerbFactsTests.changeFacts
+
         /// The name of the case in the test report.
         var testDescription: String { op }
 
@@ -96,7 +109,13 @@ struct ChangeVerbFactsTests {
     static let toolCases = [
         ToolCase(
             op: DisableMCPServer.opString, noun: .mcpServers, verb: DisableMCPServer.verb,
-            members: #""id": "\#(serverName)""#),
+            members: #""id": "\#(serverName)""#, facts: disableFacts),
+        ToolCase(
+            op: TrashMCPServer.opString, noun: .mcpServers, verb: TrashMCPServer.verb,
+            members: #""id": "\#(serverName)""#, facts: disableFacts),
+        ToolCase(
+            op: RestoreMCPServer.opString, noun: .mcpServers, verb: RestoreMCPServer.verb,
+            members: #""id": "\#(serverName)""#, facts: disableFacts),
         ToolCase(
             op: TagMCPServer.opString, noun: .mcpServers, verb: TagMCPServer.verb,
             members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
@@ -125,6 +144,9 @@ struct ChangeVerbFactsTests {
         /// The document that runs the verb.
         let document: String
 
+        /// The declared facts of the verb.
+        var facts: [OperationFact] = ChangeVerbFactsTests.changeFacts
+
         /// The name of the case in the test report.
         var testDescription: String { op }
     }
@@ -136,7 +158,16 @@ struct ChangeVerbFactsTests {
     static let fieldCases = [
         FieldCase(
             op: DisableMCPServer.opString,
-            document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", enabled: false}) { id } } }"#),
+            document: #"mutation { mcpServers { update(input: {id: "\#(serverName)", enabled: false}) { id } } }"#,
+            facts: disableFacts),
+        FieldCase(
+            op: TrashMCPServer.opString,
+            document: #"mutation { mcpServers { trash(input: {id: "\#(serverName)"}) { id } } }"#,
+            facts: disableFacts),
+        FieldCase(
+            op: RestoreMCPServer.opString,
+            document: #"mutation { mcpServers { restore(input: {id: "\#(serverName)"}) { id } } }"#,
+            facts: disableFacts),
         FieldCase(
             op: TagMCPServer.opString,
             document: """
@@ -227,9 +258,14 @@ struct ChangeVerbFactsTests {
         /// - Returns: The endpoint.
         /// - Throws: An error of the build of the endpoint.
         func composed(checking check: any GraphQLFieldCheck) throws -> ComposedGraphQLEndpoint {
-            try ComposedGraphQLEndpoint(groups: [
-                MCPServersGraph.endpoint(of: registry).catalogGroup, SessionsGraph.endpoint(of: directory).catalogGroup,
-            ]).with(session: ComposedGraphQLPrePassTests.session, gate: ComposedGraphQLGate(checks: [check]))
+            try ComposedGraphQLEndpoint(
+                groups: [
+                    MCPServersGraph.endpoint(of: registry).catalogGroup,
+                    SessionsGraph.endpoint(of: directory).catalogGroup,
+                ], gate: .rootRunWithNoHostRule
+            ).with(
+                session: ComposedGraphQLPrePassTests.session,
+                gate: .rootRun(checks: [check]))
         }
     }
 
@@ -273,12 +309,13 @@ struct ChangeVerbFactsTests {
         #expect(try Self.lookedUpOperation(of: toolCase).opString == toolCase.op)
     }
 
-    /// The gate of a model call sees the fact `change` of the verb.
+    /// The gate of a model call sees the declared facts of the verb, with
+    /// `change`.
     ///
     /// - Parameter toolCase: The verb.
-    @Test("the gate of a model call sees the change fact of the verb", arguments: toolCases)
+    @Test("the gate of a model call sees the facts of the verb", arguments: toolCases)
     func theGateOfAModelCallSeesChange(_ toolCase: ToolCase) throws {
-        #expect(try Self.lookedUpOperation(of: toolCase).facts == Self.changeFacts)
+        #expect(try Self.lookedUpOperation(of: toolCase).facts == toolCase.facts)
     }
 
     /// The verb declares the fact `change`, so the fact does not come from
@@ -287,7 +324,7 @@ struct ChangeVerbFactsTests {
     /// - Parameter toolCase: The verb.
     @Test("the verb declares its facts, so the gate does not guess them", arguments: toolCases)
     func theVerbDeclaresItsFacts(_ toolCase: ToolCase) throws {
-        #expect(try Self.lookedUpOperation(of: toolCase).declaredFacts == Self.changeFacts)
+        #expect(try Self.lookedUpOperation(of: toolCase).declaredFacts == toolCase.facts)
     }
 
     /// A deny rule on `change` stops the verb when a `runCode` snippet calls
@@ -305,11 +342,11 @@ struct ChangeVerbFactsTests {
 
     // MARK: - The field of the group
 
-    /// The gate of the field of the group sees the verb with the fact
-    /// `change`.
+    /// The gate of the field of the group sees the verb with its declared
+    /// facts, with `change`.
     ///
     /// - Parameter fieldCase: The verb and its field.
-    @Test("the gate of the field of the group sees the change fact of the verb", arguments: fieldCases)
+    @Test("the gate of the field of the group sees the facts of the verb", arguments: fieldCases)
     func theGateOfTheFieldSeesChange(_ fieldCase: FieldCase) async throws {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: Self.denial)
 
@@ -317,7 +354,7 @@ struct ChangeVerbFactsTests {
 
         let operations = try #require(check.works.first).operations
         let verb = try #require(operations.first { operation in operation.op == fieldCase.op }, "\(operations)")
-        #expect(verb.facts == Self.changeFacts)
+        #expect(verb.facts == fieldCase.facts)
     }
 
     /// A deny rule on `change` stops the field of the group that runs the
