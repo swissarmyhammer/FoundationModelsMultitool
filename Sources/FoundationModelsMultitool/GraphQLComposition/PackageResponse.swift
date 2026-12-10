@@ -105,11 +105,11 @@ struct PackageResponse: Sendable {
 
     /// Gives the notices of the response, each in the path of its selection.
     ///
-    /// - Parameter groupPath: The path of the selection (``GroupSelectionPlan/noticePath``), for example
+    /// - Parameter noticePath: The path of the selection (``GroupSelectionPlan/noticePath``), for example
     ///   `mutation.notes.trash` or `mutation.notes`.
     /// - Returns: The notices, in their order.
-    func notices(inGroup groupPath: String) -> [PersonNotice] {
-        notices.map { notice in notice.inGroup(groupPath) }
+    func notices(inPath noticePath: String) -> [PersonNotice] {
+        notices.map { notice in notice.inGroup(noticePath) }
     }
 
     /// Gives the `extensions` of a composed response for the other keys of some group selections:

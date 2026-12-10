@@ -4,8 +4,10 @@
 // `extensions.notice` and one post to the sink of the host. A person's own
 // change gives none, and a write that fails gives none. The composer keeps
 // the notices of each package response in the composed response, with the
-// group path of the selection, and a `tools.graphql` call in a snippet posts
-// each notice to the sink one time.
+// path of the selection: the field path (`mutation.notes.trash`) for a
+// selection with one field of its group, and else the group path
+// (`mutation.notes`). A `tools.graphql` call in a snippet posts each notice
+// to the sink one time.
 
 import Foundation
 import FoundationModels

@@ -79,7 +79,7 @@ struct GroupPrePass {
     /// - Returns: The delegation.
     private func delegation(of plan: GroupSelectionPlan) -> GroupDelegation {
         plan.document.map { document in
-            .package(document, plan.group.endpoint(session), groupPath: plan.noticePath)
+            .package(document, plan.group.endpoint(session), noticePath: plan.noticePath)
         } ?? .empty
     }
 

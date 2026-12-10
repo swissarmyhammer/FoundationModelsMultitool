@@ -101,13 +101,13 @@ final class GroupRunContext: Sendable {
     ///   - response: The package response.
     ///   - key: The response key of the group in the composed document, for example `mine`.
     ///   - group: The name of the group, for example `notes`.
-    ///   - groupPath: The path of the notices of the selection (``GroupSelectionPlan/noticePath``), for example
+    ///   - noticePath: The path of the notices of the selection (``GroupSelectionPlan/noticePath``), for example
     ///     `mutation.notes.trash`.
-    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String, groupPath: String) {
+    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String, noticePath: String) {
         collected.withLock { collected in
             collected[key, default: Collected()].errors += response.errors(under: [key])
             collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
-            collected[key, default: Collected()].notices += response.notices(inGroup: groupPath)
+            collected[key, default: Collected()].notices += response.notices(inPath: noticePath)
             collected[key, default: Collected()].extensions.append((key, response.extensions))
         }
     }
@@ -205,5 +205,5 @@ enum GroupDelegation: Sendable {
     /// The selection sends its package document to the endpoint of its package. The notice path of the selection
     /// (``GroupSelectionPlan/noticePath``) goes on each notice of the response of a query or a mutation. A feed keeps
     /// no notice, so it does not read the path.
-    case package(PackageDocument, any GraphQLEndpoint, groupPath: String)
+    case package(PackageDocument, any GraphQLEndpoint, noticePath: String)
 }
