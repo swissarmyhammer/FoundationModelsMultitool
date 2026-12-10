@@ -54,6 +54,12 @@ struct PersonNoticeTests {
     /// The tag that the sessions cases add and remove.
     private static let tag = "review"
 
+    /// The mutation field that tags a session.
+    private static let tagField = "tagSession"
+
+    /// The mutation field that untags a session.
+    private static let untagField = "untagSession"
+
     /// The client of a person's own change.
     private static let person = GraphQLViewer(clientId: "client-test")
 
@@ -246,13 +252,21 @@ struct PersonNoticeTests {
         #expect(notices == [Self.serverNotice(as: .movedToTrash)])
     }
 
+    /// Gives the mutation that puts an MCP server back from the Trash.
+    ///
+    /// - Parameter name: The name of the server.
+    /// - Returns: The mutation.
+    private static func restoreServerMutation(named name: String) -> String {
+        "mutation { restoreMCPServer(input: {id: \"\(name)\"}) { id } }"
+    }
+
     @Test("a model's restore of an MCP server gives a notice that it put the server back")
     func aModelsRestoreGivesAPutBackNotice() async throws {
         let (graph, registry) = Self.mcpServers()
         _ = try await registry.trash(named: Self.serverName, at: Self.trashTime)
 
         let notices = try await Self.notices(
-            of: "mutation { restoreMCPServer(input: {id: \"\(Self.serverName)\"}) { id } }", on: graph)
+            of: Self.restoreServerMutation(named: Self.serverName), on: graph)
 
         #expect(notices == [Self.serverNotice(as: .putBack)])
     }
@@ -260,7 +274,7 @@ struct PersonNoticeTests {
     @Test("a model's restore that fails gives no notice")
     func aFailedRestoreGivesNoNotice() async throws {
         let notices = try await Self.notices(
-            of: "mutation { restoreMCPServer(input: {id: \"\(Self.absentServerName)\"}) { id } }",
+            of: Self.restoreServerMutation(named: Self.absentServerName),
             on: Self.mcpServers().graph)
 
         #expect(notices.isEmpty)
@@ -383,7 +397,7 @@ struct PersonNoticeTests {
     func aModelsTagOfASessionGivesAChangedNotice() async throws {
         let (directory, target) = Self.sessionDirectory()
 
-        let notices = try await Self.sessionNotices(of: Self.tagMutation("tagSession", of: target), in: directory)
+        let notices = try await Self.sessionNotices(of: Self.tagMutation(Self.tagField, of: target), in: directory)
 
         #expect(notices == [Self.sessionNotice(target.id, as: .changed)])
     }
@@ -394,7 +408,7 @@ struct PersonNoticeTests {
         let target = Fixtures.summary(tags: [Self.tag], title: Self.sessionTitle)
         directory.register(target)
 
-        let notices = try await Self.sessionNotices(of: Self.tagMutation("untagSession", of: target), in: directory)
+        let notices = try await Self.sessionNotices(of: Self.tagMutation(Self.untagField, of: target), in: directory)
 
         #expect(notices == [Self.sessionNotice(target.id, as: .changed)])
     }
@@ -416,7 +430,7 @@ struct PersonNoticeTests {
         let (directory, target) = Self.sessionDirectory()
 
         let notices = try await Self.notices(
-            of: Self.tagMutation("tagSession", of: target), viewer: Self.person,
+            of: Self.tagMutation(Self.tagField, of: target), viewer: Self.person,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(notices.isEmpty)
@@ -489,44 +503,53 @@ struct PersonNoticeTests {
         #expect(reads.count == 0)
     }
 
+    /// Runs a mutation that makes a new session as the agent of a caller session, and gives the notices of its
+    /// response and the notice that the new session must give.
+    ///
+    /// - Parameters:
+    ///   - field: The mutation field, for example `forkSession`.
+    ///   - input: The input object of the field.
+    ///   - directory: The directory.
+    /// - Returns: The notices of the response, and the expected notice of the new session.
+    /// - Throws: A fault of the call, or a response with no session.
+    private static func addedSessionNotices(
+        _ field: String, input: String, in directory: InMemorySessionDirectory
+    ) async throws -> (got: [PersonNotice], expected: PersonNotice) {
+        let json = try await sessionResponse(
+            of: "mutation { \(field)(input: \(input)) { id title slug } }", in: directory)
+        return (try PersonNotice.notices(inResponse: json), try sessionNotice(inResponse: json, at: field, as: .added))
+    }
+
     @Test("a model's fork of a session gives a notice that it added the fork")
     func aModelsForkGivesAnAddedNotice() async throws {
         let (directory, target) = Self.sessionDirectory()
 
-        let json = try await Self.sessionResponse(
-            of: "mutation { forkSession(input: {id: \"\(target.id.ulidString)\"}) { id title slug } }", in: directory)
+        let (got, expected) = try await Self.addedSessionNotices(
+            "forkSession", input: "{id: \"\(target.id.ulidString)\"}", in: directory)
 
-        #expect(
-            try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "forkSession", as: .added)])
+        #expect(got == [expected])
     }
 
     @Test("a model's add of a session gives a notice that it added the session")
     func aModelsAddOfASessionGivesAnAddedNotice() async throws {
         let (directory, _) = Self.sessionDirectory()
 
-        let json = try await Self.sessionResponse(
-            of: "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}) "
-                + "{ id title slug } }",
+        let (got, expected) = try await Self.addedSessionNotices(
+            "addSession", input: "{agent: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}",
             in: directory)
 
-        #expect(
-            try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "addSession", as: .added)])
+        #expect(got == [expected])
     }
 
     @Test("a model's start of a session gives a notice that it added the session")
     func aModelsStartOfASessionGivesAnAddedNotice() async throws {
         let (directory, _) = Self.sessionDirectory()
 
-        let json = try await Self.sessionResponse(
-            of: "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}) "
-                + "{ id title slug } }",
+        let (got, expected) = try await Self.addedSessionNotices(
+            "startSession", input: "{agentId: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}",
             in: directory)
 
-        #expect(
-            try PersonNotice.notices(inResponse: json)
-                == [try Self.sessionNotice(inResponse: json, at: "startSession", as: .added)])
+        #expect(got == [expected])
     }
 
     // MARK: - The composer and tools.graphql
@@ -601,8 +624,8 @@ struct PersonNoticeTests {
             try await runCode.call(arguments: RunCodeArguments(code: Self.trashNoteSnippet))
         }
 
-        let value = try JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any]
+        let value = try JSONSerialization.jsonObject(with: Data(output.utf8)) as? NSDictionary
 
-        #expect(value.map { Array($0.keys) } == ["notes"])
+        #expect(value == ["notes": ["trash": ["id": Self.firstNote.id]]] as NSDictionary)
     }
 }
