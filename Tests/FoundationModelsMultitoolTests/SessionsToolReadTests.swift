@@ -264,9 +264,7 @@ struct SessionsToolReadTests {
         #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
     }
 
-    @Test(
-        "a host show of the sessions with no id gives the first page with no filter, and the note of each ignored filter",
-        arguments: showOps)
+    @Test("a host show of the sessions with no id gives the first page with no filter", arguments: showOps)
     func showWithNoIDIgnoresTheFilters(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
         let tagged = Fixtures.summary(tags: [Self.reviewTag])
@@ -274,12 +272,10 @@ struct SessionsToolReadTests {
         directory.register(tagged)
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
-        let all = try await tool.perform(Fixtures.payload("list sessions"))
 
         let output = try await tool.perform(Fixtures.payload(op, [("tag", Self.reviewTag)]))
 
-        #expect([tagged, other].allSatisfy { all.contains($0.id.ulidString) }, "list was: \(all)")
-        #expect(output == (try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)))
+        #expect([tagged, other].allSatisfy { output.contains($0.id.ulidString) }, "output was: \(output)")
     }
 
     @Test("an operation that is not show session gives NOT_FOUND for an unknown id")

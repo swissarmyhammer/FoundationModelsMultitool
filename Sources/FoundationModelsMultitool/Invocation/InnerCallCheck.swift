@@ -9,7 +9,7 @@
 // The arguments have no secret value: `SecretArgumentPaths` removes each one.
 // When it put a mark in them, the call says so (`InnerCall.hidesText`): a rule
 // that needs the text must refuse the call. A built-in verb takes no secret
-// value, so each text of it stays.
+// value, so each text of it stays (`InnerCallFacts.takesNoSecretValue(_:)`).
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -46,7 +46,7 @@ public struct InnerCall: Sendable, Equatable {
     /// mark of ``SecretArgumentPaths`` in its place: the check of the host runs
     /// before the door that refuses a secret value of a model.
     ///
-    /// Each text of a built-in verb of this package (`shell.execute`,
+    /// Each text of a built-in verb of this package (`shell.run`,
     /// `files.write`) stays as it is, also when it names a field of a secret
     /// value: such a verb takes no secret value of this package, and a rule
     /// must read its command or its path. Only the value of an argument with
@@ -184,9 +184,9 @@ struct InnerCallGate: Sendable {
         // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
         // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
         let redaction =
-            InnerCallFacts.builtInFacts(of: tool) == nil
-            ? SecretArgumentPaths.redaction(ofJSONText: argumentsJSON)
-            : (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), hidesText: false)
+            InnerCallFacts.takesNoSecretValue(tool)
+            ? (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), hidesText: false)
+            : SecretArgumentPaths.redaction(ofJSONText: argumentsJSON)
         try await pass(facts: facts, operation: operation, redacted: redaction)
     }
 
@@ -293,6 +293,22 @@ enum InnerCallFacts {
     static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = [
         ObjectIdentifier(SearchToolsTool.self): [.read]
     ]
+
+    /// Whether a tool is a built-in verb of this package that takes no secret
+    /// value: `searchTools`, and each verb of the `files`, `shell`, `web` and
+    /// `snapshots` noun tools. Each other tool can be a door of a secret value:
+    /// `graphql`, the verbs of `mcpServers` and of `sessions`, a tool of an MCP
+    /// server and a tool of a host.
+    ///
+    /// - Parameter tool: The tool.
+    /// - Returns: `true` for such a verb.
+    static func takesNoSecretValue(_ tool: any Tool) -> Bool {
+        guard let verb = tool as? OperationVerbTool else {
+            return builtInFacts(of: tool) != nil
+        }
+        let parent = verb.parent
+        return parent is FilesTool || parent is ShellTool || parent is WebTool || parent is SnapshotsTool
+    }
 
     /// The facts of a built-in tool of this package that is not an
     /// operation: what a call of it does.

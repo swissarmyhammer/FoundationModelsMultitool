@@ -91,6 +91,9 @@ struct SnapshotsGraphTests {
     /// The code of the toolkit for a fault that is not a coded error.
     private static let internalCode = GraphQLToolkitError.internalFailure(detail: "").code
 
+    /// The code of a document that does not validate.
+    private static let validationFailedCode = "GRAPHQL_VALIDATION_FAILED"
+
     /// The subscription of the changes, after a cursor.
     private static let changesSubscription =
         "subscription($after: String) { changes(after: $after) { cursor added changed removed } }"
@@ -119,20 +122,19 @@ struct SnapshotsGraphTests {
     /// The selection of each checkpoint that a test reads.
     private static let checkpointSelection = "{ id index trigger toolCallId files at }"
 
-    /// The `checkpoints` query of a session.
+    /// The query of the checkpoints of a session: the list with no baseline.
     private static let checkpointsQuery =
-        "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) \(checkpointSelection) }"
+        "query($sessionId: ID!) { snapshots(sessionId: $sessionId, filter: \"kind:checkpoint\") "
+        + "{ items \(checkpointSelection) } }"
 
-    /// The `checkpoint` query of one index of a session.
+    /// The query of one checkpoint by its id.
     private static let checkpointQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) "
-        + "\(checkpointSelection) }"
+        "query($id: ID!) { checkpoint: snapshot(id: $id) \(checkpointSelection) }"
 
-    /// The `checkpoint` query of one index of a session, with the files that
-    /// the checkpoint changed and the diff of each of them.
+    /// The query of one checkpoint by its id, with the files that the
+    /// checkpoint changed and the diff of each of them.
     private static let changesQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) "
-        + "{ index files changes { path diff } } }"
+        "query($id: ID!) { checkpoint: snapshot(id: $id) { index files changes { path diff } } }"
 
     /// The files that one checkpoint of the order test adds, in the order of
     /// `files` of the checkpoint.
@@ -143,10 +145,10 @@ struct SnapshotsGraphTests {
     /// the diff of the first file is the last to be ready.
     private static let yieldsPerPlace = 50
 
-    /// The `checkpoints` query of a session, with the diff of each file of
+    /// The query of the snapshots of a session, with the diff of each file of
     /// each checkpoint.
     private static let checkpointsChangesQuery =
-        "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) { index changes { path diff } } }"
+        "query($sessionId: ID!) { snapshots(sessionId: $sessionId) { items { index changes { path diff } } } }"
 
     /// The text of ``baseFile`` after the edit of a test.
     private static let editedBaseText = "edited\n"
@@ -284,8 +286,7 @@ struct SnapshotsGraphTests {
     /// - Returns: The response.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws.
     private static func changes(of index: Int, on graph: SnapshotsGraph) async throws -> GraphQLReply {
-        try await GraphQLReply.run(
-            changesQuery, variables: ["sessionId": .string(sessionId), "index": .number(Number(index))], on: graph)
+        try await GraphQLReply.run(changesQuery, variables: variables(of: index, in: sessionId), on: graph)
     }
 
     /// Makes two checkpoints in the fixture: a manual one that adds
@@ -332,6 +333,26 @@ struct SnapshotsGraphTests {
         try await GraphQLReply.run(checkpointsQuery, variables: ["sessionId": .string(id)], viewer: viewer, on: graph)
     }
 
+    /// The variables of a query of one checkpoint: its id.
+    ///
+    /// - Parameters:
+    ///   - index: The index of the checkpoint.
+    ///   - id: The session ID.
+    /// - Returns: The variables.
+    private static func variables(of index: Int, in id: String) -> [String: Map] {
+        ["id": .string(SnapshotsGraphSnapshot.id(sessionId: id, index: index).text)]
+    }
+
+    /// The checkpoints of a reply of ``checkpoints(of:viewer:on:)``, oldest
+    /// first.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: The checkpoints.
+    /// - Throws: An error when the reply has no page.
+    private static func listed(_ reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("snapshots")["items"] as? [[String: Any]]).reversed()
+    }
+
     /// Runs the `checkpoint` query of `index` of `id`.
     ///
     /// - Parameters:
@@ -343,8 +364,7 @@ struct SnapshotsGraphTests {
     private static func checkpoint(
         _ index: Int, of id: String = sessionId, on graph: SnapshotsGraph
     ) async throws -> GraphQLReply {
-        try await GraphQLReply.run(
-            checkpointQuery, variables: ["sessionId": .string(id), "index": .number(Number(index))], on: graph)
+        try await GraphQLReply.run(checkpointQuery, variables: variables(of: index, in: id), on: graph)
     }
 
     /// Runs the `rollbackSnapshot` mutation to the snapshot `index` of `id`.
@@ -431,16 +451,19 @@ struct SnapshotsGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// `listCheckpoints` is the old long name of `checkpoints`: a document is
-    /// strict, so the endpoint refuses it.
-    @Test("listCheckpoints is refused with a correction that names checkpoints")
-    func listCheckpointsIsRefused() async throws {
+    /// The root fields `checkpoints` and `checkpoint` are gone, with no
+    /// alias: `snapshots` and `snapshot` are the one path of a read.
+    @Test(
+        "the old root fields checkpoints and checkpoint are refused",
+        arguments: [
+            "{ checkpoints(sessionId: \"s\") { id } }", "{ checkpoint(sessionId: \"s\", index: 1) { id } }",
+        ])
+    func theOldRootFieldsAreRefused(_ document: String) async throws {
         let fixture = try await Self.makeFixture()
 
-        let reply = try await GraphQLReply.run(
-            "{ listCheckpoints(sessionId: \"\(Self.sessionId)\") { id } }", on: fixture.graph)
+        let reply = try await GraphQLReply.run(document, on: fixture.graph)
 
-        #expect(reply.refusesWrongName(correctingTo: "checkpoints"), "errors: \(reply.messages)")
+        #expect(reply.codes == [Self.validationFailedCode], "errors: \(reply.messages)")
     }
 
     /// The first response of the subscription of the changes, after a cursor,
@@ -497,7 +520,7 @@ struct SnapshotsGraphTests {
         try await Self.makeTwoCheckpoints(in: fixture)
         let stored = try await fixture.store.checkpoints(sessionKey: Self.sessionKey, owner: Self.sessionId)
 
-        let checkpoints = try await Self.checkpoints(on: fixture.graph).list("checkpoints")
+        let checkpoints = try Self.listed(await Self.checkpoints(on: fixture.graph))
 
         #expect(checkpoints.map { $0["index"] as? Int } == [Self.firstIndex, Self.secondIndex])
         #expect(checkpoints.map { $0["trigger"] as? String } == ["label \(Self.firstLabel)", Self.toolTrigger])
@@ -512,7 +535,7 @@ struct SnapshotsGraphTests {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
-        let checkpoints = try await Self.checkpoints(on: fixture.graph).list("checkpoints")
+        let checkpoints = try Self.listed(await Self.checkpoints(on: fixture.graph))
 
         #expect(checkpoints.first?["toolCallId"] is NSNull)
         #expect(checkpoints.last?["toolCallId"] as? String == Self.toolCallId)
@@ -525,7 +548,7 @@ struct SnapshotsGraphTests {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
-        let listed = try await Self.checkpoints(on: fixture.graph).list("checkpoints").map { $0["id"] as? String }
+        let listed = try Self.listed(await Self.checkpoints(on: fixture.graph)).map { $0["id"] as? String }
         let single = try await Self.checkpoint(Self.secondIndex, on: fixture.graph).object("checkpoint")
 
         #expect(listed == ["\(Self.sessionId):\(Self.firstIndex)", "\(Self.sessionId):\(Self.secondIndex)"])
@@ -564,8 +587,8 @@ struct SnapshotsGraphTests {
         let fixture = try await Self.makeFixture()
         try await Self.makeTwoCheckpoints(in: fixture)
 
-        let byId = try await Self.checkpoints(of: Self.sessionId, on: fixture.graph).list("checkpoints")
-        let byKey = try await Self.checkpoints(of: Self.sessionKey, on: fixture.graph).list("checkpoints")
+        let byId = try Self.listed(await Self.checkpoints(of: Self.sessionId, on: fixture.graph))
+        let byKey = try Self.listed(await Self.checkpoints(of: Self.sessionKey, on: fixture.graph))
 
         #expect(byId.count == Self.secondIndex)
         #expect(byKey.isEmpty)
@@ -579,7 +602,7 @@ struct SnapshotsGraphTests {
         try await Self.makeTwoCheckpoints(in: fixture, key: Self.sessionId)
         let graph = try SnapshotsCapability(store: fixture.store).graph
 
-        let checkpoints = try await Self.checkpoints(on: graph).list("checkpoints")
+        let checkpoints = try Self.listed(await Self.checkpoints(on: graph))
 
         #expect(checkpoints.map { $0["index"] as? Int } == [Self.firstIndex, Self.secondIndex])
     }
@@ -639,7 +662,7 @@ struct SnapshotsGraphTests {
 
         let reply = try await Self.checkpoints(on: Self.graph(over: fixture, diff: count.provider))
 
-        #expect(try reply.list("checkpoints").count == Self.secondIndex)
+        #expect(try Self.listed(reply).count == Self.secondIndex)
         #expect(count.value == 0)
     }
 
@@ -833,7 +856,7 @@ struct SnapshotsGraphTests {
         let single = try await Self.checkpoint(Self.firstIndex, of: Self.unknownSessionId, on: fixture.graph)
         let rollback = try await Self.rollback(to: Self.firstIndex, of: Self.unknownSessionId, on: fixture.graph)
 
-        #expect(try list.list("checkpoints").isEmpty)
+        #expect(try Self.listed(list).isEmpty)
         #expect(single.isNull("checkpoint"))
         #expect(rollback.codes == [Self.notFoundCode])
     }
@@ -847,7 +870,7 @@ struct SnapshotsGraphTests {
         let reply = try await Self.checkpoints(on: fixture.graph)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let checkpoints = try reply.list("checkpoints")
+        let checkpoints = try Self.listed(reply)
         #expect(checkpoints.map { $0["index"] as? Int } == [Self.firstIndex, Self.secondIndex])
         #expect(checkpoints.map { $0["trigger"] as? String } == ["label \(Self.firstLabel)", Self.toolTrigger])
         #expect(checkpoints.map { $0["files"] as? [String] } == [[Self.firstFile], [Self.secondFile]])
@@ -904,7 +927,7 @@ struct SnapshotsGraphTests {
         let single = try await Self.checkpoint(Self.firstIndex, on: graph)
 
         #expect(list.codes.isEmpty, "errors: \(list.messages)")
-        #expect(try list.list("checkpoints").isEmpty)
+        #expect(try Self.listed(list).isEmpty)
         #expect(single.codes.isEmpty, "errors: \(single.messages)")
         #expect(single.isNull("checkpoint"))
     }
@@ -932,7 +955,7 @@ struct SnapshotsGraphTests {
         try await Self.makeTwoCheckpoints(in: fixture)
         let viewer = GraphQLViewer.testClient
 
-        let list = try await Self.checkpoints(viewer: viewer, on: fixture.graph).list("checkpoints")
+        let list = try Self.listed(await Self.checkpoints(viewer: viewer, on: fixture.graph))
         let rollback = try await Self.rollback(to: Self.firstIndex, viewer: viewer, on: fixture.graph)
 
         #expect(list.count == Self.secondIndex)

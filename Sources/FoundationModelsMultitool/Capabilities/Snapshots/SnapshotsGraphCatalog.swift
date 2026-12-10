@@ -9,8 +9,7 @@
 // caller treats it as opaque: it reads the session and the index from the
 // fields `sessionId` and `index`. The list gives the baseline of the
 // timeline (index 0) as its last item, of kind `BASELINE`, so a caller rolls
-// back to the baseline with its id. The root fields of before
-// (`checkpoints` and `checkpoint`) stay beside these.
+// back to the baseline with its id. Each other item is of kind `CHECKPOINT`.
 
 import FoundationModelsExtras
 import FoundationModelsHooks

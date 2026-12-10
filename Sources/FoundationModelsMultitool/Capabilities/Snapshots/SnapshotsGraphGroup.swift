@@ -5,8 +5,7 @@
 // Each field of the group delegates to a root field of this endpoint: `list`
 // to `snapshots`, `show` to `snapshot`, `cursor` to `cursor`, and the fields
 // of the noun that are not standard, `takeSnapshot` and `rollbackSnapshot`,
-// to the root fields of the same name. The feed is `snapshotsChanged`. The
-// root fields of before (`checkpoints` and `checkpoint`) stay beside them.
+// to the root fields of the same name. The feed is `snapshotsChanged`.
 // `rollbackSnapshot` is the one path of a rollback, to the baseline too: the
 // list gives the baseline with its id.
 
@@ -46,13 +45,12 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         rollbackSnapshotField: [RollbackSnapshotOperation.opString],
     ]
 
-    /// The fields that give snapshots, each with the verb of a snippet that
-    /// reads them, by the coordinate of the field: the `snapshots` tool has no
-    /// list and no show, so each one reads as `tools.snapshots.list` does
+    /// The fields that give snapshots, each with the verb of its read, by the
+    /// coordinate of the field: the `snapshots` tool has no list and no show,
+    /// so a rule names each one `list snapshots`
     /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
     static let readVerbs = [
-        "Query.checkpoints": listVerb, "Query.checkpoint": listVerb, "Query.snapshots": listVerb,
-        "Query.snapshot": listVerb, "Subscription.changes": listVerb,
+        "Query.snapshots": listVerb, "Query.snapshot": listVerb, "Subscription.changes": listVerb,
     ]
 
     /// The name of the verb that lists the snapshots.

@@ -23,7 +23,7 @@ type Snapshot {
   """
   index: Int!
 
-  """The kind of the snapshot: the baseline or a change."""
+  """The kind of the snapshot: the baseline or a checkpoint."""
   kind: SnapshotKind!
 
   """
@@ -58,8 +58,8 @@ enum SnapshotKind {
   """The baseline: the state of the work tree when the session opened."""
   BASELINE
 
-  """A recorded change of the work tree."""
-  CHANGE
+  """A checkpoint: a recorded change of the work tree."""
+  CHECKPOINT
 }
 
 """One file that a snapshot changed, with its diff."""
@@ -143,25 +143,6 @@ type SnapshotChange {
 
 type Query {
   """
-  The snapshots of a session after the baseline, oldest first. The baseline is not in the list: snapshots gives it. An unknown session gives none.
-  """
-  checkpoints(
-    """The id of the session."""
-    sessionId: ID!
-  ): [Snapshot!]!
-
-  """
-  One snapshot of a session after the baseline, or null when the session has no such snapshot. The index 0 gives null: snapshot(id:) gives the baseline.
-  """
-  checkpoint(
-    """The id of the session."""
-    sessionId: ID!
-
-    """The index of the snapshot, from 1."""
-    index: Int!
-  ): Snapshot
-
-  """
   One page of the snapshots of a session, newest first. The last item of the last page is the baseline, the state when the session opened: roll back to it with its id. With no sessionId and no session of the call, an empty page. An unknown session gives none.
   """
   snapshots(
@@ -175,7 +156,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of the snapshot, `files` is each file that it changed, and `kind` is baseline or change. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `files`, `kind`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
+    Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of the snapshot, `files` is each file that it changed, and `kind` is baseline or checkpoint. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `files`, `kind`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
     """
     filter: String
   ): SnapshotPage!

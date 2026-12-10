@@ -66,15 +66,13 @@ struct SnapshotsGraphChangesTests {
     private static let sharedKeys = [firstSessionId: sharedSessionKey, secondSessionId: sharedSessionKey]
 
     /// The `checkpoint` query of the owner of one index of a session.
-    private static let checkpointOwnerQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id owner } }"
+    private static let checkpointOwnerQuery = "query($id: ID!) { checkpoint: snapshot(id: $id) { id owner } }"
 
     /// The subscription with the old name `snapshotChanges` of `changes`.
     private static let oldNameDocument = "subscription($after: String) { snapshotChanges(after: $after) { cursor } }"
 
     /// The `checkpoint` query of one index of a session.
-    private static let checkpointQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id } }"
+    private static let checkpointQuery = "query($id: ID!) { checkpoint: snapshot(id: $id) { id } }"
 
     /// The `rollbackSnapshot` mutation.
     private static let rollbackMutation =
@@ -87,6 +85,16 @@ struct SnapshotsGraphChangesTests {
     private static let cursorSeparator: Character = ":"
 
     // MARK: - Helpers
+
+    /// The variables of a query of one snapshot: its id.
+    ///
+    /// - Parameters:
+    ///   - index: The index of the snapshot.
+    ///   - sessionId: The session of the snapshot.
+    /// - Returns: The variables.
+    private static func snapshotVariables(_ index: Int, of sessionId: String) -> [String: Map] {
+        ["id": .string(SnapshotsGraphSnapshot.id(sessionId: sessionId, index: index).text)]
+    }
 
     /// One change of a response of the subscription.
     struct Change: Equatable {
@@ -248,9 +256,8 @@ struct SnapshotsGraphChangesTests {
     private static func checkpointId(
         _ index: Int, of sessionId: String = firstSessionId, on graph: SnapshotsGraph
     ) async throws -> String {
-        let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            checkpointQuery, variables: variables, viewer: .testClient, on: graph)
+            checkpointQuery, variables: snapshotVariables(index, of: sessionId), viewer: .testClient, on: graph)
         return try #require(try reply.object("checkpoint")["id"] as? String)
     }
 
@@ -570,9 +577,9 @@ struct SnapshotsGraphChangesTests {
         let index = try await fixture.take(owner: Self.secondSessionId, key: Self.sharedSessionKey)
 
         for sessionId in [Self.firstSessionId, Self.secondSessionId] {
-            let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
             let reply = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
+                Self.checkpointOwnerQuery, variables: Self.snapshotVariables(index, of: sessionId),
+                viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
             #expect(try reply.object("checkpoint")["owner"] as? String == Self.secondSessionId)
         }
@@ -612,9 +619,9 @@ struct SnapshotsGraphChangesTests {
         let markerId = try await Self.checkpointId(marker, of: Self.hostSessionId, on: graph)
         #expect(change == Self.added(cursor: change.cursor, sessionId: Self.hostSessionId, id: id))
         #expect(next == Self.added(cursor: next.cursor, sessionId: Self.hostSessionId, id: markerId))
-        let variables: [String: Map] = ["sessionId": .string(Self.hostSessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
+            Self.checkpointOwnerQuery, variables: Self.snapshotVariables(index, of: Self.hostSessionId),
+            viewer: .testClient, on: graph)
         #expect(try reply.object("checkpoint")["owner"] as? String == Self.hostSessionId)
     }
 

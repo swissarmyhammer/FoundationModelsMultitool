@@ -143,8 +143,7 @@ sessions.filter
   operations: list sessions, search sessions
   reason: One keeps the sessions of the list, and one tests the results of a search.
   text:
-    list: Optional. Only the sessions that match this query; none gives each session that is not in the Trash, and `is:trashed` gives the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`, `created:<date>`, `updated:<date>`, `after:<date>`, `before:<date>`. Keys: `name`, `title`, `agent`, `agent.id`, `agent.name`, `workingDirectory`, `tags`, `kind`, `state`, `origin`, `parentID`, `startedBy`, `trashed`, `created`, `updated`, `pinnedAt`, `lastUsedAt`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
-    search: Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
 
 sessions.folder
   operations: add session, search sessions, list external sessions, count external sessions, continue external session

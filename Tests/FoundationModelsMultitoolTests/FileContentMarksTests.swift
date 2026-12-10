@@ -133,8 +133,8 @@ struct FileContentMarksTests {
         ContentCase(endpoint: .files, document: #"{ search(query: "a") { rows { snippet } } }"#),
         ContentCase(
             endpoint: .files, document: #"mutation { removeFile(input: { path: "a.txt" }) { file { text } } }"#),
-        ContentCase(endpoint: .snapshots, document: #"{ checkpoints(sessionId: "s") { changes { diff } } }"#),
-        ContentCase(endpoint: .snapshots, document: #"{ checkpoint(sessionId: "s", index: 1) { changes { path } } }"#),
+        ContentCase(endpoint: .snapshots, document: #"{ snapshots(sessionId: "s") { items { changes { diff } } } }"#),
+        ContentCase(endpoint: .snapshots, document: #"{ snapshot(id: "s:1") { changes { path } } }"#),
         ContentCase(
             endpoint: .snapshots,
             document: #"mutation { rollbackSnapshot(input: { id: "s:1" }) { changes { diff } } }"#),

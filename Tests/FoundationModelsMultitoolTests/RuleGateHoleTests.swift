@@ -159,15 +159,17 @@ struct RuleGateHoleTests {
 
     // MARK: - The messages and the Trash
 
-    /// Each send of a message, under a rule about a change, and each empty of
-    /// a Trash, under a rule about a change and a rule about a delete.
+    /// Each send of a message, under a rule about a change, and the empty of
+    /// the Trash of the MCP servers, under a rule about a change and a rule
+    /// about a delete. The empty of the Trash of the sessions is a GraphQL
+    /// field only: `GraphQLFieldMarksCoverageTests` holds its facts.
     static let changeCases =
         cases(
             [
                 #"tools.sessions.sendMessage({ to: "@nobody", message: "hi" })"#,
                 #"tools.sessions.replyMessage({ inReplyTo: "x", message: "hi" })"#,
             ], under: [.change])
-        + cases(["tools.sessions.emptyTrash({})", "tools.mcpServers.emptyTrash({})"], under: [.change, .delete])
+        + cases(["tools.mcpServers.emptyTrash({})"], under: [.change, .delete])
 
     @Test("a message and an empty of a Trash change something", arguments: changeCases)
     func aMessageAndAnEmptyChange(_ factCase: FactCase) async throws {

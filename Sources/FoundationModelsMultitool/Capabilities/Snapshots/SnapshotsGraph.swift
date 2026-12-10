@@ -22,19 +22,14 @@ import GraphQL
 /// gives a resolver that maps a session ID to its session key, and the session
 /// ID is the owner.
 ///
-/// - `Query.checkpoints(sessionId:)` gives the snapshots after the baseline,
-///   oldest first, and `Query.checkpoint(sessionId:index:)` gives one
-///   snapshot after the baseline, or `null`. These two fields do not give the
-///   baseline: the index 0 gives `null`. The `id` of a snapshot is
-///   `<sessionId>:<index>`, and its
-///   `changes` give the unified diff of each file that it changed, read only
-///   when a query selects them.
 /// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the
-///   snapshots of a session, newest first, with the baseline (index 0, kind
-///   `BASELINE`) as the last item of the last page, and `Query.snapshot(id:)`
-///   gives one snapshot by its id, the baseline too. With no `sessionId`, the
-///   page is of the session of the call, and empty when the call has no
-///   session.
+///   snapshots of a session, newest first: the checkpoints (kind
+///   `CHECKPOINT`), then the baseline (index 0, kind `BASELINE`) as the last
+///   item of the last page. `Query.snapshot(id:)` gives one snapshot by its
+///   id, the baseline too. With no `sessionId`, the page is of the session of
+///   the call, and empty when the call has no session. The `id` of a snapshot
+///   is `<sessionId>:<index>`, and its `changes` give the unified diff of each
+///   file that it changed, read only when a query selects them.
 /// - `Mutation.takeSnapshot(input:)` records the work tree of a session as a
 ///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls the work
 ///   tree back to the snapshot of an id, the baseline too, and gives the new
@@ -45,7 +40,7 @@ import GraphQL
 /// change after a cursor, one `SnapshotChange` for each new snapshot of the
 /// store: a take, a pending or rollback snapshot of a rollback, or a change
 /// made while the session key was closed. The new snapshot is `added`, with
-/// the id that `checkpoint(sessionId:index:)` gives. A subscription ends with
+/// the id that `snapshot(id:)` takes. A subscription ends with
 /// `RESYNC_REQUIRED` when the endpoint cannot resume after its cursor. The
 /// endpoint keeps the change of each snapshot, and no count (Extras
 /// `KeyedChangeLog`, keyed by checkpoint).

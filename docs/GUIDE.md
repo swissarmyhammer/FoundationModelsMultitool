@@ -1337,7 +1337,7 @@ or a verb of a snippet when no tool has the operation:
 | `files` | `file`, `diffs`, `diff`, the feed of `changes` | `list files` |
 | `mcpServers` | `MCPServer.diagnostics` | `list diagnostics` |
 | `mcpServers` | the feed of `changes` | `list mcp servers` |
-| `snapshots` | `snapshots`, `snapshot`, `checkpoints`, `checkpoint`, the feed of `changes` | `list snapshots` |
+| `snapshots` | `snapshots`, `snapshot`, the feed of `changes` | `list snapshots` |
 | `git` | `status`, `branches`, `branch`, `changes`, `blame`, `diff` | `status git`, `branches git`, `branches git`, `changes git`, `blame git`, `diff git` |
 | `git` | `commit`, `commits` | `commit git`, `log git` |
 | `git` | `GitCommit.blame`, `GitBranch.changes` | `blame git`, `changes git` |

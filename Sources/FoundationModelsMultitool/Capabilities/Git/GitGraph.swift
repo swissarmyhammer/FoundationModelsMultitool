@@ -105,11 +105,10 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         "GitEntityChange.afterContent",
     ]
 
-    /// The fields that read the repository, each with the verb of
-    /// `tools.git` that does the same work, by the coordinate of the field:
-    /// each root field, and the nested fields that run the work of another
-    /// verb (the blame of a commit and the changes of a branch). No operation
-    /// tool has an operation of git
+    /// The fields that read the repository, each with the verb of its read, by
+    /// the coordinate of the field: each root field, and the nested fields that
+    /// do the work of another read (the blame of a commit and the changes of a
+    /// branch). No operation tool has an operation of git
     /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
     static let readVerbs = [
         "Query.status": "status", "Query.branches": "branches", "Query.branch": "branches",

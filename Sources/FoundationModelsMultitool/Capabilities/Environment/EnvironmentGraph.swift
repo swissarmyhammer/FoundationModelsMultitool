@@ -105,8 +105,8 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// `environment` with the same name.
     static let queryFields = ["now", "os", "variables"]
 
-    /// The marks of the fields: each root field reads as the verb of
-    /// `tools.environment` with the same name. No operation tool has an
+    /// The marks of the fields: each root field is a read with the name of the
+    /// field, for example `now environment`. No operation tool has an
     /// operation of the environment
     /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``). The group gives the
     /// same.

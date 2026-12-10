@@ -3,7 +3,7 @@
 // snapshot changed.
 //
 // The field is resolved lazily: a query that does not select `changes` reads
-// no diff, so a `checkpoints` list stays as cheap as the timeline read. The
+// no diff, so a `snapshots` list stays as cheap as the timeline read. The
 // diff comes from the diff provider of the endpoint, which the context of the
 // call carries, and which is `SnapshotStore.diff(sessionKey:index:path:)`
 // unless a test injects another one.

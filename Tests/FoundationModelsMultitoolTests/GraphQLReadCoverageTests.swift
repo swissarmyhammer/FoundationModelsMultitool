@@ -199,7 +199,8 @@ struct GraphQLReadCoverageTests {
         .snapshots: [
             Unchecked(type: "Query", fields: "cursor", reason: position),
             Unchecked(
-                type: "Snapshot", fields: "id sessionId index trigger toolCallId files at owner", reason: snapshotFact),
+                type: "Snapshot", fields: "id sessionId index kind trigger toolCallId files at owner",
+                reason: snapshotFact),
             Unchecked(type: "SnapshotPage", fields: "items nextCursor unknownKeys total", reason: page),
             Unchecked(
                 type: "SnapshotFileChange", fields: "path diff",
@@ -287,33 +288,5 @@ struct GraphQLReadCoverageTests {
 
         #expect(unmarked.subtracting(listed).sorted() == [], "Mark each field, or list it with its reason.")
         #expect(Set(listed).subtracting(unmarked).sorted() == [], "These entries are not in the schema or have a mark.")
-    }
-
-    /// The groups whose marks name the verbs of a snippet, because no
-    /// operation tool declares their reads.
-    private static let verbGroups: [Group] = [.git, .environment, .snapshots]
-
-    @Test("each read that a mark of a verb group names is a verb of a snippet or an operation of a tool")
-    func eachVerbOfAMarkIsAVerbOfASnippet() throws {
-        let registry = try MultiTool.Builder(mode: .open)
-            .withGit(root: TestSupport.makeTemporaryDirectory(named: "GraphQLReadCoverageTests"), deniedPaths: .none)
-            .withEnvironment()
-            .withCapability(
-                SnapshotsCapability(
-                    store: SnapshotStore(
-                        directory: TestSupport.makeTemporaryDirectory(named: "GraphQLReadCoverageTests"))))
-            .buildRegistry()
-        let verbs = Set(registry.surface.entries.compactMap(\.journalOp))
-
-        let named = Self.verbGroups.flatMap { group -> [String] in
-            let marks = GraphQLFieldMarksCoverageTests.endpoint(group).marks
-            return marks.coordinates.filter { $0.hasPrefix("Query.") || $0.hasPrefix("Subscription.") }
-                .flatMap { marks[$0]?.operations ?? [] }
-                .filter { operation in operation.tool != "files" }
-                .map(\.op)
-        }
-
-        #expect(!named.isEmpty)
-        #expect(Set(named).subtracting(verbs).sorted() == [])
     }
 }

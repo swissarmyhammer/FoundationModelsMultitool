@@ -335,7 +335,6 @@ struct GraphQLFieldMarksCoverageTests {
     static let snapshotsMarks = marks(
         of: .snapshots,
         [
-            "Query.checkpoints": read("list snapshots"), "Query.checkpoint": read("list snapshots"),
             "Query.snapshots": read("list snapshots"), "Query.snapshot": read("list snapshots"),
             "Query.cursor": noOperation,
             "Mutation.takeSnapshot": (["take snapshot"], [.read, .change]),

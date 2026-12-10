@@ -6,8 +6,7 @@
 // - A call that changes something can also show data in its answer: the lines
 //   of an edited file, the files of a snapshot, the messages of an inbox.
 //   Such a call has the fact `read`.
-// - A patch of `edit file` can delete a file, and a share is a link in
-//   iCloud, over the network.
+// - A patch of `edit file` can delete a file.
 //
 // Each case runs a snippet through the check of the host before each call,
 // with a deny rule of a person (`PersonRule`). A denied call does not run.
@@ -34,7 +33,7 @@ struct InnerCallDeclaredFactsTests {
 
     /// The registry of a case.
     enum Surface: String, Sendable {
-        /// The built-in verbs of the capabilities, for example `tools.files.patch`.
+        /// The verbs of the capabilities, for example `tools.snapshots.take`.
         case capabilities
 
         /// The verbs of the operation tools, for example `tools.web.read`.
@@ -58,26 +57,23 @@ struct InnerCallDeclaredFactsTests {
 
     /// Each call of the web of a surface, under a rule about the network and a
     /// rule about a send.
-    private static func webCases(_ surface: Surface, readVerb: String) -> [FactCase] {
-        [#"tools.web.search({ query: "swift" })"#, #"tools.web.\#(readVerb)({ url: "\#(refusedURL)" })"#]
+    private static func webCases(_ surface: Surface) -> [FactCase] {
+        [#"tools.web.search({ query: "swift" })"#, #"tools.web.read({ url: "\#(refusedURL)" })"#]
             .flatMap { call in
                 [OperationFact.network, .send].map { FactCase(surface: surface, call: call, fact: $0) }
             }
     }
 
     /// The calls of the web, of each surface.
-    static let webCases =
-        webCases(.operationTools, readVerb: "read") + webCases(.capabilities, readVerb: "fetch")
+    static let webCases = webCases(.operationTools) + webCases(.capabilities)
 
     /// Each call that changes something and shows data in its answer, under a
     /// rule about a read.
     static let readCases = [
         #"tools.files.edit({ path: "code.txt", find: ["two"], replace: ["TWO"] })"#,
-        #"tools.files.patch({ patch: "*** Begin Patch\n*** End Patch" })"#,
         #"tools.files.write({ path: "new.txt", content: "x" })"#,
-        #"tools.files.removeDirectory({ path: "folder" })"#,
+        #"tools.files.trash({ path: "code.txt" })"#,
         "tools.snapshots.take({})",
-        "tools.snapshots.rollback({ index: 1 })",
     ].map { FactCase(surface: .capabilities, call: $0, fact: .read) }
         + [
             #"tools.files.edit({ path: "code.txt", find: ["two"], replace: ["TWO"] })"#,
@@ -86,17 +82,14 @@ struct InnerCallDeclaredFactsTests {
         ].map { FactCase(surface: .operationTools, call: $0, fact: .read) }
 
     /// A patch of `edit file` that deletes a file, under a rule about a
-    /// delete, and each share call, under a rule about the network.
-    static let effectCases =
-        [
-            FactCase(
-                surface: .operationTools,
-                call: #"tools.files.edit({ patch: "*** Begin Patch\n*** Delete File: code.txt\n*** End Patch" })"#,
-                fact: .delete)
-        ]
-        + ["showShare", "addShare", "editShare", "removeShare"].map {
-            FactCase(surface: .operationTools, call: "tools.sessions.\($0)({})", fact: .network)
-        }
+    /// delete. The share operations are GraphQL fields only:
+    /// `GraphQLFieldMarksCoverageTests` holds their network fact.
+    static let effectCases = [
+        FactCase(
+            surface: .operationTools,
+            call: #"tools.files.edit({ patch: "*** Begin Patch\n*** Delete File: code.txt\n*** End Patch" })"#,
+            fact: .delete)
+    ]
 
     /// The `runCode` tool of a surface, with the check of a rule.
     ///
@@ -112,9 +105,9 @@ struct InnerCallDeclaredFactsTests {
         case .capabilities:
             try NounVerbCallFixtures.seed(root)
             let snapshots = SnapshotStore(directory: root.appendingPathComponent("snapshots"))
-            builder = MultiTool.Builder(mode: .open)
+            builder = try MultiTool.Builder(mode: .open)
                 .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-                .withCapability(SnapshotsCapability(store: snapshots))
+                .withCapability(try SnapshotsCapability(store: snapshots))
                 .withWeb(configuration: WebConfiguration(providers: []))
         case .operationTools:
             builder = try NounVerbCallFixtures.makeBuilder(root: root)
@@ -148,7 +141,7 @@ struct InnerCallDeclaredFactsTests {
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
 
-    @Test("a rule about a delete or the network selects a call that does it", arguments: effectCases)
+    @Test("a rule about a delete selects a patch that deletes a file", arguments: effectCases)
     func aRuleSelectsTheEffect(_ factCase: FactCase) async throws {
         let output = try await Self.output(of: factCase)
 

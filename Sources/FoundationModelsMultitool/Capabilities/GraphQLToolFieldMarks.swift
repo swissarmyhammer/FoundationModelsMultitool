@@ -5,13 +5,12 @@
 //
 // `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)` gives
 // the marks of the root fields of a group. This type gives the other marks: a root field
-// that is not a field of the group (for example `checkpoints` of `snapshots`),
-// an endpoint that has no group yet, a nested field that gives content, and a
-// read. The gate gives a query field with no operation to no check, so each
-// field that gives data has an operation. Each operation of a tool comes from
-// the one declaration in its tool, so its facts have one source. A field that
-// only reads under the name of an operation that also changes has the fact
-// `read` only.
+// that is not a field of the group, an endpoint that has no group yet, a nested
+// field that gives content, and a read. The gate gives a query field with no
+// operation to no check, so each field that gives data has an operation. Each
+// operation of a tool comes from the one declaration in its tool, so its facts
+// have one source. A field that only reads under the name of an operation that
+// also changes has the fact `read` only.
 
 import FoundationModelsExtras
 import GraphQL
@@ -229,21 +228,20 @@ enum GraphQLToolFieldMarks {
         return marks.merging(added) { _, added in added }
     }
 
-    /// Gives each field of a table the read of the verb of a snippet that does
-    /// the same work, for a read that no operation tool declares: the reads of
-    /// `git` and of `environment`, and the list of the snapshots. The op is
-    /// the op of a call of the verb inside a snippet (`"<verb> <noun>"`,
-    /// `APISurface.Entry.journalOp`), with the noun as its tool, so one rule
-    /// stops the verb and the field.
+    /// Gives each field of a table a read with its own name, for a read that
+    /// no operation tool declares: the reads of `git` and of `environment`,
+    /// and the list of the snapshots. The op is `"<verb> <noun>"`, for example
+    /// `log git`, with the noun as its tool, so a rule can name the read.
     ///
     /// - Parameters:
-    ///   - verbs: The name of the verb, by the coordinate of the field.
-    ///   - noun: The noun of the verbs, for example `git`.
+    ///   - verbs: The name of the verb of the read, by the coordinate of the
+    ///     field.
+    ///   - noun: The noun of the reads, for example `git`.
     /// - Returns: The mark of each field, by its coordinate.
     static func verbReadMarks(_ verbs: [String: String], noun: String) -> [String: GraphQLFieldMark] {
         verbs.mapValues { verb in
             let descriptor = OperationDescriptor(
-                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "The read of tools.\(noun).\(verb).",
+                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "The \(verb) read of \(noun).",
                 parameters: [], isReadOnly: true)
             return GraphQLFieldMark.query(
                 operations: [GraphQLFieldOperation(tool: noun, descriptor: descriptor)], isOperationField: false)

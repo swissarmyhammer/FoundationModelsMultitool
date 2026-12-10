@@ -31,6 +31,9 @@ struct SnapshotsBaselineTests {
     /// The value of the field `kind` of the baseline.
     private static let baselineKind = "BASELINE"
 
+    /// The value of the field `kind` of each snapshot after the baseline.
+    private static let checkpointKind = "CHECKPOINT"
+
     /// The fields of the baseline that the store does not record.
     private static let absentFields = ["trigger", "toolCallId", "files", "at", "owner", "changes"]
 
@@ -242,6 +245,17 @@ struct SnapshotsBaselineTests {
         #expect(kinds == [Self.baselineKind])
     }
 
+    /// Each item of the list after the baseline is of kind `CHECKPOINT`, the
+    /// word of the store.
+    @Test("the list gives each item after the baseline as kind CHECKPOINT")
+    func eachItemAfterTheBaselineIsACheckpoint() async throws {
+        let fixture = try await Self.fixtureWithTwoCheckpoints()
+
+        let kinds = try await Self.listedItems(of: fixture).map { $0["kind"] as? String }
+
+        #expect(kinds == [Self.checkpointKind, Self.checkpointKind, Self.baselineKind])
+    }
+
     /// The store records no trigger, no tool call, no files, no time and no
     /// owner for the baseline, so each of these fields is null.
     @Test("each field of the baseline that the store does not record is null", arguments: absentFields)
@@ -263,12 +277,13 @@ struct SnapshotsBaselineTests {
         #expect(indexes == [0])
     }
 
-    /// The filter `kind:change` gives the changes, and not the baseline.
-    @Test("the filter kind:change gives the changes and not the baseline")
-    func theKindFilterGivesTheChanges() async throws {
+    /// The filter `kind:checkpoint` gives the checkpoints, and not the
+    /// baseline.
+    @Test("the filter kind:checkpoint gives the checkpoints and not the baseline")
+    func theKindFilterGivesTheCheckpoints() async throws {
         let fixture = try await Self.fixtureWithTwoCheckpoints()
 
-        let indexes = try await Self.listedItems(filter: "kind:change", of: fixture).map { $0["index"] as? Int }
+        let indexes = try await Self.listedItems(filter: "kind:checkpoint", of: fixture).map { $0["index"] as? Int }
 
         #expect(indexes == [Base.secondIndex, Base.firstIndex])
     }

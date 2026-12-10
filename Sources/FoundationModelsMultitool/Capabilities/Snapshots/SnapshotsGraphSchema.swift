@@ -27,14 +27,14 @@ import GraphQL
 
 // MARK: - Object type
 
-/// The kind of a snapshot: the baseline of a timeline, or a recorded change.
+/// The kind of a snapshot: the baseline of a timeline, or a checkpoint.
 enum SnapshotsGraphKind: String, Codable, CaseIterable, Sendable {
     /// The baseline: the state of the work tree when the session opened, the
     /// index 0. The store records it when it makes the timeline.
     case baseline = "BASELINE"
 
-    /// A recorded change of the work tree, from the index 1.
-    case change = "CHANGE"
+    /// A checkpoint: a recorded change of the work tree, from the index 1.
+    case checkpoint = "CHECKPOINT"
 
     /// The value of the kind for the key `kind` of the list filter: the raw
     /// value in lower case, for example `baseline`.
@@ -102,7 +102,7 @@ struct SnapshotsGraphSnapshot: Codable, Sendable {
         self.sessionKey = sessionKey
         id = Self.id(sessionId: sessionId, index: checkpoint.index)
         index = checkpoint.index
-        kind = .change
+        kind = .checkpoint
         trigger = SnapshotRecord.text(of: checkpoint.trigger)
         toolCallId = Self.toolCallId(of: checkpoint.trigger)
         files = checkpoint.files
@@ -156,21 +156,6 @@ struct SnapshotsGraphSnapshot: Codable, Sendable {
 
 // MARK: - Arguments
 
-/// The arguments of `Query.checkpoints`.
-struct SnapshotsGraphSnapshotsArguments: Codable, Sendable {
-    /// The session whose timeline the query reads.
-    let sessionId: ToolkitID
-}
-
-/// The arguments of `Query.checkpoint`.
-struct SnapshotsGraphSnapshotArguments: Codable, Sendable {
-    /// The session whose timeline the query reads.
-    let sessionId: ToolkitID
-
-    /// The index of the snapshot.
-    let index: Int
-}
-
 // MARK: - Resolver and context
 
 /// The context of one call of the `snapshots` endpoint.
@@ -222,36 +207,6 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Returns: The host session.
     private func hostOwner(of storeOwner: String) async -> ToolkitID {
         ToolkitID(await hostSession(storeOwner) ?? storeOwner)
-    }
-
-    /// Resolves `Query.checkpoints`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call. The query does not read it.
-    ///   - arguments: The session ID.
-    /// - Returns: The snapshots, oldest first, of an open or a closed
-    ///   session key. No snapshot for a session that the host does not
-    ///   know, or whose session key has no timeline.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
-    func checkpoints(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotsArguments
-    ) async throws -> [SnapshotsGraphSnapshot] {
-        try await timeline(of: arguments.sessionId.text) ?? []
-    }
-
-    /// Resolves `Query.checkpoint`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call. The query does not read it.
-    ///   - arguments: The session ID and the index.
-    /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
-    ///   with the index, or when ``checkpoints(context:arguments:)`` gives no
-    ///   snapshot.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
-    func checkpoint(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotArguments
-    ) async throws -> SnapshotsGraphSnapshot? {
-        try await checkpoint(arguments.index, of: arguments.sessionId.text)
     }
 
     /// Rolls the work tree of a session back to a snapshot (D95): the work
@@ -356,68 +311,43 @@ struct SnapshotsGraphResolver: Sendable {
         try await requireAvailable(session, key: key)
     }
 
-    /// One snapshot of a session.
-    ///
-    /// - Parameters:
-    ///   - index: The index of the snapshot.
-    ///   - sessionId: The session.
-    /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
-    ///   with the index, or when ``timeline(of:)`` gives none.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
-    func checkpoint(_ index: Int, of sessionId: String) async throws -> SnapshotsGraphSnapshot? {
-        try await timeline(of: sessionId)?.first { $0.index == index }
-    }
-
-    /// Reads the timeline of a session from disk. The read needs no owner, so
-    /// it reads the timeline of an open key and of a closed key (for example
-    /// the key of a released session) alike. The owner check runs before and
-    /// after the read (``requireAvailable(_:key:)``): a session whose
-    /// snapshots are not available gets no snapshot. A session ID that is an
-    /// owner of the store, for example a Router session that a later switch of
-    /// the model replaced, also gets the check of its host session
+    /// Reads the timeline of a session from disk with its baseline first.
+    /// Each timeline of the store starts with its baseline: the store records
+    /// it when it makes the timeline. A session ID that is an owner of the
+    /// store, for example a Router session that a later switch of the model
+    /// replaced, also gets the check of its host session
     /// (``requireAvailable(_:)``), with or without a key of its own.
     ///
     /// - Parameter sessionId: The session ID.
-    /// - Returns: The snapshots after the baseline, oldest first, or `nil` for
-    ///   a session that the host does not know, or whose session key has no
-    ///   timeline.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
-    ///   not available, and a ``SnapshotsGraphError`` for each other store
-    ///   error.
-    func timeline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
+    /// - Returns: The baseline and then the snapshots after it, oldest first,
+    ///   or `nil` for a session that the host does not know, or whose session
+    ///   key has no timeline.
+    /// - Throws: The errors of ``timeline(of:sessionKey:)``.
+    func timelineWithBaseline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
         guard let key = await sessionKey(sessionId) else {
             try await requireAvailable(sessionId)
             return nil
         }
-        return try await timeline(of: sessionId, sessionKey: key)
-    }
-
-    /// Reads the timeline of a session from disk with its baseline first.
-    /// Each timeline of the store starts with its baseline: the store records
-    /// it when it makes the timeline.
-    ///
-    /// - Parameter sessionId: The session ID.
-    /// - Returns: The baseline and then the snapshots after it, oldest first,
-    ///   or `nil` as for ``timeline(of:)``.
-    /// - Throws: The errors of ``timeline(of:)``.
-    func timelineWithBaseline(of sessionId: String) async throws -> [SnapshotsGraphSnapshot]? {
-        guard let key = await sessionKey(sessionId),
-            let snapshots = try await timeline(of: sessionId, sessionKey: key)
-        else {
+        guard let snapshots = try await timeline(of: sessionId, sessionKey: key) else {
             return nil
         }
         return [SnapshotsGraphSnapshot(baselineOf: sessionId, sessionKey: key)] + snapshots
     }
 
-    /// Reads the timeline of a session key from disk, with the owner check
-    /// before and after the read (``requireAvailable(_:key:)``).
+    /// Reads the timeline of a session key from disk. The read needs no
+    /// owner, so it reads the timeline of an open key and of a closed key (for
+    /// example the key of a released session) alike. The owner check runs
+    /// before and after the read (``requireAvailable(_:key:)``): a session
+    /// whose snapshots are not available gets no snapshot.
     ///
     /// - Parameters:
     ///   - sessionId: The session ID.
     ///   - key: The session key of `sessionId`.
     /// - Returns: The snapshots after the baseline, oldest first, or `nil`
     ///   when the session key has no timeline.
-    /// - Throws: The errors of ``timeline(of:)``.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
+    ///   not available, and a ``SnapshotsGraphError`` for each other store
+    ///   error.
     private func timeline(of sessionId: String, sessionKey key: String) async throws -> [SnapshotsGraphSnapshot]? {
         try await requireAvailable(sessionId, key: key)
         let snapshots = try await storedTimeline(of: sessionId, key: key)
@@ -497,7 +427,7 @@ struct SnapshotsGraphAPI: API {
                     Field("index", at: \.index)
                         .description(
                             "The position of the snapshot: 0 for the baseline, and from 1 for the oldest change.")
-                    Field("kind", at: \.kind).description("The kind of the snapshot: the baseline or a change.")
+                    Field("kind", at: \.kind).description("The kind of the snapshot: the baseline or a checkpoint.")
                     Field("trigger", at: \.trigger)
                         .description(
                             "What took the snapshot: 'tool <name> (call <id>)', 'label <text>', 'manual', "
@@ -528,19 +458,6 @@ struct SnapshotsGraphAPI: API {
                 changeType()
             }
             .addQuery {
-                Field("checkpoints", at: SnapshotsGraphResolver.checkpoints) {
-                    Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
-                }
-                .description(
-                    "The snapshots of a session after the baseline, oldest first. The baseline is not in the list: "
-                        + "snapshots gives it. An unknown session gives none.")
-                Field("checkpoint", at: SnapshotsGraphResolver.checkpoint) {
-                    Argument("sessionId", at: \.sessionId).description(Self.sessionIdDescription)
-                    Argument("index", at: \.index).description("The index of the snapshot, from 1.")
-                }
-                .description(
-                    "One snapshot of a session after the baseline, or null when the session has no such snapshot. "
-                        + "The index 0 gives null: snapshot(id:) gives the baseline.")
                 listField()
                 showField()
                 cursorField()
@@ -561,7 +478,7 @@ struct SnapshotsGraphAPI: API {
     private static func kindEnum() -> SchemaType {
         Enum(SnapshotsGraphKind.self, as: "SnapshotKind") {
             Value(.baseline).description("The baseline: the state of the work tree when the session opened.")
-            Value(.change).description("A recorded change of the work tree.")
+            Value(.checkpoint).description("A checkpoint: a recorded change of the work tree.")
         }
         .description("The kind of a snapshot.")
     }
