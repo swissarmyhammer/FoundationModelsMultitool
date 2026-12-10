@@ -194,7 +194,8 @@ struct ListFilterTermsTests {
     /// read each term.
     @Test("the filter text has no term outside code", arguments: FilterList.allCases)
     func eachTermIsCode(list: FilterList) {
-        #expect(Self.parts(of: list.text, isCode: false).joined(separator: " ").firstMatch(of: Self.termOutsideCode) == nil)
+        let prose = Self.parts(of: list.text, isCode: false).joined(separator: " ")
+        #expect(prose.firstMatch(of: Self.termOutsideCode) == nil)
     }
 
     /// Each term, operator and rule that `CatalogListFilter` writes is a part
