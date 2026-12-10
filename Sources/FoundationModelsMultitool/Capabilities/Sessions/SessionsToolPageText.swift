@@ -2,8 +2,8 @@
 // tool: the sessions, the sessions of other agents, the messages and the turns
 // of a session.
 //
-// A list or a read with no `limit` gives a page of 10 (the decision of the
-// user of 2026-12-07). A page that does not fit gives its first
+// A list or a read with no `limit` gives a page of `ListPaging.defaultSize`
+// items. A page that does not fit gives its first
 // items that fit, and the next call starts at the first item that it does not
 // give. A call with no budget, for example a call of a snippet, gets the whole
 // page.
