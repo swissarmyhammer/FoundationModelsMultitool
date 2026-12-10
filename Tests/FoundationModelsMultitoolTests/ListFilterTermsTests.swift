@@ -10,7 +10,8 @@
 // placeholder such as `<date>` gets an example value first. A term that the
 // parser reads as one plain word is a key of the list of the keys. A general
 // form of the syntax (`word`, `"two words"`, `<key>:<value>`, `is:<key>`,
-// `not:<key>`) and an operator name no key.
+// `not:<key>`) and an operator name no key: the test gets them from the text
+// of `SearchQuery.syntaxText(keys:dateKeys:)` of the registry for no key.
 //
 // The keys of the items come from real items of each list, made with each
 // optional value, through `searchMetadata` of the registry. Each date of an
@@ -43,9 +44,28 @@ struct ListFilterTermsTests {
     /// The example value of each other placeholder.
     private static let exampleValue = "x"
 
-    /// The forms of the syntax that name no key: the general forms and the
-    /// operators.
-    private static let formsWithNoKey = Set(CatalogListFilter.generalTerms + CatalogListFilter.operators)
+    /// The text of the syntax of the registry for a list with no key: the
+    /// general forms, the form of the id and the operators.
+    private static let textWithNoKey = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [])
+
+    /// The forms of the syntax that name no key: each form of
+    /// ``textWithNoKey``, but not the form of the id, which names `id`. A form
+    /// that the parser refuses is also in this set: it names no key that the
+    /// parser tests.
+    private static let formsWithNoKey = Set(
+        parts(of: textWithNoKey, isCode: true).filter { (try? parsedKey(of: $0))?.key != SearchMetadata.Key.id })
+
+    /// The key with no row of its own that ``dateRule`` uses: a date key adds
+    /// only the date rule to the text of the registry.
+    private static let ruleProbeKey = SearchMetadata.Key.name
+
+    /// The date rule of the text of the registry: the part that a date key
+    /// adds to the text for the same key with no date.
+    private static let dateRule: String = {
+        let withNoDate = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [ruleProbeKey])
+        let withDate = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [], dateKeys: [ruleProbeKey])
+        return withDate.dropFirst(withNoDate.count).trimmingCharacters(in: .whitespaces)
+    }()
 
     /// The date keys whose terms the syntax names: a list whose items have a
     /// date for one of these keys names its date terms.
@@ -187,7 +207,7 @@ struct ListFilterTermsTests {
     @Test("the filter text has the date rule when the items have a date", arguments: FilterList.allCases)
     func theDateRuleFollowsTheDatesOfTheItems(list: FilterList) async throws {
         let hasDate = !Self.dateKeys(of: try await list.itemMetadata()).isEmpty
-        #expect(list.text.contains(CatalogListFilter.dateRule) == hasDate)
+        #expect(list.text.contains(Self.dateRule) == hasDate)
     }
 
     /// The text of a filter writes each term as code, so that the tests above
@@ -196,20 +216,6 @@ struct ListFilterTermsTests {
     func eachTermIsCode(list: FilterList) {
         let prose = Self.parts(of: list.text, isCode: false).joined(separator: " ")
         #expect(prose.firstMatch(of: Self.termOutsideCode) == nil)
-    }
-
-    /// Each term, operator and rule that `CatalogListFilter` writes is a part
-    /// of `SearchQuery.syntaxSummary` of the metadata registry, word for word.
-    @Test("each part of the syntax text is a part of the syntax summary of the registry")
-    func eachPartIsInTheSyntaxSummary() {
-        let terms =
-            CatalogListFilter.generalTerms + [CatalogListFilter.idTerm] + CatalogListFilter.operators
-            + CatalogListFilter.keySyntax.flatMap(\.terms)
-        let parts =
-            terms.map { "`\($0)`" } + [CatalogListFilter.spaceRule, CatalogListFilter.dateRule]
-            + CatalogListFilter.keySyntax.compactMap(\.rule)
-        let missing = parts.filter { !FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary.contains($0) }
-        #expect(missing.isEmpty, "not in the syntax summary: \(missing)")
     }
 
     /// The text of the messages filter names `sentAt:`, and not `#<tag>` or
@@ -252,7 +258,16 @@ struct ListFilterTermsTests {
     /// - Returns: The key, or `nil` for a form that names no key.
     /// - Throws: `SearchQueryError` for a term that does not parse.
     static func namedKey(of term: String) throws -> NamedKey? {
-        if formsWithNoKey.contains(term) { return nil }
+        try formsWithNoKey.contains(term) ? nil : parsedKey(of: term)
+    }
+
+    /// The key that one term names as the parser of the registry reads it,
+    /// also for a form that names no key.
+    ///
+    /// - Parameter term: The term, with no backticks.
+    /// - Returns: The key, or `nil` for a phrase.
+    /// - Throws: `SearchQueryError` for a term that does not parse.
+    static func parsedKey(of term: String) throws -> NamedKey? {
         let concrete = term.replacing("<date>", with: exampleDate).replacing(/<[^>]*>/, with: exampleValue)
         let query = try FoundationModelsMetadataRegistry.SearchQuery(parsing: concrete, timeZone: parseTimeZone)
         return query.expression.terms.first.flatMap { namedKey(of: $0.test, term: term) }

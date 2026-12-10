@@ -85,7 +85,7 @@ extension SessionsGraphAPI {
     static let sessionsFilterText =
         "Optional. Only the sessions that match this query; none gives each session that is not in the "
         + "Trash, and `is:trashed` gives the Trash. " + CatalogListFilter.refusalText
-        + CatalogListFilter.syntaxText(keys: sessionKeys, dateKeys: sessionDateKeys)
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: sessionKeys, dateKeys: sessionDateKeys)
 
     /// The `Query.sessions` field.
     ///
