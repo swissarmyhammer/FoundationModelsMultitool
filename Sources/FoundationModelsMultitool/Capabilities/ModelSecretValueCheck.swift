@@ -16,7 +16,8 @@
 // a field, in an argument of a directive, in a default of a variable and in a
 // fragment. It also reads the variables at each depth. A field of a secret
 // value gives a value when it is not null, not an empty list, and not a
-// variable that the call leaves out, sets to null or sets to an empty list. A
+// variable that the call sets to null or to an empty list; a variable that the
+// call leaves out gives its default, or no value when it has none. A
 // document that does not parse cannot be read, so the check fails closed: such
 // a document of a model is refused when its text names a field of a secret
 // value.
@@ -62,7 +63,7 @@ enum ModelSecretValueCheck {
         guard let document = try? parse(source: query) else {
             return names(query)
         }
-        return DocumentScan(variables: variables).givesSecretValue(document)
+        return DocumentScan(document: document, variables: variables).givesSecretValue(document)
     }
 
     /// Tells if a variable value holds a field of a secret value with a value, at any depth.
@@ -140,6 +141,28 @@ enum ModelSecretValueCheck {
 private struct DocumentScan {
     /// The values of the variables of the call.
     let variables: [String: Map]
+
+    /// The defaults of each variable of the document, by the name of the variable: one for each operation that
+    /// defines the variable with a default. The engine uses the default of the operation that runs for a variable
+    /// that the call leaves out, so the scan reads each one.
+    let defaults: [String: [any GraphQL.Value]]
+
+    /// Makes the scan of a document.
+    ///
+    /// - Parameters:
+    ///   - document: The document, whose defaults of the variables the scan reads.
+    ///   - variables: The values of the variables of the call.
+    init(document: Document, variables: [String: Map]) {
+        self.variables = variables
+        let definitions = document.definitions.compactMap { definition in definition as? OperationDefinition }
+            .flatMap(\.variableDefinitions)
+        defaults = Dictionary(
+            grouping: definitions.compactMap { definition in
+                definition.defaultValue.map { value in (name: definition.variable.name.value, value: value) }
+            },
+            by: { pair in pair.name }
+        ).mapValues { pairs in pairs.map { pair in pair.value } }
+    }
 
     /// Tells if a document gives a field of a secret value with a value.
     ///
@@ -223,7 +246,8 @@ private struct DocumentScan {
     }
 
     /// Tells if the value of a field of a secret value gives a value: it is not null, not an empty list, and not a
-    /// variable that the call leaves out, sets to null or sets to an empty list.
+    /// variable that the call sets to null or to an empty list. A variable that the call leaves out gives its
+    /// defaults, and gives no value when it has no default.
     ///
     /// - Parameter value: The value of the field.
     /// - Returns: True when it gives a value.
@@ -235,7 +259,11 @@ private struct DocumentScan {
             return !list.values.isEmpty
         }
         if let variable = value as? GraphQL.Variable {
-            return variables[variable.name.value].map(ModelSecretValueCheck.isGiven) ?? false
+            let name = variable.name.value
+            guard let given = variables[name], !given.isUndefined else {
+                return defaults[name, default: []].contains { value in isGiven(value) }
+            }
+            return ModelSecretValueCheck.isGiven(given)
         }
         return true
     }

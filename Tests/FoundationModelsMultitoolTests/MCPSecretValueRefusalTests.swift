@@ -162,6 +162,14 @@ struct MCPSecretValueRefusalTests {
         /// its type in a validation error.
         case addWithSecretInDirective
 
+        /// An add of an http server whose secret header values are a left-out variable with a default that holds a
+        /// secret value.
+        case addHeaderFromVariableDefault
+
+        /// As ``addHeaderFromVariableDefault``, with a value of a wrong type in the default: the gate refuses its
+        /// type in a validation error.
+        case addHeaderFromBadVariableDefault
+
         /// The name of the case in the test report.
         var testDescription: String {
             switch self {
@@ -177,6 +185,9 @@ struct MCPSecretValueRefusalTests {
             case .addLeftOutHeaderVariable: "an add with headerSecrets in a variable that is left out"
             case .addEmptyHeaderSecretsInVariables: "an add with an empty headerSecrets in a variable"
             case .addWithSecretInDirective: "an add with headerSecrets in a directive argument"
+            case .addHeaderFromVariableDefault: "an add with headerSecrets in the default of a left-out variable"
+            case .addHeaderFromBadVariableDefault:
+                "an add with headerSecrets in a default of a wrong type of a left-out variable"
             }
         }
 
@@ -210,7 +221,7 @@ struct MCPSecretValueRefusalTests {
                 Self.plainAddInput
             case .addEmptyHeaderSecrets:
                 "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", headerSecrets: []}"
-            case .addLeftOutHeaderVariable:
+            case .addLeftOutHeaderVariable, .addHeaderFromVariableDefault, .addHeaderFromBadVariableDefault:
                 "{id: \"\(test.remoteName)\", url: \"\(test.remoteURL)\", headerSecrets: $headerSecrets}"
             case .updateEnv:
                 "{id: \"\(test.github.name)\", envSecrets: \(Self.setting(test.envName, test.token))}"
@@ -232,10 +243,21 @@ struct MCPSecretValueRefusalTests {
 
         /// The variable definitions of the operation.
         private var definitions: String {
-            if self == .addLeftOutHeaderVariable {
+            let test = MCPSecretValueRefusalTests.self
+            switch self {
+            case .addLeftOutHeaderVariable:
                 return "($headerSecrets: [MCPServerSettingInput!])"
+            case .addHeaderFromVariableDefault:
+                return "($headerSecrets: [MCPServerSettingInput!] = \(Self.setting(test.headerName, test.token)))"
+            case .addHeaderFromBadVariableDefault:
+                return "($headerSecrets: [MCPServerSettingInput!] = "
+                    + "[{name: \"\(test.headerName)\", value: [\"\(test.token)\"]}])"
+            case .addHeaderInVariables, .addHeaderInBadVariables, .addEmptyHeaderSecretsInVariables:
+                return "($input: AddMCPServerInput!)"
+            case .addHeader, .updateEnv, .unparsedAddHeader, .plainAddThenAddHeader, .addHeaderReference,
+                .addTagNamedHeaderSecrets, .addEmptyHeaderSecrets, .addWithSecretInDirective:
+                return ""
             }
-            return usesVariables ? "($input: AddMCPServerInput!)" : ""
         }
 
         /// The directive of the field of the change: a `@skip` whose argument holds a secret value, or none.
@@ -336,7 +358,8 @@ struct MCPSecretValueRefusalTests {
                 "\"id\": \"\(test.github.name)\", \"envSecrets\": \(Self.secretJSON(named: test.envName))"
             case .addHeader, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
                 .plainAddThenAddHeader, .addHeaderReference, .addTagNamedHeaderSecrets, .addEmptyHeaderSecrets,
-                .addLeftOutHeaderVariable, .addEmptyHeaderSecretsInVariables, .addWithSecretInDirective:
+                .addLeftOutHeaderVariable, .addEmptyHeaderSecretsInVariables, .addWithSecretInDirective,
+                .addHeaderFromVariableDefault, .addHeaderFromBadVariableDefault:
                 "\"id\": \"\(test.remoteName)\", \"url\": \"\(test.remoteURL)\", "
                     + "\"headerSecrets\": \(Self.secretJSON(named: test.headerName))"
             }
@@ -448,7 +471,8 @@ struct MCPSecretValueRefusalTests {
     /// The changes with a secret value.
     static let secretChanges: [Change] = [
         .addHeader, .updateEnv, .addHeaderInVariables, .addHeaderInBadVariables, .unparsedAddHeader,
-        .plainAddThenAddHeader, .addWithSecretInDirective,
+        .plainAddThenAddHeader, .addWithSecretInDirective, .addHeaderFromVariableDefault,
+        .addHeaderFromBadVariableDefault,
     ]
 
     /// The changes of a model that give no secret value, but name a field of a secret value: each one runs.
