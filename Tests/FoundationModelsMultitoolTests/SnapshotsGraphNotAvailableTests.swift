@@ -317,10 +317,10 @@ struct SnapshotsGraphNotAvailableTests {
         _ document: String, variables: [String: Map] = [:], on setup: Setup
     ) async throws -> GraphQLReply {
         let composed = try ComposedGraphQLEndpoint(
-            groups: [setup.fixture.graph.catalogGroup], gate: .rootRunWithNoHostRule)
+            groups: [setup.fixture.graph.catalogGroup], gate: ComposedGraphQLGate())
         return try await GraphQLReply.run(
             document, variables: variables,
-            on: composed.with(session: setup.session, gate: .rootRunWithNoHostRule))
+            on: composed.with(session: setup.session, gate: ComposedGraphQLGate()))
     }
 
     /// `snapshots { list }` on the composed endpoint `sah` for the session
