@@ -157,11 +157,8 @@ struct PathGuard: Sendable {
     /// against the workspace boundary.
     let allowSymlinks: Bool
 
-    /// The paths that the guard refuses, with each path below them, whatever
-    /// path of a call leads to them (``FilesDeniedPaths``).
-    let deniedPaths: FilesDeniedPaths
-
-    /// The absolute path of each denied path, sorted, decided one time when
+    /// The absolute path of each denied path (``FilesDeniedPaths``), sorted,
+    /// decided one time when
     /// the guard is made (see ``absoluteDeniedPath(_:root:)``). Thus a later
     /// change of the folder of the process does not move a denied path. Each
     /// call still resolves symbolic links on the disk as it is then.
@@ -302,7 +299,6 @@ struct PathGuard: Sendable {
         self.workspaceRoot = workspaceRoot
         self.additionalWorkspaceRoots = additionalWorkspaceRoots
         self.allowSymlinks = allowSymlinks
-        self.deniedPaths = deniedPaths
         deniedAbsolutePaths = deniedPaths.urls.map { url in Self.absoluteDeniedPath(url, root: root) }.sorted()
     }
 
