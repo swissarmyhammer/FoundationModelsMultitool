@@ -12,7 +12,10 @@
 //
 // Each binding of a snippet passes the check: a tool checks the arguments that
 // it runs with, in `ToolInvoker.invokeNoting`, after the merge of positional
-// values, the renames and the joins, and just before the call.
+// values, the renames and the joins, and just before the call. The sandbox
+// globals that read or change something pass it too (`SandboxGlobalGate`).
+// Only `help()`, `docs()` and `console` do not: they read the catalog of the
+// tools and write the console of the run.
 // `tools.runCode` runs nothing in a snippet (the decision of the user,
 // 2026-12-07: no nesting), so no check sees it. `InnerCallCheckTests` calls
 // each path of a registry, so a new capability cannot go round the check.
@@ -26,7 +29,8 @@ import Logging
 /// One call inside a `runCode` snippet, before it runs.
 public struct InnerCall: Sendable, Equatable {
     /// The path of the call in the snippet, for example `shell.execute` or
-    /// `files.delete`.
+    /// `files.delete`. The call of a sandbox global has the name of the global,
+    /// for example `notify`.
     public let path: String
 
     /// The op of the call: `"verb noun"` for a verb registered under a noun,
@@ -49,7 +53,8 @@ public struct InnerCall: Sendable, Equatable {
     /// `true` when the call is unresolved: it has each fact of
     /// `OperationFact`, because what it does is not known (a tool of an MCP
     /// server, a tool of no known kind, a GraphQL document that is not only
-    /// queries) or because it can do each thing (a shell command).
+    /// queries, an operation that changes something and declares no facts) or
+    /// because it can do each thing (a shell command).
     ///
     /// A host whose rules have a fact that `OperationFact` does not have
     /// gives that fact to such a call too. With FoundationModelsRules, the
@@ -155,8 +160,21 @@ struct InnerCallGate: Sendable {
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
     func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String) async throws {
-        let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
-        let operation = OperationLookup.operation(of: tool, arguments: arguments)
+        try await pass(
+            facts: InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON),
+            operation: OperationLookup.operation(of: tool, arguments: arguments), argumentsJSON: argumentsJSON)
+    }
+
+    /// Asks the check about one call with known facts. The call runs only when
+    /// the check allows it and the run is not cancelled.
+    ///
+    /// - Parameters:
+    ///   - facts: What the call does.
+    ///   - operation: The operation that the call runs, or `nil`.
+    ///   - argumentsJSON: The arguments of the call as JSON.
+    /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
+    ///   when the run was cancelled during the check.
+    func pass(facts: [OperationFact], operation: OperationDescriptor?, argumentsJSON: String) async throws {
         let call = InnerCall(
             path: callName.path, op: callName.op, argumentsJSON: SecretArgumentPaths.redact(jsonText: argumentsJSON),
             facts: facts, operation: operation)
@@ -196,10 +214,10 @@ enum InnerCallFacts {
     /// - Parameters:
     ///   - tool: The tool of the call.
     ///   - argumentsJSON: The arguments of the call as JSON, which a GraphQL
-    ///     tool reads for the kind of its document.
+    ///     tool reads for its document.
     /// - Returns: The facts: the table of the built-in verbs, the operation of
     ///   a tool of one operation (a verb of an operation tool, or a
-    ///   `SingleOperationTool` of the host), the kind of a GraphQL document,
+    ///   `SingleOperationTool` of the host), the facts of a GraphQL document,
     ///   else ``unknown``.
     ///
     /// A tool of an MCP server has ``unknown``, whatever its hints say. A hint
@@ -214,12 +232,27 @@ enum InnerCallFacts {
         }
         switch tool {
         case let single as any SingleOperationTool:
-            return single.operation.facts
-        case is GraphQLTool, is UnifiedGraphQLTool:
-            return graphQLFacts(of: argumentsJSON)
+            return facts(of: single.operation)
+        case let graphQL as GraphQLTool:
+            return graphQLFacts(of: argumentsJSON) { document in
+                graphQL.graphQLEndpoints.contains { GraphQLQueryNetwork.isUsed(by: document, on: $0) }
+            }
+        case let unified as UnifiedGraphQLTool:
+            return graphQLFacts(of: argumentsJSON) { GraphQLQueryNetwork.isUsed(by: $0, on: unified.groups) }
         default:
             return unknown
         }
+    }
+
+    /// The facts of the operation of a tool of one operation.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: ``unknown`` for an operation that does not only read and
+    ///   declares no facts: Extras gives such an operation `change` only,
+    ///   which is a guess that a rule about a delete or a send does not see.
+    ///   Else the facts of the operation.
+    static func facts(of operation: OperationDescriptor) -> [OperationFact] {
+        operation.declaredFacts.isEmpty && !operation.isReadOnly ? unknown : operation.facts
     }
 
     /// The facts of each built-in verb of this package, by the type of the
@@ -259,13 +292,17 @@ enum InnerCallFacts {
     }
 
     /// The facts of a call of a GraphQL tool: `read` for a document with only
-    /// queries, else ``unknown``. This value does not read the marks of the
-    /// fields, so a document that is not only queries, or that does not
-    /// parse, has each fact.
+    /// queries, with `network` when a query can use the network
+    /// (``GraphQLQueryNetwork``), else ``unknown``. A document that is not only
+    /// queries, or that does not parse, has each fact.
     ///
-    /// - Parameter argumentsJSON: The arguments of the call as JSON.
+    /// - Parameters:
+    ///   - argumentsJSON: The arguments of the call as JSON.
+    ///   - usesNetwork: Tells whether a document of queries can use the network.
     /// - Returns: The facts.
-    static func graphQLFacts(of argumentsJSON: String) -> [OperationFact] {
+    private static func graphQLFacts(
+        of argumentsJSON: String, usesNetwork: (Document) -> Bool
+    ) -> [OperationFact] {
         guard let data = argumentsJSON.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let document = object["query"] as? String,
@@ -275,6 +312,9 @@ enum InnerCallFacts {
         }
         let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
         let onlyQueries = !operations.isEmpty && operations.allSatisfy { $0.operation == .query }
-        return onlyQueries ? [.read] : unknown
+        guard onlyQueries else {
+            return unknown
+        }
+        return usesNetwork(parsed) ? [.read, .network] : [.read]
     }
 }

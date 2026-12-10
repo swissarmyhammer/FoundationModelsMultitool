@@ -1260,6 +1260,20 @@ whole snippet. With no check, each call runs as before.
   and `searchTools`. A test calls each path of the registry, so a new
   capability cannot go round it. A snippet cannot call `tools.runCode`: that
   call gives a corrective, runs nothing, and no check sees it.
+- The sandbox globals that read or change something pass the check too, with
+  the name of the global as the `path` and the `op`: `status` has `read`;
+  `cancel` has `read`, `change`, `network` and `delegate`, because the run
+  that it stops can be a program, a call of an MCP server or another agent;
+  `notify` and `progress` have `send`; `fullText` has `read`. The arguments
+  are `completionToken`, `detail` or `id`. `help()`, `docs()` and `console`
+  do not pass the check.
+- A denied `status` or `cancel` rejects its promise. A denied notice does not
+  reach the person, and the result of the run says so, because `notify()` and
+  `progress()` do not wait. `fullText(id)` gives its text at once, so the check
+  runs before the snippet, for each id that the code states. With a check,
+  `fullText` of an id that the code does not state as one string gives no text.
+- A snippet that only stands by gets the list of the open runs only when the
+  check allows `status`.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
   Extras), `isReadOnly`, `isUnresolved`, and `operation`
@@ -1274,11 +1288,22 @@ whole snippet. With no check, each call runs as before.
   with arguments that are not valid stops before the check and does not run.
 - The facts: a built-in verb has its own (`files.delete` has `delete`, and
   `shell.execute` has each fact); an operation verb has the facts of its
-  `@Operation` (`send message` has `send` and `delegate`, `add session` and
-  `fork session` have `delegate`, `remove share` has `delete`, `add share` has
-  `send`); a GraphQL document with only queries reads; each other call has each
-  fact. `isReadOnly` is true only for facts that are `read` or `network`; a
-  host that must stop each network call reads `facts`.
+  `@Operation` (`send message` has `change`, `send` and `delegate`,
+  `add session` and `fork session` have `delegate`, `remove share` has
+  `delete`, `add share` has `send`, `empty trash` has `change` and `delete`,
+  each question of `ask` has `read` and `send`); an operation that changes
+  something and declares no facts has each fact; a GraphQL document with only
+  queries reads; each other call has each fact. `isReadOnly` is true only for
+  facts that are `read` or `network`; a host that must stop each network call
+  reads `facts`.
+- `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
+  and at the GraphQL field, because each one can start a program that the model
+  names.
+- A GraphQL query has `network` too when it can use the network: it selects a
+  field whose mark has an operation with `network` (the share of a session), or
+  a root field of an endpoint of a host that no mark gives an operation. A host
+  gives each query field the mark of its read operation, so that a local query
+  has no `network`.
 - A call that changes something and shows data in its answer has `read` too:
   `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
   `rollback` of `snapshots`, the file operations, the snapshot operations, and
@@ -1294,7 +1319,8 @@ whole snippet. With no check, each call runs as before.
   host that asks a judge asks it for each MCP call that a rule can select.
 - `isUnresolved` is true for a call that has each fact of `OperationFact`: a
   tool of an MCP server, a tool of no known kind (also a tool inside a
-  wrapper), a GraphQL document that is not only queries, and a shell command.
+  wrapper), an operation that changes something and declares no facts, a
+  GraphQL document that is not only queries, and a shell command.
   A host with more facts than `OperationFact` gives them to such a call too:
   with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
   `first-read`.

@@ -23,6 +23,21 @@ enum SandboxNotice: Sendable {
     /// ``ToolContext/progress(_:)``.
     case progress(String)
 
+    /// The global that made this notice.
+    var global: SandboxGlobal {
+        switch self {
+        case .notify: .notify
+        case .progress: .progress
+        }
+    }
+
+    /// The text of the notice.
+    var detail: String {
+        switch self {
+        case .notify(let detail), .progress(let detail): detail
+        }
+    }
+
     /// Delivers this notice through `context`, which re-stamps it with the
     /// enclosing run's `tool`, `op`, and `completionToken` — so a snippet can
     /// never post under an identity that is not its own run's.
@@ -72,6 +87,14 @@ enum SandboxNotice: Sendable {
 /// notice reached the session — and the session would see the terminal event
 /// first.
 ///
+/// ## The check of the host
+///
+/// A notice reaches the person, so the check of the host sees it first
+/// (``SandboxGlobalGate``). The check is `async`, thus it runs in the chain,
+/// before the delivery. A denied notice is not delivered, and ``refusalNotice``
+/// tells the model so in the result of the run. A cancel of the run cancels the
+/// checks that did not end, and delivers none of their notices.
+///
 /// ## Why a lease
 ///
 /// A notice waits in the chain for its delivery, and a host must not read
@@ -90,15 +113,33 @@ final class SandboxNoticeOutbox: Sendable {
     /// The ambient context every notice is delivered through.
     private let context: ToolContext
 
-    /// The tail of the FIFO delivery chain — `nil` until the first enqueue.
-    private let latestDelivery = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    /// The check of the host before each delivery, or `nil` for no check.
+    private let gate: SandboxGlobalGate?
+
+    /// The deliveries of the chain, in enqueue order. The last one is the tail.
+    private let deliveries = OSAllocatedUnfairLock<[Task<Void, Never>]>(initialState: [])
+
+    /// The text of each refusal of the check, in the order of the notices.
+    private let refusals = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     /// Creates an outbox delivering through one invocation's captured context.
     ///
-    /// - Parameter context: the ambient context captured at the top of
-    ///   `MultiTool.call(arguments:)`.
-    init(context: ToolContext) {
+    /// - Parameters:
+    ///   - context: the ambient context captured at the top of
+    ///     `MultiTool.call(arguments:)`.
+    ///   - gate: the check of the host before each delivery, or `nil` for no
+    ///     check.
+    init(context: ToolContext, gate: SandboxGlobalGate?) {
         self.context = context
+        self.gate = gate
+    }
+
+    /// Tells the model which notices the check refused, or `nil` when it
+    /// refused none. Read it after ``flush()``.
+    var refusalNotice: String? {
+        var seen: Set<String> = []
+        let lines = refusals.withLock { $0 }.filter { seen.insert($0).inserted }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     /// Enqueues `notice` behind every notice already enqueued, and returns
@@ -109,19 +150,48 @@ final class SandboxNoticeOutbox: Sendable {
     func enqueue(_ notice: SandboxNotice) {
         let context = self.context
         let lease = context.beginBackgroundWork(.noticeDelivery, id: context.completionToken)
-        latestDelivery.withLock { tail in
-            let previous = tail
-            tail = Task {
-                defer { lease.end() }
-                await previous?.value
-                await notice.deliver(through: context)
-            }
+        deliveries.withLock { deliveries in
+            let previous = deliveries.last
+            deliveries.append(
+                Task {
+                    defer { lease.end() }
+                    await previous?.value
+                    guard await self.passes(notice) else { return }
+                    await notice.deliver(through: context)
+                })
+        }
+    }
+
+    /// Asks the check of the host about one notice, and records a refusal.
+    ///
+    /// - Parameter notice: the notice.
+    /// - Returns: `true` when the notice can be delivered: no check, or a check
+    ///   that allows it. A check that cannot end, for example because the run
+    ///   was cancelled, gives `false`.
+    private func passes(_ notice: SandboxNotice) async -> Bool {
+        guard let gate else { return true }
+        do {
+            try await gate.pass(notice.global, arguments: ["detail": .string(notice.detail)])
+            return true
+        } catch {
+            refusals.withLock { $0.append("The user did not get a \(notice.global.rawValue)() notice: \(error)") }
+            return false
         }
     }
 
     /// Awaits every enqueued notice's delivery — the bridge's flush, run once
     /// the snippet has finished.
     func flush() async {
-        await latestDelivery.withLock { $0 }?.value
+        let pending = deliveries.withLock { $0 }
+        guard gate != nil else {
+            await pending.last?.value
+            return
+        }
+        // A check can wait for the person, so a cancel of the run reaches it.
+        await withTaskCancellationHandler {
+            await pending.last?.value
+        } onCancel: {
+            pending.forEach { $0.cancel() }
+        }
     }
 }

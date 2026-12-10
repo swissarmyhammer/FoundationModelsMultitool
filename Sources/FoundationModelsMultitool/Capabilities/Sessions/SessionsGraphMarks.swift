@@ -75,11 +75,14 @@ extension SessionsGraph {
     ///   marks the messages read, so its `change` fact is not true here.
     /// - The prompts and the entries of the session of another agent: `read
     ///   external session`.
+    /// - The share of a session, below a session: `show share`, as
+    ///   `Query.share`. It reads iCloud, so a rule about the network sees it.
     static let contentFieldOperations: [String: [String]] = [
         "Session.messages": [ReadSession.opString],
         "Session.export": [ReadSession.opString],
         "Session.lastSummary": [ReadSession.opString],
         "Session.recap": [ReadSession.opString],
+        "Session.share": [ShowShare.opString],
         "TranscriptMessage.title": [ReadSession.opString],
         "TranscriptMessage.text": [ReadSession.opString],
         "SessionSearchHit.snippet": [ReadSession.opString],

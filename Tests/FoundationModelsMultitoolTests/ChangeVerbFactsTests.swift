@@ -55,10 +55,14 @@ struct ChangeVerbFactsTests {
     /// The facts of `disable mcp server`: it changes the setting, and it
     /// closes the connection of the server in each running session, which can
     /// be a network connection (card 01M9E6Q03JVVMP8C6NMQHFCKJM). `trash mcp
-    /// server` closes it too, and `restore mcp server` opens it again for a
-    /// server that is on (card 01M9ED4VFJ0KM7KCRCAACVYDW9), so they have the
+    /// server` closes it too (card 01M9ED4VFJ0KM7KCRCAACVYDW9), so it has the
     /// same facts.
     static let disableFacts: [OperationFact] = [.read, .change, .network]
+
+    /// The facts of `restore mcp server`: it puts back a server that is on,
+    /// and so it can start the program of that server, which can do each
+    /// thing (card ^cw9cwjp).
+    static let restoreFacts = OperationFact.allCases
 
     // MARK: - The cases
 
@@ -115,7 +119,7 @@ struct ChangeVerbFactsTests {
             members: #""id": "\#(serverName)""#, facts: disableFacts),
         ToolCase(
             op: RestoreMCPServer.opString, noun: .mcpServers, verb: RestoreMCPServer.verb,
-            members: #""id": "\#(serverName)""#, facts: disableFacts),
+            members: #""id": "\#(serverName)""#, facts: restoreFacts),
         ToolCase(
             op: TagMCPServer.opString, noun: .mcpServers, verb: TagMCPServer.verb,
             members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
@@ -167,7 +171,7 @@ struct ChangeVerbFactsTests {
         FieldCase(
             op: RestoreMCPServer.opString,
             document: #"mutation { mcpServers { restore(input: {id: "\#(serverName)"}) { id } } }"#,
-            facts: disableFacts),
+            facts: restoreFacts),
         FieldCase(
             op: TagMCPServer.opString,
             document: """

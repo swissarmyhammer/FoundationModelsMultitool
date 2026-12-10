@@ -38,6 +38,9 @@ struct FormAsk: OperationDefinition {
     /// Asking changes nothing that a later call can see.
     static let isReadOnly = true
 
+    /// The facts of a question (``AskTool/questionFacts``).
+    static let facts = AskTool.questionFacts
+
     /// Tool only: a UI does not ask itself a question.
     static let exposure: Exposure = .tool
 

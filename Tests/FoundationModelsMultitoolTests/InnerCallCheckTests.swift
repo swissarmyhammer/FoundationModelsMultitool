@@ -204,7 +204,7 @@ struct InnerCallCheckTests {
             call: "tools.sessions.list({})", path: "sessions.list", facts: [.read], isReadOnly: true),
         FactCase(
             call: #"tools.sessions.sendMessage({ to: "@x", message: "hi" })"#, path: "sessions.sendMessage",
-            facts: [.read, .send, .delegate], isReadOnly: false),
+            facts: [.read, .change, .send, .delegate], isReadOnly: false),
         FactCase(
             call: #"tools.sessions.removeShare({})"#, path: "sessions.removeShare",
             facts: [.read, .change, .delete, .network], isReadOnly: false),
@@ -225,15 +225,17 @@ struct InnerCallCheckTests {
     /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
     /// or `network` must see, with their facts.
     static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
-        ("edit mcp server", [.read, .change, .delete, .network], EditMCPServer.facts),
-        ("add mcp server", [.read, .change, .network], AddMCPServer.facts),
-        ("enable mcp server", [.read, .change, .network], EnableMCPServer.facts),
-        ("send message", [.read, .send, .delegate], SendMessage.facts),
+        ("edit mcp server", OperationFact.allCases, EditMCPServer.facts),
+        ("add mcp server", OperationFact.allCases, AddMCPServer.facts),
+        ("enable mcp server", OperationFact.allCases, EnableMCPServer.facts),
+        ("restore mcp server", OperationFact.allCases, RestoreMCPServer.facts),
+        ("send message", [.read, .change, .send, .delegate], SendMessage.facts),
         ("continue external session", [.read, .change, .delegate], ContinueExternalSession.facts),
-        ("empty trash", [.read, .delete], EmptyMCPServersTrash.facts),
+        ("empty trash", [.read, .change, .delete], EmptyMCPServersTrash.facts),
+        ("empty trash", [.read, .change, .delete], EmptyTrash.facts),
         ("add session", [.read, .change, .delegate], AddSession.facts),
         ("fork session", [.read, .change, .delegate], ForkSession.facts),
-        ("reply message", [.read, .send, .delegate], ReplyMessage.facts),
+        ("reply message", [.read, .change, .send, .delegate], ReplyMessage.facts),
         ("add share", [.read, .change, .send, .network], AddShare.facts),
         ("edit share", [.read, .change, .send, .network], EditShare.facts),
         ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
@@ -357,12 +359,15 @@ struct InnerCallCheckTests {
         #expect(Set(call.facts) == Set(OperationFact.allCases))
     }
 
-    @Test("the facts of a GraphQL document: read for queries only, else each fact")
+    @Test("the facts of a GraphQL document of an endpoint of this package: read for queries only, else each fact")
     func theFactsOfAGraphQLDocument() {
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "{ sessions { id } }"}"#) == [.read])
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#)
-            == OperationFact.allCases)
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "not a document"}"#) == OperationFact.allCases)
+        let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
+        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
+        let facts = { (arguments: String) in InnerCallFacts.facts(of: tool, argumentsJSON: arguments) }
+
+        #expect(facts(#"{"query": "{ sessions { items { id } } }"}"#) == [.read])
+        #expect(facts(#"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#) == OperationFact.allCases)
+        #expect(facts(#"{"query": "not a document"}"#) == OperationFact.allCases)
     }
 
     // MARK: - Each path
