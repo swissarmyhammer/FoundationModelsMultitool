@@ -67,9 +67,11 @@ import Testing
         #expect(output.contains("[2]"), "output was: \(output)")
     }
 
-    @Test("a made-up name that holds a verb of its own group calls that verb: web.searchWeb is web.search")
+    /// `searchWeb` is the long form of `search web`, and a long form is no
+    /// alias, thus the case holds `searchPages`.
+    @Test("a made-up name that holds a verb of its own group calls that verb: web.searchPages is web.search")
     func aMadeUpNameCallsTheVerbOfItsOwnGroup() async throws {
-        let output = try await Self.run(#"return String(tools.web.searchWeb === tools.web.search);"#)
+        let output = try await Self.run(#"return String(tools.web.searchPages === tools.web.search);"#)
 
         #expect(output.contains("true"), "output was: \(output)")
     }
