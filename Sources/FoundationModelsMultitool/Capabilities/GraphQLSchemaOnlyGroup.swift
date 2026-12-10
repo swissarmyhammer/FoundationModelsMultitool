@@ -87,15 +87,17 @@ extension SchemaOnlyGroupSource {
     }
 
     /// Gives the schema-only form of the group: the same group as the live group, with an endpoint that gives the
-    /// SDL, the marks and the name hints of the group with no store, and refuses each call with `STORE_NOT_BOUND`.
+    /// SDL and the marks of the group and the name hints of the live endpoint (``GroupNameHints/package``) with no
+    /// store, and refuses each call with `STORE_NOT_BOUND`.
     ///
     /// - Returns: The group.
     /// - Throws: The error of the build of the schema.
     static func makeSchemaOnlyGroup() throws -> GraphQLCatalogGroup {
         _ = try builtSDL.get()
         let marks = describedMarks()
-        return describedNameHints(marks: marks).applied(to: describedGroup(marks: marks))
-            .schemaOnly(version: schemaVersion)
+        let hints = describedNameHints(marks: marks)
+        return hints.applied(to: describedGroup(marks: marks))
+            .schemaOnly(version: schemaVersion, endpointNameHints: hints.package)
     }
 }
 
@@ -117,13 +119,17 @@ extension StaticallyMarkedGroupSource {
 
 extension GraphQLCatalogGroup {
     /// Gives the schema-only form of this group: the same group, with a `SchemaOnlyGraphQLEndpoint` of its name, its
-    /// scope, its SDL, its marks and its name hints for each session.
+    /// scope, its SDL and its marks for each session.
     ///
-    /// - Parameter version: The version of the schema of the endpoint of the group.
+    /// - Parameters:
+    ///   - version: The version of the schema of the endpoint of the group.
+    ///   - endpointNameHints: The name hints of the live endpoint, in the names of its own SDL
+    ///     (``GroupNameHints/package``). They are not the hints of the group when the group renames its fields.
     /// - Returns: The group, with each other value the same.
-    func schemaOnly(version: String) -> GraphQLCatalogGroup {
+    func schemaOnly(version: String, endpointNameHints: [String: String]) -> GraphQLCatalogGroup {
         let endpoint = SchemaOnlyGraphQLEndpoint(
-            name: name, version: version, scope: scope, schema: sdl, fieldMarks: fieldMarks, nameHints: nameHints)
+            name: name, version: version, scope: scope, schema: sdl, fieldMarks: fieldMarks,
+            nameHints: endpointNameHints)
         return with(endpoint: { _ in endpoint })
     }
 

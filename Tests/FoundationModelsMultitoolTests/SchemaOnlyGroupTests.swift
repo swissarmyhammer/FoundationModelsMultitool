@@ -122,9 +122,12 @@ struct SchemaOnlyGroupTests {
 
     @Test("the schema-only group is the live group", arguments: Group.allCases)
     func theSchemaOnlyGroupIsTheLiveGroup(_ group: Group) async throws {
+        let live = group.liveGroup()
+
         #expect(
-            await GraphQLSchemaOnlyGroupCheck.problems(schemaOnly: try group.schemaOnlyGroup(), live: group.liveGroup())
-                .isEmpty)
+            await GraphQLSchemaOnlyGroupCheck.problems(
+                schemaOnly: try group.schemaOnlyGroup(), live: live, liveEndpointNameHints: live.endpoint(nil).nameHints
+            ).isEmpty)
     }
 
     @Test("a call through the schema-only endpoint of a session gets STORE_NOT_BOUND", arguments: Group.allCases)
@@ -135,22 +138,38 @@ struct SchemaOnlyGroupTests {
         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
     }
 
-    /// The body is an exit test: the limit of the file descriptors of its process applies to its own process only,
-    /// and its static values are not made yet when the limit starts. A file, a store or a connection needs a new
-    /// descriptor, so with none free each `open` fails. A maker that hides such a failure gives another group than a
-    /// maker with free descriptors, so the body makes the groups a second time with the limit gone, and the two must
-    /// be the same.
-    @Test("each schema-only group made with no free file descriptor is the group made with free descriptors")
-    func theGroupsOpenNoFile() async {
-        await #expect(processExitsWith: .success) {
-            let held = try FileDescriptorLimit.withNoNewDescriptor { try SchemaOnlyGroupTests.schemaOnlyGroups() }
-            let free = try SchemaOnlyGroupTests.schemaOnlyGroups()
+    /// The start of each line of the output of the exit test that holds the fingerprint of one group.
+    private static let fingerprintMark = "schema-only-group: "
 
-            #expect(held.count == free.count)
-            for (heldGroup, freeGroup) in zip(held, free) {
-                #expect(await GraphQLSchemaOnlyGroupCheck.problems(schemaOnly: heldGroup, live: freeGroup) == [])
+    /// Gives the fingerprint of each schema-only group of the package, one line each (``GroupFingerprint``).
+    ///
+    /// - Returns: The lines, in the order of ``Group/allCases``.
+    /// - Throws: The error of a schema that does not build.
+    static func schemaOnlyFingerprints() throws -> [String] {
+        try schemaOnlyGroups().map { group in fingerprintMark + GroupFingerprint.text(of: group) }
+    }
+
+    /// The exit test makes the groups in a new process, with no static value made yet, while the process can open
+    /// no file descriptor: a file, a store or a connection needs one, so each `open` fails. It prints the
+    /// fingerprint of the groups. This test then makes the groups with free descriptors, and the two fingerprints
+    /// must be the same: a maker that hides a failed `open` gives another group.
+    ///
+    /// A known limit: the marks of `files`, `git` and `snapshots` read the `read file` operation from a `files`
+    /// tool over the temporary folder (`FileContentMarks.describingTool()`), whose change journal resolves that path
+    /// with `realpath(3)`. That lookup uses no descriptor and changes no group, so no test of the groups sees it.
+    @Test("each schema-only group made with no free file descriptor is the group made with free descriptors")
+    func theGroupsOpenNoFile() async throws {
+        let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
+            let lines = try FileDescriptorLimit.withNoNewDescriptor {
+                try SchemaOnlyGroupTests.schemaOnlyFingerprints()
             }
+            print(lines.joined(separator: "\n"))
         }
+        let output = String(decoding: try #require(result).standardOutputContent, as: UTF8.self)
+
+        #expect(
+            output.split(separator: "\n").map(String.init).filter { line in line.hasPrefix(Self.fingerprintMark) }
+                == (try Self.schemaOnlyFingerprints()))
     }
 
     // MARK: - The composer
@@ -226,5 +245,38 @@ enum FileDescriptorLimit {
             descriptor = open(nullDevice, O_RDONLY)
         }
         return descriptors
+    }
+}
+
+/// The fingerprint of a group: each value of the group but its endpoint, as one line of text that is the same in each
+/// process. A set and a dictionary have their elements in sorted order, because their order of iteration changes
+/// from one process to the next.
+enum GroupFingerprint {
+    /// The label of the endpoint of a group, which the fingerprint leaves out: it is a closure.
+    private static let endpointLabel = "endpoint"
+
+    /// Gives the fingerprint of a group.
+    ///
+    /// - Parameter group: The group.
+    /// - Returns: The text, with no line break.
+    static func text(of group: GraphQLCatalogGroup) -> String {
+        Mirror(reflecting: group).children.filter { child in child.label != endpointLabel }
+            .map { child in "\(child.label ?? ""):\(text(ofValue: child.value))" }
+            .joined(separator: ";")
+            .replacingOccurrences(of: "\n", with: "\\n")
+    }
+
+    /// Gives the text of one value: its type and its children, or its own description when it has no child.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The text.
+    private static func text(ofValue value: Any) -> String {
+        let mirror = Mirror(reflecting: value)
+        let parts = mirror.children.map { child in "\(child.label ?? ""):\(text(ofValue: child.value))" }
+        guard !parts.isEmpty else {
+            return String(reflecting: value)
+        }
+        let isUnordered = mirror.displayStyle == .set || mirror.displayStyle == .dictionary
+        return "\(mirror.subjectType)(\((isUnordered ? parts.sorted() : parts).joined(separator: ",")))"
     }
 }
