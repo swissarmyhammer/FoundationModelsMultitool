@@ -70,9 +70,9 @@ struct ComposedGraphQLSchemaTests {
 
     // MARK: - The roots
 
-    @Test("the root Query has one field for each group, in the order of the names")
+    @Test("the root Query has one field for each group, in the order of the names, then the root field search")
     func rootQueryHasOneFieldForEachGroup() throws {
-        #expect(try Self.fieldNames(of: "Query", in: Self.notesAndTags()) == ["notes", "tags"])
+        #expect(try Self.fieldNames(of: "Query", in: Self.notesAndTags()) == ["notes", "tags", "search"])
     }
 
     @Test("the root field of a group in Query gives its query type, and can be null")
