@@ -1,48 +1,56 @@
-// `GraphQLQueryNetwork` — tells whether a GraphQL query inside a snippet can
-// use the network, for the fact `network` of its call (card ^cw9cwjp).
+// `GraphQLQueryFacts` — what a GraphQL query inside a snippet does, for the
+// facts of its call (card ^cw9cwjp).
 //
-// A query only reads, but an endpoint can read over the network: a query of a
-// share of `sessions` reads iCloud, and an endpoint of a host can ask a server.
-// The field marks of an endpoint say what its fields do. The answer comes from
-// those marks and from the names of the fields of the document:
+// A query reads, but its fields can do more: a query of a share of `sessions`
+// reads iCloud, and a field of an endpoint of a host can ask a server or send
+// something. The field marks of an endpoint say what its fields do. The facts
+// come from those marks and from the names of the fields of the document:
 //
-// - A field that the document names, whose mark has an operation with the fact
-//   `network`, uses the network. The names are compared with no types, so an
-//   alias or a fragment does not hide a field. A field of the same name on
-//   another type counts too: the answer can say `network` for a query that
-//   does not use it, and never the other way.
+// - A call has `read`, and each fact of each operation of a mark whose field
+//   the document names. The names are compared with no types, so an alias or a
+//   fragment does not hide a field. A field of the same name on another type
+//   counts too: the call can have a fact that it does not need, and never the
+//   other way.
 // - A root query field of an endpoint of a host that no mark gives an
 //   operation is not known, so it can use the network. The standard field
 //   `cursor` gives only the place in the change feed, and does not count. The
 //   endpoints of this package state each network read with its mark.
+// - An operation of an endpoint of a host that does not only read and has
+//   `change` alone can be a guess of Extras for an operation that declares no
+//   facts, so the call has each fact.
+//
+// A nested field with no mark is a part of the data of its root field: an
+// endpoint marks a nested field that does work of its own (Extras
+// SHARED-SURFACES, "NESTED MARKS").
 
 import FoundationModelsExtras
 import GraphQL
 
-/// Tells whether a GraphQL query can use the network.
-enum GraphQLQueryNetwork {
-    /// Tells whether a query on one endpoint can use the network: the endpoint
-    /// of a `GraphQLTool`.
+/// The facts of a GraphQL document that holds only queries.
+enum GraphQLQueryFacts {
+    /// The facts of a query on one endpoint: the endpoint of a `GraphQLTool`.
     ///
     /// - Parameters:
     ///   - document: The document, which holds only queries.
     ///   - endpoint: The endpoint.
-    /// - Returns: `true` when the query can use the network.
-    static func isUsed(by document: Document, on endpoint: any GraphQLEndpoint) -> Bool {
+    /// - Returns: The facts, in the order of `OperationFact`. Each fact for a
+    ///   composed endpoint that is closed.
+    static func facts(of document: Document, on endpoint: any GraphQLEndpoint) -> [OperationFact] {
         if let composed = endpoint as? ComposedGraphQLEndpoint {
             guard let groups = try? composed.composed.owner.openGroups() else {
-                return true
+                return InnerCallFacts.unknown
             }
-            return isUsed(by: document, on: groups)
+            return facts(of: document, on: groups)
         }
         let names = SelectedFields(of: document)
-        return isUsed(
-            marks: endpoint.fieldMarks, rootFields: names.roots, selected: names.all,
-            isOfThisPackage: endpoint is any SchemaOnlyGroupSource)
+        return ordered(
+            facts(
+                marks: endpoint.fieldMarks, rootFields: names.roots, selected: names.all,
+                isOfThisPackage: endpoint is any SchemaOnlyGroupSource))
     }
 
-    /// Tells whether a query on the one schema of some groups can use the
-    /// network: the document of `tools.graphql`.
+    /// The facts of a query on the one schema of some groups: the document of
+    /// `tools.graphql`.
     ///
     /// The root fields of such a document are the groups, and the root field
     /// `search`, which runs the `search` of each group. The marks of a group
@@ -53,24 +61,33 @@ enum GraphQLQueryNetwork {
     /// - Parameters:
     ///   - document: The document, which holds only queries.
     ///   - groups: The groups of the schema.
-    /// - Returns: `true` when the query can use the network.
-    static func isUsed(by document: Document, on groups: [GraphQLCatalogGroup]) -> Bool {
+    /// - Returns: The facts, in the order of `OperationFact`.
+    static func facts(of document: Document, on groups: [GraphQLCatalogGroup]) -> [OperationFact] {
         let names = SelectedFields(of: document)
         let searches = names.roots.contains(GraphQLCatalogGroup.Standard.search)
         let selected = names.all.union(searches ? [GraphQLCatalogGroup.Standard.search] : [])
-        return groups.contains { group in
-            guard searches || names.roots.contains(group.name) else {
-                return false
-            }
-            let fields = group.standardFields.query.merging(group.extraFields.query) { standard, _ in standard }
-            let rootFields = Set(selected.compactMap { fields[$0] })
-            return isUsed(
-                marks: group.endpoint(nil).fieldMarks, rootFields: rootFields, selected: selected.union(rootFields),
-                isOfThisPackage: group.owner == GraphQLCatalogGroup.multitoolOwner)
-        }
+        let queried = groups.filter { group in searches || names.roots.contains(group.name) }
+        return ordered(
+            queried.reduce(into: [.read]) { all, group in
+                let fields = group.standardFields.query.merging(group.extraFields.query) { standard, _ in standard }
+                let rootFields = Set(selected.compactMap { fields[$0] })
+                all.formUnion(
+                    facts(
+                        marks: group.endpoint(nil).fieldMarks, rootFields: rootFields,
+                        selected: selected.union(rootFields),
+                        isOfThisPackage: group.owner == GraphQLCatalogGroup.multitoolOwner))
+            })
     }
 
-    /// Tells whether a query of one endpoint can use the network.
+    /// Gives facts in the order of `OperationFact`.
+    ///
+    /// - Parameter facts: The facts.
+    /// - Returns: The facts, in order.
+    private static func ordered(_ facts: Set<OperationFact>) -> [OperationFact] {
+        OperationFact.allCases.filter(facts.contains)
+    }
+
+    /// The facts of a query of one endpoint.
     ///
     /// - Parameters:
     ///   - marks: The field marks of the endpoint.
@@ -79,28 +96,33 @@ enum GraphQLQueryNetwork {
     ///   - selected: The name of each field that the query selects, at each
     ///     depth.
     ///   - isOfThisPackage: `true` for an endpoint of this package.
-    /// - Returns: `true` when a selected field has the fact `network`, or when
-    ///   a root field of an endpoint of a host has no operation.
-    private static func isUsed(
+    /// - Returns: `read`, the facts of the operations of the selected fields,
+    ///   and the facts of what is not known on an endpoint of a host.
+    private static func facts(
         marks: GraphQLFieldMarks, rootFields: Set<String>, selected: Set<String>, isOfThisPackage: Bool
-    ) -> Bool {
-        let isNotKnown = { (field: String) in
-            field != GraphQLCatalogGroup.Standard.cursor && !field.hasPrefix(introspectionPrefix)
-                && (marks["\(OperationType.query.conventionalRootTypeName).\(field)"]?.operations.isEmpty ?? true)
-        }
-        if !isOfThisPackage, rootFields.contains(where: isNotKnown) {
-            return true
-        }
+    ) -> Set<OperationFact> {
         let changeRoots = [OperationType.mutation, .subscription].map(\.conventionalRootTypeName)
-        return marks.coordinates.contains { coordinate in
+        let operations = marks.coordinates.flatMap { coordinate -> [GraphQLFieldOperation] in
             let parts = coordinate.split(separator: ".").map(String.init)
             guard let type = parts.first, let field = parts.last, !changeRoots.contains(type),
                 selected.contains(field)
             else {
-                return false
+                return []
             }
-            return marks[coordinate]?.operations.contains { $0.facts.contains(.network) } ?? false
+            return marks[coordinate]?.operations ?? []
         }
+        let declared = Set(operations.flatMap(\.facts)).union([.read])
+        guard !isOfThisPackage else {
+            return declared
+        }
+        if operations.contains(where: { !$0.isReadOnly && $0.facts == [.change] }) {
+            return Set(InnerCallFacts.unknown)
+        }
+        let isNotKnown = { (field: String) in
+            field != GraphQLCatalogGroup.Standard.cursor && !field.hasPrefix(introspectionPrefix)
+                && (marks["\(OperationType.query.conventionalRootTypeName).\(field)"]?.operations.isEmpty ?? true)
+        }
+        return rootFields.contains(where: isNotKnown) ? declared.union([.network]) : declared
     }
 
     /// The start of the name of each field of introspection, which reads only

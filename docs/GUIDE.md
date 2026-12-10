@@ -1294,17 +1294,19 @@ whole snippet. With no check, each call runs as before.
   `delete`, `add share` has `send`, `empty trash` has `change` and `delete`,
   each question of `ask` has `read` and `send`); an operation that changes
   something and declares no facts has each fact; a GraphQL document with only
-  queries reads; each other call has each fact. `isReadOnly` is true only for
-  facts that are `read` or `network`; a host that must stop each network call
-  reads `facts`.
+  queries has the facts of its fields; each other call has each fact.
+  `isReadOnly` is true only for facts that are `read` or `network`; a host that
+  must stop each network call reads `facts`.
 - `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
   and at the GraphQL field, because each one can start a program that the model
   names.
-- A GraphQL query has `network` too when it can use the network: it selects a
-  field whose mark has an operation with `network` (the share of a session), or
-  a root field of an endpoint of a host that no mark gives an operation. A host
-  gives each query field the mark of its read operation, so that a local query
-  has no `network`.
+- A GraphQL query has `read` and each fact of the operations of the marks of
+  the fields that it selects, for example `network` for the share of a session.
+  A root field of an endpoint of a host that no mark gives an operation adds
+  `network`, and an operation of a host that changes something and has `change`
+  alone gives the query each fact. A host gives each query field the mark of its
+  read operation, so that a local query has no `network`, and marks each nested
+  field that does work of its own.
 - A call that changes something and shows data in its answer has `read` too:
   `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
   `rollback` of `snapshots`, the file operations, the snapshot operations, and

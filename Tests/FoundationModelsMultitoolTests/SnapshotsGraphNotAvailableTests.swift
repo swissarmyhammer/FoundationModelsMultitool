@@ -109,6 +109,10 @@ struct SnapshotsGraphNotAvailableTests {
     /// replaced: it is not an owner of the store.
     private static let replacedRouter = "session-of-a-replaced-router"
 
+    /// The Router session that is the live owner of the store for the host
+    /// session.
+    private static let liveRouter = "session-of-the-live-router"
+
     /// The causes of the not-available state that each test runs with.
     private static let causes: [SnapshotUnavailableCause] = [.workingDirectoryMismatch, .timelineConflict]
 
@@ -402,6 +406,36 @@ struct SnapshotsGraphNotAvailableTests {
             Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: graph)
 
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    /// A diff of a snapshot of a replaced Router id is refused also when the
+    /// snapshots of the live owner of its host session become not available
+    /// during the read of the diff.
+    @Test("a diff of a replaced Router id refuses its host session after the read")
+    func aDiffOfAReplacedRouterChecksTheHostSession() async throws {
+        let setup = try await Self.setupBeforeAConflict()
+        let store = setup.fixture.store
+        let otherTree = try TemporaryGitRepository()
+        let otherDirectory = otherTree.workDirectory
+        let graph = SnapshotsGraph(
+            store: store, sessionKey: { _ in Base.sessionKey },
+            hostSession: { owner in owner == Self.replacedRouter ? Self.hostSessionId : nil },
+            storeOwner: { session in session == Self.hostSessionId ? Self.liveRouter : nil },
+            diff: { _, _, _ in
+                await #expect(throws: SnapshotError.workingDirectoryMismatch) {
+                    try await store.open(
+                        sessionKey: Base.sessionKey, owner: Self.liveRouter, workingDirectory: otherDirectory)
+                }
+                return "diff"
+            })
+        let replaced = Setup(
+            fixture: setup.fixture, session: Self.replacedRouter, cursor: setup.cursor, cause: setup.cause)
+
+        let reply = try await GraphQLReply.run(
+            Self.showQuery, variables: ["id": .string(replaced.id(of: Base.firstIndex))], on: graph)
+
+        #expect(reply.codes.contains("SNAPSHOTS_NOT_AVAILABLE"), "codes: \(reply.codes)")
+        withExtendedLifetime(otherTree) {}
     }
 
     /// Whether the host of a test forgot its session.

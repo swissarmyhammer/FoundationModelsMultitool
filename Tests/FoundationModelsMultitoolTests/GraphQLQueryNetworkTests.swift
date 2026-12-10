@@ -1,6 +1,7 @@
-// `GraphQLQueryNetworkTests` — a GraphQL query inside a `runCode` snippet that
-// can use the network has the fact `network`, so that a rule of a person about
-// the network selects it (card ^cw9cwjp).
+// `GraphQLQueryNetworkTests` — a GraphQL query inside a `runCode` snippet has
+// each fact of the fields that it selects, and `network` when it can use the
+// network, so that a rule of a person about a fact selects it (card
+// ^cw9cwjp).
 //
 // An endpoint of a host says what its fields do with its field marks. A query
 // field of such an endpoint that no mark gives an operation is not known, so
@@ -76,16 +77,19 @@ struct GraphQLQueryNetworkTests {
     ]
 
     /// Runs one document with `tools.graphql` in a snippet over some groups,
-    /// with the rule about the network.
+    /// with a rule of a person.
     ///
     /// - Parameters:
     ///   - document: The document, which holds no `\` and no `'`.
     ///   - groups: The groups of the registry.
+    ///   - rule: The rule. The default is the rule about the network.
     /// - Returns: ``ran``, or the text of the error of the call.
     /// - Throws: An error of the mount or of the snippet.
-    private static func run(_ document: String, over groups: [GraphQLCatalogGroup]) async throws -> String {
+    private static func run(
+        _ document: String, over groups: [GraphQLCatalogGroup], under rule: PersonRule = neverNetwork
+    ) async throws -> String {
         let registry = MultiTool.Registry(
-            surface: APISurface(entries: []), tools: [:], graphQLGroups: groups, innerCallCheck: neverNetwork.check)
+            surface: APISurface(entries: []), tools: [:], graphQLGroups: groups, innerCallCheck: rule.check)
         let runCode = try #require(
             try registry.makeSessionTools(selection: nil).compactMap { $0 as? MultiTool }.first)
         return try await runCode.call(
@@ -112,6 +116,50 @@ struct GraphQLQueryNetworkTests {
         let output = try await Self.run(document, over: [notes])
 
         #expect(!output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    /// An operation of the mark of `notes`, and a fact of a rule that must
+    /// select a query of it.
+    struct MarkedFactCase: Sendable, CustomTestStringConvertible {
+        /// The facts that the operation declares.
+        let declared: [OperationFact]
+
+        /// `true` when the operation only reads.
+        let isReadOnly: Bool
+
+        /// The fact of the rule.
+        let fact: OperationFact
+
+        /// The name of the case.
+        var testDescription: String { "declared \(declared.map(\.rawValue)), actions [\(fact.rawValue)]" }
+    }
+
+    /// A read operation that sends, a read operation that deletes, and an
+    /// operation of a query field that changes something and declares no
+    /// facts: Extras gives it `change` only, so nothing says that it does not
+    /// delete or send.
+    static let markedFactCases = [
+        MarkedFactCase(declared: [.read, .send], isReadOnly: true, fact: .send),
+        MarkedFactCase(declared: [.read, .delete], isReadOnly: true, fact: .delete),
+        MarkedFactCase(declared: [], isReadOnly: false, fact: .delete),
+        MarkedFactCase(declared: [], isReadOnly: false, fact: .send),
+    ]
+
+    @Test("a query has each fact of the operations of its fields", arguments: markedFactCases)
+    func aQueryHasTheFactsOfItsMarks(_ factCase: MarkedFactCase) async throws {
+        let operation = GraphQLFieldOperation(
+            tool: CompositionMarks.notesTool,
+            descriptor: OperationDescriptor(
+                verb: "list", noun: "note", opString: "list note", description: "List the notes.", parameters: [],
+                isReadOnly: factCase.isReadOnly, facts: factCase.declared))
+        let notes = try CompositionGroups.notes(
+            probe: CompositionProbe(),
+            fieldMarks: GraphQLFieldMarks(["Query.notes": .query(operations: [operation])]))
+
+        let output = try await Self.run(
+            Self.notesQueries[0], over: [notes], under: PersonRule(actions: [factCase.fact]))
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
 
     /// The group `sessions` over an empty directory.

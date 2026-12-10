@@ -235,10 +235,11 @@ enum InnerCallFacts {
             return facts(of: single.operation)
         case let graphQL as GraphQLTool:
             return graphQLFacts(of: argumentsJSON) { document in
-                graphQL.graphQLEndpoints.contains { GraphQLQueryNetwork.isUsed(by: document, on: $0) }
+                let facts = Set(graphQL.graphQLEndpoints.flatMap { GraphQLQueryFacts.facts(of: document, on: $0) })
+                return OperationFact.allCases.filter(facts.contains)
             }
         case let unified as UnifiedGraphQLTool:
-            return graphQLFacts(of: argumentsJSON) { GraphQLQueryNetwork.isUsed(by: $0, on: unified.groups) }
+            return graphQLFacts(of: argumentsJSON) { GraphQLQueryFacts.facts(of: $0, on: unified.groups) }
         default:
             return unknown
         }
@@ -291,17 +292,17 @@ enum InnerCallFacts {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
     }
 
-    /// The facts of a call of a GraphQL tool: `read` for a document with only
-    /// queries, with `network` when a query can use the network
-    /// (``GraphQLQueryNetwork``), else ``unknown``. A document that is not only
-    /// queries, or that does not parse, has each fact.
+    /// The facts of a call of a GraphQL tool: the facts of its queries
+    /// (``GraphQLQueryFacts``) for a document with only queries, else
+    /// ``unknown``. A document that is not only queries, or that does not
+    /// parse, has each fact.
     ///
     /// - Parameters:
     ///   - argumentsJSON: The arguments of the call as JSON.
-    ///   - usesNetwork: Tells whether a document of queries can use the network.
+    ///   - queryFacts: Gives the facts of a document of queries.
     /// - Returns: The facts.
     private static func graphQLFacts(
-        of argumentsJSON: String, usesNetwork: (Document) -> Bool
+        of argumentsJSON: String, queryFacts: (Document) -> [OperationFact]
     ) -> [OperationFact] {
         guard let data = argumentsJSON.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -312,9 +313,6 @@ enum InnerCallFacts {
         }
         let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
         let onlyQueries = !operations.isEmpty && operations.allSatisfy { $0.operation == .query }
-        guard onlyQueries else {
-            return unknown
-        }
-        return usesNetwork(parsed) ? [.read, .network] : [.read]
+        return onlyQueries ? queryFacts(parsed) : unknown
     }
 }

@@ -49,7 +49,7 @@ public struct UnifiedGraphQLTool: Tool {
     /// The box that holds the current registry bundle, which this tool shares with `runCode` and `searchTools`.
     private let holder: MultiTool.RegistryHolder
 
-    /// The groups of the current registry, which the facts of a call of a snippet read (``GraphQLQueryNetwork``).
+    /// The groups of the current registry, which the facts of a call of a snippet read (``GraphQLQueryFacts``).
     var groups: [GraphQLCatalogGroup] {
         holder.current.registry.graphQLGroups
     }
