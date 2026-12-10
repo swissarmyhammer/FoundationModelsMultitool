@@ -105,36 +105,6 @@ enum GraphQLQueryFacts {
         }
     }
 
-    /// The facts of a query on the one schema of some groups: the document of
-    /// `tools.graphql`.
-    ///
-    /// The root fields of such a document are the groups, and the root field
-    /// `search`, which runs the `search` of each group. The marks of a group
-    /// are the marks of its endpoint, which the gate of the call reads. The
-    /// endpoint comes from the resolver of the group with no session, as for
-    /// the version of the composed schema.
-    ///
-    /// - Parameters:
-    ///   - document: The document, which holds only queries.
-    ///   - groups: The groups of the schema.
-    /// - Returns: The facts, in the order of `OperationFact`.
-    static func facts(of document: Document, on groups: [GraphQLCatalogGroup]) -> [OperationFact] {
-        let names = SelectedFields(of: document)
-        let searches = names.roots.contains(GraphQLCatalogGroup.Standard.search)
-        let selected = names.all.union(searches ? [GraphQLCatalogGroup.Standard.search] : [])
-        let queried = groups.filter { group in searches || names.roots.contains(group.name) }
-        return ordered(
-            queried.reduce(into: [.read]) { all, group in
-                let fields = group.standardFields.query.merging(group.extraFields.query) { standard, _ in standard }
-                let rootFields = Set(selected.compactMap { fields[$0] })
-                all.formUnion(
-                    facts(
-                        marks: group.endpoint(nil).fieldMarks, rootFields: rootFields,
-                        selected: selected.union(rootFields),
-                        isOfThisPackage: group.owner == GraphQLCatalogGroup.multitoolOwner))
-            })
-    }
-
     /// Gives facts in the order of `OperationFact`.
     ///
     /// - Parameter facts: The facts.
