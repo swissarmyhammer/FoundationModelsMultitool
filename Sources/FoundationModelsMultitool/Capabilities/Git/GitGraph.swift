@@ -53,8 +53,8 @@ import GraphQL
 /// capability has no watch source of the repository, thus no `changes`
 /// subscription and no `cursor` query.
 ///
-/// Each root field is a query, and no query runs an operation of a tool,
-/// thus the endpoint has no marks.
+/// Each root field is a query. Each one reads as the verb of `tools.git` that
+/// does the same work (``readVerbs``), so a rule on the verb stops the field.
 ///
 /// The name rewrite takes the names of ``GitNames``, the one alias table of
 /// the noun `commit` that the git verbs read too: for example `sha` and
@@ -89,12 +89,23 @@ public struct GitGraph: GraphQLEndpoint {
         "GitEntityChange.afterContent",
     ]
 
-    /// The marks of the fields: a mark with no operation on each root field
-    /// (``queryFields``: each one reads, and no tool has an operation of
-    /// git), and the mark `read file` of each field of ``contentFields``. The
-    /// group gives the same.
+    /// The fields that read the repository, each with the verb of
+    /// `tools.git` that does the same work, by the coordinate of the field:
+    /// each root field, and the nested fields that run the work of another
+    /// verb (the blame of a commit and the changes of a branch). No operation
+    /// tool has an operation of git
+    /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
+    static let readVerbs = [
+        "Query.status": "status", "Query.branches": "branches", "Query.branch": "branches",
+        "Query.commit": "commit", "Query.commits": "log", "Query.changes": "changes", "Query.blame": "blame",
+        "Query.diff": "diff", "GitCommit.blame": "blame", "GitBranch.changes": "changes",
+    ]
+
+    /// The marks of the fields: the read of a verb of each field of
+    /// ``readVerbs``, and the mark `read file` of each field of
+    /// ``contentFields``. The group gives the same.
     public let fieldMarks = GraphQLFieldMarks(
-        GraphQLToolFieldMarks.queryReadMarks(of: queryFields)
+        GraphQLToolFieldMarks.verbReadMarks(readVerbs, noun: endpointName)
             .merging(FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())) { root, _ in
                 root
             })

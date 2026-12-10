@@ -49,9 +49,18 @@ extension MCPServersGraph {
         GraphQLCatalogGroup.Standard.emptyTrash: [EmptyMCPServersTrash.opString],
     ]
 
-    /// The root fields of the endpoint that read and run no operation of the
-    /// tool, each as `Type.field`: the cursor of the newest change. Each one
-    /// gets a mark with no operation.
+    /// The fields that read under the name of an operation and are not its
+    /// field, each with that operation, by the coordinate of the field: the
+    /// findings below a server are the findings of `list diagnostics`, and the
+    /// feed gives the ids that `list mcp servers` gives.
+    static let otherReadOperations: [String: [String]] = [
+        "MCPServer.diagnostics": [ListMCPServerDiagnostics.opString],
+        "Subscription.changes": [ListMCPServers.opString],
+    ]
+
+    /// The root fields of the endpoint that give no data, each as
+    /// `Type.field`: the cursor of the newest change. Each one gets a mark
+    /// with no operation.
     static let readFields = ["Query.cursor"]
 
     /// The marks of each endpoint and of its group (``marks(of:tool:)``). The
@@ -75,7 +84,7 @@ extension MCPServersGraph {
     /// derives from the operations of the `mcpServers` tool
     /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`,
     /// with ``markOperations`` and the standard selections of Extras), and the
-    /// marks of ``readFields``.
+    /// marks of ``otherReadOperations`` and ``readFields``.
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.
@@ -83,7 +92,8 @@ extension MCPServersGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let derived = group.derivedFieldMarks(tool: tool, operations: markOperations)
-        return GraphQLFieldMarks(derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
+        let roots = derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group }
+        return GraphQLFieldMarks(GraphQLToolFieldMarks.addingReads(otherReadOperations, tool: tool, to: roots))
     }
 
     /// The group of this endpoint, with the marks of the endpoint

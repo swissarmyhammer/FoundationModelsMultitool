@@ -1,21 +1,22 @@
 // The field marks of the fields of an endpoint by their coordinates (Extras
 // `GraphQLFieldMarks`): the marks of a field whose operations a table names,
-// and the marks of a read that runs no operation of a tool.
+// the marks of a read under the name of an operation or of a verb, and the
+// marks of a read that runs no operation.
 //
 // `GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)` gives
 // the marks of the root fields of a group. This type gives the other marks: a root field
 // that is not a field of the group (for example the old root field
 // `rollbackTimeline`), an endpoint that has no group yet, a nested field that
-// gives content, and a read with no operation. Each operation comes from the
-// one declaration in its tool, so its facts have one source.
+// gives content, and a read. The gate gives a query field with no operation
+// to no check, so each field that gives data has an operation. Each operation
+// of a tool comes from the one declaration in its tool, so its facts have one
+// source. A field that only reads under the name of an operation that also
+// changes has the fact `read` only.
 
 import FoundationModelsExtras
 
 /// The marks of the fields of an endpoint by their coordinates.
 enum GraphQLToolFieldMarks {
-    /// The name of the root query type of an endpoint.
-    private static let queryRoot = "Query"
-
     /// Makes a tool that the marks read: the marks read only the
     /// declarations of its operations, and run none of them.
     ///
@@ -43,12 +44,23 @@ enum GraphQLToolFieldMarks {
     static func operation(
         _ opString: String, of tool: any OperationDescribing, renamedParameters: [String: String] = [:]
     ) -> GraphQLFieldOperation {
+        GraphQLFieldOperation(
+            tool: tool.name, descriptor: descriptor(opString, of: tool), renamedParameters: renamedParameters)
+    }
+
+    /// The declaration of an operation of `tool`.
+    ///
+    /// - Parameters:
+    ///   - opString: The op string.
+    ///   - tool: The tool that declares the operation.
+    /// - Returns: The descriptor.
+    private static func descriptor(_ opString: String, of tool: any OperationDescribing) -> OperationDescriptor {
         guard let descriptor = tool.operationDescriptors.first(where: { $0.opString == opString }) else {
             // Each op string of a table of marks is the `opString` of an
             // operation of its tool.
             preconditionFailure("The tool \(tool.name) has no operation \(opString).")
         }
-        return GraphQLFieldOperation(tool: tool.name, descriptor: descriptor, renamedParameters: renamedParameters)
+        return descriptor
     }
 
     /// Gives each field of a table the mark with its operations: the identity
@@ -88,26 +100,106 @@ enum GraphQLToolFieldMarks {
             })
     }
 
-    /// Gives each read of a list a mark with no operation: a read that no
-    /// operation of a tool does, for example `Query.cursor` or a feed. The
-    /// gate gives such a query field or feed to no check, and the mark allows
-    /// each viewer.
+    /// Gives each read of a list a mark with no operation: a read that gives
+    /// no data that a rule protects, for example `Query.cursor`. The gate
+    /// gives such a query field to no check, and the mark allows each viewer.
+    /// A field that gives data has an operation (``addingReads(_:tool:renamedParameters:to:)``
+    /// or ``verbReadMarks(_:noun:)``): the walk of `GraphQLReadCoverageTests`
+    /// fails for a field with no operation that is not on its list.
     ///
     /// - Parameter coordinates: The root query or subscription fields, each as
     ///   `Type.field`.
     /// - Returns: The mark of each field, by its coordinate.
     static func readMarks(of coordinates: [String]) -> [String: GraphQLFieldMark] {
-        Dictionary(uniqueKeysWithValues: coordinates.map { coordinate in (coordinate, GraphQLFieldMark(operations: [])) })
+        Dictionary(
+            uniqueKeysWithValues: coordinates.map { coordinate in
+                (coordinate, GraphQLFieldMark(operations: []))
+            })
     }
 
-    /// Gives each root query field of a list a mark with no operation
-    /// (``readMarks(of:)``).
+    /// Adds to the marks of a table the reads that a field does under the name
+    /// of an operation of a tool, without being the field of that operation:
+    /// for example `Query.inbox` reads what `read inbox` reads, and a feed
+    /// gives the ids that a list gives. A rule on the operation then sees the
+    /// field. The operations that a field has already stay before the reads,
+    /// and a field that gets its first operation here is not the field of that
+    /// operation (`GraphQLFieldMark.isOperationField`), so the operation check
+    /// reads its names from its own field.
     ///
-    /// - Parameter fields: The names of the root query fields, for example
-    ///   `status`.
-    /// - Returns: The mark of each field, by its coordinate, for example
-    ///   `Query.status`.
-    static func queryReadMarks(of fields: [String]) -> [String: GraphQLFieldMark] {
-        readMarks(of: fields.map { field in "\(queryRoot).\(field)" })
+    /// - Parameters:
+    ///   - reads: The op strings that each field reads, by the coordinate of
+    ///     the field.
+    ///   - tool: The tool that declares the operations.
+    ///   - renamedParameters: The name in the tool, then the name in the
+    ///     endpoint, of each parameter with another name, by the coordinate
+    ///     of the field. The default has none.
+    ///   - marks: The marks of the table.
+    /// - Returns: The marks with the reads.
+    static func addingReads(
+        _ reads: [String: [String]], tool: any OperationDescribing,
+        renamedParameters: [String: [String: String]] = [:], to marks: [String: GraphQLFieldMark]
+    ) -> [String: GraphQLFieldMark] {
+        let added = Dictionary(
+            uniqueKeysWithValues: reads.map { coordinate, opStrings in
+                let operations = marks[coordinate]?.operations ?? []
+                let renamed = renamedParameters[coordinate] ?? [:]
+                let readOperations = opStrings.map { opString in
+                    readOperation(opString, of: tool, renamedParameters: renamed)
+                }
+                let isOperationField = !operations.isEmpty && marks[coordinate]?.isOperationField == true
+                return (
+                    coordinate,
+                    GraphQLFieldMark(
+                        operations: operations + readOperations, isOperationField: isOperationField)
+                )
+            })
+        return marks.merging(added) { _, added in added }
+    }
+
+    /// Gives each field of a table the read of the verb of a snippet that does
+    /// the same work, for a read that no operation tool declares: the reads of
+    /// `git` and of `environment`, and the list of the snapshots. The op is
+    /// the op of a call of the verb inside a snippet (`"<verb> <noun>"`,
+    /// `APISurface.Entry.journalOp`), with the noun as its tool, so one rule
+    /// stops the verb and the field.
+    ///
+    /// - Parameters:
+    ///   - verbs: The name of the verb, by the coordinate of the field.
+    ///   - noun: The noun of the verbs, for example `git`.
+    /// - Returns: The mark of each field, by its coordinate.
+    static func verbReadMarks(_ verbs: [String: String], noun: String) -> [String: GraphQLFieldMark] {
+        verbs.mapValues { verb in
+            let descriptor = OperationDescriptor(
+                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "The read of tools.\(noun).\(verb).",
+                parameters: [], isReadOnly: true)
+            return GraphQLFieldMark(
+                operations: [GraphQLFieldOperation(tool: noun, descriptor: descriptor)], isOperationField: false)
+        }
+    }
+
+    /// The operation of a field that does the read of an operation of `tool`,
+    /// under the op string of the operation. An operation that only reads is
+    /// as it is declared. An operation that also changes something (`read
+    /// inbox` marks the messages read) gets the fact `read` only, because the
+    /// field changes nothing: no rule then reads the query as a change.
+    ///
+    /// - Parameters:
+    ///   - opString: The op string, for example `read inbox`.
+    ///   - tool: The tool that declares the operation.
+    ///   - renamedParameters: The name in the tool, then the name in the
+    ///     endpoint, of each parameter with another name.
+    /// - Returns: The operation, which only reads.
+    private static func readOperation(
+        _ opString: String, of tool: any OperationDescribing, renamedParameters: [String: String]
+    ) -> GraphQLFieldOperation {
+        let declared = descriptor(opString, of: tool)
+        let read =
+            declared.isReadOnly
+            ? declared
+            : OperationDescriptor(
+                verb: declared.verb, noun: declared.noun, opString: declared.opString,
+                description: declared.description, parameters: declared.parameters, isReadOnly: true,
+                appParameters: declared.appParameters)
+        return GraphQLFieldOperation(tool: tool.name, descriptor: read, renamedParameters: renamedParameters)
     }
 }

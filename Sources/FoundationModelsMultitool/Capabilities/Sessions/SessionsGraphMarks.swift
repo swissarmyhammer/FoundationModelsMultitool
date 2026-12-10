@@ -10,7 +10,11 @@
 // session of another agent runs `read external session`. Thus a rule on one
 // of these operations stops a read of that content through the endpoint, at
 // each depth of a document and in a fragment. The facts of a session (its id,
-// its title, its state and its dates) run no read.
+// its title, its state and its dates) run no read of their own: each root
+// field that gives a session runs one. A read of the messages to a session
+// runs its operation also with no text: the id, the sender and the date of a
+// message are data too. `inbox` and `messages` run `read inbox`, and
+// `message` runs `read message`.
 
 import FoundationModelsExtras
 
@@ -65,11 +69,11 @@ extension SessionsGraph {
     ///   transcript, and the text and the matched words of a hit of
     ///   `searchSessions`, `read session`. The `ranges` of a hit are places in
     ///   the snippet, not text, so they run no read.
-    /// - The text of a message to a session, from `inbox`, `message` and
-    ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
-    ///   a read of the text marks no message read, and `read session`, so that
-    ///   a rule on the read of the sessions stops the text too. `read inbox`
-    ///   marks the messages read, so its `change` fact is not true here.
+    /// - The text of a message to a session, from `inbox`, `message`,
+    ///   `messages` and `updateMessage`: the GraphQL-only, read-only `read
+    ///   message`, because a read of the text marks no message read, and
+    ///   `read session`, so that a rule on the read of the sessions stops the
+    ///   text too.
     /// - The prompts and the entries of the session of another agent: `read
     ///   external session`.
     static let contentFieldOperations: [String: [String]] = [
@@ -106,16 +110,30 @@ extension SessionsGraph {
         "SessionSearchHit.terms": ["id": "session"],
     ]
 
-    /// The root fields that read and run no operation of the tool, each as
-    /// `Type.field`: the cursor of the newest change, the feeds, and the
-    /// messages to a session. `inbox` and `message` mark no message read.
-    /// Only `updateMessage` does the work of `read inbox`. The text of a
-    /// message is the nested field `Message.text`. Each one gets a mark with
-    /// no operation.
-    static let readFields = [
-        "Query.cursor", "Query.inbox", "Query.message", "Subscription.changes",
-        "Subscription.externalSessionChanges",
+    /// The fields that read under the name of an operation and are not its
+    /// field, each with that operation, by the coordinate of the field
+    /// (``GraphQLToolFieldMarks/addingReads(_:tool:renamedParameters:to:)``).
+    ///
+    /// - `inbox` and `messages` give the messages to a session: `read inbox`.
+    ///   They mark no message read, so they have the fact `read` only. Only
+    ///   `updateMessage` does the change of `read inbox`.
+    /// - `message` gives one message: `read message`.
+    /// - The share of a session, below a session: `show share`, as
+    ///   `Query.share`.
+    /// - The two feeds of changes give the ids and the facts that the lists
+    ///   give: `list sessions` and `list external sessions`.
+    static let otherReadOperations: [String: [String]] = [
+        "Query.inbox": [ReadInbox.opString],
+        "Query.message": [ReadMessage.opString],
+        "Query.\(SessionNames.messagesField)": [ReadInbox.opString],
+        "Session.share": [ShowShare.opString],
+        "Subscription.changes": [ListSessions.opString],
+        "Subscription.externalSessionChanges": [ListExternalSessions.opString],
     ]
+
+    /// The root fields that give no data, each as `Type.field`: the cursor of
+    /// the newest change. Each one gets a mark with no operation.
+    static let readFields = ["Query.cursor"]
 
     /// The marks of each endpoint and of its group (``marks(of:tool:)``).
     /// The marks read only the static declarations of the operations of the
@@ -133,9 +151,9 @@ extension SessionsGraph {
     }()
 
     /// The marks of the endpoint and of its group: the marks of
-    /// ``rootFieldOperations``, of ``contentFieldOperations`` and of
-    /// ``readFields``, and the marks that the group derives from the
-    /// operations of the tool
+    /// ``rootFieldOperations``, of ``contentFieldOperations``, of
+    /// ``otherReadOperations`` and of ``readFields``, and the marks that the
+    /// group derives from the operations of the tool
     /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:)`)
     /// for each field that the table does not mark. Now the table marks each root
     /// field and each feed, so a derived mark goes only to a field of the
@@ -160,6 +178,8 @@ extension SessionsGraph {
             operations, tool: tool, renamedParameters: renamedParameters, selections: selections
         )
         .merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { operation, _ in operation }
-        return GraphQLFieldMarks(table.merging(derived) { table, _ in table })
+        let reads = GraphQLToolFieldMarks.addingReads(
+            otherReadOperations, tool: tool, renamedParameters: renamedParameters, to: table)
+        return GraphQLFieldMarks(reads.merging(derived) { table, _ in table })
     }
 }
