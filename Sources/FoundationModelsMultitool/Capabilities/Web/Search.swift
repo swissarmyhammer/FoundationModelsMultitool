@@ -227,9 +227,9 @@ struct Search: Tool {
     let description = """
         search finds pages on the web. Use it when the answer is not in the files or in what you \
         know, or to find the URL of a page. It gives ranked hits: rank, title, url, and snippet. It \
-        never fetches a page. The normal pattern is tools.web.search then tools.web.fetch in one \
-        snippet: search, keep the best hits, and fetch them. Promise.all fetches pages in parallel, \
-        for example await Promise.all(found.results.map(hit => tools.web.fetch({ url: hit.url }))). \
+        never fetches a page. The normal pattern is tools.web.search then tools.web.read in one \
+        snippet: search, keep the best hits, and read them. Promise.all reads pages in parallel, \
+        for example await Promise.all(found.items.map(hit => tools.web.read({ url: hit.url }))). \
         count is 1 or more; omit it to get the default number of the provider. freshness is day, week, \
         month, or year. site limits the hits to one host name, for example developer.apple.com. notes tell \
         which providers were skipped, which arguments were ignored, and when count is more than the \

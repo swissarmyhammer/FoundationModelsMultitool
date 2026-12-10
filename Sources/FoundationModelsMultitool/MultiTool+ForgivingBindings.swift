@@ -88,7 +88,9 @@
 //    files read verb (`read`, `list`, `search`), its synonym, or a made-up
 //    name that holds one of them (`readFile`), under another group calls
 //    that files verb (kanban24 django__django-14017:
-//    `tools.code_context.readFile`, now `tools.code.readFile`). A verb
+//    `tools.code_context.readFile`, now `tools.code.readFile`). A made-up
+//    name that holds a verb of its own group calls that verb first
+//    (`tools.web.readPage` is `web.read`, not `files.read`). A verb
 //    under a made-up group calls the verb its name means:
 //    `tools.search.grep` is `files.search`, not
 //    `web.search` (dotask24 django__django-14534). A verb that two groups
@@ -374,6 +376,10 @@ extension MultiTool {
             const longest = Math.max(0, ...held.map((c) => c.length)); \
             const meant = [...new Set(held.filter((c) => c.length === longest).flatMap((c) => inGroup(contained[c])))]; \
             if (meant.length === 1) { return target[meant[0].slice(g.length + 1)]; } \
+            const ownHeld = Object.keys(target).filter((verb) => typeof target[verb] === "function" && norm(verb).length >= \(VerbSynonyms.containedVerbMinimumLength) && n.includes(norm(verb))); \
+            const ownLongest = Math.max(0, ...ownHeld.map((verb) => norm(verb).length)); \
+            const ownMeant = ownHeld.filter((verb) => norm(verb).length === ownLongest); \
+            if (ownMeant.length === 1) { return target[ownMeant[0]]; } \
             const other = groupNamed(n); if (other) { return other; } \
             const files = g !== "files" && isGroup(base.files) ? base.files : undefined; \
             const heldReaders = Object.keys(contained).filter((c) => n.includes(c) && (contained[c] || []).some((p) => p.startsWith("files."))); \

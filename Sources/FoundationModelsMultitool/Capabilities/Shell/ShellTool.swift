@@ -240,8 +240,9 @@ extension ShellTool: OperationSnippetShaping {
 
 extension ShellTool {
     /// The store of the shell commands behind a mounted tool: the store of
-    /// an `Execute` engine, or of the `shell` noun tool that an operation
-    /// verb of the registry presents.
+    /// the `shell` noun tool that an operation verb of the registry presents,
+    /// or of an `Execute` engine that a caller mounts as a tool (the tests of
+    /// the engine do).
     ///
     /// - Parameter tool: A tool of the registry.
     /// - Returns: The store, or `nil` when `tool` runs no shell command.

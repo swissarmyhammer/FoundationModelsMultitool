@@ -3,6 +3,8 @@
 // a time (D100: the agent can do what the UI can). It is an operation tool over the
 // same `MCPServerRegistry` as the `mcpServers` GraphQL endpoint, and it gives
 // that endpoint in its `graphQLEndpoints` and its group in `graphQLGroups`.
+// This package reads the group; a host reads the endpoint, for example the
+// GraphQL tunnel of FoundationModelsACPAgent.
 //
 // Two rules keep the user in control:
 //

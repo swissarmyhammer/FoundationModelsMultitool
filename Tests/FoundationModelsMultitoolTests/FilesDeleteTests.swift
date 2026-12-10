@@ -133,7 +133,7 @@ import Testing
 
     // MARK: - Directories
 
-    @Test("a directory is never deleted, and the correction names removeDirectory")
+    @Test("a directory is never deleted, and the correction names removeFolder")
     func aDirectoryIsNeverDeleted() async throws {
         let root = try Self.makeRoot()
         try FileManager.default.createDirectory(
@@ -142,7 +142,7 @@ import Testing
         let empty = try await Self.delete("empty", root: root)
 
         #expect(!empty.deleted)
-        #expect(empty.correction?.contains("tools.files.removeDirectory") == true, "\(String(describing: empty))")
+        #expect(empty.correction?.contains("removeFolder of the files group") == true, "\(String(describing: empty))")
         #expect(Self.exists("empty", in: root))
     }
 }

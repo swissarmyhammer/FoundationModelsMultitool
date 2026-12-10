@@ -41,8 +41,7 @@ enum ShellNames {
             "command": commandAliases,
             // django__django-14534: `shell.execute({ command, cwd: "." })`.
             "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
-            // `shell.grepHistory` takes the names of the pattern of
-            // `files.grep`.
+            // `search shell` takes the names of the pattern of `search files`.
             "pattern": FileNames.patternAliases,
         ])
 
@@ -91,8 +90,9 @@ enum ShellNames {
         toolVerbs: [(runVerb, runVerb), (readVerb, readVerb), (searchVerb, searchVerb)], binds: true)
 }
 
-/// A verb of `tools.shell`: its parameters take the aliases of
-/// ``ShellNames/command``.
+/// An engine of the `shell` noun tool. No registry of the package mounts it;
+/// a caller that mounts it as a tool (a test) gets the aliases of
+/// ``ShellNames/command`` for its parameters.
 protocol ShellVerb: NounAliasedTool {}
 
 extension ShellVerb {

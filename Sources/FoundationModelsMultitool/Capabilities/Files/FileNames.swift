@@ -64,9 +64,10 @@ enum FileNames {
     /// group.
     ///
     /// The evidence: the SWE-bench run of 2026-10-05 called `listFiles` and
-    /// `find` for `files.glob`. Run bench24-1023b called `files.search` for
-    /// `files.grep` and a bare `ls` for `files.list`. The other names are the
-    /// same intent in the words of a shell.
+    /// `find` for the name search (`glob`) of `files.search`. Run
+    /// bench24-1023b called `files.search` for the text search of
+    /// `files.search` and a bare `ls` for `files.list`. The other names are
+    /// the same intent in the words of a shell.
     ///
     /// In the tool, `listFiles` and `findFiles` are `glob`. `find` names a
     /// search and never a list (catalog contract). The endpoint takes
@@ -94,10 +95,10 @@ enum FileNames {
 
     /// The other names of the tool verbs whose endpoint field is not a field
     /// of the catalog contract, by the name of the field: for example
-    /// `matchFiles` for the field `glob` of `files.glob`. A document of the
-    /// endpoint takes none of them: GraphQL is strict. The name hints of the
-    /// group give each one as a "Did you mean" of its field
-    /// (``GroupNameHints``).
+    /// `matchFiles` for the field `glob`, the name search of `files.search`.
+    /// A document of the endpoint takes none of them: GraphQL is strict. The
+    /// name hints of the group give each one as a "Did you mean" of its
+    /// field (``GroupNameHints``).
     static let namedFieldVerbNames = [
         "glob": ["globFiles", "matchFiles"], "grep": ["grepFiles"], "patchFiles": ["patch"],
         "addFolder": ["makeDirectory"], "removeFolder": ["removeDirectory"],
@@ -305,8 +306,9 @@ enum FileNames {
 
 // MARK: - The verbs
 
-/// A verb of `tools.files`: its parameters take the aliases of the table of
-/// the noun `file` (``FileNames/file``).
+/// An engine of the `files` noun tool. No registry of the package mounts it;
+/// a caller that mounts it as a tool (a test) gets the aliases of the table
+/// of the noun `file` (``FileNames/file``) for its parameters.
 protocol FileVerb: NounAliasedTool {}
 
 extension FileVerb {

@@ -7,7 +7,8 @@ struct InnerCallName: Sendable {
     /// for example `"shell.run"`.
     let path: String
 
-    /// The `Tool` name of the wrapped tool: for example `"execute"`.
+    /// The `Tool` name of the wrapped tool: for example `"run"`, the verb of
+    /// `shell.run`.
     let tool: String
 
     /// The `op` the run of the call journals: the `"verb noun"` pair of a

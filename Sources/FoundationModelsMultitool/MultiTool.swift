@@ -35,8 +35,9 @@ extension MultiTool {
         /// in capability order, with one group for each name.
         ///
         /// `buildRegistry()` reads them from the capabilities before it
-        /// flattens each capability into verb tools. It refuses two groups of one name, except when the two
-        /// give one endpoint instance: those are one group. A host composes
+        /// flattens each capability into verb tools. It refuses two groups of
+        /// one name, except when the two give one endpoint instance: those are
+        /// one group. A host composes
         /// the one GraphQL namespace from these groups.
         public let graphQLGroups: [GraphQLCatalogGroup]
 
@@ -98,7 +99,8 @@ extension MultiTool {
         /// still comes back to the session as mail. The executable surface
         /// itself (`surface`/`tools`), the `graphQLGroups` and the
         /// `graphQLFieldChecks` are unchanged — only the affordance metadata
-        /// (`isDirectMode`, `affordances`, `supportsSearchTools`) flips. The model tool `graphql` stays.
+        /// (`isDirectMode`, `affordances`, `supportsSearchTools`) flips. The
+        /// model tool `graphql` stays.
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,

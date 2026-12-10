@@ -53,7 +53,9 @@ import Operations
 /// reads.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
-/// endpoint, ``SessionsGraph``, over the same directory (D75). The endpoint
+/// endpoint, ``SessionsGraph``, over the same directory (D75). This package
+/// reads the group (`graphQLGroups`); a host reads the endpoint, for example
+/// the GraphQL tunnel of FoundationModelsACPAgent. The endpoint
 /// is made one time for each directory, never for each copy: each copy of
 /// the tool, and each tool over the same directory, gives the same instance.
 public struct SessionsTool: Tool, OperationDescribing {

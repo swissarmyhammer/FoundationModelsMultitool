@@ -62,7 +62,7 @@ extension Delete {
     /// deletes only a file.
     private static let directoryDescription =
         "The path is a directory, and delete deletes only a file. To delete a directory, use "
-        + "tools.files.removeDirectory, with recursive: true for a directory that is not empty"
+        + "removeFolder of the files group, with recursive: true for a directory that is not empty"
 
     /// The description of a path inside a `.git` folder, before the `: path` suffix.
     private static let gitInternalDescription =
@@ -214,7 +214,7 @@ struct Delete: Tool {
     let description = """
         delete deletes one file: use it in place of tools.shell.run to remove a file, for \
         example a scratch test you made. It never deletes a directory: to delete a directory, use \
-        tools.files.removeDirectory, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
+        removeFolder of the files group, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
         and deleted. A missing path, a path outside the session root, a path inside .git, a path \
         the host keeps for itself, a read-only session, and a failed delete each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.

@@ -416,16 +416,16 @@ enum UnknownToolHint {
     /// Two guesses are answered, before the search of the catalog:
     ///
     /// - A real group and a verb that the group does not have, such as
-    ///   `files.search`: a row of ``VerbSynonyms`` whose verbs hold the verb
+    ///   `files.grep`: a row of ``VerbSynonyms`` whose verbs hold the verb
     ///   (in any letter case, `_` and `-` ignored) answers, when its path is
-    ///   in `surface`. Thus `files.search` names `files.grep` and never
-    ///   `web.search`, whose name is closer.
+    ///   in `surface`. Thus `files.grep` names `files.search` and never
+    ///   `web.search`.
     /// - A bare verb with no group, such as `ls` or `execute`: a real verb
     ///   that exactly one group holds answers first, and a row of
     ///   ``VerbSynonyms`` next.
     ///
     /// A guess under a group that does not exist is read as its bare verb,
-    /// thus `search.grep` names `files.grep` and not `web.search`. A verb
+    /// thus `search.grep` names `files.search` and not `web.search`. A verb
     /// that answers nothing goes to the search of the catalog.
     ///
     /// - Parameters:
@@ -479,7 +479,7 @@ enum UnknownToolHint {
         guard isGroup(group, in: surface) else {
             // A made-up group: the verb is the meaning, not the group name
             // (dotask24 django__django-14534 seq 9451: `search.grep` is
-            // `files.grep`, not `web.search`).
+            // `files.search`, not `web.search`).
             return bareVerbEntry(verb)
         }
         return synonymEntry(verb, group) ?? synonymEntry(verb, nil) ?? containedVerbEntry(in: verb, group: group, surface: surface)

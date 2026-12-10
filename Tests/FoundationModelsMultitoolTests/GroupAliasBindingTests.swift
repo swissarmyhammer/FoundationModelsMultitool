@@ -66,4 +66,23 @@ import Testing
 
         #expect(output.contains("[2]"), "output was: \(output)")
     }
+
+    @Test("a made-up name that holds a verb of its own group calls that verb: web.searchWeb is web.search")
+    func aMadeUpNameCallsTheVerbOfItsOwnGroup() async throws {
+        let output = try await Self.run(#"return String(tools.web.searchWeb === tools.web.search);"#)
+
+        #expect(output.contains("true"), "output was: \(output)")
+    }
+
+    /// `search` is a verb of `files`, of `web` and of `code`, thus
+    /// `tools.search` names no one verb.
+    @Test("a verb that two groups hold throws at the top an error that names the groups")
+    func aVerbOfTwoGroupsThrowsAnErrorThatNamesThem() async throws {
+        let output = try await Self.run(
+            #"try { await tools.search({ pattern: "label" }); return "ran"; } catch (e) { return String(e.message); }"#)
+
+        #expect(
+            output.contains("tools.search is a verb of files and web and code: call tools.files.search"),
+            "output was: \(output)")
+    }
 }

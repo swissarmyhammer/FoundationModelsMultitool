@@ -25,7 +25,7 @@ import Logging
 /// One call inside a `runCode` snippet, before it runs.
 public struct InnerCall: Sendable, Equatable {
     /// The path of the call in the snippet, for example `shell.run` or
-    /// `files.delete`.
+    /// `files.trash`.
     public let path: String
 
     /// The op of the call: `"verb noun"` for a verb registered under a noun,

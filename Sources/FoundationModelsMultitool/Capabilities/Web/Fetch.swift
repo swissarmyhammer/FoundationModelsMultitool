@@ -3,7 +3,8 @@
 //
 // The engine is a plain `FoundationModels.Tool` that holds the `WebContext` of
 // the web capability, in the pattern of `Capabilities/Files/Read.swift`. No
-// registry mounts it as a verb: the `web` noun tool calls it.web.read`.
+// registry mounts it as a verb: the `web` noun tool calls it for
+// `tools.web.read`.
 //
 // The verb checks its arguments (pipeline step 1), then asks the page reader
 // of the context for one window of the page. The reader does the guard, the
@@ -421,8 +422,8 @@ private struct PageRequest {
 /// page. A call with the `page` of a result reads another window of that page
 /// file, with no new download.
 struct Fetch: Tool {
-    /// The verb that this tool renders as, after the web noun:
-    /// `tools.web.read`.
+    /// The name of this engine. No registry mounts it as a verb: it does the
+    /// work of `tools.web.read`.
     let name = Fetch.verb
 
     /// The text of ``name``, which the mark of a cut also names.
@@ -432,8 +433,8 @@ struct Fetch: Tool {
     let description = """
         fetch downloads one web page and gives its content. Use it to read a page whose URL you \
         have, for example a url from tools.web.search. The normal pattern is tools.web.search then \
-        tools.web.fetch in one snippet. Promise.all fetches pages in parallel, for example await \
-        Promise.all(urls.map(url => tools.web.fetch({ url, maxCharacters: 5000 }))). url must be an \
+        tools.web.read in one snippet. Promise.all reads pages in parallel, for example await \
+        Promise.all(urls.map(url => tools.web.read({ url, limit: 5000 }))). url must be an \
         absolute http or https URL. format is markdown (the default), text, or raw. The content \
         is the full page when you omit maxCharacters. A direct call cuts a content that does not fit \
         in your context. nextOffset is the offset of the next window, or null at \

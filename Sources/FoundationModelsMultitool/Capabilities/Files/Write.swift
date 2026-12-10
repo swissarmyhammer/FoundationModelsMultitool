@@ -14,7 +14,7 @@
 // thus the result carries no diagnostics field and the write folds nothing.
 //
 // The engine is a plain `Tool`. No registry mounts it as a verb: the
-// `files` noun tool and of the `files` GraphQL group calls it.
+// `files` noun tool and the `files` GraphQL group call it.
 //
 // A write the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a path
@@ -231,8 +231,8 @@ struct Write: Tool {
     let description = """
         write puts the whole contents of a file in place: use it to create a new file, and to \
         rewrite everything an existing file holds. It does not make an absent folder: \
-        tools.files.makeDirectory makes one. It never removes a file: tools.files.patch \
-        deletes one, and tools.files.removeDirectory removes a whole directory. It writes \
+        addFolder of the files group makes one. It never removes a file: tools.files.trash \
+        moves a file or a whole directory to the Trash. It writes \
         content to a file atomically, \
         replacing any existing file whole. The result carries bytesWritten, the whole-file \
         freshness hash over the written bytes, and taggedContent — the written lines tagged as \
