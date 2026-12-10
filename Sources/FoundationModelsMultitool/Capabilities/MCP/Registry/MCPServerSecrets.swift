@@ -10,6 +10,7 @@
 // user.
 
 import Foundation
+import Synchronization
 
 /// The Keychain of the host, for the secrets of the MCP servers.
 public protocol MCPServerSecrets: Sendable {
@@ -117,13 +118,14 @@ extension MCPServerRegistry {
     }
 
     /// Runs `change`, a change that writes secret values of a name to the
-    /// Keychain and then saves. When it throws, a value that it wrote can
-    /// stay in the Keychain with no edit of the live sessions. So the live
-    /// sessions then get the settings of the stored server of the name
-    /// (``MCPServerConnections/edit(_:to:)``), with each value of the
-    /// Keychain now, and no live server keeps an old value. A name with no
-    /// stored server, for example the new name of a rename that failed, has
-    /// no live server to change.
+    /// Keychain and then saves. When it throws after a value reached the
+    /// Keychain, that value stays there with no edit of the live sessions.
+    /// So the live sessions then get the settings of the stored server of
+    /// the name (``refreshSessions(of:)``), with each value of the Keychain
+    /// now, and no live server keeps an old value. A change that throws
+    /// before any write changes no session. A name with no stored server,
+    /// for example the new name of a rename that failed, has no live server
+    /// to change.
     ///
     /// - Parameters:
     ///   - name: The name whose secret values the change writes.
@@ -133,11 +135,12 @@ extension MCPServerRegistry {
     func withSessionsRefreshedOnFailure<Result: Sendable>(
         of name: String, _ change: () async throws -> Result
     ) async throws -> Result {
+        let writes = KeychainWrites()
         do {
-            return try await change()
+            return try await KeychainWrites.$current.withValue(writes) { try await change() }
         } catch {
-            if let stored = try? await server(named: name) {
-                await connections.edit(name, to: stored)
+            if writes.happened {
+                await refreshSessions(of: name)
             }
             throw error
         }
@@ -167,6 +170,7 @@ extension MCPServerRegistry {
                     throw MCPServerRegistryError.secretDeclined(server: server, key: key)
                 }
                 references[key] = reference
+                KeychainWrites.current?.record()
             }
             return references
         }
@@ -191,6 +195,7 @@ extension MCPServerRegistry {
             var references: [MCPSecretKey: String] = [:]
             for (key, value) in secrets.sorted(by: { $0.key.description < $1.key.description }) {
                 references[key] = try await port.store(value, server: server, key: key)
+                KeychainWrites.current?.record()
             }
             return references
         }
@@ -236,5 +241,27 @@ extension MCPServerRegistry {
             throw .noSecretStore
         }
         return secrets
+    }
+}
+
+/// The record of the Keychain writes of one change of
+/// ``MCPServerRegistry/withSessionsRefreshedOnFailure(of:_:)``: each write of
+/// a secret value records itself here, through ``current``.
+final class KeychainWrites: Sendable {
+    /// The record of the change that runs in the current task, or `nil`
+    /// outside such a change.
+    @TaskLocal static var current: KeychainWrites?
+
+    /// True after the first write.
+    private let wrote = Mutex(false)
+
+    /// True when at least one value reached the Keychain.
+    var happened: Bool {
+        wrote.withLock { $0 }
+    }
+
+    /// Records one write.
+    func record() {
+        wrote.withLock { $0 = true }
     }
 }

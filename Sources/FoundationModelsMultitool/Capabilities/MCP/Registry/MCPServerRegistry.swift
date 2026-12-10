@@ -321,6 +321,23 @@ public actor MCPServerRegistry {
         case search
     }
 
+    /// Gives the live sessions the settings of the stored server of a name
+    /// (``MCPServerConnections/edit(_:to:)``), in the chain of the changes:
+    /// the read of the server and the edit end before a later change starts,
+    /// so the sessions never get settings older than the stored ones. A name
+    /// with no stored server changes nothing. An error of the storage changes
+    /// nothing either.
+    ///
+    /// - Parameter name: The name of the server.
+    func refreshSessions(of name: String) async {
+        _ = try? await oneAtATime {
+            guard let stored = try await self.storage.loadServers().first(where: { $0.name == name }) else {
+                return
+            }
+            await self.connections.edit(name, to: stored)
+        }
+    }
+
     /// Runs one change of the stored list after the change before it ends.
     ///
     /// A change loads the list, changes it and saves it, with an `await` at

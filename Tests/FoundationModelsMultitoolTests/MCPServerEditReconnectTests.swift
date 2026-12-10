@@ -594,6 +594,72 @@ struct MCPServerEditReconnectTests {
         }
     }
 
+    /// A port of live sessions that records the entry of each edit, and
+    /// holds the first edit: it opens ``reached``, and returns only after
+    /// ``release`` opens. A cancel of the case ends the wait.
+    final class HeldEditConnections: MCPServerConnections {
+        /// Opens when the first edit starts.
+        let reached = TestGate()
+
+        /// The first edit waits until this gate opens.
+        let release = TestGate()
+
+        /// The entry of each edit, in the order of their ends.
+        private let entries = Mutex<[MCPServerEntry]>([])
+
+        /// The count of edits that started.
+        private let started = Mutex(0)
+
+        /// The entry of the last edit that ended.
+        var lastEntry: MCPServerEntry? {
+            entries.withLock { $0.last }
+        }
+
+        /// True: the port stands for a port with a maker.
+        var connectsWithNewSettings: Bool {
+            true
+        }
+
+        /// Gives no connection.
+        func connections(of server: String) async -> [MCPServerConnection] {
+            []
+        }
+
+        /// Gives a stream that ends at once.
+        func changes() -> AsyncStream<String> {
+            AsyncStream { $0.finish() }
+        }
+
+        /// Does nothing.
+        func reconnect(_ server: String) async {}
+
+        /// Does nothing.
+        func disconnect(_ server: String, refusing refusal: MCPServerDisabledRefusal) async {}
+
+        /// Does nothing.
+        func trash(_ server: String, trashID: String, refusing refusal: MCPServerDisabledRefusal) async {}
+
+        /// Does nothing.
+        func restore(_ server: String, trashID: String, enabled: Bool) async {}
+
+        /// Does nothing.
+        func secretsChanged(of server: String) async {}
+
+        /// Holds the first edit, and records the entry of each edit at its
+        /// end.
+        func edit(_ server: String, to entry: MCPServerEntry) async {
+            let isFirst = started.withLock { count in
+                defer { count += 1 }
+                return count == 0
+            }
+            if isFirst {
+                reached.open()
+                try? await release.wait()
+            }
+            entries.withLock { $0.append(entry) }
+        }
+    }
+
     /// A Keychain port whose each store fails.
     struct FailingSecrets: MCPServerSecrets {
         /// The error of each store.
@@ -1148,6 +1214,64 @@ struct MCPServerEditReconnectTests {
 
             #expect(!hosts.arrivals(after: mark).contains { $0.secret == Self.oldSecret })
         }
+    }
+
+    @Test("the refresh after a failed change ends before a later edit, so the sessions keep the newer settings")
+    func theRefreshAfterAFailureEndsBeforeALaterEdit() async throws {
+        let port = HeldEditConnections()
+        let storage = SwitchableStorage([Self.oldHTTPEntry])
+        let registry = MCPServerRegistry(
+            storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+        try await ensuring({ port.release.open() }) {
+            storage.savesFail.withLock { $0 = true }
+            let failing = Task {
+                try await registry.update(
+                    named: Self.serverName, with: MCPServerUpdate(addTags: ["work"]),
+                    secrets: [Self.secretKey: Self.newSecret])
+            }
+            try await port.reached.wait()
+            storage.savesFail.withLock { $0 = false }
+            let later = Task {
+                try await registry.update(named: Self.serverName, with: MCPServerUpdate(url: Self.newAddress))
+            }
+
+            port.release.open()
+            await #expect(throws: SwitchableStorage.SaveFailed.self) { try await failing.value }
+            let saved = try await later.value
+
+            #expect(port.lastEntry == saved)
+        }
+    }
+
+    @Test("a question that the user declines first, before any write, changes no session")
+    func aFirstDeclinedQuestionChangesNoSession() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]),
+            secrets: MCPServerSecretsTests.RecordingSecrets(userGives: false), connections: port)
+        let tool = try MCPServersTool(registry: registry) { _ in true }
+
+        let answer = try await tool.call(
+            arguments: SessionsToolFixtures.payload(
+                "edit mcp server", [("name", Self.serverName), ("secretHeaderNames", [Self.headerName])]))
+        try #require(answer.contains("was not given"), "answer: \(answer)")
+
+        #expect(port.editedEntries.isEmpty)
+    }
+
+    @Test("an edit with no secret whose save fails changes no session")
+    func aFailedSaveWithNoSecretChangesNoSession() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let storage = SwitchableStorage([Self.oldHTTPEntry])
+        let registry = MCPServerRegistry(
+            storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+        storage.savesFail.withLock { $0 = true }
+
+        await #expect(throws: SwitchableStorage.SaveFailed.self) {
+            try await registry.update(named: Self.serverName, with: MCPServerUpdate(addTags: ["work"]), secrets: [:])
+        }
+
+        #expect(port.editedEntries.isEmpty)
     }
 
     @Test("a question for a secret that the user declines still tells the port that the secrets of the name change")
