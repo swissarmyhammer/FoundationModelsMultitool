@@ -295,7 +295,8 @@ struct RunCodeBudgetTests {
     /// The host that gives the budget of the real context.
     @Test("the result fits in the budget that a session of Router gives")
     func theBudgetOfRouter() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let budget = try #require(context.modelTextBudget)
             let left = try #require(await budget.tokensLeft())
 

@@ -66,7 +66,8 @@ struct SandboxGlobalsTests {
 
     @Test("the run verbs return promises; notify, progress, help, and docs return plain values")
     func promiseVersusSynchronousContractHolds() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -316,7 +317,8 @@ struct SandboxGlobalsTests {
 
     @Test("status(completionToken) reports an unknown token as a safe no-op, never a throw")
     func statusWithAnUnknownTokenIsASafeNoOp() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -430,7 +432,8 @@ struct SandboxGlobalsTests {
 
     @Test("cancel() reports an unknown token as a safe no-op, never a throw")
     func cancelWithAnUnknownTokenIsASafeNoOp() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -449,7 +452,8 @@ struct SandboxGlobalsTests {
 
     @Test("notify() and progress() reach the session's sink on the run's own correlation")
     func noticesReachTheSinkOnTheRunsCorrelation() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             let output = try await runSnippet(
@@ -472,7 +476,8 @@ struct SandboxGlobalsTests {
 
     @Test("a long snippet loop's notices reach the sink in the order the snippet enqueued them")
     func noticesArriveInSnippetOrder() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let context = stub.context
 
             _ = try await runSnippet(

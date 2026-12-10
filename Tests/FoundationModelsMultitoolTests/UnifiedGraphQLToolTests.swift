@@ -181,7 +181,8 @@ struct UnifiedGraphQLToolTests {
     func toolContextOfADirectCallReachesTheResolver() async throws {
         let tool = try Self.graphQLTool(of: try registry())
 
-        let sessionID = try await withOuterRunContext { context in
+        // No folder: the GraphQL calls of this test have no root folder.
+        let sessionID = try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await tool.call(arguments: GraphQLArguments(query: Self.listQuery))
             }
@@ -195,7 +196,8 @@ struct UnifiedGraphQLToolTests {
     func toolContextOfASnippetCallReachesTheResolver() async throws {
         let runCode = try Self.runCode(of: try registry())
 
-        let sessionID = try await withOuterRunContext { context in
+        // No folder: the GraphQL calls of this test have no root folder.
+        let sessionID = try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await runCode.call(
                     arguments: RunCodeArguments(code: "return await tools.graphql(\"\(Self.listQuery)\");"))

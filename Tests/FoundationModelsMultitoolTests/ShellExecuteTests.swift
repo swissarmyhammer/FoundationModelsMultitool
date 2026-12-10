@@ -271,7 +271,8 @@ struct ShellExecuteTests {
     private func refusal(forEnvironmentValueLiteral valueLiteral: String) async throws -> String {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        return try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        return try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
@@ -331,7 +332,8 @@ struct ShellExecuteTests {
     func aShortCommandAnswersWithItsOutputInline() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: context)
             let report = try Self.report(output)
@@ -356,7 +358,8 @@ struct ShellExecuteTests {
     func theThreeIdentifiersAreOneString() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
             let token = context.completionToken
 
@@ -379,7 +382,8 @@ struct ShellExecuteTests {
     func oneTerminalEventStandsAfterTheProgressEvents() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
             let command = (1...Self.progressLineCount).map { "echo line\($0)" }.joined(separator: "; ")
 
@@ -414,7 +418,8 @@ struct ShellExecuteTests {
     func aHostStreamReceivesTheChunksOfARunAndItsMarker() async throws {
         let stream = ShellOutputChunkStream()
         let verb = try makeVerb(teeing: stream)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let token = context.completionToken
 
             _ = try await ShellExecuteVerb.call(
@@ -440,7 +445,8 @@ struct ShellExecuteTests {
     func theProgressEventsStandAsTheyDoWithNoHostStream() async throws {
         let stream = ShellOutputChunkStream()
         let verb = try makeVerb(teeing: stream)
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
 
             _ = try await ShellExecuteVerb.call(
@@ -495,7 +501,8 @@ struct ShellExecuteTests {
     func singleByteWritesGiveFewProgressEvents() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
             let command =
                 "i=0; while [ $i -lt \(Self.singleByteWriteCount) ]; do "
@@ -526,7 +533,8 @@ struct ShellExecuteTests {
     func aOneLineCommandStillPostsItsProgressEvent() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: "echo \(Self.inlineMarker)"), under: run.context)
 
@@ -553,7 +561,8 @@ struct ShellExecuteTests {
         let state = try makeState()
         let clock = GatedClock()
         let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: clock)
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
             let stop = ShellRunner(state: state).canceler(completionToken: context.completionToken)
             let interval = OutputProgressCollector.collectionInterval
@@ -622,7 +631,8 @@ struct ShellExecuteTests {
     func aCollectionAtTheByteLimitGoesOut() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state, pacedBy: GatedClock())
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let command =
                 "for i in $(seq \(Self.byteLimitLineCount)); do "
                 + "printf '%0\(Self.byteLimitLineDigitCount)d\\n' \(Self.byteLimitLineDigit); done"
@@ -651,7 +661,8 @@ struct ShellExecuteTests {
     @Test("a mounted execute call with no settle period answers with the pending envelope, and the report settles behind it")
     func aMountedCallWithNoSettlePeriodAnswersWithThePendingEnvelope() async throws {
         let state = try makeState()
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             // A settle period of 0 sends the call to the background at once, so that
             // the short command settles behind the pending envelope.
             let engine = ShellRunPlane.mounted(
@@ -710,7 +721,8 @@ struct ShellExecuteTests {
     func aStandbySnippetNamesTheOpenCommand() async throws {
         let state = try makeState()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
             _ = try await Self.callHeldCommand(engine, command: gate.waitCommand, on: clock, in: context)
@@ -733,7 +745,8 @@ struct ShellExecuteTests {
     func thePendingNextNamesTheCommand() async throws {
         let state = try makeState()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
@@ -775,7 +788,8 @@ struct ShellExecuteTests {
     func aMountedCallAnswersWithTheIdentifierAndDoesNotBlock() async throws {
         let state = try makeState()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
@@ -800,7 +814,8 @@ struct ShellExecuteTests {
     func aBackgroundRunStandsInTheRunPlaneAsAProcess() async throws {
         let state = try makeState()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
@@ -833,7 +848,8 @@ struct ShellExecuteTests {
     func cancelOfABackgroundRunReportsStopped() async throws {
         let state = try makeState()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let engine = ShellRunPlane.mounted(ShellExecuteVerb.makeVerb(over: state), inheriting: context)
             let gate = try ShellCommandGate()
 
@@ -886,7 +902,8 @@ struct ShellExecuteTests {
     func aBlankCommandAnswersWithACorrection() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(verb, ExecuteArguments(command: "   "), under: context)
 
             #expect(try Self.report(output)["correction"] as? String != nil, "answer was: \(output)")
@@ -898,7 +915,8 @@ struct ShellExecuteTests {
     func anUnparsableEnvironmentAnswersWithACorrection() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(command: "echo \(Self.inlineMarker)", environment: "not-json"),
@@ -1004,7 +1022,8 @@ struct ShellExecuteTests {
     func aCommandOfHalfTheLimitOfTheSystemRuns() async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit / 2)),
@@ -1022,7 +1041,8 @@ struct ShellExecuteTests {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
         let byteCount = ShellExecuteVerb.systemArgumentLimit
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: byteCount)), under: context)
 
@@ -1038,7 +1058,8 @@ struct ShellExecuteTests {
     @Test("a refused command under a bound context posts no event")
     func aRefusedCommandPostsNoEvent() async throws {
         let verb = ShellExecuteVerb.makeVerb(over: try makeState())
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit)),
                 under: run.context)
@@ -1052,7 +1073,8 @@ struct ShellExecuteTests {
     @Test("a refused command of a background run ends the run one time, with the correction")
     func aRefusedBackgroundCommandEndsItsRunOneTime() async throws {
         let state = try makeState()
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let engine = ShellRunPlane.mounted(
                 ShellExecuteVerb.makeVerb(over: state), inheriting: run.context.settling(within: 0))
 
@@ -1075,7 +1097,8 @@ struct ShellExecuteTests {
     func aHostStreamGetsTheMarkerOfARefusedCommand() async throws {
         let stream = ShellOutputChunkStream()
         let verb = try makeVerb(teeing: stream)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ShellExecuteVerb.call(
                 verb, ExecuteArguments(command: Self.command(ofByteCount: ShellExecuteVerb.systemArgumentLimit)),
                 under: context)
@@ -1094,7 +1117,8 @@ struct ShellExecuteTests {
         let verb = ShellExecuteVerb.makeVerb(over: state)
         let command = "echo hi"
         let value = String(repeating: "v", count: ShellExecuteVerb.systemArgumentLimit)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(command: command, environment: Self.environmentJSON(valueLiteral: value)),
@@ -1119,7 +1143,8 @@ struct ShellExecuteTests {
         let verb = ShellExecuteVerb.makeVerb(over: state)
         let byteCount = ShellExecuteVerb.systemArgumentLimit / 2
         let value = String(repeating: "v", count: byteCount)
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
@@ -1143,7 +1168,8 @@ struct ShellExecuteTests {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
         let byteCount = 5000
-        try await withOuterRunContext { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let output = try await ShellExecuteVerb.call(
                 verb,
                 ExecuteArguments(
@@ -1218,7 +1244,8 @@ struct ShellExecuteTests {
     func aCancelOfACallWithNoCommandEnds(index: Int, cancelsFirst: Bool) async throws {
         let state = try makeState()
         let verb = ShellExecuteVerb.makeVerb(over: state)
-        try await withStubRun { run in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withStubRun(workingDirectory: nil) { run in
             let token = run.context.completionToken
             var cancel = cancelsFirst ? await state.waitingCancel(of: token) : nil
 

@@ -336,7 +336,8 @@ struct OperationRunCodeTests {
         try await Self.seed(parent, with: [Self.seededNotes[0]])
         let stored = try #require(parent.notes.first)
         let multiTool = try Self.makeMultiTool(over: parent)
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await multiTool.call(
                     arguments: RunCodeArguments(

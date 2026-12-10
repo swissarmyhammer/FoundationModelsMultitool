@@ -390,7 +390,8 @@ struct MCPElicitationTests {
         /// - Throws: whatever standing up the stub session throws, or what
         ///   `body` threw.
         static func with<Result>(_ body: (BoundRun) async throws -> Result) async throws -> Result {
-            try await withStubRun { stub in try await body(BoundRun(stub: stub)) }
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { stub in try await body(BoundRun(stub: stub)) }
         }
     }
 
@@ -850,7 +851,8 @@ struct MCPElicitationTests {
         let (scripted, server) = try await Self.connected(over: .inMemory)
         try await MCPTestSupport.withConnection(of: server) {
             let registry = try await MultiTool.Builder(mode: .open).withMCP(servers: [server]).buildRegistry()
-            try await withStubRun { stub in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { stub in
                 try await withScriptedElicitationSink(run: stub, answering: Self.scriptedAccept) { sink in
                     _ = try await runSnippet(Self.elicitEchoSnippet, over: registry, under: stub.context)
                     let request = try #require(await sink.observedRequest)

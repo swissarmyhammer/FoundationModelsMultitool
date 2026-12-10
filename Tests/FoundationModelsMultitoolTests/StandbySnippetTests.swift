@@ -77,7 +77,8 @@ struct StandbySnippetTests {
 
     @Test("with no background run pending, the standby snippet returns its value as before")
     func standbyWithNoBackgroundRunReturnsItsValue() async throws {
-        try await withStubRun { stub in
+        // No folder: the snippets of these tests have no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             let output = try await run(Self.standbySnippet, under: stub.context)
 
             #expect(try RunOutput.decoded(String.self, from: output) == "standby")

@@ -125,7 +125,8 @@ struct HostAndEmitterTests {
         let registered: any Tool = MultiTool(registry: registry)
         let forkable = try #require(registered as? any ForkableTool)
         let forked = try #require(forkable.forked() as? any Tool<RunCodeArguments, String>)
-        try await withStubRun { run in
+        // No folder: the tools of this test have no root folder.
+        try await withStubRun(workingDirectory: nil) { run in
             let context = run.context
 
             let output = try await ToolContext.$current.withValue(context) {

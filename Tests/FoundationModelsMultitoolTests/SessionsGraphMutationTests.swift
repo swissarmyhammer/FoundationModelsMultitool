@@ -154,7 +154,8 @@ struct SessionsGraphMutationTests {
     ) async throws -> Result {
         let target = ULID()
         let trashed = ULID()
-        return try await withOuterRunContext { context in
+        // No folder: the sessions tool has no root folder.
+        return try await withOuterRunContext(workingDirectory: nil) { context in
             let scenes = try await directories.mappedInOrder { directory in
                 directory.register(Fixtures.summary(id: context.sessionID))
                 return try await stage(target: target, trashed: trashed, caller: context.sessionID, in: directory)

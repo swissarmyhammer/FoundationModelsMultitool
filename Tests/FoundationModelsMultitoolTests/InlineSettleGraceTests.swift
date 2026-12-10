@@ -60,7 +60,8 @@ struct InlineSettleGraceTests {
     private static func withContextOnStoppedClock<Result>(
         _ body: (ToolContext) async throws -> Result
     ) async throws -> Result {
-        try await withOuterRunContext(runClock: ManualRunClock(), body)
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: ManualRunClock(), body)
     }
 
     /// Mounts `tool` the way a Router session mounts every tool.

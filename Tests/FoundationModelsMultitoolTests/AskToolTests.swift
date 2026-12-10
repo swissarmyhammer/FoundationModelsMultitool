@@ -27,7 +27,8 @@ struct AskToolTests {
     /// the snippet returns what it got.
     @Test("each ask operation sends its form, and an accept gives its content", arguments: askRoundTrips)
     func eachOperationSendsItsFormAndGivesItsContent(roundTrip: AskRoundTrip) async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .accept(content: roundTrip.answer)) { sink in
                 let answer = try await askAnswer(of: roundTrip.call, under: stub.context)
 
@@ -53,7 +54,8 @@ struct AskToolTests {
     )
     func eachOperationGivesTheReasonOfADeclineOrACancel(response: FoundationModelsExtras.ElicitationResponse) async throws {
         for call in askCalls {
-            try await withStubRun { stub in
+            // No folder: the ask tool has no root folder.
+            try await withStubRun(workingDirectory: nil) { stub in
                 try await withScriptedElicitationSink(run: stub, answering: response) { _ in
                     let answer = try await askAnswer(of: call, under: stub.context)
 
@@ -70,7 +72,8 @@ struct AskToolTests {
     /// reason.
     @Test("an ask answer has exactly the keys action, content and reason")
     func anAnswerHasTheThreeKeys() async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .accept(content: [askAnswerField: .boolean(true)])) { _ in
                 let output = try await runAskSnippet(
                     """
@@ -89,7 +92,8 @@ struct AskToolTests {
     /// invalid-answer reason.
     @Test("an accept that is not a valid answer gives a decline with the invalid-answer reason")
     func anInvalidAcceptIsADecline() async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(
                 run: stub, answering: .accept(content: [askAnswerField: .string("not a boolean")])
             ) { _ in
@@ -109,7 +113,8 @@ struct AskToolTests {
     @Test("each ask question carries the source model")
     func eachQuestionCarriesTheSourceModel() async throws {
         for call in askCalls {
-            try await withStubRun { stub in
+            // No folder: the ask tool has no root folder.
+            try await withStubRun(workingDirectory: nil) { stub in
                 try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
                     _ = try await askAnswer(of: call, under: stub.context)
                     let request = try #require(await sink.observedRequest)
@@ -124,7 +129,8 @@ struct AskToolTests {
     /// `sensitive`, the request is not sensitive.
     @Test("form ask passes its sensitive flag; the default is false", arguments: [(", sensitive: true", true), ("", false)])
     func formAskPassesTheSensitiveFlag(field: String, expected: Bool) async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
                 _ = try await askAnswer(
                     of: askCall(FormAsk.self, "{ message: \(askMessageLiteral), requestedSchema: \(askFormSchemaLiteral)\(field) }"),
@@ -174,7 +180,8 @@ struct AskToolTests {
     /// answer object.
     @Test("a direct call of the ask tool gives the JSON text of the answer")
     func aDirectCallGivesTheJSONTextOfTheAnswer() async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .accept(content: [askAnswerField: .boolean(true)])) { _ in
                 let op = askModelName(ConfirmAsk.self).op
                 let arguments = try GeneratedContent(json: #"{ "op": "\#(op)", "message": "Proceed?" }"#)
@@ -198,7 +205,8 @@ struct AskToolTests {
     /// request that the sink observed.
     @Test("an ask call with bad arguments gives a corrective with the reason, and sends no request", arguments: askArgumentErrors)
     func aBadCallGivesACorrectiveAndSendsNoRequest(argumentError: AskArgumentError) async throws {
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
                 let output = try await runAskSnippet(
                     """
@@ -289,7 +297,8 @@ struct AskToolTests {
     /// closes, and then the test reads the end flag of the watch one time.
     @Test("the watch of a scripted elicitation sink ends when its scope ends")
     func theWatchOfAScriptedElicitationSinkEndsWithItsScope() async throws {
-        let sink = try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        let sink = try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(run: stub, answering: .decline) { $0 }
         }
 
@@ -304,7 +313,8 @@ struct AskToolTests {
     @Test("a read of the elicitation deliveries waits until the sink recorded them")
     func theDeliveriesReadWaitsForTheRecord() async throws {
         let record = TestGate()
-        try await withStubRun { stub in
+        // No folder: the ask tool has no root folder.
+        try await withStubRun(workingDirectory: nil) { stub in
             try await withScriptedElicitationSink(
                 run: stub,
                 answering: .accept(content: [askAnswerField: .string("sah")]),

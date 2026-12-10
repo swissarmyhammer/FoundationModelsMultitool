@@ -144,7 +144,8 @@ struct ShellLivenessHoldTests {
         let state = try makeState()
         let gate = try ShellCommandGate()
         let clock = ManualRunClock()
-        try await withOuterRunContext(runClock: clock) { context in
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open)
                     .withCapability(ShellCapability(runner: ShellExecuteVerb.makeVerb(over: state).runner))
