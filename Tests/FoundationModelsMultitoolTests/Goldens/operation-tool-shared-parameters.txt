@@ -112,7 +112,7 @@ sessions.id
   operations: show session, read session, read message, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
   reason: The default and the cut of a fork differ, and a restore finds the session in the Trash.
   text:
-    show: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
+    show: The session: its id or short id, with or without @, or @ and its slug. With no id, you get the first page of `list sessions`, with no filter.
     read, edit, tag, untag, export, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
     trash: The session: its id or short id, with or without @, or @ and its slug. You can move any session that you can see to the Trash.
     restore: The session in the Trash: its id or short id, with or without @, or @ and its slug. A short id and a slug look only at the sessions in the Trash.

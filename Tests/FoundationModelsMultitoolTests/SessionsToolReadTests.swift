@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import Operations
 import Testing
 import ULID
 
@@ -270,7 +271,36 @@ struct SessionsToolReadTests {
 
         #expect(expected.contains(session.id.ulidString), "output was: \(expected)")
         #expect(try await tool.call(arguments: Fixtures.payload(op)) == expected)
-        #expect(try await tool.call(arguments: Fixtures.payload(op, [("id", " ")])) == expected)
+    }
+
+    /// The blank texts of an `id`: empty, and only space.
+    static let blankIDTexts = ["", "  "]
+
+    @Test(
+        "an op that shows a session gives the refusal of show for a blank id", arguments: showOps, blankIDTexts)
+    func showWithABlankIDGivesTheRefusal(_ op: String, _ blankID: String) async throws {
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(title: Self.reviewTitle))
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.call(arguments: Fixtures.payload(op, [("id", blankID)]))
+
+        #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
+    }
+
+    /// Pins the current null rule of Extras: a null `id` is a given `id`, so the show gets no first page, and the
+    /// decode of the null fails. Extras will give the first page for a null `id`, as for an absent `id`. Then this
+    /// test changes.
+    @Test(
+        "the current null rule of Extras: a null id of a show gives the refusal of a failed decode", arguments: showOps)
+    func showWithANullIDPinsTheCurrentNullRuleOfExtras(_ op: String) async throws {
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(title: Self.reviewTitle))
+        let tool = try SessionsTool(directory: directory)
+
+        let output = try await tool.call(arguments: GeneratedContent(json: #"{"op": "\#(op)", "id": null}"#))
+
+        #expect(output.contains(OperationError.decodingFailed.description), "output was: \(output)")
     }
 
     /// The blank values of an `id`, as JSON.
@@ -313,13 +343,17 @@ struct SessionsToolReadTests {
         let all = try await tool.call(arguments: Fixtures.payload("list sessions"))
         let filtered = try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", Self.reviewTag)]))
         let facts = try await tool.call(arguments: Fixtures.payload("show session", [("id", tagged.id.ulidString)]))
+        let refusal = try await tool.call(arguments: Fixtures.payload("show session", [("id", " ")]))
+        let firstPage = try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)
         let cases = [
-            (#"{"op": "show sessions", "tag": "\#(Self.reviewTag)"}"#, filtered),
-            (#"{"op": "show session", "id": " "}"#, all),
+            (#"{"op": "show sessions", "tag": "\#(Self.reviewTag)"}"#, firstPage),
+            (#"{"op": "list sessions", "tag": "\#(Self.reviewTag)"}"#, filtered),
+            (#"{"op": "show session", "id": " "}"#, refusal),
             (#"{"op": "show session", "id": "\#(tagged.id.ulidString)"}"#, facts),
         ]
 
         #expect(all != filtered)
+        #expect(refusal.hasPrefix(Self.notFoundPrefix), "output was: \(refusal)")
         for (json, expected) in cases {
             for payload in Self.wrapped(json) {
                 #expect(try await tool.call(arguments: payload) == expected, "payload was: \(payload)")
@@ -330,19 +364,23 @@ struct SessionsToolReadTests {
     @Test(
         "two keys that read as op give the op that the resolver uses",
         arguments: [
-            #"{"OP": "", "op": "show sessions", "tag": "review"}"#,
-            #"{"op": "", "OP": "show sessions", "tag": "review"}"#,
-            #"{"op": "show sessions", "OP": "read inbox", "tag": "review"}"#,
-            #"{"Op": "read inbox", "OP": "show sessions", "tag": "review"}"#,
-            #"{"op": "list sessions", "OP": "show session", "tag": "review"}"#,
+            (#"{"OP": "", "op": "show sessions", "tag": "review"}"#, true),
+            (#"{"op": "", "OP": "show sessions", "tag": "review"}"#, true),
+            (#"{"op": "show sessions", "OP": "read inbox", "tag": "review"}"#, true),
+            (#"{"Op": "read inbox", "OP": "show sessions", "tag": "review"}"#, true),
+            (#"{"op": "list sessions", "OP": "show session", "tag": "review"}"#, false),
         ])
-    func showReadsTheOpOfTheResolver(_ json: String) async throws {
+    func showReadsTheOpOfTheResolver(_ json: String, _ resolvesToShow: Bool) async throws {
         let directory = InMemorySessionDirectory()
         directory.register(Fixtures.summary(tags: ["review"]))
         directory.register(Fixtures.summary())
         let tool = try SessionsTool(directory: directory)
+        let all = try await tool.call(arguments: Fixtures.payload("list sessions"))
 
-        let expected = try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", "review")]))
+        let expected =
+            resolvesToShow
+            ? try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)
+            : try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", "review")]))
 
         #expect(try await tool.call(arguments: GeneratedContent(json: json)) == expected)
     }
