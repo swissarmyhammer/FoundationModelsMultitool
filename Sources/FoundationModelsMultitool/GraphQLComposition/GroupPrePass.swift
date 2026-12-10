@@ -3,9 +3,13 @@
 //
 // It reads the plan of each group selection, in the order of the document,
 // and gives the first denial of three steps, in this order:
-// 1. the scope of each selection (`UNKNOWN_GROUP`, `SESSION_REQUIRED`);
-// 2. `GraphQLGate.check` on each package document;
-// 3. the folder hook of the host for each `sessionFolder` group.
+// 1. the folder hook of the host for each `sessionFolder` group;
+// 2. the scope of each selection (`UNKNOWN_GROUP`, `SESSION_REQUIRED`);
+// 3. `GraphQLGate.check` on each package document: the caller, then the
+//    rules.
+// The folder comes first, because each later denial tells about the session:
+// the groups that it has, and the rules that it has. A viewer that cannot see
+// the folder of the session must learn nothing of it.
 // Only a call with no denial gets the delegations that the run sends, so a
 // denial in any group means that no group runs.
 
@@ -36,10 +40,13 @@ struct GroupPrePass {
     ///
     /// - Parameter plans: The plan of each group selection, in the order of the document.
     /// - Returns: The delegation of each selection, by the response key of its group.
-    /// - Throws: The first denial: a ``ComposedGraphQLRefusal`` of the scope of a group, a ``GraphQLFieldDenial`` of
-    ///   the gate of a package document, or a ``GraphQLFieldDenial`` of the folder hook; `INTERNAL` for a group with no
-    ///   package schema in ``gateSchemas``.
+    /// - Throws: The first denial: a ``GraphQLFieldDenial`` of the folder hook, a ``ComposedGraphQLRefusal`` of the
+    ///   scope of a group, or a ``GraphQLFieldDenial`` of the gate of a package document; `INTERNAL` for a group with
+    ///   no package schema in ``gateSchemas``.
     func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
+        if let denial = await folderDenial(of: plans) {
+            throw denial
+        }
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
@@ -49,9 +56,6 @@ struct GroupPrePass {
             {
                 throw denial
             }
-        }
-        if let denial = await folderDenial(of: plans) {
-            throw denial
         }
         return Dictionary(delegations.map { plan, delegation in (plan.responseKey, delegation) }) { first, _ in first }
     }
@@ -168,7 +172,7 @@ struct GroupPrePass {
     ///
     /// - Parameter plans: The plan of each group selection, in the order of the document.
     /// - Returns: The first denial, or `nil` when no hook denies, when the gate has no hook, or when the call has no
-    ///   session (then the call has no `sessionFolder` group, because the scope check refuses it).
+    ///   session (then the scope check refuses each `sessionFolder` group of the call).
     private func folderDenial(of plans: [GroupSelectionPlan]) async -> GraphQLFieldDenial? {
         guard let folderCheck = gate.folderCheck, let session else {
             return nil

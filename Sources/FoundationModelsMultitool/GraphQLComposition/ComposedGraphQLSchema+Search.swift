@@ -7,7 +7,7 @@
 // - The root then runs the standard `search` of each group AT THE SAME TIME.
 //   Each one is ONE call on this composed schema, with the viewer, the
 //   session and the gate of the call. So each section gets the door check of
-//   a secret value, the scope check, the gate and the folder hook as any call
+//   a secret value, the folder hook, the scope check and the gate as any call
 //   does, and a denial of one group goes in the error of its section. After a
 //   close of the schema, each section gets ENDPOINT_CLOSED, as each group
 //   selection of the call does.
