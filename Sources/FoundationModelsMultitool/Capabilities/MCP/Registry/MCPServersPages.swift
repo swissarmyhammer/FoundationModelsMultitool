@@ -177,19 +177,23 @@ enum MCPServerSearch {
     /// The noun of a row of the unified search: the singular noun of the tool table.
     static let noun = "mcp server"
 
+    /// The text of the syntax of the search: the keys of a live server. The
+    /// search refuses a query or a filter that asks for the Trash, so the
+    /// text does not name `trashed`. ``filterText`` and ``queryText`` use it.
+    private static let syntaxText = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(
+        keys: MCPServerMetadata.liveKeys)
+
     /// The one text of the argument `filter` of the search, in the tool and in
     /// the endpoint.
     static let filterText =
         "Optional. A query that only tests: a server that does not match it is not in the result, and its "
         + "words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter "
         + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
-        + "or filter. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: MCPServerMetadata.liveKeys)
+        + "or filter. " + syntaxText
 
     /// The one text of the argument `query` of the search, in the tool and in
-    /// the endpoint. It names the keys of a live server, as ``filterText``
-    /// does: the search refuses a query that asks for the Trash.
-    static let queryText =
-        "The query. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: MCPServerMetadata.liveKeys)
+    /// the endpoint.
+    static let queryText = "The query. " + syntaxText
 
     /// One page of the servers that match `query` and `filter`, the best match
     /// first, with the one searcher of `registry`
