@@ -34,9 +34,11 @@ import Testing
     private static func run(_ code: String, shell: Bool = true) async throws -> String {
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
-        var builder = MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        var builder = MultiTool.Builder(mode: .open).withFiles(
+            root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
         if shell {
-            builder = try builder.withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
+            builder = try builder.withShell(
+                storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
         }
         return try await MultiTool(registry: try builder.buildRegistry()).call(arguments: RunCodeArguments(code: code))
     }
@@ -63,13 +65,16 @@ import Testing
     /// The python3 of a snippet loads the Swift runtime. When the caller sets
     /// `SWIFT_BACKTRACE=enable=yes`, that runtime calls python3 privileged and
     /// writes a warning into the output. Thus the python3 of a snippet gets a
-    /// stated value, and never the value of the caller.
-    @Test("the python3 of a snippet has the stated backtrace setting, whatever the caller set")
-    func thePythonOfASnippetHasTheStatedBacktraceSetting() async throws {
-        let output = try await Self.run("import os\nreturn os.environ.get('SWIFT_BACKTRACE')")
+    /// stated value, and never the value of the caller. The test reads the
+    /// value that python3 gets. It does not set the value of the caller,
+    /// because all tests share the environment of the test process.
+    @Test("the python3 of a snippet has SWIFT_BACKTRACE=enable=no")
+    func thePythonOfASnippetHasTheBacktracerOff() async throws {
+        let output = try await Self.run("import os\nreturn os.environ.get('\(PythonSnippet.backtraceVariable)')")
         let (value, _) = Self.split(output)
 
-        #expect(try RunOutput.decoded(String?.self, from: value) == "enable=no", "output was: \(output)")
+        #expect(
+            try RunOutput.decoded(String?.self, from: value) == PythonSnippet.backtraceOff, "output was: \(output)")
     }
 
     @Test("a Python snippet that raises gives its traceback, with the note")

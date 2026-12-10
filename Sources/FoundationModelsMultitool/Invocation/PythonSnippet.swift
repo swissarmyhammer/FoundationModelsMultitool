@@ -31,20 +31,37 @@ enum PythonSnippet {
     /// frameworks. It has no `get-task-allow` entitlement, thus the runtime
     /// calls it privileged. When the caller set `enable=yes`, the runtime
     /// writes "backtrace-on-crash is not supported for privileged
-    /// executables." to standard error, which the program merges into its
-    /// output. The backtracer cannot run in python3 in any case, thus the
-    /// command states ``backtraceOff`` and the value of the caller does not
-    /// reach python3.
-    private static let backtraceVariable = "SWIFT_BACKTRACE"
+    /// executables." to standard error, which the command merges into its
+    /// output with `2>&1`. The backtracer cannot run in python3 in any case,
+    /// thus the command states ``backtraceOff`` and the value of the caller
+    /// does not reach python3.
+    static let backtraceVariable = "SWIFT_BACKTRACE"
 
     /// The value of ``backtraceVariable`` that turns the backtracer off.
-    private static let backtraceOff = "enable=no"
+    static let backtraceOff = "enable=no"
+
+    /// The `environment` argument of the `tools.shell.execute` call: a JSON
+    /// object with ``backtraceVariable`` set to ``backtraceOff``. The two
+    /// constants have no character that JSON escapes.
+    private static let backtraceEnvironment = "{\"\(backtraceVariable)\":\"\(backtraceOff)\"}"
 
     /// A line only Python has: an import, a definition, or a block header
     /// that ends with `:`.
     private static let pythonLine = try? NSRegularExpression(
-        pattern: #"^(import [\w.]+( as \w+)?(\s*,\s*[\w.]+( as \w+)?)*|from [\w.]+ import .+|(async )?def \w+\(.*\)( -> .+)?:|class \w+(\(.*\))?:|(for|while|if|elif|with|except)\b.*:|(else|try|finally|except):)\s*$"#
+        pattern: "^(" + pythonLineForms.joined(separator: "|") + #")\s*$"#
     )
+
+    /// The forms of ``pythonLine``, one alternative each: an import, a
+    /// `from` import, a definition, a class, a block header with a
+    /// condition, and a block header with no condition.
+    private static let pythonLineForms = [
+        #"import [\w.]+( as \w+)?(\s*,\s*[\w.]+( as \w+)?)*"#,
+        #"from [\w.]+ import .+"#,
+        #"(async )?def \w+\(.*\)( -> .+)?:"#,
+        #"class \w+(\(.*\))?:"#,
+        #"(for|while|if|elif|with|except)\b.*:"#,
+        #"(else|try|finally|except):"#,
+    ]
 
     /// A mark of JavaScript, whose presence keeps the snippet JavaScript.
     private static let javaScriptMark = try? NSRegularExpression(
@@ -123,11 +140,8 @@ enum PythonSnippet {
         let command =
             "P=python3; if [ -x .venv/bin/python ]; then P=.venv/bin/python; fi; "
             + "printf '%s' '\(encoded)' | base64 --decode | \"$P\" - 2>&1"
-        let environment = String(
-            decoding: (try? JSONSerialization.data(withJSONObject: [backtraceVariable: backtraceOff])) ?? Data(),
-            as: UTF8.self)
         let arguments =
-            (try? JSONSerialization.data(withJSONObject: [command, environment])) ?? Data("[\"\", \"\"]".utf8)
+            (try? JSONSerialization.data(withJSONObject: [command, backtraceEnvironment])) ?? Data("[\"\", \"\"]".utf8)
         let argumentsLiteral = String(decoding: arguments, as: UTF8.self)
         return """
             const a = \(argumentsLiteral);
