@@ -49,6 +49,10 @@ struct MCPSecretValueViewerTrustTests {
         /// `subscribe` of the composed endpoint, with the group `mcpServers`.
         case composedSubscribe
 
+        /// `execute` of the composed endpoint, with the schema-only group `mcpServers` bound to the endpoint of the
+        /// registry.
+        case schemaOnlyExecute
+
         /// The name of the case in the test report.
         var testDescription: String {
             switch self {
@@ -56,11 +60,12 @@ struct MCPSecretValueViewerTrustTests {
             case .composedExecute: "execute of the composed endpoint"
             case .endpointSubscribe: "subscribe of the mcpServers endpoint"
             case .composedSubscribe: "subscribe of the composed endpoint"
+            case .schemaOnlyExecute: "execute of the composed endpoint with the schema-only group"
             }
         }
 
         /// The doors that run a mutation.
-        static let mutationDoors: [ViewerDoor] = [.endpointExecute, .composedExecute]
+        static let mutationDoors: [ViewerDoor] = [.endpointExecute, .composedExecute, .schemaOnlyExecute]
 
         /// Runs a change through this door with a viewer.
         ///
@@ -90,7 +95,23 @@ struct MCPSecretValueViewerTrustTests {
                     of: try await setup.composed().subscribe(
                         query: change.composedDocument, variables: change.variables, operationName: nil,
                         viewer: viewer))
+            case .schemaOnlyExecute:
+                try await Self.schemaOnlyEndpoint(of: setup).execute(
+                    query: change.composedDocument, variables: change.variables, operationName: nil, viewer: viewer)
             }
+        }
+
+        /// The composed endpoint with the schema-only group `mcpServers`, bound to the endpoint of the registry of a
+        /// setup.
+        ///
+        /// - Parameter setup: The registry and the tools.
+        /// - Returns: The endpoint.
+        /// - Throws: An error of the group or of the composition.
+        private static func schemaOnlyEndpoint(of setup: Fixtures.Setup) throws -> ComposedGraphQLEndpoint {
+            let graph = setup.graph
+            return try ComposedGraphQLEndpoint(
+                groups: [try MCPServersGraph.schemaOnlyGroup().with(endpoint: { _ in graph })],
+                gate: .rootRunWithNoHostRule)
         }
 
         /// The first response of a stream, or an empty text when the stream ends with no response.
@@ -178,7 +199,9 @@ struct MCPSecretValueViewerTrustTests {
     func theResolverRefusesAnExternalViewer() throws {
         let context = try Self.resolverContext(of: Self.externalViewer)
 
-        #expect(throws: MCPServersRefusal.self) { try context.refuseSecretValuesOfAModel(Self.resolverSecrets) }
+        #expect(throws: MCPServersRefusal.self) {
+            try context.refuseSecretValuesOfAnUntrustedCall(Self.resolverSecrets)
+        }
     }
 
     // MARK: - A device of the user
@@ -194,10 +217,37 @@ struct MCPSecretValueViewerTrustTests {
         #expect(setup.keychain.values.contains(Fixtures.token), "answer: \(answer)")
     }
 
+    @Test(
+        "each path of a secret value sends the value of a user-device viewer to the Keychain",
+        arguments: SecretArgumentPaths.paths)
+    func eachPathSendsItsValueToTheKeychain(_ path: SecretArgumentPath) async throws {
+        let setup = try Fixtures.Setup()
+
+        let answer = try await setup.graph.execute(
+            query: Self.document(giving: path), variables: [:], operationName: nil, viewer: Self.userDeviceViewer)
+
+        #expect(setup.keychain.values.contains(Fixtures.token), "answer: \(answer)")
+    }
+
+    /// A mutation of the `mcpServers` endpoint that gives a secret value at a path: an add of a new server, or an
+    /// update of ``MCPSecretValueRefusalTests/github``, with the transport of the input field of the path.
+    ///
+    /// - Parameter path: The path.
+    /// - Returns: The document.
+    static func document(giving path: SecretArgumentPath) -> String {
+        let id = path.mutation == MCPServersGraph.addServerMutation ? Fixtures.remoteName : Fixtures.github.name
+        let transport =
+            path.inputField == MCPServersGraph.headerSecretsField
+            ? "url: \"\(Fixtures.remoteURL)\"" : "command: \"/usr/local/bin/plain-mcp\""
+        let secret = "[{name: \"\(Fixtures.headerName)\", value: \"\(Fixtures.token)\"}]"
+        return "mutation { \(path.mutation)(\(path.argument): {id: \"\(id)\", \(transport), "
+            + "\(path.inputField): \(secret)}) { name } }"
+    }
+
     @Test("the resolver takes the secret value of a user-device viewer")
     func theResolverTakesAUserDeviceViewer() throws {
         let context = try Self.resolverContext(of: Self.userDeviceViewer)
 
-        #expect(throws: Never.self) { try context.refuseSecretValuesOfAModel(Self.resolverSecrets) }
+        #expect(throws: Never.self) { try context.refuseSecretValuesOfAnUntrustedCall(Self.resolverSecrets) }
     }
 }

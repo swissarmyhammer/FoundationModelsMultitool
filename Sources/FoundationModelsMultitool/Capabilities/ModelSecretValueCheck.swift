@@ -22,8 +22,9 @@
 // value gives a value when it is not null, not an empty list, and not a
 // variable that the call sets to null or to an empty list; a variable that the
 // call leaves out gives its default, or no value when it has none. A
-// document that does not parse cannot be read, so the check fails closed: such
-// a document of a call that may not give a secret value is refused when its text names a field of a secret
+// document that does not parse, or that has a definition of a type, cannot be
+// read, so the check fails closed: such a document of a call that may not
+// give a secret value is refused when its text names a field of a secret
 // value.
 //
 // The doors of each package endpoint and of each composed group run the
@@ -34,7 +35,8 @@ import Foundation
 import FoundationModelsExtras
 import GraphQL
 
-/// The check of a secret value from a model, on the raw document and variables of a GraphQL call.
+/// The check of a secret value from a call that may not give one (a model, or an `.external` viewer), on the raw
+/// document and variables of a GraphQL call.
 enum ModelSecretValueCheck {
     /// The input fields of this package that take a secret value. Only a person gives them. The names come from the
     /// public list of the paths (``SecretArgumentPaths/inputFieldNames``), so the check and the list are the same.
@@ -67,7 +69,8 @@ enum ModelSecretValueCheck {
     }
 
     /// Tells if a call gives a field of a secret value with a value: in its variables, or in an input object of its
-    /// document. A document that does not parse gives one when its text names such a field.
+    /// document. A document that does not parse, or that has a definition of a type, gives one when its text names
+    /// such a field.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -77,7 +80,7 @@ enum ModelSecretValueCheck {
         if variables.values.contains(where: variableHoldsSecretValue) {
             return true
         }
-        guard let document = try? parse(source: query) else {
+        guard let document = try? parse(source: query), SecretFieldWalk.isExecutable(document) else {
             return names(query)
         }
         return DocumentScan(document: document, variables: variables).givesSecretValue(document)
@@ -88,16 +91,23 @@ enum ModelSecretValueCheck {
     /// - Parameter value: The variable value.
     /// - Returns: True when it holds such a field.
     private static func variableHoldsSecretValue(_ value: Map) -> Bool {
-        switch value {
-        case .array(let items):
-            items.contains(where: variableHoldsSecretValue)
-        case .dictionary(let fields):
-            fields.contains { name, field in
-                (fieldNames.contains(name) && isGiven(field)) || variableHoldsSecretValue(field)
-            }
-        case .undefined, .null, .bool, .number, .string:
-            false
+        nestedValues(of: value).contains { nested in
+            nested.dictionary?.contains { name, field in fieldNames.contains(name) && isGiven(field) } ?? false
         }
+    }
+
+    /// A value and each value in it, at any depth: the items of a list and the fields of an object.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The value first, then the values in it, depth first.
+    static func nestedValues(of value: Map) -> [Map] {
+        let children: [Map] =
+            switch value {
+            case .array(let items): items
+            case .dictionary(let fields): Array(fields.values)
+            case .undefined, .null, .bool, .number, .string: []
+            }
+        return [value] + children.flatMap { child in nestedValues(of: child) }
     }
 
     /// Tells if a variable value gives a value: it is not null, not left out and not an empty list.
@@ -241,16 +251,45 @@ enum SecretFieldWalk {
     /// - Parameter value: The value.
     /// - Returns: The values.
     private static func valueValues(_ value: any GraphQL.Value) -> [any GraphQL.Value] {
-        if let object = value as? ObjectValue {
-            return object.fields.flatMap { field in
-                (ModelSecretValueCheck.fieldNames.contains(field.name.value) ? [field.value] : [])
-                    + valueValues(field.value)
+        nestedValues(of: value).compactMap { nested in nested as? ObjectValue }
+            .flatMap(\.fields)
+            .filter { field in ModelSecretValueCheck.fieldNames.contains(field.name.value) }
+            .map(\.value)
+    }
+
+    /// The names of the variables of a value of a document, at any depth.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The names, in the order of the document.
+    static func variableNames(of value: any GraphQL.Value) -> [String] {
+        nestedValues(of: value).compactMap { nested in (nested as? GraphQL.Variable)?.name.value }
+    }
+
+    /// A value of a document and each value in it, at any depth: the items of a list and the fields of an object.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The value first, then the values in it, depth first.
+    private static func nestedValues(of value: any GraphQL.Value) -> [any GraphQL.Value] {
+        let children: [any GraphQL.Value] =
+            if let object = value as? ObjectValue {
+                object.fields.map(\.value)
+            } else if let list = value as? ListValue {
+                list.values
+            } else {
+                []
             }
+        return [value] + children.flatMap { child in nestedValues(of: child) }
+    }
+
+    /// Tells if a document is executable: it has only operations and fragments. The engine refuses a document with
+    /// a definition of a type, and the walk does not read such a definition.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: True when each definition is an operation or a fragment.
+    static func isExecutable(_ document: Document) -> Bool {
+        document.definitions.allSatisfy { definition in
+            definition is OperationDefinition || definition is FragmentDefinition
         }
-        if let list = value as? ListValue {
-            return list.values.flatMap(valueValues)
-        }
-        return []
     }
 }
 

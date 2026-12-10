@@ -284,7 +284,7 @@ struct MCPServersGraphContext: GraphQLRunContext {
     ///
     /// - Parameter secrets: The secret value of each key of the input.
     /// - Throws: ``MCPServersRefusal/secretValueRefused`` for a call that may not give a secret value and gives one.
-    func refuseSecretValuesOfAModel(_ secrets: [MCPSecretKey: String]) throws(MCPServersRefusal) {
+    func refuseSecretValuesOfAnUntrustedCall(_ secrets: [MCPSecretKey: String]) throws(MCPServersRefusal) {
         guard ModelSecretValueCheck.mayGiveSecretValue(viewer) || secrets.isEmpty else {
             throw .secretValueRefused
         }
@@ -414,7 +414,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            try context.refuseSecretValuesOfAModel(secrets)
+            try context.refuseSecretValuesOfAnUntrustedCall(secrets)
             let entry = try await context.registry.add(try input.entry(), secrets: secrets)
             context.noteChange(of: entry, as: .added)
             return try await context.server(entry)
@@ -439,7 +439,7 @@ struct MCPServersGraphResolver: Sendable {
         try await context.coded {
             let input = arguments.input
             let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            try context.refuseSecretValuesOfAModel(secrets)
+            try context.refuseSecretValuesOfAnUntrustedCall(secrets)
             let entry = try await context.registry.update(named: input.id, with: input.update, secrets: secrets)
             context.noteChange(of: entry, as: input.noticeKind)
             return try await context.server(entry)

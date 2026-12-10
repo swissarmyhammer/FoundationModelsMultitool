@@ -184,6 +184,65 @@ struct SecretArgumentPathsTests {
         #expect(redacted.query == query && redacted.variables == variables)
     }
 
+    @Test(
+        "redact replaces a secret literal in each form of a document",
+        arguments: [
+            addDocument("{headerSecrets: [{name: \"A\", value: \"\"\"\(token)\"\"\"}]}"),
+            addDocument("{headerSecrets: [ # a comment\n {name: \"A\", value: \"\(token)\"}]}"),
+            "mutation { ...F } fragment F on Mutation { addMCPServer(input: {headerSecrets: "
+                + "\(secretSettingsLiteral)}) { name } }",
+            "mutation { ... on Mutation { addMCPServer(input: {headerSecrets: \(secretSettingsLiteral)}) { name } } }",
+            "mutation A { addMCPServer(input: {id: \"a\"}) { name } } "
+                + addDocument("{headerSecrets: \(secretSettingsLiteral)}").replacingOccurrences(
+                    of: "mutation", with: "mutation B"),
+            addDocument("{headerSecrets: {name: \"A\", value: \"\(token)\"}}"),
+            "mutation A($s: [MCPServerSettingInput!] = \(secretSettingsLiteral)) { addMCPServer(input: {id: \"a\"}) "
+                + "{ name } } mutation B($s: [MCPServerSettingInput!]) { addMCPServer(input: {headerSecrets: $s}) "
+                + "{ name } }",
+            "scalar S @d(a: {headerSecrets: \(secretSettingsLiteral)})",
+        ])
+    func redactReplacesEachFormOfALiteral(_ query: String) {
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(!redacted.query.contains(Self.token), "query: \(redacted.query)")
+    }
+
+    @Test("redact replaces a secret scalar literal of each kind", arguments: ["987654321", "SECRET_ENUM", "true"])
+    func redactReplacesAScalarLiteral(_ literal: String) {
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.addDocument("{envSecrets: \(literal)}")))
+
+        #expect(redacted.query == Self.addDocument("{envSecrets: \(Self.markLiteral)}"))
+    }
+
+    @Test("redact replaces two secret literals with multi-byte text between them")
+    func redactReplacesTwoLiteralsAroundMultiByteText() {
+        let secret = Self.secretSettingsLiteral
+        let input = "{headerSecrets: \(secret), id: \"ü日本\", envSecrets: \(secret)}"
+        let kept = "{headerSecrets: \(Self.markLiteral), id: \"ü日本\", envSecrets: \(Self.markLiteral)}"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.addDocument(input)))
+
+        #expect(redacted.query == Self.addDocument(kept))
+    }
+
+    @Test("redact replaces each text of the arguments when it fails closed")
+    func redactReplacesEachTextWhenItFailsClosed() {
+        let query = String(Self.addDocument("{headerSecrets: \(Self.secretSettingsLiteral)}").dropLast())
+        let arguments = GraphQLArguments(query: query, variables: ["s": "text", "n": 5], operationName: "name")
+        let mark = Map.string(SecretArgumentPaths.mark)
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(redacted.variables == ["s": mark, "n": mark] && redacted.operationName == SecretArgumentPaths.mark)
+    }
+
+    @Test("the check refuses a document with a type definition that names a secret field")
+    func theCheckRefusesATypeDefinition() {
+        let query = "scalar S @d(a: {headerSecrets: \(Self.secretSettingsLiteral)})"
+
+        #expect(ModelSecretValueCheck.refusal(query: query, variables: [:], viewer: nil) != nil)
+    }
+
     // MARK: - Variables
 
     @Test("redact replaces a secret value of the variables and keeps each other value")
@@ -242,6 +301,24 @@ struct SecretArgumentPathsTests {
         let redacted = SecretArgumentPaths.redact(arguments)
 
         #expect(!"\(redacted)".contains(Self.token), "arguments: \(redacted)")
+    }
+
+    @Test("redact replaces the secret values of variables as JSON text in a Markdown fence")
+    func redactReplacesFencedVariables() {
+        let query = "mutation($v: String!) { addMCPServer(input: {id: \"r\", "
+            + "headerSecrets: [{name: \"A\", value: $v}]}) { name } }"
+        let arguments: Map = ["query": .string(query), "variables": .string("```json\n{\"v\": \"\(Self.token)\"}\n```")]
+
+        let redacted = SecretArgumentPaths.redact(arguments)
+
+        #expect(!"\(redacted)".contains(Self.token), "arguments: \(redacted)")
+    }
+
+    @Test("redact keeps a JSON text with no secret value as it is")
+    func redactKeepsAJSONText() {
+        let text = "{\"id\":   \"r\",  \"enabled\": true}"
+
+        #expect(SecretArgumentPaths.redact(.string(text)) == .string(text))
     }
 
     @Test("redact replaces a runCode snippet that names a secret field")

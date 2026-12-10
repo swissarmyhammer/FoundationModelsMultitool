@@ -883,13 +883,22 @@ endpoint takes the name of each field alone:
   guarded, because no rule can tell a token from a plain value by how it looks.
   Such a value is then only a value that the model had already. The answers of
   the `mcpServers` tool name each env variable and each header, and do not show
-  a value. A GraphQL read of `env` and `headers` shows a plain value as it is,
-  and a secret only as its `keychain:` reference.
+  a value. A GraphQL read of `env` shows a plain value as it is; `headers` and
+  each secret show only the `keychain:` reference.
 - A host that records the arguments of a call, for example in a hook, a
   transcript or telemetry, reads the paths of a secret value from
   `SecretArgumentPaths.paths`, and removes their values with
   `SecretArgumentPaths.redact(_:)`. The list and the check have one source, so
-  the host applies the rule of this package and keeps no copy of it.
+  the host applies the rule of this package and keeps no copy of it. The paths
+  name the mutations of the `mcpServers` endpoint; the fields `add` and
+  `update` of the composed group `mcpServers` take the same input objects, and
+  `redact` finds a field of a secret value by its name at any depth, so it
+  covers both. The check of the host for each call inside a `runCode` snippet
+  (`InnerCall.argumentsJSON`) gets the arguments with each secret value
+  removed. `redact` cannot read a snippet that builds the name of a field of a
+  secret value in its code (for example `"header" + "Secrets"`): a host reads
+  the arguments of each call of the snippet from its inner call check, not
+  from the code of the snippet.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because

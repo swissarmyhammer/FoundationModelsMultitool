@@ -23,18 +23,31 @@
 // - in a JSON object, at each depth: the value of a key with the name of such
 //   a field or of such a variable, and each text that holds a document or a
 //   JSON object or list.
+// - in a JSON text in a Markdown code fence, as Extras decodes a `variables`
+//   text.
 // The redaction fails closed: when a text names a field of a secret value and
-// is neither a document that parses nor a JSON object or list (for example a
-// `runCode` snippet, or a document that does not parse), that text becomes the
-// mark, and so does each other text, number and Boolean of the value, because
-// the redaction cannot know which variable such a text names.
+// is neither JSON text nor an executable document that parses (for example a
+// `runCode` snippet, a document that does not parse, or a document with a
+// definition of a type), that text becomes the mark, and so does each other
+// text, number and Boolean of the value, because the redaction cannot know
+// which variable such a text names. The same occurs when a document names a
+// variable in a field of a secret value, and a text that looks like JSON is
+// neither JSON nor a document.
+//
+// A limit: the redaction reads text, not code. A `runCode` snippet that builds
+// the name of a field of a secret value (for example `"header" + "Secrets"`)
+// does not name the field, so its code stays. The inner call check of a host
+// (`InnerCall.argumentsJSON`) gets the arguments of each call of the snippet
+// with each secret value removed: a host reads those.
 
 import Foundation
+import FoundationModels
 import FoundationModelsExtras
 import GraphQL
 
 /// One argument path of a GraphQL endpoint of this package that carries a secret value: an input field of the input
-/// object of an argument of a mutation. Only a person on a device of the user gives a value at such a path.
+/// object of an argument of a mutation. Only a person on a device of the user gives a value at such a path. The
+/// fields `add` and `update` of the composed group of the endpoint take the same input objects.
 public struct SecretArgumentPath: Hashable, Sendable {
     /// The name of the endpoint, for example `mcpServers`. The group of the same name in the composed endpoint
     /// delegates to the same mutations, with the same input objects.
@@ -85,7 +98,7 @@ public enum SecretArgumentPaths {
     public static let mark = "[secret value removed]"
 
     /// Removes each secret value of the arguments of a GraphQL call: in the literals of its document, in the
-    /// defaults of its variables and in its variables. The operation name stays.
+    /// defaults of its variables and in its variables. The operation name stays, unless the redaction fails closed.
     ///
     /// - Parameter arguments: The arguments, as the caller sent them.
     /// - Returns: The arguments with ``mark`` in the place of each secret value.
@@ -97,7 +110,7 @@ public enum SecretArgumentPaths {
             })
         return GraphQLArguments(
             query: redaction.redact(text: arguments.query), variables: variables,
-            operationName: arguments.operationName)
+            operationName: arguments.operationName.map { name in redaction.redact(text: name) })
     }
 
     /// Removes each secret value of a JSON value at any depth, for example the raw arguments of a tool call: the
@@ -109,6 +122,15 @@ public enum SecretArgumentPaths {
     public static func redact(_ value: Map) -> Map {
         SecretValueRedaction(scanning: [value]).redact(value)
     }
+
+    /// Removes each secret value of a JSON text, for example the arguments of a call inside a `runCode` snippet that
+    /// the check of a host gets (`InnerCall.argumentsJSON`). A text with no secret value stays as it is.
+    ///
+    /// - Parameter text: The JSON text.
+    /// - Returns: The text with ``mark`` in the place of each secret value.
+    static func redact(jsonText text: String) -> String {
+        SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+    }
 }
 
 /// The redaction of the secret values of one call: the names to redact, and the fail-closed state.
@@ -117,12 +139,20 @@ struct SecretValueRedaction {
     /// variable that a field of a secret value names in a document of the call.
     let keys: Set<String>
 
-    /// True when a text of the call names a field of a secret value, but is neither a document that parses nor JSON
-    /// text: then each text, number and Boolean becomes the mark.
+    /// True when the redaction cannot read a text of the call that can hold a secret value: then each text, number
+    /// and Boolean becomes the mark. That is a text that names a field of a secret value and is neither JSON text
+    /// nor an executable document that parses, or a text that looks like JSON or a document but is neither, while a
+    /// document names a variable in a field of a secret value.
     let failsClosed: Bool
 
     /// The mark as a GraphQL string literal.
     private static let markLiteral = Array("\"\(SecretArgumentPaths.mark)\"".utf8)
+
+    /// The text that starts and ends a Markdown code fence, which Extras takes off a `variables` text.
+    private static let fence = "```"
+
+    /// The first characters of a text that can be JSON or a document: an object, a list or a code fence.
+    private static let containerStarts: Set<Character> = ["{", "[", "`"]
 
     /// Makes the redaction of a call from each text that its values hold.
     ///
@@ -130,20 +160,21 @@ struct SecretValueRedaction {
     init(scanning values: [Map]) {
         var keys = SecretArgumentPaths.inputFieldNames
         var failsClosed = false
+        var unread = false
         var texts = values.flatMap { value in Self.texts(of: value) }
         while let text = texts.popLast() {
             if let json = Self.json(text) {
                 texts += Self.texts(of: json)
-            } else if ModelSecretValueCheck.names(text) {
-                if let document = try? parse(source: text) {
-                    keys.formUnion(Self.variableNames(in: document))
-                } else {
-                    failsClosed = true
-                }
+            } else if let document = Self.executableDocument(text) {
+                keys.formUnion(
+                    SecretFieldWalk.values(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
+            } else {
+                failsClosed = failsClosed || ModelSecretValueCheck.names(text)
+                unread = unread || Self.looksLikeAContainer(text)
             }
         }
         self.keys = keys
-        self.failsClosed = failsClosed
+        self.failsClosed = failsClosed || (unread && keys != SecretArgumentPaths.inputFieldNames)
     }
 
     /// Gives a value with the mark in the place of each secret value.
@@ -181,7 +212,7 @@ struct SecretValueRedaction {
     }
 
     /// Gives a text with the mark in the place of each secret value: in the values of JSON text, in the literals of
-    /// a document, or the whole text when the redaction fails closed.
+    /// a document, or the whole text when the redaction fails closed. JSON text with no secret value stays as it is.
     ///
     /// - Parameter text: The text.
     /// - Returns: The redacted text.
@@ -190,15 +221,16 @@ struct SecretValueRedaction {
             return SecretArgumentPaths.mark
         }
         if let json = Self.json(text) {
-            return Self.jsonText(redact(json)) ?? SecretArgumentPaths.mark
+            let redacted = redact(json)
+            return redacted == json ? text : Self.jsonText(redacted)
         }
         guard ModelSecretValueCheck.names(text) else {
             return text
         }
-        guard let document = try? parse(source: text), let ranges = ranges(in: document) else {
+        guard let document = Self.executableDocument(text), let ranges = ranges(in: document) else {
             return SecretArgumentPaths.mark
         }
-        return replacing(ranges, in: text)
+        return Self.replacing(ranges, in: text)
     }
 
     /// The UTF-8 ranges of each secret literal of a document: each value of a field of a secret value that gives a
@@ -212,19 +244,29 @@ struct SecretValueRedaction {
             .flatMap(\.variableDefinitions)
             .filter { definition in keys.contains(definition.variable.name.value) }
             .compactMap(\.defaultValue)
-        let values = (SecretFieldWalk.values(in: document) + defaults).filter(SecretFieldWalk.isGivenLiteral)
-        let ranges = values.map { value in Self.range(of: value) }
-        guard ranges.allSatisfy({ range in range != nil }) else {
-            return nil
-        }
-        let sorted = ranges.compactMap { range in range }
-            .sorted { first, second in first.lowerBound < second.lowerBound }
-        return sorted.reduce(into: []) { outer, range in
-            if let last = outer.last, last.upperBound >= range.upperBound {
-                return
+        var ranges: [Range<Int>] = []
+        for value in (SecretFieldWalk.values(in: document) + defaults) where SecretFieldWalk.isGivenLiteral(value) {
+            guard let range = Self.range(of: value) else {
+                return nil
             }
-            outer.append(range)
+            ranges.append(range)
         }
+        return Self.outermost(ranges)
+    }
+
+    /// The ranges that are in no other range, in the order of the text. The ranges of the values of a document do
+    /// not overlap: two ranges are apart, or one is in the other.
+    ///
+    /// - Parameter ranges: The ranges.
+    /// - Returns: The outer ranges.
+    private static func outermost(_ ranges: [Range<Int>]) -> [Range<Int>] {
+        ranges.sorted { first, second in first.lowerBound < second.lowerBound }
+            .reduce(into: []) { outer, range in
+                if let last = outer.last, last.upperBound >= range.upperBound {
+                    return
+                }
+                outer.append(range)
+            }
     }
 
     /// The UTF-8 range of a value of a document: from the start of its first token to the end of the token that
@@ -260,37 +302,24 @@ struct SecretValueRedaction {
     ///   - ranges: The ranges, in the order of the text, with no overlap.
     ///   - text: The text.
     /// - Returns: The text with the mark literal in each range.
-    private func replacing(_ ranges: [Range<Int>], in text: String) -> String {
+    private static func replacing(_ ranges: [Range<Int>], in text: String) -> String {
         var bytes = Array(text.utf8)
         for range in ranges.reversed() {
-            bytes.replaceSubrange(range, with: Self.markLiteral)
+            bytes.replaceSubrange(range, with: markLiteral)
         }
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// The names of the variables that a field of a secret value of a document names, at any depth of its value.
+    /// The executable document that a text holds: a document that parses and has only operations and fragments, as
+    /// the engine runs it. A document with a definition of a type cannot run, and the walk does not read it.
     ///
-    /// - Parameter document: The document.
-    /// - Returns: The names.
-    private static func variableNames(in document: Document) -> Set<String> {
-        Set(SecretFieldWalk.values(in: document).flatMap { value in variableNames(of: value) })
-    }
-
-    /// The names of the variables of a value of a document, at any depth.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: The names.
-    private static func variableNames(of value: any GraphQL.Value) -> [String] {
-        if let variable = value as? GraphQL.Variable {
-            return [variable.name.value]
+    /// - Parameter text: The text.
+    /// - Returns: The document, or `nil`.
+    private static func executableDocument(_ text: String) -> Document? {
+        guard let document = try? parse(source: text), SecretFieldWalk.isExecutable(document) else {
+            return nil
         }
-        if let object = value as? ObjectValue {
-            return object.fields.flatMap { field in variableNames(of: field.value) }
-        }
-        if let list = value as? ListValue {
-            return list.values.flatMap { item in variableNames(of: item) }
-        }
-        return []
+        return document
     }
 
     /// Each text of a value, at any depth.
@@ -298,37 +327,69 @@ struct SecretValueRedaction {
     /// - Parameter value: The value.
     /// - Returns: The texts.
     private static func texts(of value: Map) -> [String] {
-        switch value {
-        case .string(let text): [text]
-        case .array(let items): items.flatMap { item in texts(of: item) }
-        case .dictionary(let fields): fields.values.flatMap { field in texts(of: field) }
-        case .undefined, .null, .bool, .number: []
+        ModelSecretValueCheck.nestedValues(of: value).compactMap { nested in
+            if case .string(let text) = nested {
+                return text
+            }
+            return nil
         }
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text.
+    /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: True when it starts so.
+    private static func looksLikeAContainer(_ text: String) -> Bool {
+        text.first { character in !character.isWhitespace }.map(containerStarts.contains) ?? false
+    }
+
+    /// The JSON object or list that a text holds, or `nil` for each other text. A text in a Markdown code fence is
+    /// decoded as Extras decodes a `variables` text (`GraphQLArguments`).
     ///
     /// - Parameter text: The text.
     /// - Returns: The value.
     private static func json(_ text: String) -> Map? {
-        guard let first = text.first(where: { character in !character.isWhitespace }), first == "{" || first == "["
+        guard looksLikeAContainer(text) else {
+            return nil
+        }
+        if let value = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)), value.isContainer {
+            return value
+        }
+        return fencedVariables(text)
+    }
+
+    /// The variables that Extras decodes from a text in a Markdown code fence, or `nil` when the text is not in a
+    /// fence or does not hold a JSON object.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The variables as a JSON object.
+    private static func fencedVariables(_ text: String) -> Map? {
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(fence),
+            let content = try? GeneratedContent(json: jsonText(["query": "", "variables": .string(text)])),
+            let arguments = try? GraphQLArguments(content), arguments.variablesError == nil,
+            let variables = try? Map(arguments.variables)
         else {
             return nil
         }
-        guard let value = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)) else {
-            return nil
-        }
-        switch value {
-        case .dictionary, .array: return value
-        case .undefined, .null, .bool, .number, .string: return nil
-        }
+        return variables
     }
 
     /// The JSON text of a value.
     ///
     /// - Parameter value: The value.
-    /// - Returns: The text, or `nil` when the value does not encode.
-    private static func jsonText(_ value: Map) -> String? {
+    /// - Returns: The text, or the mark when the value does not encode.
+    private static func jsonText(_ value: Map) -> String {
         (try? JSONEncoder().encode(value)).map { data in String(decoding: data, as: UTF8.self) }
+            ?? SecretArgumentPaths.mark
+    }
+}
+
+extension Map {
+    /// True for a JSON object or a JSON list.
+    fileprivate var isContainer: Bool {
+        switch self {
+        case .dictionary, .array: true
+        case .undefined, .null, .bool, .number, .string: false
+        }
     }
 }

@@ -505,9 +505,9 @@ struct MCPServersRefusal: CodedError {
     static let codes = Kind.allCases.map(\.code)
 
     /// The refusal of a secret value from a call with no viewer, that is, from a model, or from a viewer with the
-    /// trust `.external` (the user's D100 (d): "No
-    /// secret value goes through the endpoint or the tool: the user types a secret in the Settings scene, and the
-    /// agent asks the user with an elicitation"). The text does not hold the value.
+    /// trust `.external` (the user's D100 (d): "No secret value goes through the endpoint or the tool: the user types
+    /// a secret in the Settings scene, and the agent asks the user with an elicitation"). The text does not hold the
+    /// value.
     static let secretValueRefused = MCPServersRefusal(
         kind: .secretValueRefused,
         message: "Only a person can give the value of a secret, in the app. Nothing changed.",

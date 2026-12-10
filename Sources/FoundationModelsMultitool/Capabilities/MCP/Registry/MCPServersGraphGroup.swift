@@ -11,9 +11,9 @@
 // plain `env` value, in `url` or in `args` is not guarded, because no rule can
 // tell a token from a plain value by how it looks. Such a value is then only a
 // value that the model had already. The answers of the `mcpServers` tool name
-// each env variable and each header and do not show a value; a GraphQL read of
-// `env` and `headers` shows a plain value as it is, and a secret only as its
-// `keychain:` reference.
+// each env variable and each header and do not show a value. A GraphQL read
+// of `env` shows a plain value as it is; `headers` and each secret show only
+// the `keychain:` reference.
 
 import FoundationModelsExtras
 
