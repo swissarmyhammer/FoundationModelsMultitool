@@ -43,7 +43,10 @@
 // `terminateIfCurrent(pid:)` for a transport that tears down only its own
 // pid — so a call to any of them, in any order, any number of times, is safe:
 //
-//   1. Explicit `shutdown()` — a host tears the server down on purpose.
+//   1. Explicit `shutdown()` — a host tears the server down on purpose,
+//      through the value or through its `ShutdownHandle`. This trigger, and
+//      only this one, is final: it drops the env, thus a later `respawn()`
+//      throws `shutDown`. The other three triggers keep the env.
 //   2. Connection teardown — the vended transport's own `disconnect()`, which a
 //      host's disconnect of the server built over it reaches, even when the
 //      host never calls `shutdown()` directly. It tears down the pid of that

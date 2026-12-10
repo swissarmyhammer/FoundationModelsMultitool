@@ -1246,11 +1246,13 @@ struct StdioServerProcessTests {
     private static let secretEnv = StdioServerProcess.EnvVariable(
         name: "STDIOSERVERPROCESS_TEST_TOKEN", value: "resolved-secret-value")
 
-    /// After the pool takes the shutdown handle of a process, and the host
-    /// releases the process, no object that the pool reaches holds the env:
-    /// the object that holds it is freed. Its deinit opens a gate, and the
-    /// test waits for the gate, not for a time.
-    @Test("after add(process:), no object that the pool reaches holds the env", .timeLimit(.minutes(1)))
+    /// After a pool that holds only the shutdown handle of a process takes
+    /// it, and the host releases the process, no object that the pool
+    /// reaches holds the env: the object that holds it is freed. Its deinit
+    /// opens a gate, and the test waits for the gate, not for a time.
+    @Test(
+        "after add(process:), no object that a pool of shutdown handles reaches holds the env",
+        .timeLimit(.minutes(1)))
     func noObjectThatThePoolReachesHoldsTheEnv() async throws {
         let envReleased = TestGate()
         let pool = MCPServerPool()

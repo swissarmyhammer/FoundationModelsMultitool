@@ -218,7 +218,8 @@ extension MultiTool {
         /// The pool that holds every server ``withMCP(servers:)`` recorded.
         ///
         /// A host keeps this pool beside ``registrySource``, adds the
-        /// `StdioServerProcess` of each server it spawned, and calls
+        /// `shutdownHandle` of each `StdioServerProcess` it spawned, through
+        /// `MCPServerPool.add(process:)`, and calls
         /// `MCPServerPool.shutdownAll()` after the session sweep at session
         /// end. A builder that never called ``withMCP(servers:)`` holds an
         /// empty pool, whose `shutdownAll()` does nothing.
