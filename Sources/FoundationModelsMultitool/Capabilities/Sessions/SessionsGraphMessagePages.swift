@@ -373,6 +373,23 @@ private struct SessionMessageScan {
 // MARK: - Schema
 
 extension SessionsGraphAPI {
+    /// The text of the argument `filter` of `Query.messages`. It names the
+    /// keys of ``SessionMessageMetadata``: the fields of `Message`, and
+    /// `read`. A message has no tag, no `created` and no `updated`.
+    static let messagesFilterText =
+        "Optional. Only the messages that match this query; none gives each message. `is:read` and `not:read` "
+        + "test the read flag. A filter that matches few messages can read "
+        + "many messages for one page. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for "
+        + "a cursor of another filter or session. "
+        + CatalogListFilter.syntaxText(
+            keys: [
+                SessionsGraphMessage.FieldName.id, SessionsGraphMessage.FieldName.from,
+                SessionsGraphMessage.FieldName.to, SessionsGraphMessage.FieldName.text,
+                SessionsGraphMessage.FieldName.inReplyTo, SessionsGraphMessage.FieldName.chainDepth,
+                SessionsGraphMessage.FieldName.isRead, SessionMessageMetadata.readKey,
+            ],
+            dateKeys: [SessionsGraphMessage.FieldName.sentAt])
+
     /// The `Query.messages` field: the pages of the read and unread messages
     /// to a session. `messagesField()` is the `messages` field of a session.
     ///
@@ -384,13 +401,7 @@ extension SessionsGraphAPI {
             Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
                 .description(ListPaging.firstText)
             Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
-            Argument(PageList.filterArgument, at: \.filter)
-                .description(
-                    "Optional. Only the messages that match this query; none gives each message. The keys are the "
-                        + "fields of Message, and read (is:read, not:read). A filter that matches few messages can read "
-                        + "many messages for one page. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for "
-                        + "a cursor of another filter or session. "
-                        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+            Argument(PageList.filterArgument, at: \.filter).description(messagesFilterText)
         }
         .description(
             "One page of the read and unread messages to a session, in the order of their delivery, each with "

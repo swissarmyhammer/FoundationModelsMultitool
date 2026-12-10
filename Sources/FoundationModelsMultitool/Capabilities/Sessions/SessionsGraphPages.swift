@@ -56,6 +56,37 @@ extension SessionsGraphResolver {
 // MARK: - Schema
 
 extension SessionsGraphAPI {
+    /// The keys of the agent of a session (`agent`, `agent.id` and
+    /// `agent.name`), as `SearchMetadata.noun(_:id:name:)` of the metadata
+    /// registry makes them. Only the keys are used: the id and the name are
+    /// examples, and a name that is not blank gives the key `agent.name`.
+    private static let agentKeys = SearchMetadata.noun(
+        SearchableSession.agentNoun, id: SearchableSession.agentNoun, name: SearchableSession.agentNoun
+    ).keys.sorted()
+
+    /// The keys of `SearchableSession` of the metadata registry, for the text
+    /// of a filter: each key of its table, except the dates.
+    private static let sessionKeys =
+        [SearchMetadata.Key.name, SearchableSession.Key.title] + agentKeys
+        + [
+            SearchableSession.Key.workingDirectory, SearchMetadata.Key.tags, SearchableSession.Key.kind,
+            SearchableSession.Key.state, SearchableSession.Key.origin, SearchableSession.Key.parentID,
+            SearchableSession.Key.startedBy, SearchMetadata.Key.trashed,
+        ]
+
+    /// The keys of `SearchableSession` whose values are dates.
+    private static let sessionDateKeys = [
+        SearchMetadata.Key.created, SearchMetadata.Key.updated, SearchableSession.Key.pinnedAt,
+        SearchableSession.Key.lastUsedAt,
+    ]
+
+    /// The text of the argument `filter` of `Query.sessions`. It names the
+    /// keys of `SearchableSession`.
+    static let sessionsFilterText =
+        "Optional. Only the sessions that match this query; none gives each session that is not in the "
+        + "Trash, and `is:trashed` gives the Trash. " + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(keys: sessionKeys, dateKeys: sessionDateKeys)
+
     /// The `Query.sessions` field.
     ///
     /// - Returns: The field.
@@ -64,11 +95,7 @@ extension SessionsGraphAPI {
             Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
                 .description(ListPaging.firstText)
             Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
-            Argument(PageList.filterArgument, at: \.filter)
-                .description(
-                    "Optional. Only the sessions that match this query; none gives each session that is not in the "
-                        + "Trash, and is:trashed gives the Trash. " + CatalogListFilter.refusalText
-                        + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+            Argument(PageList.filterArgument, at: \.filter).description(sessionsFilterText)
         }
         .description(
             "One page of the sessions on this server, live and recorded, the newest first. A session that starts "

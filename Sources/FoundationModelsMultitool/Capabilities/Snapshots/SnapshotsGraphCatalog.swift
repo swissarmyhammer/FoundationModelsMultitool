@@ -250,6 +250,13 @@ extension SnapshotsGraphResolver {
 // MARK: - The schema
 
 extension SnapshotsGraphAPI {
+    /// The text of the argument `filter` of `Query.snapshots`. It names the
+    /// keys of ``SnapshotMetadata``.
+    static let filterText =
+        "Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of "
+        + "the snapshot, and `files` is each file that it changed. " + CatalogListFilter.refusalText
+        + CatalogListFilter.syntaxText(keys: [SearchMetadata.Key.name, SnapshotMetadata.filesKey])
+
     /// The `SnapshotPage` type.
     ///
     /// - Returns: The type.
@@ -295,10 +302,7 @@ extension SnapshotsGraphAPI {
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most snapshots of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
-            Argument(PageList.filterArgument, at: \.filter)
-                .description(
-                    "Optional. Only the snapshots that match this query; none gives each snapshot. "
-                        + CatalogListFilter.refusalText + FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+            Argument(PageList.filterArgument, at: \.filter).description(filterText)
         }
         .description(
             "One page of the snapshots of a session, newest first. With no sessionId and no session of the call, "
