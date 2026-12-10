@@ -82,9 +82,7 @@ extension MCPServersGraph {
     ///   - tool: The operation tool of the `mcpServers` tool.
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
-        let derived = group.derivedFieldMarks(
-            tool: tool, operations: markOperations,
-            personOnly: GraphQLToolFieldMarks.personOnlyFields, parentOnly: GraphQLToolFieldMarks.parentOnlyFields)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         return GraphQLFieldMarks(derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
     }
 

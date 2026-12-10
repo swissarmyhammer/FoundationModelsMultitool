@@ -10,14 +10,12 @@
 // one declaration in its tool, so its facts have one source.
 
 import FoundationModelsExtras
+import GraphQL
 
 /// The marks of the fields of an endpoint by their coordinates.
 enum GraphQLToolFieldMarks {
     /// The name of the root query type of an endpoint.
     private static let queryRoot = "Query"
-
-    /// The name of the root mutation type of an endpoint.
-    private static let mutationRoot = "Mutation"
 
     /// The mutation fields of each group of this package, by their names in
     /// the group, that only a person can select (Extras
@@ -77,6 +75,25 @@ enum GraphQLToolFieldMarks {
         return GraphQLFieldOperation(tool: tool.name, descriptor: descriptor, renamedParameters: renamedParameters)
     }
 
+    /// Gives the marks that a group derives from the operations of a tool
+    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`),
+    /// with ``personOnlyFields`` and ``parentOnlyFields``: the one place where
+    /// a group of this package states them.
+    ///
+    /// - Parameters:
+    ///   - group: The group with no marks.
+    ///   - tool: The tool that declares the operations.
+    ///   - operations: The op strings of the operations of each field that
+    ///     the group cannot derive, by the name of the field in the group.
+    ///     The default has none.
+    /// - Returns: The mark of each field, by its coordinate.
+    static func derivedMarks(
+        of group: GraphQLCatalogGroup, tool: any OperationDescribing, operations: [String: [String]] = [:]
+    ) -> [String: GraphQLFieldMark] {
+        group.derivedFieldMarks(
+            tool: tool, operations: operations, personOnly: personOnlyFields, parentOnly: parentOnlyFields)
+    }
+
     /// Gives each field of a table the mark with its operations: the identity
     /// set of the field. A mutation field states ``personOnlyFields`` and
     /// ``parentOnlyFields``; each other field gets the mark of a query
@@ -130,7 +147,7 @@ enum GraphQLToolFieldMarks {
     private static func mark(
         of coordinate: String, operations: [GraphQLFieldOperation], selections: [GraphQLInputSelection]
     ) -> GraphQLFieldMark {
-        let mutationPrefix = "\(mutationRoot)."
+        let mutationPrefix = "\(OperationType.mutation.conventionalRootTypeName)."
         guard coordinate.hasPrefix(mutationPrefix) else {
             return .query(operations: operations, selections: selections)
         }
@@ -149,7 +166,10 @@ enum GraphQLToolFieldMarks {
     ///   `Type.field`.
     /// - Returns: The mark of each field, by its coordinate.
     static func readMarks(of coordinates: [String]) -> [String: GraphQLFieldMark] {
-        Dictionary(uniqueKeysWithValues: coordinates.map { coordinate in (coordinate, GraphQLFieldMark.query(operations: [])) })
+        Dictionary(
+            uniqueKeysWithValues: coordinates.map { coordinate in
+                (coordinate, GraphQLFieldMark.query(operations: []))
+            })
     }
 
     /// Gives each root query field of a list a mark with no operation

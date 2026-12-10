@@ -78,9 +78,7 @@ extension FilesGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
         let tool = FileContentMarks.describingTool()
-        let derived = group.derivedFieldMarks(
-            tool: tool, operations: markOperations,
-            personOnly: GraphQLToolFieldMarks.personOnlyFields, parentOnly: GraphQLToolFieldMarks.parentOnlyFields)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
         let reads = GraphQLToolFieldMarks.readMarks(of: readFields)
         return GraphQLFieldMarks(
             derived.merging(reads) { group, _ in group }

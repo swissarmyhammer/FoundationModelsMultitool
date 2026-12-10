@@ -154,9 +154,7 @@ extension SessionsGraph {
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }
-        let derived = group.derivedFieldMarks(
-            tool: tool,
-            personOnly: GraphQLToolFieldMarks.personOnlyFields, parentOnly: GraphQLToolFieldMarks.parentOnlyFields)
+        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool)
         let selections = derived.compactMapValues { mark in mark.selections.isEmpty ? nil : mark.selections }
         let table = GraphQLToolFieldMarks.marks(
             operations, tool: tool, renamedParameters: renamedParameters, selections: selections

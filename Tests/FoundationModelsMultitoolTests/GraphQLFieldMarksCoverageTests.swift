@@ -47,33 +47,36 @@ struct GraphQLFieldMarksCoverageTests {
     /// The name of each temporary folder of a test.
     private static let testDirectoryName = "GraphQLFieldMarksCoverageTests"
 
-    /// Gives the endpoint of a group, and the marks of the group: the marks of
-    /// its catalog group, or of the endpoint for `sessions`.
+    /// Gives the endpoint of a group, the marks of the group (the marks of its
+    /// catalog group, or of the endpoint for `sessions`), and its catalog
+    /// group.
     ///
     /// - Parameter group: The group.
-    /// - Returns: The endpoint and the marks.
-    private static func endpoint(_ group: Group) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks) {
+    /// - Returns: The endpoint, the marks and the catalog group.
+    private static func endpoint(
+        _ group: Group
+    ) -> (endpoint: any GraphQLEndpoint, marks: GraphQLFieldMarks, catalogGroup: GraphQLCatalogGroup) {
         switch group {
         case .sessions:
             let sessions = SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) }))
-            return (sessions, sessions.fieldMarks)
+            return (sessions, sessions.fieldMarks, sessions.catalogGroup)
         case .mcpServers:
             let servers = MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage()))
-            return (servers, servers.catalogGroup.fieldMarks)
+            return (servers, servers.catalogGroup.fieldMarks, servers.catalogGroup)
         case .files:
             let files = FilesGraphTests.Setup().graph
-            return (files, files.catalogGroup.fieldMarks)
+            return (files, files.catalogGroup.fieldMarks, files.catalogGroup)
         case .snapshots:
             let snapshots = SnapshotsGraph(
                 store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
                 sessionKey: { _ in nil })
-            return (snapshots, snapshots.catalogGroup.fieldMarks)
+            return (snapshots, snapshots.catalogGroup.fieldMarks, snapshots.catalogGroup)
         case .git:
             let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
-            return (git, git.catalogGroup.fieldMarks)
+            return (git, git.catalogGroup.fieldMarks, git.catalogGroup)
         case .environment:
             let environment = EnvironmentGraph()
-            return (environment, environment.catalogGroup.fieldMarks)
+            return (environment, environment.catalogGroup.fieldMarks, environment.catalogGroup)
         }
     }
 
@@ -99,7 +102,7 @@ struct GraphQLFieldMarksCoverageTests {
     /// table of the marks (``rootFieldMarks``) checks each root field too.
     @Test("each feed of each group has a mark", arguments: Group.allCases)
     func eachFeedHasAMark(_ group: Group) throws {
-        let (endpoint, marks) = Self.endpoint(group)
+        let (endpoint, marks, _) = Self.endpoint(group)
 
         let unmarked = try Self.rootFields(of: endpoint, roots: ["Subscription"]).filter { marks[$0] == nil }
 
@@ -133,27 +136,6 @@ struct GraphQLFieldMarksCoverageTests {
     }
 
     // MARK: - What a model may change in each group
-
-    /// Gives the catalog group of a group, with its marks.
-    ///
-    /// - Parameter group: The group.
-    /// - Returns: The catalog group, or `nil` when ``graphGroup(_:)`` gives
-    ///   none for `git` or `environment`.
-    private static func catalogGroup(_ group: Group) -> GraphQLCatalogGroup? {
-        switch group {
-        case .sessions:
-            SessionsGraph.endpoint(of: InMemorySessionDirectory(now: { Date(timeIntervalSince1970: 0) })).catalogGroup
-        case .mcpServers:
-            MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).catalogGroup
-        case .files: FilesGraphTests.Setup().graph.catalogGroup
-        case .snapshots:
-            SnapshotsGraph(
-                store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
-                sessionKey: { _ in nil }
-            ).catalogGroup
-        case .git, .environment: graphGroup(group)
-        }
-    }
 
     /// The end of a line of a mutation that a model and a child run can
     /// change (`GraphQLCatalogGroupConformance.modelChanges(of:)`).
@@ -230,8 +212,8 @@ struct GraphQLFieldMarksCoverageTests {
     @Test(
         "a model and a child run may change each mutation of each group, as before 2026-12-09",
         arguments: Group.allCases)
-    func whatAModelMayChange(_ group: Group) throws {
-        let catalogGroup = try #require(Self.catalogGroup(group))
+    func whatAModelMayChange(_ group: Group) {
+        let catalogGroup = Self.endpoint(group).catalogGroup
 
         #expect(GraphQLCatalogGroupConformance.modelChanges(of: catalogGroup) == Self.modelChanges[group])
     }
