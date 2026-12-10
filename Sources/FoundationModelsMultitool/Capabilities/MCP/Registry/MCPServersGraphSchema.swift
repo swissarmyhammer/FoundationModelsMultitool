@@ -32,7 +32,7 @@ struct MCPServersGraphAPI: API {
         + "Only a person gives them: a call of a model gets \(MCPServersRefusal.Kind.secretValueRefused.code)."
 
     /// The text of the `first` argument of a page.
-    private static let firstDescription = "The most servers of the page. The default is 10."
+    private static let firstDescription = "The most servers of the page. The default is \(ListPaging.defaultSize)."
 
     /// The text of the `after` argument of a page.
     private static let afterDescription = "The nextCursor of the page before. None: the first page."

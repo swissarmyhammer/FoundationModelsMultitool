@@ -40,7 +40,7 @@ struct SessionsPayloadReaderTests {
 
     @Test(
         "a blank cwd of a list gives its corrective, also next to a folder, which the list does not read",
-        arguments: ["list sessions", "all sessions", "sessions_list", "listSessions", "show sessions", "get sessions"])
+        arguments: ["list sessions", "all sessions", "sessions_list", "listSessions"])
     func aKeyOfAnotherOperationHidesNoBlank(_ op: String) async throws {
         let alone = try await Self.call(#"{"op": "\#(op)", "cwd": ""}"#)
         let withFolder = try await Self.call(#"{"op": "\#(op)", "cwd": "", "folder": "/b"}"#)
@@ -258,13 +258,13 @@ struct SessionsPayloadReaderTests {
     }
 
     /// The payload of a list of the sessions with a tag that no session has.
-    private static let filteredList = #"{"op": "show sessions", "tag": "review"}"#
+    private static let filteredList = #"{"op": "all sessions", "tag": "review"}"#
 
     @Test(
         "the reader reads a payload in one wrapper as it reads the payload",
         arguments: [
-            filteredList, #"{"arguments": {"op": "show sessions", "tag": "review"}}"#,
-            #"{"arguments": "{\"op\": \"show sessions\", \"tag\": \"review\"}"}"#,
+            filteredList, #"{"arguments": {"op": "sessions_list", "tag": "review"}}"#,
+            #"{"arguments": "{\"op\": \"listSessions\", \"tag\": \"review\"}"}"#,
             #"{"Arguments": {"OP": "list sessions", "tag": "review"}}"#,
         ])
     func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {

@@ -2,8 +2,8 @@ import FoundationModelsExtras
 
 // MARK: - The page of a list that fits in the room of the model
 //
-// Each list gives pages of 10 items with a cursor: the decision of the user of
-// 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). A call that a host mounts
+// Each list gives pages of `ListPaging.defaultSize` items with a cursor (card
+// `01M988B2M8R3ZCWRV2Z9W21DQJ`). A call that a host mounts
 // directly has a text budget. When the page does not fit in it, the page has
 // the first items that fit, and the cursor of the page names the first item
 // that was cut. When the first item alone does not fit, the page has that one
