@@ -7,7 +7,9 @@
 // `sessionKey` names the timeline, and its `sessionID` is the owner that the
 // store checks. Router binds `HookSession.current` for each model call, and a
 // fork in a different working directory has its own key. A session that did
-// not open the key never gets the snapshots of another owner of the key.
+// not open the key cannot take or roll back a snapshot of another owner of the
+// key. The reads of the `snapshots` GraphQL group need no owner: they also
+// read the timeline of a closed key (`SnapshotsGraphSchema.swift`).
 //
 // A failure stays IN BAND, as a `correction`. It is never thrown: a call with
 // no bound session, each `SnapshotError` of the store, and an error of libgit2

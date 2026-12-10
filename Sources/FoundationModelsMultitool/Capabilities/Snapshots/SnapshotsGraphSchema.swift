@@ -9,8 +9,7 @@
 // `HookSession.current` for the verbs.
 //
 // Before each read of a session, the resolver runs the owner check of the
-// store (`SnapshotStore.checkpoints(sessionKey:owner:)`, the call of the verb
-// `list`). After a failed open of the session (for example a working-directory
+// store (`SnapshotStore.checkpoints(sessionKey:owner:)`). After a failed open of the session (for example a working-directory
 // mismatch) or a timeline conflict of its key, the check gives
 // `SNAPSHOTS_NOT_AVAILABLE` with its cause, and the read does not run: the
 // timeline of the key on disk can be the timeline of another work tree or of
@@ -270,9 +269,9 @@ struct SnapshotsGraphResolver: Sendable {
     /// Refuses a session whose snapshots are not available, before a read of
     /// its timeline.
     ///
-    /// The check is the owner check of the store, which the verb `list` also
-    /// runs: ``SnapshotStore/checkpoints(sessionKey:owner:)`` for the live
-    /// owner of the session. It does not read the disk. When the owner does
+    /// The check is the owner check of the store,
+    /// ``SnapshotStore/checkpoints(sessionKey:owner:)`` for the live owner of
+    /// the session. It does not read the disk. When the owner does
     /// not have the key open (``SnapshotError/unavailable``, for example a
     /// released session), the read of the closed key continues. Each other
     /// error stops the read: ``SnapshotError/notAvailable(cause:)`` after a
