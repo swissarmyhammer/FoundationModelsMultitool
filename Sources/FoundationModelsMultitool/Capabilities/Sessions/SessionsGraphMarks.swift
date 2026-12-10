@@ -62,11 +62,12 @@ extension SessionsGraph {
     ///
     /// - The transcript of a session: its messages, its export, its last
     ///   final message, its recap, the title and the text of a message of the
-    ///   transcript, and the text and the matched words of a hit of
-    ///   `searchSessions`, `read session`. The `ranges` of a hit are places in
-    ///   the snippet, not text, so they run no read. The `matchedKeys` of a hit
-    ///   are the names of metadata keys, not text of the transcript, so they
-    ///   run no read.
+    ///   transcript, the text and the matched words of a hit of
+    ///   `searchSessions`, and the snippet of a row of the unified search,
+    ///   which is the text of the best hit: `read session`. The `ranges` of a
+    ///   hit are places in the snippet, not text, so they run no read. The
+    ///   `matchedKeys` of a hit and of a row are the names of metadata keys,
+    ///   not text of the transcript, so they run no read.
     /// - The text of a message to a session, from `inbox`, `message` and
     ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
     ///   a read of the text marks no message read, and `read session`, so that
@@ -83,6 +84,7 @@ extension SessionsGraph {
         "TranscriptMessage.text": [ReadSession.opString],
         "SessionSearchHit.snippet": [ReadSession.opString],
         "SessionSearchHit.terms": [ReadSession.opString],
+        "SearchRow.snippet": [ReadSession.opString],
         "Message.text": [ReadMessage.opString, ReadSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],
@@ -95,8 +97,8 @@ extension SessionsGraph {
     /// `startSession` writes the agent and the folder of `add session` as
     /// `agentId` and `cwd`, and the pages of the lists and of the searches
     /// write `limit` and `cursor` as `first` and `after`. A hit of
-    /// `searchSessions` gets the session of the search, its argument
-    /// `session`, as the `id` of `read session`.
+    /// `searchSessions` and the snippet of a row get the session of the
+    /// search, its argument `session`, as the `id` of `read session`.
     static let renamedParameters: [String: [String: String]] = [
         "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
         "Query.sessions": SessionNames.pageParameters,
@@ -106,6 +108,7 @@ extension SessionsGraph {
         "Query.\(SessionNames.messagesField)": ["id": "sessionId"],
         "SessionSearchHit.snippet": ["id": "session"],
         "SessionSearchHit.terms": ["id": "session"],
+        "SearchRow.snippet": ["id": "session"],
     ]
 
     /// The root fields that read and run no operation of the tool, each as

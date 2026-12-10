@@ -517,13 +517,13 @@ struct ComposedUnifiedSearchTests {
         #expect(Self.codes(of: response) == [SearchQueryError.code], "response: \(response)")
     }
 
-    @Test("the refusal of a query that asks for the Trash gives the corrective of each plural")
+    @Test("the refusal of a query that asks for the Trash gives the GraphQL corrective of each group")
     func trashRefusalGivesEachCorrective() async throws {
         let response = try await run(Self.search("query: \"is:trashed\""), on: try applesAndZebras())
 
         #expect(
             response.firstCorrection
-                == [Trash.searchCorrective(nouns: "apples"), Trash.searchCorrective(nouns: "zebras")]
+                == [Trash.searchCorrective(group: "apples"), Trash.searchCorrective(group: "zebras")]
                 .joined(separator: " "),
             "response: \(response)")
     }
@@ -641,7 +641,7 @@ struct ComposedUnifiedSearchTests {
         #expect(try composed.schema.queryType?.fields()[ComposedUnifiedSearch.fieldName] != nil)
     }
 
-    @Test("the search groups of a composition of the schema-only groups of this package are files and mcpServers")
+    @Test("the schema-only groups of this package give the search groups files, mcpServers and sessions")
     func schemaOnlyGroupsComposeTheSearch() throws {
         let groups = [
             try FilesGraph.schemaOnlyGroup(), try MCPServersGraph.schemaOnlyGroup(),
@@ -650,7 +650,9 @@ struct ComposedUnifiedSearchTests {
 
         let composed = try ComposedGraphQLSchema(groups: groups)
 
-        #expect(composed.unifiedSearch.groups.map(\.name) == [FilesGraph.endpointName, MCPServersGraph.endpointName])
+        #expect(
+            composed.unifiedSearch.groups.map(\.name)
+                == [FilesGraph.endpointName, MCPServersGraph.endpointName, SessionsGraph.endpointName])
     }
 
     @Test("the root field search runs with no group")
