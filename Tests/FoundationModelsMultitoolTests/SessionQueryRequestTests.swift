@@ -315,6 +315,18 @@ struct SessionQueryRequestTests {
         #expect(decoded == hit)
     }
 
+    @Test("a decoded hit sorts the metadata keys that it matched")
+    func theDecodedHitSortsItsMatchedKeys() throws {
+        let json = #"""
+            {"kind": "session", "snippet": "the retry budget", "ranges": [], "terms": [],
+             "matchedKeys": ["title", "tag"]}
+            """#
+
+        let decoded = try JSONDecoder().decode(SessionSearchHit.self, from: Data(json.utf8))
+
+        #expect(decoded.matchedKeys == ["tag", "title"])
+    }
+
     /// A `SESSION` hit that matched metadata keys.
     ///
     /// - Parameter matchedKeys: The keys that the hit matched.

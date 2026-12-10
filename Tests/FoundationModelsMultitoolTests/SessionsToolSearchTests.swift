@@ -315,6 +315,21 @@ struct SessionsToolSearchTests {
             output.contains("\n  session: \"swift test\"\n  tool: \"swift test\"\n"), "output was: \(output)")
     }
 
+    @Test("a hit with matched keys gives them sorted before its author or kind")
+    func aHitGivesItsMatchedKeys() async throws {
+        let directory = InMemorySessionDirectory()
+        let found = Fixtures.summary(title: Self.foundTitle)
+        directory.register(found)
+        let hit = SessionSearchHit(
+            entryID: nil, kind: .session, author: nil, date: nil, snippet: "swift test", ranges: [], terms: [],
+            matchedKeys: ["title", "tag"])
+        let searcher = RecordingQuerySearcher(page: Self.page(of: found.id, hits: [hit]))
+
+        let output = try await Self.callAsCaller([("query", Self.queryText)], searcher: searcher, in: directory)
+
+        #expect(output.contains("\n  keys tag title, session: \"swift test\"\n"), "output was: \(output)")
+    }
+
     @Test("search sessions with no hit gives the query and the limit line")
     func theAnswerWithNoHitGivesTheQuery() async throws {
         let output = try await Self.callAsCaller(

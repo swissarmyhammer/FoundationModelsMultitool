@@ -197,7 +197,7 @@ Run the API tests again.
   - `after:YYYY-MM-DD` and `before:YYYY-MM-DD`: only the hits in the dates.
   - `from:<kind>`: only the hits of one kind: `user`, `agent`, `message`, `tool`, `plan` or `thought`. With no `from:`, the search does not include the thoughts.
   - `is:trashed`: only the sessions in the Trash.
-- `search sessions` gives one line for each session, with its `@<short id>`, date, number of hits, folder and name, and at most three snippets. A snippet shows `message <number>` when the server knows the number, and `entry <entry id>`.
+- `search sessions` gives one line for each session, with its `@<short id>`, date, number of hits, folder and name, and at most three snippets. A snippet shows `message <number>` when the server knows the number, and `entry <entry id>`. A snippet shows `keys <key> <key>` when it matched metadata keys, for example `keys tag title`.
 - After the sessions of this server, `search sessions` gives one line for each session of another agent that matches, as `list external sessions` gives it: its source, its id, its date, its folder and its text. To read one, use `read external session` with its source and its id. A query with a `@<session>`, `#<tag>`, `folder:` or `agent:` token, or with the `folder` parameter, gives no session of another agent.
 - Share a session only when the user asks.
 - `add share` gives the transcript of the session to other people as a read-only link. With `anyoneWithLink`, anyone with the link can read it. Else only the people that the user invites can read it.

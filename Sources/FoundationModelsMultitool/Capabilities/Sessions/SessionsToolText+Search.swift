@@ -197,19 +197,22 @@ extension SessionsToolText {
         return [heading] + match.result.hits.prefix(maximumShownHits).map(hitLine)
     }
 
-    /// The line of one hit: `  message <number>, entry <entry id>, "<author>":
-    /// "<snippet>"`. The first two values start a read at the hit. A hit with no
-    /// message number, with no entry id or of the session item has no such
-    /// value. A hit with no author gives the kind of its entry, with no
-    /// quotation marks.
+    /// The line of one hit: `  message <number>, entry <entry id>, keys <key>
+    /// <key>, "<author>": "<snippet>"`. The first two values start a read at the
+    /// hit. A hit with no message number, with no entry id or of the session
+    /// item has no such value. The keys are the metadata keys that the hit
+    /// matched, in sorted order. A hit that matched no key has no keys value. A
+    /// hit with no author gives the kind of its entry, with no quotation marks.
     ///
     /// - Parameter hit: The hit.
     /// - Returns: The line.
     private static func hitLine(_ hit: SessionSearchHit) -> String {
         let entry = hit.kind == .session ? nil : hit.entryID
+        let keys = hit.matchedKeys.map { key -> SessionsToolLine in "\(word: key)" }
         let facts: [SessionsToolLine?] = [
             hit.messageNumber.map { "message \($0)" },
             entry.map { "entry \(word: $0)" },
+            keys.isEmpty ? nil : "keys \(keys.joined(separator: " "))",
             visible(hit.author).map { "\($0)" } ?? "\(word: hit.kind.rawValue)",
         ]
         return singleLine("  \(facts.compactMap(\.self).joined(separator: ", ")): \(hit.snippet)")
