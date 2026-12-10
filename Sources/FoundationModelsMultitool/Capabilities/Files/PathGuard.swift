@@ -158,10 +158,10 @@ struct PathGuard: Sendable {
     let allowSymlinks: Bool
 
     /// The absolute path of each denied path (``FilesDeniedPaths``), sorted,
-    /// decided one time when
-    /// the guard is made (see ``absoluteDeniedPath(_:root:)``). Thus a later
-    /// change of the folder of the process does not move a denied path. Each
-    /// call still resolves symbolic links on the disk as it is then.
+    /// decided one time when the guard is made (see
+    /// ``absoluteDeniedPath(_:root:)``). Thus a later change of the folder of
+    /// the process does not move a denied path. Each call still resolves
+    /// symbolic links on the disk as it is then.
     let deniedAbsolutePaths: [String]
 
     /// The form of a path in a corrective message.
