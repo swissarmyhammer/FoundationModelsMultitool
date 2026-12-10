@@ -1,5 +1,6 @@
 import Foundation
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 import Testing
 
 /// Tests for the cooldown of a provider after HTTP 429 or 503. They test the

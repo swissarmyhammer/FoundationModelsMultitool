@@ -4,6 +4,7 @@ import MCPTestServer
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the transport FACTORY of `MCPServer`: a factory that throws
 /// takes the normal retry schedule, a factory that throws a
