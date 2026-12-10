@@ -153,6 +153,12 @@ struct SecretRedactionHiddenTextTests {
             ["query": .string("mutation { addMCPServer(input: {headerSecrets: [{value: \"\(token)\"}]}) { name } }")],
             ["environment": ["ENV_SECRET": "rm -rf x"]],
             ["environment": .string("{\"envSecrets\": \"$(rm -rf x)\"}")],
+            [
+                "query": "mutation($envSecrets: String!) { files { delete(input: {path: $envSecrets}) { path } } }",
+                "variables": ["envSecrets": "/Users/me/important.txt"],
+            ],
+            ["command": "eval \"$envSecrets\"", "env": ["envSecrets": "rm -rf x"]],
+            ["headerSecrets": ["command": "rm -rf x"]],
         ] as [Map])
     func redactionSaysThatItHidesAText(_ value: Map) {
         let redaction = SecretArgumentPaths.redaction(of: value)
@@ -166,7 +172,7 @@ struct SecretRedactionHiddenTextTests {
         arguments: [
             ["op": "add mcp server", "headerSecrets": [["name": "A", "value": .string(token)]]],
             ["input": ["headerSecrets": [["name": "A", "value": .string(token)]], "id": "r"]],
-            .string("{\"input\": {\"envSecrets\": \"\(token)\"}}"),
+            .string("{\"input\": {\"envSecrets\": [{\"name\": \"A\", \"value\": \"\(token)\"}]}}"),
         ] as [Map])
     func redactionOfASecretKeyHidesNoText(_ value: Map) {
         let redaction = SecretArgumentPaths.redaction(of: value)
@@ -197,6 +203,17 @@ struct SecretRedactionHiddenTextTests {
         let redaction = SecretArgumentPaths.redaction(of: value)
 
         #expect(redaction.value == .dictionary(["op": "add mcp server", key: Self.mark]))
+    }
+
+    @Test(
+        "redaction removes the value of a secret field of a document in each spelling",
+        arguments: ["header_secrets", "headerSecret", "HeaderSecrets"])
+    func redactionReadsEachSpellingOfADocument(_ field: String) {
+        let query = "mutation { addMCPServer(input: {id: \"r\", \(field): [{value: \"\(Self.token)\"}]}) { name } }"
+
+        let redaction = SecretArgumentPaths.redaction(of: ["query": .string(query)])
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redaction: \(redaction)")
     }
 
     // MARK: - The rule check of the host
@@ -276,6 +293,17 @@ struct SecretRedactionHiddenTextTests {
 
         let call = try #require(setup.calls.first)
         #expect(call.hidesText && output.contains(Self.ruleCode), "call: \(call) output: \(output)")
+    }
+
+    @Test("an inner call with any mark says that it hides a text, also for the value of a secret key")
+    func eachMarkOfAnInnerCallSaysThatItHidesAText() async throws {
+        let setup = try Setup(refusing: "no-such-word")
+
+        _ = try await setup.run(
+            "tools.graphql(\"{ __typename }\", {envSecrets: [{name: \"A\", value: \"\(Self.token)\"}]})")
+
+        let call = try #require(setup.calls.first)
+        #expect(call.hidesText && !call.argumentsJSON.contains(Self.token), "call: \(call)")
     }
 
     @Test("an inner call whose text the redaction hides says so, and a rule that needs the text refuses it")

@@ -194,15 +194,25 @@ public struct MCPServersTool: Tool, OperationDescribing {
     ///   - values: Each value that the snippet gave to the call.
     /// - Returns: The code and the correction of the refusal, or `nil`.
     static func secretValueRefusal(ofSnippetCall tool: any Tool, values: [InterpreterValue]) -> String? {
-        guard let verb = tool as? OperationVerbTool, verb.parent is MCPServersTool,
-            let content = try? ArgumentMarshaler.marshalArguments(.object([snippetValuesKey: .array(values)]))
+        guard let verb = tool as? OperationVerbTool, verb.parent is MCPServersTool else {
+            return nil
+        }
+        return secretValueRefusal(ofValues: values)
+    }
+
+    /// The answer for values of a snippet that give a secret value, or `nil` for each other values.
+    ///
+    /// - Parameter values: The values.
+    /// - Returns: The code and the correction of the refusal, or `nil`.
+    static func secretValueRefusal(ofValues values: [InterpreterValue]) -> String? {
+        guard let content = try? ArgumentMarshaler.marshalArguments(.object([snippetValuesKey: .array(values)]))
         else {
             return nil
         }
         return secretValueRefusal(of: content)
     }
 
-    /// The key under which ``secretValueRefusal(ofSnippetCall:values:)`` reads the values of a call as one object.
+    /// The key under which ``secretValueRefusal(ofValues:)`` reads the values of a call as one object.
     private static let snippetValuesKey = "values"
 
     /// The answer for arguments that give a secret value, or `nil` for each other arguments.

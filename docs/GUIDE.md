@@ -877,7 +877,9 @@ endpoint takes the name of each field alone:
   `mcpServers` tool has no input for a value, and it refuses `headerSecrets`
   and `envSecrets` with the same code, also in another spelling
   (`header_secrets`), in a wrapper object or in JSON text, before it asks the
-  user anything. A model can still give a `keychain:` reference in `headers` or
+  user anything. A variable with the name of such a field, and a value that
+  `tools.graphql` or an `mcpServers` verb would drop, are refused too. A model
+  can still give a `keychain:` reference in `headers` or
   `env`, or an empty or left-out secret input. The tool takes `env` as a list of
   `NAME=value` texts, because the operation macro takes no list of objects; the
   endpoint takes a list of `{name value}`.
@@ -907,13 +909,14 @@ endpoint takes the name of each field alone:
   does not parse), it replaces the whole text with the mark. A host whose rules
   read the arguments uses `SecretArgumentPaths.redaction(of:)`, which gives the
   redacted `value` and `hidesText`, so the host need not compare texts.
-  `hidesText` is false only when each mark is the value of a key named exactly
-  `headerSecrets` or `envSecrets`. When it is true and a rule needs the text,
-  the host refuses the call with a code of its own (fail closed). The inner
-  call check gets the same flag as `InnerCall.hidesText`. No text of a built-in
-  verb (a shell command, a file) changes: such a verb takes no secret value of
-  this package, so a rule about `git push` sees `git push origin main
-  # headerSecrets`.
+  `hidesText` is false only when each mark is at secret settings (`{name,
+  value}` objects) under a key named exactly `headerSecrets` or `envSecrets`.
+  When it is true and a rule needs the text, the host refuses the call with a
+  code of its own (fail closed). The inner call check gets
+  `InnerCall.hidesText`, which is true for each mark, because a call inside a
+  snippet is a call of a model. No text of a built-in verb (a shell command, a
+  file) changes: such a verb takes no secret value of this package, so a rule
+  about `git push` sees `git push origin main # headerSecrets`.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -1279,8 +1282,9 @@ whole snippet. With no check, each call runs as before.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
   Extras), `isReadOnly`, `isUnresolved`, `hidesText`, and `operation`
-  (`OperationDescriptor` of Extras). With `hidesText`, a mark of the arguments
-  can hide a text that runs, and a rule that needs the text must deny the call.
+  (`OperationDescriptor` of Extras). With `hidesText`, the arguments have a
+  mark that can hide a text that runs, and a rule that needs the text must deny
+  the call.
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,

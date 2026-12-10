@@ -140,8 +140,9 @@ enum ModelSecretValueCheck {
         viewer?.trust == .userDevice
     }
 
-    /// Tells if a call gives a field of a secret value with a value: in its variables, or in an input object of its
-    /// document. A document that does not parse, or that has a definition of a type, gives one when its text names
+    /// Tells if a call gives a field of a secret value with a value: in its variables, as the name of a variable or
+    /// as a key in a value, or in an input object of its document. A variable with such a name that the document does
+    /// not read counts too: the engine drops it, and the caller would think that the secret was stored. A document that does not parse, or that has a definition of a type, gives one when its text names
     /// such a field.
     ///
     /// - Parameters:
@@ -149,7 +150,10 @@ enum ModelSecretValueCheck {
     ///   - variables: The values of the variables.
     /// - Returns: True when the call gives such a field.
     private static func givesSecretValue(query: String, variables: [String: Map]) -> Bool {
-        if variables.values.contains(where: variableHoldsSecretValue) {
+        let variablesGiveOne = variables.contains { name, value in
+            (isSecretFieldName(name) && isGiven(value)) || variableHoldsSecretValue(value)
+        }
+        if variablesGiveOne {
             return true
         }
         guard let document = try? parse(source: query), SecretFieldWalk.isExecutable(document) else {

@@ -1074,7 +1074,11 @@ public struct MultiTool: GraphQLEndpointTool {
         return (
             callName,
             AsyncHostFunction(name: graphQLHostName) { arguments in
-                try graphQLData(
+                // A secret value that the call would drop is refused, so the model does not think that it was stored.
+                if let refusal = MCPServersTool.secretValueRefusal(ofValues: unreadGraphQLValues(arguments)) {
+                    throw GraphQLSnippetError(detail: refusal)
+                }
+                return try graphQLData(
                     of: try await invokeAsync(
                         tool: tool, arguments: graphQLArgumentObject(arguments), binding: binding, path: graphQLPath,
                         gate: callGate, logger: logger))

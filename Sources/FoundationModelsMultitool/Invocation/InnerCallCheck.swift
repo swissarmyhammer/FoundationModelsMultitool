@@ -7,9 +7,9 @@
 // path, its op, its arguments as JSON, what it does (``OperationFact``), and
 // the operation that it runs (``OperationDescriptor``), when the tool tells it.
 // The arguments have no secret value: `SecretArgumentPaths` removes each one.
-// When its mark can hide a text that runs, the call says so
-// (`InnerCall.hidesText`): a rule that needs the text must refuse the call.
-// A built-in verb takes no secret value, so each text of it stays.
+// When it put a mark in them, the call says so (`InnerCall.hidesText`): a rule
+// that needs the text must refuse the call. A built-in verb takes no secret
+// value, so each text of it stays.
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -49,11 +49,11 @@ public struct InnerCall: Sendable, Equatable {
     /// the name of such a field, which the verb does not read, has the mark.
     public let argumentsJSON: String
 
-    /// `true` when a mark of ``argumentsJSON`` can hide a text that a rule
-    /// needs: it replaced something else than the value of a key with the
-    /// exact name of a field of a secret value (``SecretRedaction/hidesText``).
-    /// A check with such a rule must deny the call (fail closed), with a code
-    /// of its own. It is `false` for a built-in verb.
+    /// `true` when ``SecretArgumentPaths`` put a mark in ``argumentsJSON``,
+    /// which can hide a text that a rule needs. A model can give no secret
+    /// value, so each mark of such a call counts. A check with such a rule must
+    /// deny the call (fail closed), with a code of its own. It is `false` for a
+    /// built-in verb.
     public let hidesText: Bool
 
     /// `true` when the call changes nothing that the user, another session or
