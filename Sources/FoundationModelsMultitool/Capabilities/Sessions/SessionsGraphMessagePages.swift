@@ -381,7 +381,7 @@ extension SessionsGraphAPI {
         + "test the read flag. A filter that matches few messages can read "
         + "many messages for one page. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for "
         + "a cursor of another filter or session. "
-        + CatalogListFilter.syntaxText(
+        + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(
             keys: [
                 SessionsGraphMessage.FieldName.id, SessionsGraphMessage.FieldName.from,
                 SessionsGraphMessage.FieldName.to, SessionsGraphMessage.FieldName.text,

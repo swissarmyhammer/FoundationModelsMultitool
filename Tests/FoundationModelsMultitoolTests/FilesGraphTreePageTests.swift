@@ -404,7 +404,7 @@ struct FilesGraphTreePageTests {
     func aFilterThatDoesNotParseIsInvalid() async throws {
         let setup = try Self.smallTree()
 
-        let reply = try await setup.run(Self.underDocument, variables: ["filter": .string("under:. (")])
+        let reply = try await setup.run(Self.underDocument, variables: ["filter": .string("under:. ()")])
 
         #expect(reply.codes == [SearchQueryError.code])
     }
