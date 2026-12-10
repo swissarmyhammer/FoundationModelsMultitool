@@ -488,19 +488,6 @@ struct SnapshotsGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// A registered snapshots capability gives its `snapshots` endpoint
-    /// through `MultiTool.graphQLEndpoints`.
-    @Test("MultiTool gives the snapshots endpoint of a registered snapshots capability")
-    func multiToolGivesTheSnapshotsEndpoint() throws {
-        let store = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName))
-        let registry = try MultiTool.Builder(mode: .open).withCapability(SnapshotsCapability(store: store))
-            .buildRegistry()
-
-        let names = MultiTool(registry: registry).graphQLEndpoints.map(\.name)
-
-        #expect(names == [SnapshotsGraph.endpointName])
-    }
-
     // MARK: - Queries
 
     /// `checkpoints` gives each checkpoint of the timeline, oldest first,
@@ -591,7 +578,7 @@ struct SnapshotsGraphTests {
     func theDefaultResolverTreatsTheSessionIdAsTheKey() async throws {
         let fixture = try await Self.makeFixture(key: Self.sessionId)
         try await Self.makeTwoCheckpoints(in: fixture, key: Self.sessionId)
-        let graph = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
+        let graph = try SnapshotsCapability(store: fixture.store).graph
 
         let checkpoints = try await Self.checkpoints(on: graph).list("checkpoints")
 

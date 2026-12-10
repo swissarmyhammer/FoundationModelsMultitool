@@ -118,7 +118,7 @@ struct RunCodeToolTimeoutTests {
     @Test("a mounted runCode that awaits a tools.web.fetch whose server never answers ends as timedOut at the engine clock")
     func hangingFetchEndsAtTheEngineClock() async throws {
         let stub = WebStub(routes: [Self.hangingPageURL: .hang])
-        let web = WebCapability(
+        let web = try WebCapability(
             configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration,
             resolver: PublicHostResolver())
         let clock = ManualRunClock()

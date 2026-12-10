@@ -127,7 +127,8 @@ the host:
 ## The web capability
 
 The web capability (`Sources/FoundationModelsMultitool/Capabilities/Web/`)
-gives a snippet the two verbs `tools.web.search` and `tools.web.fetch`. It does
+gives a snippet the two verbs `tools.web.search` and `tools.web.read` of the
+`web` noun tool. It does
 not change the sandbox. The sandbox itself has no network access, and it gets
 no new global. A snippet gets network access only from a mounted tool, the same
 as it gets file access from the files capability. The web verbs are such tools.
@@ -200,7 +201,7 @@ The [Modes](GUIDE.md#modes) section of the guide gives an example.
   push. In `sandboxed` mode, a host that pushes a repository cannot push over
   SSH. A push over HTTPS with a token works (D101).
 
-**There is no command sandbox.** In `open` mode, `tools.shell.execute` runs
+**There is no command sandbox.** In `open` mode, `tools.shell.run` runs
 each command with `/bin/sh -c`, with the rights of the user that runs the
 host process. The command can read, change and delete each file that the user
 can, and it can use the network. The path guard of the files capability does
@@ -214,7 +215,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
   tool-level timeout `MultiTool.timeout(from:)`. Its value is
   `MultiToolConfiguration.executionTimeLimit`, which defaults to `nil`: no
   timeout. A background tool has no clock unless the host asks for one, the
-  same as the shell `execute` tool with no `timeout`, and the caller cancels
+  same as `run shell` with no `timeout`, and the caller cancels
   the run when it must end. When the host sets a value, each
   progress event of the snippet resets this timeout. When the timeout ends,
   the engine cancels the run, and the call ends as timed out. The same
@@ -237,7 +238,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
   When that timeout cancels the outer run, the cancellation goes to each
   inner call in flight.
 - **Web time** — the web verbs have no clock of their own.
-  `tools.web.fetch` has no `timeout` argument, a search provider has no
+  `tools.web.read` has no `timeout` argument, a search provider has no
   timeout, and the `URLSession` that the capability uses has no request or
   resource timer. The tool-level timeout of the outer `runCode` call bounds
   each web request, through the same cancellation.
@@ -258,8 +259,8 @@ has no guard. A host that mounts the shell must accept these rights, or use
     over the console output. Notices, notes and the repair directive are never
     cut. For a failed snippet, the message has priority over the errors that the
     `tools.*` calls returned. `fullText(id)` gives the full text to a snippet.
-  - An MCP server tool, `git.diff`, `web.fetch` or `shell.execute` that a host
-    mounts directly on a session. A diff with one change has an exact choice, as
+  - An MCP server tool, or the `web` or `shell` noun tool, that a host mounts
+    directly on a session. A diff with one change has an exact choice, as
     `runCode`: the old text has priority over the new text. A diff with more
     changes has a choice that is not always the best one. In 5 of 884 checks of a
     diff with the tokenizer of gemma-3-270m, such a choice cut a text that another
@@ -278,8 +279,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
     there was no such diff.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
-  for the result of an MCP server tool, the texts of `tools.git.diff`, and the
-  page of `tools.web.fetch` with no `maxCharacters`.
+  for the result of an MCP server tool and the page of `tools.web.read`.
 - **Disk of the web pages** — the body of a page has no size limit (the
   decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
   in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with
@@ -308,11 +308,12 @@ in the budget of the host, as each result that a model reads:
 - **`runCode`.** The detail is the result of the snippet that the call gives.
   The call reads the context at its start and the free tokens at its end, thus
   the text fits in the room that the context has when the run ends.
-- **`shell.execute` that a host mounts directly.** The detail is the report of
-  the command. The report holds only the last `Execute.tailLineCount` (32) lines
-  of the output, but one line has no length limit. The report keys are sorted,
-  so `commandID` comes first, and the mark of the cut names it too. The model
-  can read the full output with `getLines`.
+- **`run shell` of the `shell` noun tool that a host mounts directly.** The
+  detail is the report of the command. The report holds only the last
+  `Execute.tailLineCount` (32) lines of the output, but one line has no length
+  limit. The report keys are sorted, so `commandID` comes first, and the mark
+  of the cut names it too. The model can read the full output with `read
+  shell`.
 
 `RunCodeBudgetTests` and `ShellExecuteTests` prove each limit with a run that
 writes too much output.

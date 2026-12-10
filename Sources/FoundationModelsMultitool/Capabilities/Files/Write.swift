@@ -13,9 +13,8 @@
 // decision 2026-08-11 in eventplan.md removes the bridge from this package,
 // thus the result carries no diagnostics field and the write folds nothing.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `write` and the
-// surface path renders as `tools.files.write`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A write the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a path
@@ -202,11 +201,6 @@ extension Write {
 /// Writes content to a file atomically, returning its freshness token and
 /// hashline-tagged content.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const saved = await tools.files.write({ path: "notes/draft.md", content: "# Draft\n" });
-/// ```
-///
 /// The contract: the write goes through ``AtomicWriter`` — the new bytes
 /// land in a sibling temporary file and an atomic rename replaces the
 /// target, thus an interrupted write never leaves a partial file or a
@@ -229,8 +223,8 @@ extension Write {
 /// thus each verb of one capability answers for the same session.
 struct Write: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.write`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.write`.
     let name = "write"
 
     /// The usage instructions, as the model reads them.

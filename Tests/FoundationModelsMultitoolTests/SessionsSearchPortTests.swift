@@ -199,8 +199,8 @@ struct SessionsSearchPortTests {
         for obeysField in [false, true] {
             let (directory, searcher) = Self.server(obeysField: obeysField)
             answers.append(
-                try await SessionsTool(directory: directory, searcher: searcher).call(
-                    arguments: GeneratedContent(json: #"{"op": "search sessions", "query": "retry"\#(folder)}"#)))
+                try await SessionsTool(directory: directory, searcher: searcher).run(
+                    GeneratedContent(json: #"{"op": "search sessions", "query": "retry"\#(folder)}"#)))
         }
 
         #expect(answers.first == answers.last)

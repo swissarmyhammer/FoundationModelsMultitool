@@ -45,10 +45,8 @@ extension GitVerb {
 }
 
 extension Blame: GitVerb {}
-extension Show: GitVerb {}
 extension Log: GitVerb {}
 extension Commit: GitVerb {}
-extension Status: GitVerb {}
 extension Branches: GitVerb {}
 extension Changes: GitVerb {}
 extension Diff: GitVerb {}

@@ -2,7 +2,7 @@
 // date pattern.
 //
 // Some texts have a fixed pattern, for example the text of
-// `tools.environment.now` and an HTTP date of a `Retry-After` header. Such a
+// `now` of the group `environment` and an HTTP date of a `Retry-After` header. Such a
 // text must not change with the language or the calendar of the user. Thus
 // each such formatter has the Gregorian calendar and the `en_US_POSIX` locale.
 

@@ -146,7 +146,7 @@ final class InFlightInnerCalls: Sendable {
     ///
     /// The id of the lease is the completion token of the `runCode` call,
     /// then `/tools.` and the path of the binding, for example
-    /// `"01J…/tools.shell.execute"`.
+    /// `"01J…/tools.shell.run"`.
     ///
     /// - Parameter name: The name of the binding.
     /// - Returns: The lease, or `nil`.

@@ -475,30 +475,6 @@ struct SessionsGraphMutationArguments<Input: Codable & Sendable>: Codable, Senda
     let input: Input
 }
 
-/// The `StartSessionInput` input object of `Mutation.startSession`: the
-/// arguments of a start with the old names of the agent and of the folder.
-struct SessionsGraphStartInput: Codable, Sendable {
-    /// The agent id, as it is written, or `nil` for the default agent.
-    let agentId: String?
-
-    /// The working folder, or `nil` for the default folder.
-    let cwd: String?
-
-    /// The first message.
-    let message: String
-
-    /// The tags, or `nil` for none.
-    let tags: [String]?
-
-    /// The title, or `nil` for none.
-    let title: String?
-
-    /// The arguments of `addSession` that do the same start.
-    var arguments: SessionStartArguments {
-        SessionStartArguments(agent: agentId, folder: cwd, message: message, tags: tags, title: title)
-    }
-}
-
 /// The `UpdateSessionInput` input object of `Mutation.updateSession`. A field
 /// that is `nil` does not change.
 struct SessionsGraphEditInput: Codable, Sendable {

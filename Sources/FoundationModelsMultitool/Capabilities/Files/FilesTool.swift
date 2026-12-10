@@ -5,13 +5,13 @@
 //
 // The tool has the form of `SessionsTool`: a public struct that holds an
 // `OperationTool` of its operations. Each operation does its work with the
-// verbs of the files capability (`Read`, `Write`, `Edit`, `Patch`, `List`,
+// engines of the files capability (`Read`, `Write`, `Edit`, `Patch`, `List`,
 // `Glob`, `Grep`, `Delete`, `RemoveDirectory`) over one `FileContext`, so the
-// tool and the capability have one set of engines and one set of
-// correctives.
+// tool and the `files` GraphQL endpoint have one set of engines and one set
+// of correctives.
 //
-// The tool is built BESIDE the files capability. No builder mounts it yet,
-// and the capability keeps its ten verbs.
+// The files capability mounts this tool as its one tool
+// (`MultiTool.Builder.withFiles(root:deniedPaths:folderWatch:)`).
 
 import Foundation
 import FoundationModels
@@ -60,6 +60,9 @@ public struct FilesTool: Tool, OperationDescribing {
     /// The tool that resolves and dispatches each call.
     let operationTool: OperationTool<FileContext>
 
+    /// The session context of each operation.
+    let context: FileContext
+
     /// Makes the `files` tool over one session root.
     ///
     /// The arguments are the arguments of ``FilesCapability``, and they have
@@ -101,12 +104,13 @@ public struct FilesTool: Tool, OperationDescribing {
     }
 
     /// Makes the `files` tool over a session context, so the tool and the
-    /// verbs of a files capability can share one context.
+    /// `files` GraphQL endpoint of a files capability share one context.
     ///
     /// - Parameter context: The session context of each operation.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     init(context: FileContext) throws {
+        self.context = context
         operationTool = try OperationTool(
             name: Self.toolName,
             description: FilesToolText.toolDescription,

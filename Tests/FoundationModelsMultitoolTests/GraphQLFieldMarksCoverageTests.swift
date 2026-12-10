@@ -188,7 +188,6 @@ struct GraphQLFieldMarksCoverageTests {
             openChange("replyMessage", in: .sessions, "reply message"),
             openChange("restoreSession", in: .sessions, "restore session"),
             openChange("sendMessage", in: .sessions, "send message"),
-            openChange("startSession", in: .sessions, "add session"),
             openChange("tagSession", in: .sessions, "tag session"),
             openChange("trashSession", in: .sessions, "trash session"),
             openChange("untagSession", in: .sessions, "untag session"),
@@ -277,7 +276,6 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
             "Mutation.addSession": (["add session"], [.change, .delegate]),
-            "Mutation.startSession": (["add session"], [.change, .delegate]),
             "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.change]),
             "Mutation.tagSession": (["tag session"], [.change]),
             "Mutation.untagSession": (["untag session"], [.change]),
@@ -532,14 +530,5 @@ struct GraphQLFieldMarksCoverageTests {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
 
         #expect(arguments.contains(#""id":"s1""#))
-    }
-
-    @Test("startSession gives the agent and the folder of add session with their names in the tool")
-    func startSessionGivesTheNamesOfTheTool() async throws {
-        let document = #"mutation { startSession(input: { agentId: "a", cwd: "w", message: "m" }) { id } }"#
-
-        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
-
-        #expect(arguments.contains(#""agent":"a""#) && arguments.contains(#""folder":"w""#))
     }
 }

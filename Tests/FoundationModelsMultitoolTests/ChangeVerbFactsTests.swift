@@ -105,7 +105,8 @@ struct ChangeVerbFactsTests {
         }
     }
 
-    /// Each verb of the card, through its tool.
+    /// Each verb of the card that a model calls through its tool. The edit, the
+    /// tag and the untag of a session are GraphQL only: ``fieldCases`` has them.
     static let toolCases = [
         ToolCase(
             op: DisableMCPServer.opString, noun: .mcpServers, verb: DisableMCPServer.verb,
@@ -122,15 +123,6 @@ struct ChangeVerbFactsTests {
         ToolCase(
             op: UntagMCPServer.opString, noun: .mcpServers, verb: UntagMCPServer.verb,
             members: #""id": "\#(serverName)", "tags": ["\#(tag)"]"#),
-        ToolCase(
-            op: EditSession.opString, noun: .sessions, verb: EditSession.verb,
-            members: #""id": "\#(sessionID)", "title": "\#(title)""#),
-        ToolCase(
-            op: TagSession.opString, noun: .sessions, verb: TagSession.verb,
-            members: #""id": "\#(sessionID)", "tags": ["\#(tag)"]"#),
-        ToolCase(
-            op: UntagSession.opString, noun: .sessions, verb: UntagSession.verb,
-            members: #""id": "\#(sessionID)", "tags": ["\#(tag)"]"#),
         ToolCase(
             op: ExportSession.opString, noun: .sessions, verb: ExportSession.verb,
             members: #""id": "\#(sessionID)""#),

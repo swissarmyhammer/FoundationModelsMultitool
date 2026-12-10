@@ -33,34 +33,9 @@ struct SessionsPayloadReaderTests {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(Fixtures.summary(id: targetID, title: "build fix"))
         let answer = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+            try await SessionsTool(directory: directory).run(GeneratedContent(json: json))
         }
         return (answer, try await Fixtures.summary(of: targetID, in: directory).title)
-    }
-
-    @Test(
-        "a blank cwd of a list gives its corrective, also next to a folder, which the list does not read",
-        arguments: ["list sessions", "all sessions", "sessions_list", "listSessions", "show sessions", "get sessions"])
-    func aKeyOfAnotherOperationHidesNoBlank(_ op: String) async throws {
-        let alone = try await Self.call(#"{"op": "\#(op)", "cwd": ""}"#)
-        let withFolder = try await Self.call(#"{"op": "\#(op)", "cwd": "", "folder": "/b"}"#)
-
-        #expect(alone.answer.contains("absolute path"), "answer: \(alone.answer)")
-        #expect(
-            withFolder.answer
-                == (try Fixtures.answer(alone.answer, ignoring: "folder", of: ListSessions.opString)))
-    }
-
-    @Test(
-        "a key with no value does not hide an alias with a value in a call with no op",
-        arguments: SessionsEditTests.blankValues)
-    func aBlankKeyHidesNoAliasWithNoOp(_ blank: String) async throws {
-        let changed = try await Self.call(
-            """
-            {"id": \(blank), "sessionId": "\(Self.targetID.ulidString)", "title": \(blank), "name": "\(Self.newTitle)"}
-            """)
-
-        #expect(changed.title == Self.newTitle, "answer: \(changed.answer)")
     }
 
     // MARK: - Each parameter of each operation
@@ -208,34 +183,6 @@ struct SessionsPayloadReaderTests {
         #expect(withBlank.answer == given.answer)
     }
 
-    @Test("a blank spelling of a parameter keeps the operations that fit in the corrective of a call with no op")
-    func aBlankSpellingKeepsTheFittingOperations() async throws {
-        let given = try await Self.call(#"{"folder": "/b"}"#)
-        let withBlank = try await Self.call(#"{"FOLDER": null, "folder": "/b"}"#)
-        try #require(given.answer.contains(Self.fittingOperationsLead), "answer: \(given.answer)")
-
-        #expect(withBlank.answer == given.answer)
-    }
-
-    /// The start of the sentence of the corrective of Extras that lists the
-    /// operations that fit the keys of a call with no op.
-    private static let fittingOperationsLead = "Operations whose parameters fit the given keys:"
-
-    @Test("a list with a null includeRecorded and another spelling of it gives the recorded sessions")
-    func aNullHidesNoOtherSpelling() async throws {
-        let directory = InMemorySessionDirectory()
-        let trashed = Fixtures.summary()
-        directory.register(trashed)
-        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
-        let tool = try SessionsTool(directory: directory)
-
-        let answer = try await tool.call(
-            arguments: GeneratedContent(
-                json: #"{"op": "list sessions", "includeRecorded": null, "include_recorded": true}"#))
-
-        #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
-    }
-
     @Test("an empty list is a value: it hides another spelling of the tags")
     func anEmptyListIsAValue() async throws {
         let directory = Fixtures.directoryWithLauncher()
@@ -243,7 +190,7 @@ struct SessionsPayloadReaderTests {
 
         let json = #"{"op": "tag session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
         let answer = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+            try await SessionsTool(directory: directory).run(GeneratedContent(json: json))
         }
 
         #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [], "answer: \(answer)")
@@ -257,30 +204,22 @@ struct SessionsPayloadReaderTests {
         #expect(blank.answer == given.answer)
     }
 
-    /// The payload of a list of the sessions with a tag that no session has.
-    private static let filteredList = #"{"op": "show sessions", "tag": "review"}"#
+    /// The payload of a search of the sessions for a text that no session has.
+    private static let search = #"{"op": "search sessions", "query": "review"}"#
 
     @Test(
         "the reader reads a payload in one wrapper as it reads the payload",
         arguments: [
-            filteredList, #"{"arguments": {"op": "show sessions", "tag": "review"}}"#,
-            #"{"arguments": "{\"op\": \"show sessions\", \"tag\": \"review\"}"}"#,
-            #"{"Arguments": {"OP": "list sessions", "tag": "review"}}"#,
+            search, #"{"arguments": {"op": "search sessions", "query": "review"}}"#,
+            #"{"arguments": "{\"op\": \"search sessions\", \"query\": \"review\"}"}"#,
+            #"{"Arguments": {"OP": "search sessions", "query": "review"}}"#,
         ])
     func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {
-        let plain = try await Self.call(#"{"op": "list sessions", "tag": "review"}"#)
+        let plain = try await Self.call(Self.search)
         let read = try await Self.call(json)
 
         #expect(!plain.answer.contains(Self.targetID.ulidString), "answer: \(plain.answer)")
         #expect(read.answer == plain.answer)
-    }
-
-    @Test("a payload with no op in one wrapper runs as the payload does")
-    func aWrappedPayloadWithNoOpRuns() async throws {
-        let renamed = try await Self.call(
-            #"{"arguments": {"id": "", "sessionId": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}}"#)
-
-        #expect(renamed.title == Self.newTitle, "answer: \(renamed.answer)")
     }
 
     @Test(

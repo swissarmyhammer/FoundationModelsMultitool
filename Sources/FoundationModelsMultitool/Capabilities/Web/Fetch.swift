@@ -1,10 +1,9 @@
-// `Fetch` — the `tools.web.fetch` verb (web.md § "The surface",
+// `Fetch` — an engine of the `web` noun tool (web.md § "The surface",
 // § "Corrections, not throws", and § "Fetch / The pipeline").
 //
-// The verb is a plain `FoundationModels.Tool` that holds the `WebContext` of
-// the web capability, in the pattern of `Capabilities/Files/Read.swift`. The
-// capability supplies the noun, thus the verb's `name` is the bare `fetch`
-// and the surface path renders as `tools.web.fetch`.
+// The engine is a plain `FoundationModels.Tool` that holds the `WebContext` of
+// the web capability, in the pattern of `Capabilities/Files/Read.swift`. No
+// registry mounts it as a verb: the `web` noun tool calls it.web.read`.
 //
 // The verb checks its arguments (pipeline step 1), then asks the page reader
 // of the context for one window of the page. The reader does the guard, the
@@ -37,7 +36,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.web.fetch`: the URL, the format, and the window.
+/// The arguments of `tools.web.read`: the URL, the format, and the window.
 @Generable
 struct FetchArguments {
     /// The absolute `http` or `https` URL of the page.
@@ -99,7 +98,7 @@ extension FetchArguments {
         "The format of the content: markdown (the default), text with no markdown marks, or raw with no change."
 }
 
-/// The result of `tools.web.fetch`: one window of the page, or the
+/// The result of `tools.web.read`: one window of the page, or the
 /// correction that says why there is none.
 ///
 /// `correction` and the page are exclusive. A fetch that gives a page has no
@@ -381,7 +380,7 @@ extension Fetch {
 
 /// How a read of a page tells its reader where the rest of the page starts.
 ///
-/// `tools.web.fetch` names the page handle and the character offset of the
+/// `tools.web.read` names the page handle and the character offset of the
 /// rest. The `read web` operation of ``WebTool`` names a cursor that holds the
 /// same handle and offset.
 struct FetchPaging: Sendable {
@@ -416,11 +415,6 @@ private struct PageRequest {
 /// Fetches one URL, and gives the page as markdown, text, or raw content, in
 /// windows.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const page = await tools.web.fetch({ url: "https://www.swift.org/", maxCharacters: 5000 });
-/// ```
-///
 /// The guard refuses a private, loopback, or local address. A non-2xx page is
 /// a result with its status. A bad argument and a failed fetch each come back
 /// as a `correction`, not as an error. Each call with no `page` downloads the
@@ -428,7 +422,7 @@ private struct PageRequest {
 /// file, with no new download.
 struct Fetch: Tool {
     /// The verb that this tool renders as, after the web noun:
-    /// `tools.web.fetch`.
+    /// `tools.web.read`.
     let name = Fetch.verb
 
     /// The text of ``name``, which the mark of a cut also names.

@@ -4,8 +4,8 @@
 //
 // Two kinds of list give pages:
 //
-// - A list that a git verb pages itself: the commits of `tools.git.log` and
-//   the files of `tools.git.commit`. The cursor is the cursor of the verb
+// - A list that a git verb pages itself: the commits of `Log` and
+//   the files of `Commit`. The cursor is the cursor of the verb
 //   (`GitPageCursor`), which holds the sha of the commit, thus a new commit
 //   between two calls does not move a page.
 // - A list that the endpoint holds whole: the branches, the changed files and

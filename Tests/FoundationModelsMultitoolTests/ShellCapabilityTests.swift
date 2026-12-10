@@ -39,20 +39,17 @@ struct ShellCapabilityTests {
     /// The one noun this capability owns.
     private static let shellNoun = "shell"
 
-    /// The verb of the run plane, which is the one verb `Execute` renders as.
-    private static let executeVerb = "execute"
+    /// The verb of the run plane: `run shell` of the `shell` noun tool.
+    private static let executeVerb = "run"
 
-    /// The verbs the capability holds, in the order they render. Each one is a
-    /// `Tool.name`, which is the second segment of `tools.<noun>.<verb>`.
-    private static let shellVerbs = [executeVerb, "getLines", "grepHistory"]
+    /// The verbs that the one tool of the capability renders, in order: the
+    /// model names of its operations, the second segment of
+    /// `tools.<noun>.<verb>`.
+    private static let shellVerbs = [executeVerb, "read", "search"]
 
     /// The rendered call path of each verb, built from the two segments rather
     /// than written out again, thus the noun and the verbs have one home here.
     private static let shellPaths = shellVerbs.map { "\(shellNoun).\($0)" }
-
-    /// The rendered call path of the run-plane verb, which is the key a registry
-    /// holds the live `Execute` under.
-    private static let executePath = "\(shellNoun).\(executeVerb)"
 
     /// How many verbs the capability renders. eventplan.md § "Consolidation of
     /// the siblings" fixes the count at three: it folds the siblings' run-plane
@@ -122,7 +119,9 @@ struct ShellCapabilityTests {
     private static func verb<Verb: Tool>(
         _ kind: Verb.Type, in capability: ShellCapability
     ) throws -> Verb {
-        try #require(capability.tools.compactMap { $0 as? Verb }.first)
+        let verbs = try ShellExecuteVerb.verbs(of: capability)
+        let engines: [any Tool] = [verbs.execute, verbs.getLines, verbs.grepHistory]
+        return try #require(engines.compactMap { $0 as? Verb }.first)
     }
 
     // MARK: - The noun and its verbs
@@ -130,13 +129,12 @@ struct ShellCapabilityTests {
     /// eventplan.md § "Registration of capabilities: noun/verb": a capability
     /// is a noun plus its tools, and nothing else. The capability supplies the
     /// first segment one time, and each verb supplies the second.
-    @Test("the capability owns the shell noun and holds exactly its three verbs")
+    @Test("the capability owns the shell noun and holds the shell noun tool")
     func theCapabilityOwnsTheShellNounAndHoldsItsThreeVerbs() throws {
         let capability = try makeCapability()
 
         #expect(capability.noun == Self.shellNoun)
-        #expect(capability.tools.count == Self.verbCount)
-        #expect(capability.tools.map { $0.name } == Self.shellVerbs)
+        #expect(capability.tools.map { $0.name } == [Self.shellNoun])
     }
 
     /// The three verbs answer for one session, because they read and write one
@@ -211,7 +209,7 @@ struct ShellCapabilityTests {
             .buildRegistry()
 
         #expect(registry.surface.entries.map(\.path) == Self.shellPaths)
-        let execute = try #require(registry.tools[Self.executePath] as? Execute)
+        let execute = try ShellExecuteVerb.verbs(in: registry).execute
         #expect(execute.runner.defaultWorkingDirectory == sessionRoot.path)
     }
 
@@ -221,7 +219,7 @@ struct ShellCapabilityTests {
     /// `tools.<noun>.<verb>`, and it has two segments. `withShell()` is the
     /// short form of `withCapability(ShellCapability(...))`, so it renders the
     /// same three paths that capability holds.
-    @Test("withShell renders exactly shell.execute, shell.getLines and shell.grepHistory")
+    @Test("withShell renders exactly shell.run, shell.read and shell.search")
     func withShellRendersExactlyTheThreeVerbs() throws {
         let registry = try makeShellRegistry()
 

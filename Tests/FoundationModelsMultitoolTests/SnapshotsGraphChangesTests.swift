@@ -491,8 +491,8 @@ struct SnapshotsGraphChangesTests {
     @Test("two SnapshotsCapability values over one store give the same cursor")
     func twoCapabilitiesGiveTheSameCursor() async throws {
         let fixture = try await Fixture(keys: [Self.firstSessionId: Self.firstSessionId])
-        let graph = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
-        let other = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
+        let graph = try SnapshotsCapability(store: fixture.store).graph
+        let other = try SnapshotsCapability(store: fixture.store).graph
         let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         let otherBefore = try await GraphQLReply.cursor(of: other, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)

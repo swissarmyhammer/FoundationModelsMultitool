@@ -555,28 +555,6 @@ input AddSessionInput {
   title: String
 }
 
-"""A new root session of an agent, with its first message."""
-input StartSessionInput {
-  """
-  The agent id. With none, the AGENT.md of the folder, else the default agent.
-  """
-  agentId: String
-
-  """
-  The absolute path of an existing folder. ~ expands. With none, the default folder.
-  """
-  cwd: String
-
-  """The first message. The new agent sees only this text."""
-  message: String!
-
-  """The tags of the new session."""
-  tags: [String!]
-
-  """The title of the new session."""
-  title: String
-}
-
 """
 The fields of a session to change. A field that is absent or null does not change.
 """
@@ -1271,14 +1249,6 @@ type Mutation {
   addSession(
     """The agent, the folder and the first message."""
     input: AddSessionInput!
-  ): Session!
-
-  """
-  The old name of addSession, with agentId and cwd in its input. It does the same work. Use addSession.
-  """
-  startSession(
-    """The agent, the folder and the first message."""
-    input: StartSessionInput!
   ): Session!
 
   """

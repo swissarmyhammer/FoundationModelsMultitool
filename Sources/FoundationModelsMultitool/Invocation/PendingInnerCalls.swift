@@ -4,7 +4,7 @@ import Synchronization
 /// ``PendingInnerCalls`` states it.
 struct InnerCallName: Sendable {
     /// The path a snippet calls the binding by, without the `tools.` prefix:
-    /// for example `"shell.execute"`.
+    /// for example `"shell.run"`.
     let path: String
 
     /// The `Tool` name of the wrapped tool: for example `"execute"`.
@@ -15,7 +15,7 @@ struct InnerCallName: Sendable {
     let op: String
 
     /// The field of the value of the call that identifies its run, or `nil`
-    /// when the tool gives no such field. For `tools.shell.execute` it is
+    /// when the tool gives no such field. For `tools.shell.run` it is
     /// `commandID`: the output of the command stays in the shell store under
     /// that identifier.
     let identifierField: String?

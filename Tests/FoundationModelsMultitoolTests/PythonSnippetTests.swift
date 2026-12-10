@@ -1,5 +1,5 @@
 // `PythonSnippetTests` — a `runCode` snippet that is plainly Python, and does
-// not parse as JavaScript, runs with python3 through `tools.shell.execute`
+// not parse as JavaScript, runs with python3 through `tools.shell.run`
 // ("Postel's rule": be liberal in what you accept).
 //
 // SWE-bench run bench24-1023b, django__django-14382 (child session, seq
@@ -34,7 +34,7 @@ import Testing
     private static func run(_ code: String, shell: Bool = true) async throws -> String {
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
-        var builder = MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        var builder = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
         if shell {
             builder = try builder.withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
         }

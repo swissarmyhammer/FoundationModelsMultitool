@@ -158,7 +158,7 @@ struct ToolOpNoticeTests {
         let tool = try SessionsTool(directory: directory)
         return try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
             let before = Set(try await visibility.eachSession().map(\.id))
-            let answer = try await tool.call(arguments: try payload(target))
+            let answer = try await tool.run(try payload(target))
             let added = try await visibility.eachSession().filter { summary in !before.contains(summary.id) }
             try #require(added.count == 1, "answer: \(answer)")
             let expected = added.map { summary in
@@ -251,7 +251,7 @@ struct ToolOpNoticeTests {
         let tool = try SessionsTool(directory: directory)
 
         let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            _ = try await tool.call(arguments: try toolCase.payload(target: target.id))
+            _ = try await tool.run(try toolCase.payload(target: target.id))
             return sink.notices
         }
 
@@ -291,8 +291,8 @@ struct ToolOpNoticeTests {
         let tool = try SessionsTool(directory: directory, externalSessionHost: Host())
 
         let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            _ = try await tool.call(
-                arguments: try GeneratedContent(
+            _ = try await tool.run(
+                try GeneratedContent(
                     json: #"""
                         {"op": "continue external session", "source": "\#(Host.claudeCode)", \#
                         "id": "\#(Host.typedSession.sourceID)", "folder": "\#(Self.continuedFolder)", \#
@@ -348,22 +348,5 @@ struct ToolOpNoticeTests {
         }
 
         #expect(posted.isEmpty)
-    }
-
-    @Test("a call of tools.sessions in a runCode snippet posts one notice")
-    func aSessionVerbInASnippetPostsOneNotice() async throws {
-        let (directory, target) = try await NoticeCases.sessionDirectory()
-        let runCode = MultiTool(
-            registry: try MultiTool.Builder(mode: .open).withSessions(try SessionsTool(directory: directory))
-                .buildRegistry())
-
-        let posted = try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            _ = try await runCode.call(
-                arguments: RunCodeArguments(
-                    code: "return await tools.sessions.trash({id: \"\(target.id.ulidString)\"});"))
-            return sink.notices
-        }
-
-        #expect(posted == [NoticeCases.sessionNotice(target.id, as: .movedToTrash)])
     }
 }

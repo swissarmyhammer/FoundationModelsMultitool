@@ -1,4 +1,4 @@
-// `Patch` — the `tools.files.patch` verb.
+// `Patch` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // Operations/PatchFiles.swift`. The sibling is an `@Operation` that takes a
@@ -12,9 +12,8 @@
 // results ride as JSON text encoded from the `PatchFileResult` wire type,
 // the same treatment `Edit` gives its per-pair outcomes.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `patch` and the
-// surface path renders as `tools.files.patch`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A patch the verb cannot apply stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: an envelope that cannot parse
@@ -31,7 +30,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.patch`: the whole patch envelope.
+/// The arguments of `tools.files.edit`: the whole patch envelope.
 @Generable
 struct PatchArguments {
 
@@ -44,7 +43,7 @@ struct PatchArguments {
     var patch: String
 }
 
-/// The result of `tools.files.patch`: the whole-patch status with its
+/// The result of `tools.files.edit`: the whole-patch status with its
 /// per-file results, the unresolved fields of a retryable outcome, or the
 /// correction that says why the patch was not applied.
 ///
@@ -422,13 +421,6 @@ extension Patch {
 /// Applies a multi-file patch envelope — Add / Update / Delete / Move
 /// sections with Find/Replace bodies — as one all-or-nothing mutation.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const patched = await tools.files.patch({
-/// //     patch: "*** Begin Patch\n*** Add File: /repo/notes.txt\n+first note\n*** End Patch\n"
-/// //   });
-/// ```
-///
 /// The contract: the whole envelope rides in the one `patch` scalar and
 /// parses through ``PatchParser`` (a parse failure comes back as a
 /// `correction` naming the offending line); the parsed hunks then run
@@ -458,8 +450,8 @@ extension Patch {
 /// owns, thus each verb of one capability answers for the same session.
 struct Patch: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.patch`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.edit`.
     let name = "patch"
 
     /// The usage instructions, as the model reads them.

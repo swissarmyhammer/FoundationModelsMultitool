@@ -24,7 +24,7 @@ import Logging
 
 /// One call inside a `runCode` snippet, before it runs.
 public struct InnerCall: Sendable, Equatable {
-    /// The path of the call in the snippet, for example `shell.execute` or
+    /// The path of the call in the snippet, for example `shell.run` or
     /// `files.delete`.
     public let path: String
 
@@ -173,7 +173,7 @@ enum InnerCallFacts {
     ///   - tool: The tool of the call.
     ///   - argumentsJSON: The arguments of the call as JSON, which a GraphQL
     ///     tool reads for the kind of its document.
-    /// - Returns: The facts: the table of the built-in verbs, the operation of
+    /// - Returns: The facts: the table of the built-in tools, the operation of
     ///   a tool of one operation (a verb of an operation tool, or a
     ///   `SingleOperationTool` of the host), the hints of an MCP tool, the kind
     ///   of a GraphQL document, else ``unknown``.
@@ -193,30 +193,21 @@ enum InnerCallFacts {
         }
     }
 
-    /// The facts of each built-in verb of this package, by the type of the
-    /// verb: one table, so that a test can check that each built-in verb has
-    /// its facts (`InnerCallCheckTests`).
-    static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = {
-        let read: [any Tool.Type] = [
-            Read.self, List.self, Glob.self, Grep.self, Log.self, Branches.self, Blame.self, Show.self, Changes.self,
-            Commit.self, Status.self, Diff.self, GetLines.self, GrepHistory.self, Variables.self, OperatingSystem.self,
-            Now.self, ListSnapshots.self, SearchToolsTool.self,
-        ]
-        let change: [any Tool.Type] = [Write.self, Edit.self, MakeDirectory.self, TakeSnapshot.self]
-        let delete: [any Tool.Type] = [Patch.self, Delete.self, RemoveDirectory.self, RollbackSnapshot.self]
-        let network: [any Tool.Type] = [Fetch.self, Search.self]
-        let groups: [([any Tool.Type], [OperationFact])] = [
-            (read, [.read]), (change, [.change]), (delete, [.change, .delete]), (network, [.read, .network]),
-            ([Execute.self], shellFacts),
-        ]
-        return Dictionary(
-            uniqueKeysWithValues: groups.flatMap { types, facts in types.map { (ObjectIdentifier($0), facts) } })
-    }()
+    /// The facts of each built-in tool of this package that is not an
+    /// operation, by the type of the tool: one table, so that a test can
+    /// check that each tool of a full registry has its facts
+    /// (`InnerCallCheckTests`). A verb of a noun tool of this package is an
+    /// `OperationVerbTool`, a `SingleOperationTool` with the facts of its
+    /// operation, so it is not in the table.
+    static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = [
+        ObjectIdentifier(SearchToolsTool.self): [.read]
+    ]
 
-    /// The facts of a built-in verb of this package: what a call of it does.
+    /// The facts of a built-in tool of this package that is not an
+    /// operation: what a call of it does.
     ///
     /// - Parameter tool: The tool.
-    /// - Returns: The facts, or `nil` for a tool that is not a built-in verb.
+    /// - Returns: The facts, or `nil` for a tool that is not in the table.
     static func builtInFacts(of tool: any Tool) -> [OperationFact]? {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
     }

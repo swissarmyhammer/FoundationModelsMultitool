@@ -77,8 +77,8 @@ struct SessionsSharedParameterTests {
                 directory: ForwardingSessionDirectory(backing: backing, targets: targets), exporter: exporter,
                 sharer: sharer, messageSource: messages)
 
-            let answer = try await tool.call(
-                arguments: SessionsToolFixtures.payload(
+            let answer = try await tool.run(
+                SessionsToolFixtures.payload(
                     operation.opString, fields.filter { names.contains($0.0) }))
 
             let shared = await sharer.calls.map(\.session) + sharer.reads

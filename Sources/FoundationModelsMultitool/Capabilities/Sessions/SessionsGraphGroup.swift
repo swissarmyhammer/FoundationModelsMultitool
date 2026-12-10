@@ -7,10 +7,8 @@
 // come from the noun table of a session and its columns. Each other root field
 // of the endpoint is a declared field of the group: a field on a session has
 // its verb as its name (`sessions { fork }`), and each other field keeps its
-// name (`sessions { sendMessage }`, `sessions { inbox }`). The old name
-// `startSession` of `addSession` is not a field: one operation has one name,
-// and an old name gets no alias. The feeds are `sessionsChanged` and the two
-// feeds of the external sessions.
+// name (`sessions { sendMessage }`, `sessions { inbox }`). The feeds are
+// `sessionsChanged` and the two feeds of the external sessions.
 
 import FoundationModelsExtras
 
@@ -49,14 +47,12 @@ extension SessionsGraph {
     /// columns, with the verb and the noun of its work. Thus `tagSession` is
     /// `tag` and `forkSession` is `fork`. A mutation on another noun keeps
     /// its name: for example `sendMessage`, and `updateShare`, which declares
-    /// the verb `edit` of its work. A mutation that keeps an old verb in its
-    /// name (``SessionsGraphMutation/oldVerb``), that is `startSession`, is
-    /// not a field: `add` is the one name of its operation.
+    /// the verb `edit` of its work.
     static let declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = {
         let standard = Set(
             GraphQLCatalogGroup.standardFields(of: SessionNames.session, columns: catalogColumns).mutation.values)
         let mutations = SessionsGraphMutation.all.filter { mutation in
-            !standard.contains(mutation.name) && mutation.oldVerb == nil
+            !standard.contains(mutation.name)
         }.map { mutation in
             GraphQLCatalogGroup.ExtraField(
                 root: .mutation, packageField: mutation.name, verb: mutation.verb, noun: mutation.noun)

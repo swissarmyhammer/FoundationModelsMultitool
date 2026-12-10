@@ -4,7 +4,10 @@
 //
 // SWE-bench run bench24-1023b, django__django-13964 (child session, seq
 // 4702): one missing `:` failed a whole snippet of three `grepCode` calls
-// with "Expected a ':' following the property name 'pattern'".
+// with "Expected a ':' following the property name 'pattern'". The snippets
+// stay byte for byte, thus the stand-in group keeps the name `code_context`
+// of the run; the real group is now `code`, and `grepCode` a field of its
+// GraphQL group.
 
 import Foundation
 import FoundationModels

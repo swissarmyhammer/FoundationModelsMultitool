@@ -64,7 +64,7 @@ struct SessionsEmptyTrashTests {
         func call(_ fields: [(String, any ConvertibleToGeneratedContent)] = []) async throws -> String {
             let tool = try SessionsTool(directory: directory)
             return try await Fixtures.asCaller(in: directory) { _ in
-                try await tool.call(arguments: Fixtures.payload(SessionsEmptyTrashTests.emptyOp, fields))
+                try await tool.run(Fixtures.payload(SessionsEmptyTrashTests.emptyOp, fields))
             }
         }
 
@@ -208,8 +208,8 @@ struct SessionsEmptyTrashTests {
         let setup = Setup()
         try await setup.trashTwo()
 
-        let answer = try await SessionsTool(directory: setup.directory).call(
-            arguments: Fixtures.payload(SessionsEmptyTrashTests.emptyOp))
+        let answer = try await SessionsTool(directory: setup.directory).run(
+            Fixtures.payload(SessionsEmptyTrashTests.emptyOp))
         let reply = try await GraphQLReply.runAsUnknownCaller(
             "mutation { emptyTrash(input: {}) { count } }", on: SessionsGraph.endpoint(of: setup.directory))
 

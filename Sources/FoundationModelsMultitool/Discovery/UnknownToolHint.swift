@@ -358,7 +358,7 @@ enum UnknownToolHint {
     /// beside `runCode`, which a snippet cannot reach under `tools.*`.
     ///
     /// dotask24 django__django-14534 seq 8777: `tools.agents.list()` inside
-    /// runCode was told to call `tools.snapshots.list`, and failed twice.
+    /// runCode was told to call the `list` of the group `snapshots`, and failed twice.
     static let topLevelToolNames: Set<String> = ["agents"]
 
     /// Resolves a guess under the name of a top-level tool, or nil when the
@@ -455,7 +455,7 @@ enum UnknownToolHint {
         // The first row whose path is in the surface — in `group` when the
         // guess names one, since one name can mean a verb of each group. A
         // guess whose group holds no such row reads every group:
-        // `code_context.listFiles` names `files.glob`.
+        // `code.findFiles` names `files.search`.
         let synonymEntry = { (verb: String, group: String?) -> APISurface.Entry? in
             for row in VerbSynonyms.rows(for: verb) {
                 if let group, !row.path.hasPrefix(group + ".") { continue }

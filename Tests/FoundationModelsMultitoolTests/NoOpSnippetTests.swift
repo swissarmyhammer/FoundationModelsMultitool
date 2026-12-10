@@ -29,7 +29,7 @@ import Testing
     /// through a computed member, or with `tools` at the start or the end of
     /// the text. The check must never mark one of them as a no-op.
     @Test(arguments: [
-        "return await tools.shell.execute({ command: \"ls\" });",
+        "return await tools.shell.run({ command: \"ls\" });",
         "const t = tools; return await t.shell.execute({ command: \"ls\" });",
         "return await tools[\"shell\"].execute({ command: \"ls\" });",
         "tools",

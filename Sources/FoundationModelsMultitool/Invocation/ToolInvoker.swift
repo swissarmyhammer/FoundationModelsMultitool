@@ -601,7 +601,8 @@ public enum ToolInvoker {
     /// The common words for an allowed value of a string enum, by that value.
     ///
     /// noqueue24 django__django-14017 seq 6837 is the evidence:
-    /// `code_context.searchSymbol({ kind: "class" })` was refused, since
+    /// `code_context.searchSymbol({ kind: "class" })` (now
+    /// `code.searchSymbols`) was refused, since
     /// `kind` is one of `function`, `method`, `type`, `other`. Each word here
     /// is lowercase; a value it maps to must be in the enum of the property.
     private static let enumValueSynonyms: [String: Set<String>] = [

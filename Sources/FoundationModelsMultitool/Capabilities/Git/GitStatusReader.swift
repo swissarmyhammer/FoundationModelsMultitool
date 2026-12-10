@@ -2,7 +2,7 @@
 // uncommitted files below the root, or the correction that says why there is
 // no list.
 //
-// `tools.git.status` and `tools.git.changes` read through this reader. The
+// `status` of the group `git` and `changes` of the group `git` read through this reader. The
 // later `diff` verb needs the same uncommitted-file list, thus it reads
 // through it too, and the lists, the root rule, and the text of each
 // correction are the same in each verb.
@@ -16,7 +16,7 @@
 //
 // The status also gives the branch that HEAD names (task `^fn56vsp`). The
 // reader reads it through `LibGit2Repository.currentBranchName()`, the same
-// call that `tools.git.branches` makes, thus the two verbs agree. A HEAD that
+// call that `branches` of the group `git` makes, thus the two verbs agree. A HEAD that
 // libgit2 cannot read gives a `nil` branch beside the lists, not a
 // correction: the lists stand without the branch. That failure is unexpected,
 // thus the reader asserts and writes an `error` log record; it never
@@ -65,7 +65,7 @@ struct GitStatus: Equatable, Sendable {
     /// The branch that HEAD names, or `nil`.
     ///
     /// `nil` for a detached HEAD and for a repository with no commit, the
-    /// same as the `current` field of `tools.git.branches`, because both read
+    /// same as the `current` field of `branches` of the group `git`, because both read
     /// `LibGit2Repository.currentBranchName()`. `nil` also when libgit2
     /// cannot read HEAD: the lists stand without the branch.
     let branch: String?
@@ -79,7 +79,7 @@ struct GitStatus: Equatable, Sendable {
     ///
     /// A port of `get_uncommitted_changes` of the `changes` operation of the
     /// source: the staged, unstaged, renamed, and untracked files, sorted,
-    /// with no file two times. `tools.git.changes` adds this list to its
+    /// with no file two times. `changes` of the group `git` adds this list to its
     /// result.
     var allFiles: [String] {
         Set(staged + unstaged + untracked + renamed).sorted()
@@ -151,7 +151,7 @@ extension GitContext {
     /// thus a failure here is unexpected. The failure stops a debug build,
     /// and an `error` log record tells of it in a release build. The status
     /// then gives a `nil` branch and keeps its lists, and the `branch` Guide
-    /// of `tools.git.status` tells the model that `nil` can mean this.
+    /// of `status` of the group `git` tells the model that `nil` can mean this.
     ///
     /// - Parameter repository: The open repository of the status.
     /// - Returns: The name, without `refs/heads/`, or `nil` for a detached

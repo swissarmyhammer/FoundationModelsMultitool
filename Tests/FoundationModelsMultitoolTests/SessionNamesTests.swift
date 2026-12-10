@@ -129,24 +129,13 @@ struct SessionNamesTests {
     }
 
     /// The verbs of code mode that a verb alias gives, by the path of the verb
-    /// that they call. The long form of a verb, for example `listSessions`
-    /// for `list`, is another spelling of its name, and no alias.
+    /// that they call: only the model view of the tool has verbs, and a
+    /// GraphQL-only operation has none. The long form of a verb, for example
+    /// `searchSessions` for `search`, is another spelling of its name, and no
+    /// alias.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.list": ["allSessions"],
-        "sessions.show": ["getSession", "checkSession"],
-        "sessions.add": ["createSession", "newSession", "startSession"],
-        "sessions.edit": ["updateSession", "changeSession", "renameSession"],
         "sessions.export": ["saveSession"],
-        "sessions.fork": ["branchSession"],
-        "sessions.trash": ["removeSession", "deleteSession", "rmSession", "delSession"],
-        "sessions.restore": ["untrashSession", "putBackSession"],
         "sessions.search": ["grepSessions", "findSessions"],
-        "sessions.tag": ["labelSession"],
-        "sessions.untag": ["unlabelSession"],
-        "sessions.showShare": ["getShare"],
-        "sessions.addShare": ["createShare", "newShare"],
-        "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
-        "sessions.removeShare": ["deleteShare", "rmShare", "delShare"],
     ]
 
     @Test("code mode takes each verb alias with the noun, and no long form of a verb")

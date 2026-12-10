@@ -89,7 +89,7 @@ struct SnapshotsGraphGroupTests {
     /// - Throws: An error when the capability gives no group, or the error of
     ///   the tool.
     private static func groupProblems(of fixture: Base.Fixture) async throws -> [String] {
-        let group = try #require(SnapshotsCapability(store: fixture.store).graphQLGroups.first)
+        let group = try #require(try SnapshotsCapability(store: fixture.store).graphQLGroups.first)
         return await GraphQLCatalogGroupConformance.problems(
             group: group, tool: try SnapshotsTool(store: fixture.store), noun: SnapshotNames.snapshot,
             columns: SnapshotsGraph.catalogColumns, exceptions: SnapshotsGraph.standardFieldExceptions)
@@ -102,7 +102,7 @@ struct SnapshotsGraphGroupTests {
     func theCapabilityGivesTheGroup() async throws {
         let fixture = try await Base.makeFixture()
 
-        #expect(SnapshotsCapability(store: fixture.store).graphQLGroups.map(\.name) == [SnapshotsGraph.endpointName])
+        #expect(try SnapshotsCapability(store: fixture.store).graphQLGroups.map(\.name) == [SnapshotsGraph.endpointName])
     }
 
     /// The group check finds no problem. A standard field needs no tool

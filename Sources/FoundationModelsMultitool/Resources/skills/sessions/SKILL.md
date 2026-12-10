@@ -1,11 +1,11 @@
 ---
 name: sessions
-description: Send messages to other sessions and manage sessions with the `sessions` tool. Use when a prompt has an `@<session>` mention, when the user asks you to ask, tell or start another session or agent, when a message from another session comes in, or when the user asks to list, find, rename, pin, tag, trash, restore or share sessions, or to empty the Trash, or to find, read or continue a session of Claude Code or Codex.
+description: Send messages to other sessions with the `sessions` tool, and manage sessions with the group `sessions` of the `graphql` tool. Use when a prompt has an `@<session>` mention, when the user asks you to ask, tell or start another session or agent, when a message from another session comes in, or when the user asks to list, find, rename, pin, tag, trash, restore or share sessions, or to empty the Trash, or to find, read or continue a session of Claude Code or Codex.
 license: MIT OR Apache-2.0
-compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`).
+compatibility: Requires the `sessions` tool of FoundationModelsMultitool (a top-level tool, and `tools.sessions` in `runCode`), and the `graphql` tool with the group `sessions`.
 metadata:
   author: swissarmyhammer
-  version: "1.21.0"
+  version: "2.0.0"
 ---
 
 # Sessions
@@ -111,37 +111,30 @@ Run the API tests again.
 
 ## Find and manage sessions
 
+The `sessions` tool has these operations: `search sessions`, `read session`, `read inbox`, `send message`, `reply message`, `export session` and `read external session`. Each other work on the sessions is a field of the group `sessions` of the `graphql` tool. A call of the `sessions` tool with such an operation changes nothing, and its answer names the group.
+
 | What | Call |
 |---|---|
-| List the sessions of a folder | `{"op": "list sessions", "cwd": "~/code/api"}` |
-| Find the sessions of an agent | `{"op": "list sessions", "agent": "claude-code"}` |
-| Find the working sessions | `{"op": "list sessions", "state": "working"}` |
-| Also find the sessions that are not live | `{"op": "list sessions", "includeRecorded": true}` |
-| Get the state, the recap and the last summary | `{"op": "show session", "id": "v2w4abc"}` |
 | Read the transcript of a session | `{"op": "read session", "id": "v2w4abc", "offset": 1, "limit": 20, "thoughts": false}` |
 | Read the messages to you | `{"op": "read inbox"}` |
-| Start a session | `{"op": "add session", "agent": "claude-code", "folder": "~/code/api", "message": "...", "title": "api-tests"}` |
-| Change more than one field of a session | `{"op": "edit session", "id": "v2w4abc", "title": "api-tests", "addTags": ["release"], "removeTags": ["draft"], "pinned": true}` |
-| Rename a session | `{"op": "edit session", "id": "@claude-code-2", "title": "api-tests"}` |
-| Pin or unpin a session | `{"op": "edit session", "id": "v2w4abc", "pinned": true}`, `{"op": "edit session", "id": "v2w4abc", "pinned": false}` |
-| Tag or untag a session | `{"op": "tag session", "id": "v2w4abc", "tags": ["release"]}`, `{"op": "untag session", "id": "v2w4abc", "tags": ["release"]}` |
-| Move a session to the Trash | `{"op": "trash session", "id": "v2w4abc"}` |
-| Find the sessions in the Trash | `{"op": "list sessions", "state": "trashed"}` |
-| Restore a session from the Trash | `{"op": "restore session", "id": "@build-fix"}` |
-| Delete sessions in the Trash for good | `{"op": "empty trash", "ids": ["v2w4abc"]}`, `{"op": "empty trash"}` |
-| Fork your session from here | `{"op": "fork session", "message": "try the other approach"}` |
 | Export a session as a Markdown file | `{"op": "export session", "id": "v2w4abc", "format": "markdown", "thoughts": false, "path": "notes/api-tests.md", "replace": true}` |
 | Search the transcripts of the sessions | `{"op": "search sessions", "query": "\"retry budget\" folder:.", "limit": 10}` |
-| Share a session as a read-only link | `{"op": "add share", "id": "v2w4abc", "thoughts": true, "toolOutput": true, "anyoneWithLink": true}` |
-| Show the link of the share of a session | `{"op": "show share", "id": "v2w4abc"}` |
-| Update the share of a session, or change its options | `{"op": "edit share", "id": "v2w4abc"}`, `{"op": "edit share", "id": "v2w4abc", "thoughts": false}` |
-| Stop the share of a session | `{"op": "remove share", "id": "v2w4abc"}` |
-| List the sessions of other agents in a folder | `{"op": "list external sessions", "source": "claude-code", "folder": ".", "automated": false, "limit": 20}` |
-| Count the sessions of other agents in a folder | `{"op": "count external sessions", "source": "claude-code", "folder": "."}` |
+| List the sessions | `graphql`: `{ sessions { list(first: 10) { items { id shortId slug title state cwd } nextCursor } } }` |
+| Find the sessions in the Trash | `graphql`: `{ sessions { list(filter: "is:trashed") { items { id title } } } }` |
+| Get the state, the recap and the last summary | `graphql`: `{ sessions { show(id: "v2w4abc") { state recap lastSummary } } }` |
+| Start a session | `graphql`: `mutation { sessions { add(input: { agent: "claude-code", folder: "~/code/api", message: "...", title: "api-tests" }) { id } } }` |
+| Change the title, the tags and the pin of a session | `graphql`: `mutation { sessions { update(input: { id: "v2w4abc", title: "api-tests", addTags: ["release"], removeTags: ["draft"], pinned: true }) { id } } }` |
+| Tag or untag a session | `graphql`: `mutation { sessions { tag(input: { id: "v2w4abc", tags: ["release"] }) { tags } } }`, and `untag` with the same input |
+| Move a session to the Trash, or restore it | `graphql`: `mutation { sessions { trash(input: { id: "v2w4abc" }) { id } } }`, and `restore` with the same input |
+| Delete sessions in the Trash for good | `graphql`: `mutation { sessions { emptyTrash(input: { ids: ["v2w4abc"] }) { count ids } } }` |
+| Fork a session | `graphql`: `mutation { sessions { fork(input: { id: "v2w4abc", message: "try the other approach" }) { id } } }` |
+| Share a session, show, update or stop its share | `graphql`: the fields `addShare`, `share`, `updateShare` and `removeShare` |
 | Read the turns of a session of another agent | `{"op": "read external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "fromTurn": 1, "turns": 10}` |
 | Read the messages of a session of another agent | `{"op": "read external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "offset": 1, "limit": 20}` |
-| Continue a session of another agent in a new session | `{"op": "continue external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "folder": ".", "name": "parser-fix"}` |
-| Rebuild the index of the sessions of another agent | `{"op": "rebuild external session index", "source": "claude-code"}` |
+| List or count the sessions of other agents | `graphql`: the fields `externalSessions` and `externalSessionCounts` |
+| Continue a session of another agent, or rebuild the index of a source | `graphql`: the fields `continueExternalSession` and `rebuildExternalSessionIndex` |
+
+- To learn the arguments of a field of the group, read the schema of the group with an introspection query of the `graphql` tool. A wrong name of a field or of an argument gives an error that names the near names.
 
 - The `id` of these calls takes the same forms as `to`: `<id>`, `@<id>`, `<short id>`, `@<short id>` or `@<slug>`. It never starts an agent, and it takes no `#<tag>`.
 - The `parent` and `startedBy` filters of `list sessions` take a full id only.
@@ -251,4 +244,4 @@ Run the API tests again.
 - `rebuild external session index` takes these parameters:
   - `source`: the source agent, `claude-code` or `codex`. It is necessary.
 - When an answer tells that there is no access to the sessions of a source, ask the user to run the command Allow Access to Claude Code Sessions… or Allow Access to Codex Sessions… of the File menu. An agent cannot give access to a folder.
-- In `runCode`, the same calls are `tools.sessions.sendMessage({...})`, `tools.sessions.list({...})`, `tools.sessions.show({...})`, `tools.sessions.read({...})`, `tools.sessions.fork({...})`, `tools.sessions.export({...})`, `tools.sessions.search({...})`, `tools.sessions.addShare({...})`, `tools.sessions.editShare({...})`, `tools.sessions.removeShare({...})`, `tools.sessions.listExternalSessions({...})`, `tools.sessions.countExternalSessions({...})`, `tools.sessions.readExternalSession({...})`, `tools.sessions.continueExternalSession({...})`, `tools.sessions.rebuildExternalSessionIndex({...})`, and so on.
+- In `runCode`, the operations of the tool are `tools.sessions.read({...})`, `tools.sessions.readInbox({...})`, `tools.sessions.sendMessage({...})`, `tools.sessions.replyMessage({...})`, `tools.sessions.export({...})`, `tools.sessions.search({...})` and `tools.sessions.readExternalSession({...})`, and the fields of the group are `tools.graphql({ query: "..." })`.

@@ -2,7 +2,7 @@
 // at one ref.
 //
 // git.md § "Decisions", items 6 and 10: each verb that reads a file at a ref
-// (`tools.git.show`, and `tools.git.diff` for `path@ref`) reads the blob
+// (`show` of the group `git`, and `diff` of the group `git` for `path@ref`) reads the blob
 // through libgit2. The steps are the ones that the spike proved
 // (git.md § "Spike result"): `git_revparse_single` and a peel to the commit
 // (`LibGit2Commit.swift`), then `git_object_lookup_bypath` from that commit,

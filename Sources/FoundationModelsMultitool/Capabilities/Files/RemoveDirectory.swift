@@ -1,13 +1,12 @@
-// `RemoveDirectory` — the `tools.files.removeDirectory` verb.
+// `RemoveDirectory` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // Before this verb, the files capability could not remove a directory, thus
-// the model had to use `tools.shell.execute`. This verb closes that gap, in
+// the model had to use `tools.shell.run`. This verb closes that gap, in
 // the pattern of `Capabilities/Files/Write.swift`: a plain
 // `FoundationModels.Tool` that holds the `FileContext` it works against.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `removeDirectory` and
-// the surface path renders as `tools.files.removeDirectory`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // The `PathGuard` rule `FileOperation.delete` accepts only a regular file,
 // thus this verb does its own directory checks. It validates the path, then
@@ -24,7 +23,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.removeDirectory`: the directory to remove,
+/// The arguments of `tools.files.trash`: the directory to remove,
 /// and whether to remove a directory that is not empty.
 @Generable
 struct RemoveDirectoryArguments {
@@ -41,7 +40,7 @@ struct RemoveDirectoryArguments {
     var recursive: Bool?
 }
 
-/// The result of `tools.files.removeDirectory`: the directory's absolute
+/// The result of `tools.files.trash`: the directory's absolute
 /// path, whether this call removed it, and how many files the removal
 /// deleted, or the correction that says why nothing was removed.
 ///
@@ -305,11 +304,6 @@ extension RemoveDirectory {
 /// Removes a directory under the session root: an empty one by default, or
 /// a whole tree with `recursive: true`.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const gone = await tools.files.removeDirectory({ path: "build/cache", recursive: true });
-/// ```
-///
 /// The contract: the path is bounded through the session's ``PathGuard``.
 /// A directory that is not empty needs `recursive: true`. A symlink to a
 /// directory is removed as a link only, and its target stays. The result
@@ -324,13 +318,13 @@ extension RemoveDirectory {
 /// thus each verb of one capability answers for the same session.
 struct RemoveDirectory: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.removeDirectory`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.trash`.
     let name = "removeDirectory"
 
     /// The usage instructions, as the model reads them.
     let description = """
-        removeDirectory removes a directory: use it in place of tools.shell.execute to delete a \
+        removeDirectory removes a directory: use it in place of tools.shell.run to delete a \
         folder. An empty directory needs only the path. A directory that holds files or folders \
         needs recursive: true, which removes the whole tree. A symlink to a directory is removed \
         as a link only, and its target stays. The result carries the absolute path, removed, and \

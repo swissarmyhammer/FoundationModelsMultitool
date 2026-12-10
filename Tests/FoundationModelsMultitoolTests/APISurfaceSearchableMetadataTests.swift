@@ -108,7 +108,7 @@ struct APISurfaceSearchableMetadataTests {
 
     @Test("the other names of a package verb are the aliases of its search metadata")
     func searchMetadataHasTheOtherNames() throws {
-        let entry = try #require(try filesSurface().entries.first { $0.path == "files.grep" })
+        let entry = try #require(try filesSurface().entries.first { $0.path == "files.search" })
         let row = try #require(VerbSynonyms.rows.first { $0.path == entry.path })
 
         #expect(
@@ -120,7 +120,7 @@ struct APISurfaceSearchableMetadataTests {
     func aSearchFindsAVerbByAnotherName() async throws {
         let searcher = MetadataSearcher(items: try filesSurface().entries, mode: .retrieval)
 
-        #expect(try await searcher.entries(forPlainText: "unlink", limit: 1).map(\.path) == ["files.delete"])
+        #expect(try await searcher.entries(forPlainText: "unlink", limit: 1).map(\.path) == ["files.trash"])
     }
 
     @Test("a MetadataSearcher over a real built surface ranks the expected tool first for a keyword query")

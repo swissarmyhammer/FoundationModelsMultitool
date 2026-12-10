@@ -163,7 +163,9 @@ struct SessionsGraphMutationTests {
         }
     }
 
-    /// Runs one op of the `sessions` tool on `directory`.
+    /// Runs one op of the `sessions` tool on `directory`, through
+    /// `perform(_:)`, which resolves each operation of the tool: the fields
+    /// of the endpoint run the GraphQL-only operations that way.
     ///
     /// - Parameters:
     ///   - payload: The payload of the op.
@@ -173,7 +175,7 @@ struct SessionsGraphMutationTests {
     private static func callTool(_ payload: GeneratedContent, on directory: InMemorySessionDirectory) async throws
         -> String
     {
-        try await SessionsTool(directory: directory).call(arguments: payload)
+        try await SessionsTool(directory: directory).run(payload)
     }
 
     /// The facts of a directory that a change can reach, one line for each
@@ -241,7 +243,7 @@ struct SessionsGraphMutationTests {
 
     /// The input object of a start of ``firstMessage`` by
     /// ``SessionsToolFixtures/agentID``, in GraphQL.
-    private static let startInput = "{agentId: \"\(Fixtures.agentID)\", message: \"\(firstMessage)\"}"
+    private static let startInput = "{agent: \"\(Fixtures.agentID)\", message: \"\(firstMessage)\"}"
 
     // MARK: - Parity of each op and its mutation
 
@@ -289,7 +291,7 @@ struct SessionsGraphMutationTests {
                     ])
             },
             mutation: { _ in
-                "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", cwd: \"\(namedFolder.path)\", "
+                "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", folder: \"\(namedFolder.path)\", "
                     + "message: \"\(firstMessage)\", tags: [\"\(reviewTag)\"], title: \"\(title)\"}) { id } }"
             }),
         ParityCase(
@@ -444,14 +446,14 @@ struct SessionsGraphMutationTests {
                 Fixtures.payload("start session", [("agent", misspelledAgent), ("message", firstMessage)])
             },
             mutation: { _ in
-                "mutation { startSession(input: {agentId: \"\(misspelledAgent)\", message: \"\(firstMessage)\"}) "
+                "mutation { addSession(input: {agent: \"\(misspelledAgent)\", message: \"\(firstMessage)\"}) "
                     + "{ id } }"
             }),
         RefusalCase(
             code: "INVALID_SESSION", fault: "a start in a relative folder",
             payload: { _ in Fixtures.payload("start session", [("cwd", relativeFolder), ("message", firstMessage)]) },
             mutation: { _ in
-                "mutation { startSession(input: {cwd: \"\(relativeFolder)\", message: \"\(firstMessage)\"}) { id } }"
+                "mutation { addSession(input: {folder: \"\(relativeFolder)\", message: \"\(firstMessage)\"}) { id } }"
             }),
         RefusalCase(
             code: "TRASHED_SESSION", fault: "a trash of a session in the Trash",
@@ -535,7 +537,7 @@ struct SessionsGraphMutationTests {
         let answer = try await Self.callTool(
             Fixtures.payload("start session", [("message", Self.firstMessage)]), on: directory)
         let reply = try await GraphQLReply.runAsUnknownCaller(
-            "mutation { startSession(input: \(Self.startInput)) { id } }", on: SessionsGraph.endpoint(of: directory))
+            "mutation { addSession(input: \(Self.startInput)) { id } }", on: SessionsGraph.endpoint(of: directory))
 
         #expect(answer == SessionsToolText.noCallerSession(AddSession.opString))
         #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
@@ -631,10 +633,10 @@ struct SessionsGraphMutationTests {
         let events = directory.events()
 
         let reply = try await GraphQLReply.run(
-            "mutation { startSession(input: \(Self.startInput)) { id origin startedBy { id } } }",
+            "mutation { addSession(input: \(Self.startInput)) { id origin startedBy { id } } }",
             viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
         directory.finishEventStreams()
-        let session = try reply.object("startSession")
+        let session = try reply.object("addSession")
         let started = try #require(await Self.start(of: session["id"] as? String, in: events))
 
         #expect(session["origin"] as? String == "CLIENT")
@@ -652,11 +654,11 @@ struct SessionsGraphMutationTests {
         let events = directory.events()
 
         let (reply, callerID) = try await Fixtures.asCaller(in: directory) { callerID in
-            let document = "mutation { startSession(input: \(Self.startInput)) { id origin } }"
+            let document = "mutation { addSession(input: \(Self.startInput)) { id origin } }"
             return (try await GraphQLReply.run(document, on: SessionsGraph.endpoint(of: directory)), callerID)
         }
         directory.finishEventStreams()
-        let session = try reply.object("startSession")
+        let session = try reply.object("addSession")
         let started = try #require(await Self.start(of: session["id"] as? String, in: events))
 
         #expect(session["origin"] as? String == "TOOL")
@@ -974,7 +976,6 @@ struct SessionsGraphMutationTests {
     static let aliasCases: [AliasCase] = [
         AliasCase(verb: "add", mutation: "addSession", input: { _ in startInput }, selection: "id"),
         AliasCase(verb: "createSession", mutation: "addSession", input: { _ in startInput }, selection: "id"),
-        AliasCase(verb: "start", mutation: "startSession", input: { _ in startInput }, selection: "id"),
         AliasCase(
             verb: "tag", mutation: "tagSession",
             input: { scene in "{id: \"\(scene.caller.ulidString)\", tags: [\"\(reviewTag)\"]}" }, selection: "id"),
@@ -1031,48 +1032,6 @@ struct SessionsGraphMutationTests {
         }
 
         #expect(reply.refusesWrongName(correctingTo: alias.mutation), "\(alias.verb): \(reply.messages)")
-    }
-
-    /// The input of a start takes its own names only: `agent` is a name of
-    /// the tool op, so the endpoint refuses it with a correction that names
-    /// `agentId`.
-    @Test("the input of startSession refuses agent with a correction that names agentId")
-    func theStartInputRefusesTheNamesOfTheOp() async throws {
-        let directory = Fixtures.directoryWithLauncher()
-
-        let reply = try await GraphQLReply.run(
-            "mutation { startSession(input: {agent: \"\(Fixtures.agentID)\", cwd: \"\(Self.namedFolder.path)\", "
-                + "message: \"\(Self.firstMessage)\"}) { agentId cwd } }", viewer: Self.clientViewer,
-            on: SessionsGraph.endpoint(of: directory))
-
-        #expect(reply.refusesWrongName(correctingTo: "agentId"), "errors: \(reply.messages)")
-    }
-
-    /// `startSession` keeps its own input type, so a document that names the
-    /// type in a variable still works, and it gives what `addSession` gives.
-    @Test("an old startSession document with a variable of its input type still works")
-    func anOldStartDocumentStillWorks() async throws {
-        let variables = ["agentId": Fixtures.agentID, "cwd": Self.namedFolder.path, "message": Self.firstMessage]
-
-        let reply = try await GraphQLReply.run(
-            "mutation Start($input: StartSessionInput!) { startSession(input: $input) { agentId cwd origin } }",
-            variables: ["input": .dictionary(.init(uniqueKeysWithValues: variables.map { ($0, .string($1)) }))],
-            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
-        let added = try await GraphQLReply.run(
-            "mutation Add($input: AddSessionInput!) { addSession(input: $input) { agentId cwd origin } }",
-            variables: [
-                "input": [
-                    "agent": .string(Fixtures.agentID), "folder": .string(Self.namedFolder.path),
-                    "message": .string(Self.firstMessage),
-                ]
-            ],
-            viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: Fixtures.directoryWithLauncher()))
-
-        let session = try reply.object("startSession")
-        #expect(session["agentId"] as? String == Fixtures.agentID)
-        #expect(session["cwd"] as? String == Self.namedFolder.path)
-        #expect(session["origin"] as? String == "CLIENT")
-        #expect(try added.object("addSession") as? [String: String] == session as? [String: String])
     }
 
     /// The input of a send takes its own names only: `address` is a name of

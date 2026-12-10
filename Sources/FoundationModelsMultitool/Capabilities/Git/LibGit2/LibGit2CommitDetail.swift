@@ -2,7 +2,7 @@
 // full message, the parents, and the line counts of each file that one commit
 // changes.
 //
-// `tools.git.commit` shows the facts of one commit, the same as the `git_show`
+// `commit` of the group `git` shows the facts of one commit, the same as the `git_show`
 // tool of docker-agent. The steps are:
 //
 // 1. Find the commit that the ref names (`commit(forRevision:)` in
@@ -151,7 +151,7 @@ extension LibGit2Repository {
     /// Reads the patch of the commit that `revision` names against its first
     /// parent, as `git show` prints it: one `diff --git` section per file.
     ///
-    /// `tools.git.show` with no path gives this patch after the message of
+    /// `show` of the group `git` with no path gives this patch after the message of
     /// the commit (SWE-bench run bench24-1023b, django__django-14999).
     ///
     /// - Parameters:

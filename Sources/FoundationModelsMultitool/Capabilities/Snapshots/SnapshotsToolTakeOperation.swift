@@ -5,10 +5,8 @@
 // (`SnapshotsToolRollbackOperation.swift`).
 //
 // The operation does no work of its own. It calls `SnapshotsContext.take`
-// (`TakeSnapshot.swift`), which the `tools.snapshots.take` verb also calls,
-// thus the two surfaces record the same snapshot and give the same result.
-// A failure stays in band, as the `correction` of the result, and is never
-// thrown.
+// (`TakeSnapshot.swift`). A failure stays in band, as the `correction` of the
+// result, and is never thrown.
 
 import Foundation
 import FoundationModels
@@ -27,14 +25,17 @@ import Operations
         """, facts: [.change], exposure: .both)
 struct TakeSnapshotOperation {
 
+    /// The guide of the label.
+    static let labelGuide = "A short label for the checkpoint, for example 'before refactor'. Optional."
+
     /// The label of the snapshot, or `nil` for no label.
-    @Guide(description: TakeSnapshotArguments.labelGuide)
+    @Guide(description: labelGuide)
     var label: String?
 }
 
 extension TakeSnapshotOperation {
 
-    /// Takes the snapshot with the work of the `take` verb over `context`.
+    /// Takes the snapshot over `context` (`SnapshotsContext.take(label:)`).
     ///
     /// - Parameter context: The context of the snapshots capability.
     /// - Returns: The new snapshot, "no change", or the correction.

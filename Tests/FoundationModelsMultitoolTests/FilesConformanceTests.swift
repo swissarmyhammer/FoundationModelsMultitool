@@ -39,17 +39,34 @@ struct FilesConformanceTests {
     /// A session folder and its endpoint.
     typealias Setup = FilesGraphTests.Setup
 
-    /// The verbs whose work a mutation does.
-    static let writeVerbs = FileNames.operations.filter { $0.field?.root == "Mutation" }.map(\.toolVerb)
+    /// Each mutation of the endpoint, with the name of the engine of the
+    /// files capability that does its work.
+    static let mutationEngines = [
+        "addFile": "write", "updateFile": "edit", "patchFiles": "patch", "addFolder": "makeDirectory",
+        "removeFile": "delete", "removeFolder": "removeDirectory",
+    ]
 
-    @Test("each mutation takes the parameters of its verb, and no more", arguments: writeVerbs)
-    func eachMutationTakesTheParametersOfItsVerb(_ toolVerb: String) throws {
+    /// The engine of the files capability with the name `name`, over `context`.
+    ///
+    /// - Parameters:
+    ///   - name: The `Tool.name` of the engine.
+    ///   - context: The context of the engine.
+    /// - Returns: The engine, or `nil` for no engine of that name.
+    private static func engine(named name: String, over context: FileContext) -> (any Tool)? {
+        let engines: [any Tool] = [
+            Write(context: context), Edit(context: context), Patch(context: context), MakeDirectory(context: context),
+            Delete(context: context), RemoveDirectory(context: context),
+        ]
+        return engines.first { $0.name == name }
+    }
+
+    @Test("each mutation takes the parameters of its engine, and no more", arguments: mutationEngines.keys.sorted())
+    func eachMutationTakesTheParametersOfItsVerb(_ mutation: String) throws {
         let setup = Setup()
-        let field = try #require(FileNames.operations.first { $0.toolVerb == toolVerb }?.field)
-        let verb = try #require(
-            FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).tools.first { $0.name == toolVerb })
+        let name = try #require(Self.mutationEngines[mutation])
+        let verb = try #require(Self.engine(named: name, over: FileContext(root: setup.root, deniedPaths: .none)))
         let mutations = try #require(try buildSchema(source: setup.graph.schema).mutationType).fields()
-        let input = try #require(mutations[field.name]?.args["input"])
+        let input = try #require(mutations[mutation]?.args["input"])
         let inputType = try #require(getNamedType(type: input.type) as? GraphQLInputObjectType)
 
         // The input names the path of the file `id`, the key of the group form.
@@ -99,8 +116,9 @@ struct FilesConformanceTests {
         }
     }
 
-    /// A call of each write verb, over the files of ``makeSetup()``. The edit
-    /// has its two forms.
+    /// A call of each write verb of `tools.files` whose work a mutation does
+    /// too, over the files of ``makeSetup()``. The edit has its three forms:
+    /// with `find`, with `content` and with a `patch`.
     static let writeCases = [
         WriteCase(
             verb: "write", mutation: "addFile", parameters: #"{ path: "new.txt", content: "new\n" }"#,
@@ -112,20 +130,15 @@ struct FilesConformanceTests {
             verb: "edit", mutation: "updateFile", parameters: #"{ path: "a.txt", content: "new\n" }"#,
             paths: ["a.txt", "full", "full/b.txt"], text: "new\n"),
         WriteCase(
-            verb: "delete", mutation: "removeFile", parameters: #"{ path: "a.txt" }"#, paths: ["full", "full/b.txt"],
-            text: nil),
-        WriteCase(
-            verb: "patch", mutation: "patchFiles",
+            verb: "edit", mutation: "patchFiles",
             parameters:
                 #"{ patch: "*** Begin Patch\n*** Add File: p.txt\n+new\n*** Delete File: a.txt\n*** End Patch\n" }"#,
             selection: "status", paths: ["full", "full/b.txt", "p.txt"], text: nil),
-        WriteCase(
-            verb: "makeDirectory", mutation: "addFolder", parameters: #"{ path: "one/two", parents: true }"#,
-            selection: "path", paths: ["a.txt", "full", "full/b.txt", "one", "one/two"]),
-        WriteCase(
-            verb: "removeDirectory", mutation: "removeFolder", parameters: #"{ path: "full", recursive: true }"#,
-            paths: ["a.txt"]),
     ]
+
+    /// The verbs of `tools.files` whose work a mutation of ``writeCases``
+    /// does too.
+    static let writeVerbs = ["write", "edit"]
 
     /// Makes a session folder with the files `a.txt` and `full/b.txt`.
     ///

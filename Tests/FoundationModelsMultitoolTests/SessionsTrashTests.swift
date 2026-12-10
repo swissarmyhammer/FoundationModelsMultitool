@@ -54,7 +54,7 @@ struct SessionsTrashTests {
     private static func call(
         _ op: String, _ id: String, on directory: InMemorySessionDirectory
     ) async throws -> String {
-        try await SessionsTool(directory: directory).call(arguments: Fixtures.payload(op, [("id", id)]))
+        try await SessionsTool(directory: directory).run(Fixtures.payload(op, [("id", id)]))
     }
 
     /// Runs one mutation of one session id as the agent.

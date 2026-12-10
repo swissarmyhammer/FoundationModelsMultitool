@@ -69,11 +69,11 @@ struct FilesGraphGroupTests {
     // MARK: - The group
 
     @Test("the files capability gives the group files")
-    func theCapabilityGivesTheGroup() {
+    func theCapabilityGivesTheGroup() throws {
         let setup = Setup()
 
         #expect(
-            FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).graphQLGroups.map(\.name) == [
+            try FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).graphQLGroups.map(\.name) == [
                 FilesGraph.endpointName
             ])
     }

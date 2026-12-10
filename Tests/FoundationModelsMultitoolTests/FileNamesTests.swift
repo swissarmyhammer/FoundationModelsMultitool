@@ -55,24 +55,25 @@ struct FileNamesTests {
     }
 
     /// The names that call each verb with and with no group, as the preamble
-    /// of `tools` reads them.
+    /// of `tools` reads them. The long form of a verb of the tool, its verb and
+    /// its noun (`readFile`, `listFiles`, `searchFiles`), is no name of it.
     private static let expectedVerbs: [String: Set<String>] = [
         "files.read": [
-            "show", "get", "cat", "view", "open", "readFile", "readText", "getFile", "showFile", "catFile", "viewFile",
+            "show", "get", "cat", "view", "open", "readText", "getFile", "showFile", "catFile", "viewFile",
             "openFile", "readTextFile",
         ],
-        "files.write": ["save", "saveFile", "addFile", "createFile", "newFile", "writeFile"],
-        "files.edit": ["updateFile", "editFile", "changeFile"],
+        "files.write": ["save", "saveFile", "addFile", "createFile", "newFile"],
+        "files.edit": ["updateFile", "changeFile", "patch", "patchFiles"],
         "files.list": ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
-        "files.glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
-        "files.grep": ["search", "rg", "findText", "searchText", "grepFiles", "searchFiles"],
-        "files.patch": ["patchFiles"],
-        "files.makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory", "addFolder"],
-        "files.delete": [
-            "remove", "rm", "del", "unlink", "erase", "removeFile", "deleteFile", "rmFile", "delFile", "unlinkFile",
-            "eraseFile",
+        "files.search": [
+            "find", "findFiles", "glob", "globFiles", "matchFiles", "grep", "grepFiles", "rg", "findText",
+            "searchText",
         ],
-        "files.removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder"],
+        "files.trash": [
+            "remove", "delete", "rm", "del", "unlink", "erase", "removeFile", "deleteFile", "rmFile", "delFile",
+            "unlinkFile", "eraseFile", "rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder",
+            "removeDirectory",
+        ],
     ]
 
     /// The names that call a verb only in the group `files`.

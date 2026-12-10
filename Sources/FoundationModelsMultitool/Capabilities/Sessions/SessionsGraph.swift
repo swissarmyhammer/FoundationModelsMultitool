@@ -72,7 +72,7 @@ import Synchronization
 ///
 /// Its mutations (EXTRAS-9 rule 7) have the names of the tool ops, the verb
 /// and the noun in camel case, and share their work and their correctives:
-/// `addSession` (and `startSession`, its old name), `updateSession` for the
+/// `addSession`, `updateSession` for the
 /// tool op `edit session`, `tagSession`, `untagSession`, the Trash
 /// `trashSession`, `restoreSession` and `emptyTrash`, `forkSession`,
 /// `sendMessage`,

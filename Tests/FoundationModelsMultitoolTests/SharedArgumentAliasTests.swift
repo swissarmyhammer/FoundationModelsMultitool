@@ -5,9 +5,10 @@
 // The old lists were `ToolInvoker.argumentSynonyms` (each tool took them),
 // the aliases of the noun `file` (`FileNames.argumentAliases`) and the
 // aliases of `git.blame`. They are text here, as they were in those lists.
-// The verbs are the verbs of `tools.files`, `tools.shell` and `tools.git`,
-// and the verbs of code mode of `tools.sessions` and `tools.mcpServers` (one
-// `OperationVerbTool` for each operation), which took the general names.
+// The verbs are the verbs of code mode of `tools.files`, `tools.shell`,
+// `tools.sessions` and `tools.mcpServers` (one `OperationVerbTool` for each
+// operation), which took the general names. Git is a group of the `graphql`
+// tool only, thus it has no verb here.
 //
 // Three changes are intended. A tool with no alias table, for example a tool
 // of the host, takes no alias now: only its own names in another case or
@@ -115,9 +116,6 @@ struct SharedArgumentAliasTests {
         "replace": ["newtext", "newstring", "new", "to", "after", "replacement"],
     ]
 
-    /// The names that only `git.blame` took: the old `Blame.aliases`.
-    static let oldBlameAliases: [String: [String]] = ["startLine": ["offset"]]
-
     /// One old alias of one parameter of one verb.
     struct OldArgumentAlias: Sendable, CustomTestStringConvertible {
         /// The path of the verb, for example `files.read`.
@@ -145,9 +143,12 @@ struct SharedArgumentAliasTests {
 
     /// The groups of verbs of this package.
     static let verbGroups = [
-        VerbGroup(name: "files") { FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools },
-        VerbGroup(name: "shell") { try ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools },
-        VerbGroup(name: "git") { GitCapability(root: $0, deniedPaths: .none).tools },
+        VerbGroup(name: "files") {
+            try codeModeVerbs(of: FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools)
+        },
+        VerbGroup(name: "shell") {
+            try codeModeVerbs(of: ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools)
+        },
         VerbGroup(name: SessionsTool.toolName) { _ in
             try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))
         },
@@ -156,9 +157,8 @@ struct SharedArgumentAliasTests {
 
     /// The verbs of this package, by the path of each one.
     ///
-    /// - Returns: Each verb of `tools.files`, `tools.shell` and `tools.git`,
-    ///   and each verb of code mode of `tools.sessions` and
-    ///   `tools.mcpServers`.
+    /// - Returns: Each verb of code mode of `tools.files`, `tools.shell`,
+    ///   `tools.sessions` and `tools.mcpServers`.
     /// - Throws: What the shell capability throws for its store.
     static func verbs() throws -> [String: any Tool] {
         try verbs(of: verbGroups)
@@ -210,13 +210,27 @@ struct SharedArgumentAliasTests {
         try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
     }
 
+    /// The verbs of code mode of the tools of a capability: the verbs of each
+    /// noun tool, and each other tool as it is.
+    ///
+    /// - Parameter tools: The tools of the capability.
+    /// - Returns: The verbs.
+    /// - Throws: What a verb throws for its schema.
+    private static func codeModeVerbs(of tools: [any Tool]) throws -> [any Tool] {
+        try tools.flatMap { tool -> [any Tool] in
+            guard let operations = tool as? any OperationDescribing else {
+                return [tool]
+            }
+            return try codeModeVerbs(of: operations)
+        }
+    }
+
     /// The old aliases of one verb, by the parameter.
     ///
     /// - Parameter path: The path of the verb.
     /// - Returns: The general aliases, and the aliases that the verb took.
     private static func oldAliases(of path: String) -> [String: [String]] {
-        let own =
-            path.hasPrefix("files.") ? oldFileAliases : path == "git.blame" ? oldBlameAliases : [:]
+        let own = path.hasPrefix("files.") ? oldFileAliases : [:]
         return oldGeneralAliases.merging(own, uniquingKeysWith: +)
     }
 
@@ -364,8 +378,10 @@ struct SharedArgumentAliasTests {
         #expect(output == "a.txt src")
     }
 
-    @Test("a call that gives find in another case keeps text out of the content of an edit")
-    func findInAnotherCaseKeepsTextOutOfTheContent() throws {
+    /// The edit of `tools.files` takes `content` too, thus `text` is its
+    /// `content`, and the edit answers the correction of its two forms.
+    @Test("a call that gives find in another case gives text to the content of an edit")
+    func findInAnotherCaseGivesTextToTheContent() throws {
         let edit = try #require(try Self.verb("files.edit"))
         let call = Self.arguments(["path": "a.txt", "Find": "a", "replace": "b", "text": "c"])
 
@@ -375,12 +391,12 @@ struct SharedArgumentAliasTests {
             Issue.record("the arguments are no structure")
             return
         }
-        #expect(Set(properties.keys) == ["path", "find", "replace", "text"])
+        #expect(Set(properties.keys) == ["path", "find", "replace", "content"])
     }
 
     @Test(
         "a call with file and filePath uses file in each verb with a path",
-        arguments: ["files.read", "git.show", "sessions.export"])
+        arguments: ["files.read", "sessions.export"])
     func fileComesBeforeFilePath(_ path: String) throws {
         let verb = try #require(try Self.verb(path))
         let call = Self.arguments(["file": "first.txt", "filePath": "second.txt"])
@@ -412,8 +428,10 @@ struct SharedArgumentAliasTests {
         #expect(output.contains("true"), "output: \(output)")
     }
 
-    @Test("a call that gives find by an alias keeps text out of the content of an edit")
-    func findByAnAliasKeepsTextOutOfTheContent() throws {
+    /// The edit of `tools.files` takes `content` too, thus `text` is its
+    /// `content`, and the edit answers the correction of its two forms.
+    @Test("a call that gives find by an alias gives text to the content of an edit")
+    func findByAnAliasGivesTextToTheContent() throws {
         let edit = try #require(try Self.verb("files.edit"))
         let call = Self.arguments(["path": "a.txt", "oldText": "a", "newText": "b", "text": "c"])
 
@@ -423,6 +441,6 @@ struct SharedArgumentAliasTests {
             Issue.record("the arguments are no structure")
             return
         }
-        #expect(Set(properties.keys) == ["path", "find", "replace", "text"])
+        #expect(Set(properties.keys) == ["path", "find", "replace", "content"])
     }
 }

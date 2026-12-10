@@ -40,14 +40,15 @@ struct FileChangeDisplayTests {
 
     // MARK: - The ground of one test
 
-    /// A stub run, a files capability over a root that this test owns, and
-    /// the sink that each mounted verb posts to.
+    /// A stub run, the file context of a session over a root that this test
+    /// owns, and the sink that each mounted engine posts to.
     private struct Ground {
         /// The stub session and its context.
         let run: StubRun
 
-        /// The capability that the verbs come from.
-        let capability: FilesCapability
+        /// The context of the engines: the context that the files capability
+        /// gives its tool.
+        let context: FileContext
 
         /// The canonical session root.
         let root: URL
@@ -86,27 +87,25 @@ struct FileChangeDisplayTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = FilesCapability(
-            root: root, readOnly: readOnly, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        let context = FileContext(
+            root: root, readOnly: readOnly, recordsChanges: recordsChanges, deniedPaths: .none)
         try await withStubRun { run in
             try await body(
-                Ground(run: run, capability: capability, root: root, sink: RecordingEventSink()))
+                Ground(run: run, context: context, root: root, sink: RecordingEventSink()))
         }
     }
 
-    /// The verb of the capability of type `Verb`, mounted as a synchronous
-    /// tool that posts to the sink of the ground.
+    /// An engine of the files capability, mounted as a synchronous tool that
+    /// posts to the sink of the ground.
     ///
     /// - Parameters:
-    ///   - kind: the verb type to mount.
-    ///   - ground: the ground whose capability, context and sink to use.
-    /// - Returns: the mounted verb.
-    /// - Throws: when the capability holds no such verb.
+    ///   - verb: the engine to mount, over the context of the ground.
+    ///   - ground: the ground whose run and sink to use.
+    /// - Returns: the mounted engine.
     private static func mounted<Verb: Tool>(
-        _ kind: Verb.Type, in ground: Ground
-    ) throws -> any Tool<Verb.Arguments, Verb.Output> {
-        let verb = try #require(ground.capability.tools.compactMap { $0 as? Verb }.first)
-        return ground.run.context.mount(verb, as: .synchronous, postingTo: ground.sink)
+        _ verb: Verb, in ground: Ground
+    ) -> any Tool<Verb.Arguments, Verb.Output> {
+        ground.run.context.mount(verb, as: .synchronous, postingTo: ground.sink)
     }
 
     /// The display contents that the sink of the ground got, in order.
@@ -126,7 +125,7 @@ struct FileChangeDisplayTests {
     func writeOfANewFilePostsADiffWithNoOldText() async throws {
         try await Self.withGround { ground in
             let path = ground.path("new.txt")
-            let result = try await Self.mounted(Write.self, in: ground)
+            let result = try await Self.mounted(Write(context: ground.context), in: ground)
                 .call(arguments: WriteArguments(path: path, content: Self.writtenContent))
 
             #expect(result.correction == nil)
@@ -141,7 +140,7 @@ struct FileChangeDisplayTests {
     func writeOverAFilePostsADiffWithBothTexts() async throws {
         try await Self.withGround(seeding: [("old.txt", Self.editedBefore)]) { ground in
             let path = ground.path("old.txt")
-            let result = try await Self.mounted(Write.self, in: ground)
+            let result = try await Self.mounted(Write(context: ground.context), in: ground)
                 .call(arguments: WriteArguments(path: path, content: Self.writtenContent))
 
             #expect(result.correction == nil)
@@ -155,7 +154,7 @@ struct FileChangeDisplayTests {
     @Test("a failed write in a read-only session posts no diff")
     func failedWritePostsNoDiff() async throws {
         try await Self.withGround(readOnly: true) { ground in
-            let result = try await Self.mounted(Write.self, in: ground)
+            let result = try await Self.mounted(Write(context: ground.context), in: ground)
                 .call(arguments: WriteArguments(path: ground.path("new.txt"), content: Self.writtenContent))
 
             #expect(result.correction != nil)
@@ -168,7 +167,7 @@ struct FileChangeDisplayTests {
         try await Self.withGround { ground in
             let outside = ground.root.deletingLastPathComponent()
                 .appendingPathComponent("outside-\(UUID().uuidString).txt").path
-            let result = try await Self.mounted(Write.self, in: ground)
+            let result = try await Self.mounted(Write(context: ground.context), in: ground)
                 .call(arguments: WriteArguments(path: outside, content: Self.writtenContent))
 
             #expect(result.correction != nil)
@@ -182,7 +181,7 @@ struct FileChangeDisplayTests {
     func editPostsADiffWithBothTexts() async throws {
         try await Self.withGround(seeding: [("code.txt", Self.editedBefore)]) { ground in
             let path = ground.path("code.txt")
-            let result = try await Self.mounted(Edit.self, in: ground)
+            let result = try await Self.mounted(Edit(context: ground.context), in: ground)
                 .call(
                     arguments: EditArguments(
                         path: path, find: ["two"], replace: ["TWO"], replacesAll: nil, occurrence: nil))
@@ -198,7 +197,7 @@ struct FileChangeDisplayTests {
     @Test("an edit that finds no match posts no diff")
     func unresolvedEditPostsNoDiff() async throws {
         try await Self.withGround(seeding: [("code.txt", Self.editedBefore)]) { ground in
-            _ = try await Self.mounted(Edit.self, in: ground)
+            _ = try await Self.mounted(Edit(context: ground.context), in: ground)
                 .call(
                     arguments: EditArguments(
                         path: ground.path("code.txt"), find: ["absent"], replace: ["x"], replacesAll: nil,
@@ -232,7 +231,7 @@ struct FileChangeDisplayTests {
                 *** End Patch
 
                 """
-            let result = try await Self.mounted(Patch.self, in: ground)
+            let result = try await Self.mounted(Patch(context: ground.context), in: ground)
                 .call(arguments: PatchArguments(patch: envelope))
 
             #expect(result.correction == nil)
@@ -252,7 +251,7 @@ struct FileChangeDisplayTests {
     func deletePostsADiffWithAnEmptyNewText() async throws {
         try await Self.withGround(seeding: [("gone.txt", Self.editedBefore)]) { ground in
             let path = ground.path("gone.txt")
-            let result = try await Self.mounted(Delete.self, in: ground)
+            let result = try await Self.mounted(Delete(context: ground.context), in: ground)
                 .call(arguments: DeleteArguments(path: path))
 
             #expect(result.correction == nil)
@@ -269,15 +268,14 @@ struct FileChangeDisplayTests {
     func recordingSessionPostsTheDiffWithTheStampsOfTheRun() async throws {
         try await Self.withGround(recordsChanges: true) { ground in
             let path = ground.path("new.txt")
-            _ = try await Self.mounted(Write.self, in: ground)
+            _ = try await Self.mounted(Write(context: ground.context), in: ground)
                 .call(arguments: WriteArguments(path: path, content: Self.writtenContent))
 
             let events = await ground.sink.displayEvents
             #expect(events.count == 1)
             let event = try #require(events.first)
             #expect(event.kind == .contentChunk(.diff(path: path, oldText: nil, newText: Self.writtenContent)))
-            let write = try #require(ground.capability.tools.compactMap { $0 as? Write }.first)
-            #expect(event.tool == write.name)
+            #expect(event.tool == Write(context: ground.context).name)
             #expect(await ground.sink.events.contains { $0.correlationID == event.correlationID })
         }
     }

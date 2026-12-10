@@ -41,7 +41,7 @@ public struct APISurface: Sendable, Equatable {
 
         /// The canonical `"verb noun"` string this entry's runs journal as
         /// their `OperationEvent.op` — `"execute shell"` for
-        /// `tools.shell.execute`. `nil` for a standalone entry, which has no
+        /// `tools.shell.run`. `nil` for a standalone entry, which has no
         /// noun and keeps the tool's own name as its op.
         ///
         /// The order is externally specified, not a local choice. eventplan.md

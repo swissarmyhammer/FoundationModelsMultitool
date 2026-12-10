@@ -18,14 +18,15 @@ import FoundationModelsExtras
 enum FileNames {
     // MARK: - The operations
 
-    /// One verb of `tools.files`, with the operation and the endpoint field
-    /// that do the same work.
+    /// One verb of the table, with the verb of `tools.files` and the endpoint
+    /// field that do the same work.
     struct Operation: Sendable {
-        /// The verb of the catalog operation, or the verb of `tools.files` when
-        /// the catalog has no such operation: the key of the verb in the table.
+        /// The verb of the catalog operation, or the verb of the work when the
+        /// catalog has no such operation: the key of the verb in the table.
         let verb: String
 
-        /// The name of the verb in `tools.files`.
+        /// The name of the verb in `tools.files` that does the work: the model
+        /// name of an operation of the `files` noun tool (``FilesTool``).
         let toolVerb: String
 
         /// The root type and the name of the endpoint field that does the same
@@ -33,21 +34,23 @@ enum FileNames {
         let field: (root: String, name: String)?
     }
 
-    /// Each verb of `tools.files`.
+    /// Each verb of the table that a verb of `tools.files` does, with that
+    /// verb (``toolOperationVerbs``).
     ///
     /// `list` has no field: it gives the entries of one folder, and
-    /// `Query.files` gives the tree below the folder.
+    /// `Query.files` gives the tree below the folder. `makeDirectory` has no
+    /// row: no operation of the tool does its work alone, and its field
+    /// `addFolder` is in the `files` GraphQL group.
     static let operations = [
         Operation(verb: "show", toolVerb: "read", field: ("Query", "file")),
         Operation(verb: "add", toolVerb: "write", field: ("Mutation", "addFile")),
         Operation(verb: "edit", toolVerb: "edit", field: ("Mutation", "updateFile")),
         Operation(verb: "list", toolVerb: "list", field: nil),
-        Operation(verb: "glob", toolVerb: "glob", field: ("Query", "glob")),
-        Operation(verb: "grep", toolVerb: "grep", field: ("Query", "grep")),
-        Operation(verb: "patch", toolVerb: "patch", field: ("Mutation", "patchFiles")),
-        Operation(verb: "makeDirectory", toolVerb: "makeDirectory", field: ("Mutation", "addFolder")),
-        Operation(verb: "remove", toolVerb: "delete", field: ("Mutation", "removeFile")),
-        Operation(verb: "removeDirectory", toolVerb: "removeDirectory", field: ("Mutation", "removeFolder")),
+        Operation(verb: "glob", toolVerb: "search", field: ("Query", "glob")),
+        Operation(verb: "grep", toolVerb: "search", field: ("Query", "grep")),
+        Operation(verb: "patch", toolVerb: "edit", field: ("Mutation", "patchFiles")),
+        Operation(verb: "remove", toolVerb: "trash", field: ("Mutation", "removeFile")),
+        Operation(verb: "removeDirectory", toolVerb: "trash", field: ("Mutation", "removeFolder")),
     ]
 
     /// The verb aliases that the noun `file` adds to the catalog contract:
@@ -214,15 +217,55 @@ enum FileNames {
     /// table: the words of a model (``verbAliases``) and the names of the
     /// endpoint field call the verb in each place, and the other names of the
     /// verb in the table call it only in the group.
-    static let verbSynonyms: [VerbSynonym] = operations.map { operation in
+    ///
+    /// The long form of a verb of the tool, its verb and its noun, for
+    /// example `tools.files.listFiles` for `tools.files.list`, is another
+    /// spelling of the name of the verb and no alias (the coordinator,
+    /// 2026-12-08), as for `tools.sessions`. It gets the ordinary
+    /// unknown-name answer, so no row has it.
+    ///
+    /// Two verbs of the table can have one verb of the tool (`glob` and `grep`
+    /// are `search`), so the names of the operations of one path join into
+    /// one row: each path has one row.
+    static let verbSynonyms: [VerbSynonym] = {
+        var rows: [VerbSynonym] = []
+        for operation in operations {
+            let row = synonymRow(of: operation)
+            guard let index = rows.firstIndex(where: { $0.path == row.path }) else {
+                rows.append(row)
+                continue
+            }
+            rows[index] = VerbSynonym(
+                path: row.path, verbs: rows[index].verbs.union(row.verbs), binds: true,
+                groupVerbs: rows[index].groupVerbs.union(row.groupVerbs),
+                wholeVerbs: rows[index].wholeVerbs.union(row.wholeVerbs))
+        }
+        return rows
+    }()
+
+    /// The row of ``VerbSynonyms`` of one verb of the table: the words of a
+    /// model and the names of its endpoint field call the verb of the tool in
+    /// each place, and the other names of the verb in the table call it only
+    /// in the group.
+    ///
+    /// - Parameter operation: The verb of the table.
+    /// - Returns: The row.
+    private static func synonymRow(of operation: Operation) -> VerbSynonym {
         let words = verbAliases[operation.verb] ?? []
         let fields = fieldNames(of: operation)
         let tableNames = [operation.verb] + (file.verbs[operation.verb] ?? [])
+        let excluded = [operation.toolVerb] + toolLongForms
         return VerbSynonym(
             path: "files.\(operation.toolVerb)",
-            verbs: VerbSynonyms.names(words + fields, without: [operation.toolVerb]), binds: true,
-            groupVerbs: VerbSynonyms.names(tableNames, without: words + fields + [operation.toolVerb]),
-            wholeVerbs: VerbSynonyms.names(fields, without: words + [operation.toolVerb]))
+            verbs: VerbSynonyms.names(words + fields, without: excluded), binds: true,
+            groupVerbs: VerbSynonyms.names(tableNames, without: words + fields + excluded),
+            wholeVerbs: VerbSynonyms.names(fields, without: words + excluded))
+    }
+
+    /// The long form of each operation of the `files` noun tool: its verb and
+    /// its noun in camel case, for example `listFiles`.
+    private static let toolLongForms = FilesTool.operations.map { operation in
+        OperationVerbTool.verbName(for: "\(operation.verb) \(operation.noun)")
     }
 
     /// The names of the endpoint field of an operation. A query of the catalog

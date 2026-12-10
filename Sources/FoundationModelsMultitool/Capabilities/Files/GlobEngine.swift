@@ -1,5 +1,5 @@
 // `GlobEngine` — the pattern validation, the bounded git-aware walk, and
-// the newest-first order behind the `tools.files.glob` verb.
+// the newest-first order behind the `Glob` engine.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // GlobEngine.swift`, unchanged in behavior. One name changes: the sibling

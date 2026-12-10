@@ -27,8 +27,7 @@ struct SessionsGroupTests {
 
     /// The fields of the group that are not standard, with the root field of
     /// the endpoint of each one. A field on the noun of the group has its
-    /// verb as its name, and each other field keeps its name. The old name
-    /// `startSession` of `addSession` is not a field.
+    /// verb as its name, and each other field keeps its name.
     private static let extraFields = GraphQLCatalogGroup.Fields(
         query: [
             "share": "share", "inbox": "inbox", "message": "message",
@@ -142,7 +141,7 @@ struct SessionsGroupTests {
         #expect(try Setup().group.feeds == Self.feeds)
     }
 
-    @Test("each root field of the endpoint is a field or a feed of the group, except the old name startSession")
+    @Test("each root field of the endpoint is a field or a feed of the group")
     func eachRootFieldIsInTheGroup() throws {
         let group = try Setup().group
         let roots: [(String, KeyPath<GraphQLSchema, GraphQLObjectType?>)] = [
@@ -152,9 +151,7 @@ struct SessionsGroupTests {
             try Self.rootFields(of: group.sdl, root).map { field in "\(name).\(field)" }
         }
 
-        let oldName = "Mutation.\(SessionsGraphMutation.start.name)"
-
-        #expect(Set(endpointCoordinates).subtracting([oldName]) == Self.delegatedCoordinates(of: group))
+        #expect(Set(endpointCoordinates) == Self.delegatedCoordinates(of: group))
     }
 
     @Test("the SDL of the group is the SDL of the endpoint")

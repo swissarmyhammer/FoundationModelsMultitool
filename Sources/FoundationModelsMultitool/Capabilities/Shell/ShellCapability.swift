@@ -1,18 +1,16 @@
-// `ShellCapability` — the `shell` noun, and the three verbs that render under
-// it.
+// `ShellCapability` — the `shell` noun, and the `shell` noun tool that renders
+// under it.
 //
 // eventplan.md § "Registration of capabilities: noun/verb": "Built-in
 // capabilities and user capabilities are the same thing. `withShell()` is a
 // short form of `withCapability(ShellCapability(...))`." So this type holds no
-// logic of its own. It names the noun one time, and it composes the three
-// verbs that were already written as plain `FoundationModels.Tool` conformers.
+// logic of its own. It names the noun one time, and it gives the one
+// `ShellTool`.
 //
-// **The capability is what makes the three verbs one session.** Each verb's own
-// doc comment promises that "the store it records into is the store the
-// capability owns", and this type is where that promise is kept: one
-// `ShellState` reaches the run-plane verb through its runner and reaches the
-// two content-plane verbs directly, thus `tools.shell.getLines` reads what
-// `tools.shell.execute` just wrote.
+// **The capability is what makes the three operations one session.** One
+// `ShellState` reaches `run shell` through its runner and reaches `read
+// shell` and `search shell` directly, thus `tools.shell.read` reads what
+// `tools.shell.run` just wrote.
 //
 // **The capability is off by default**, and nothing here makes it otherwise.
 // eventplan.md § "The capability contract": "The modules are opt-in ... They
@@ -21,7 +19,7 @@
 // no `tools.shell` namespace at all.
 //
 // **There is no permission layer, no policy parameter and no confinement.** The
-// verb asks no permission question, it prompts nobody, and it keeps no
+// tool asks no permission question, it prompts nobody, and it keeps no
 // remembered answer — see the header of `Execute.swift`. Each command runs as
 // `/bin/sh -c` with the rights of the user of this process. A host that must
 // not give a shell registers none: in the `sandboxed` tool mode the builder
@@ -36,11 +34,12 @@
 import Foundation
 import FoundationModels
 
-/// The shell capability: one noun, and the three verbs of the virtual shell.
+/// The shell capability: one noun, and the `shell` noun tool of the virtual
+/// shell.
 ///
 /// ```swift
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withShell()                        // tools.shell.execute, .getLines, .grepHistory
+///     .withShell()                        // tools.shell.run, .read, .search
 ///     .build()
 /// ```
 ///
@@ -49,13 +48,14 @@ import FoundationModels
 /// same three arguments. Register this type directly where a host builds the
 /// capability once and hands it on.
 ///
-/// The three verbs render in the order they are listed:
+/// The one tool of the capability is ``ShellTool``. Its three operations
+/// render as these verbs, in this order:
 ///
 /// | Path | What it does |
 /// |---|---|
-/// | `tools.shell.execute` | Runs one command, and answers with the tail of its output. |
-/// | `tools.shell.getLines` | Reads the captured output of one run, by line number. |
-/// | `tools.shell.grepHistory` | Searches the captured output of this session's runs. |
+/// | `tools.shell.run` | Runs one command, and answers with the tail of its output. |
+/// | `tools.shell.read` | Reads the captured output of one run, by line number. |
+/// | `tools.shell.search` | Searches the captured output of this session's runs. |
 public struct ShellCapability: Capability {
 
     /// The one namespace each verb of this capability renders under — the first
@@ -70,10 +70,9 @@ public struct ShellCapability: Capability {
     /// example the alias table of its verbs (``ShellNames``).
     static let nounName = "shell"
 
-    /// The three verbs of the shell, in the order they render.
-    ///
-    /// Each one supplies its own second segment through `Tool.name`, so this
-    /// array and the noun above are the whole of what the surface needs.
+    /// The one tool of the capability: the `shell` noun tool
+    /// (``ShellTool``). The registry renders one verb for each of its
+    /// operations.
     public let tools: [any Tool]
 
     /// Makes the shell capability over one store, one live view of the output,
@@ -84,7 +83,8 @@ public struct ShellCapability: Capability {
     /// store prepares a directory on disk, and a store that cannot prepare has
     /// nowhere to record a run. It is never a `MultiToolBuilderError` — every
     /// rule that type reports is still examined one time, at `buildRegistry()`,
-    /// exactly as the documentation of `MultiToolBuilderError` states.
+    /// exactly as the documentation of `MultiToolBuilderError` states. The
+    /// schema of the operations of ``ShellTool`` can also fail to fuse.
     ///
     /// - Parameters:
     ///   - storeDirectory: The directory the captured output of each run is
@@ -96,20 +96,21 @@ public struct ShellCapability: Capability {
     ///     `ShellStore.init(storeDirectory:)`.
     ///   - outputChunkStream: The live view of the output a subscribed host
     ///     reads. The default, `nil`, tees nothing.
-    ///   - defaultWorkingDirectory: The directory a `tools.shell.execute` call
+    ///   - defaultWorkingDirectory: The directory a `tools.shell.run` call
     ///     runs in when it omits `workingDirectory`. The default, `nil`, keeps
     ///     the current directory of this process. A host with a session root
     ///     passes that root, thus a plain command runs where the session
     ///     stands and not where the host process happens to stand — see
     ///     `ShellRunner.defaultWorkingDirectory`.
     /// - Throws: What `ShellState` throws when neither the store directory nor
-    ///   the default directory prepares.
+    ///   the default directory prepares, and the error of `OperationTool.init`
+    ///   when the schema of the operations cannot be fused.
     public init(
         storeDirectory: URL? = nil,
         outputChunkStream: ShellOutputChunkStream? = nil,
         defaultWorkingDirectory: URL? = nil
     ) throws {
-        self.init(
+        try self.init(
             store: try ShellStore(storeDirectory: storeDirectory),
             outputChunkStream: outputChunkStream,
             defaultWorkingDirectory: defaultWorkingDirectory)
@@ -120,31 +121,34 @@ public struct ShellCapability: Capability {
     ///
     /// A host that runs several sessions in one working directory makes one
     /// `ShellStore` and hands it to the capability of each session. Then each
-    /// session's `tools.shell.getLines` and `tools.shell.grepHistory` see every
+    /// session's `tools.shell.read` and `tools.shell.search` see every
     /// command of the store, whichever session ran it. The store already
-    /// prepared its directory, thus this initializer does not throw.
+    /// prepared its directory, thus this initializer throws only when the
+    /// schema of the operations cannot be fused.
     ///
     /// - Parameters:
     ///   - store: The history and output store this capability records into.
     ///   - sessionID: The session this capability runs commands for, read
     ///     each time a command runs, or `nil` — the default — for none. Each
     ///     command records the value at its run, and the `sessionID` field of
-    ///     the `execute`, `getLines` and `grepHistory` results gives it back,
+    ///     the `run`, `read` and `search` results gives it back,
     ///     thus each session on a shared store can tell whose command it
     ///     reads. A closure, because a host builds its tools before it knows
     ///     its session, and can replace the session under the same tools.
     ///   - outputChunkStream: The live view of the output a subscribed host
     ///     reads. The default, `nil`, tees nothing.
-    ///   - defaultWorkingDirectory: The directory a `tools.shell.execute` call
+    ///   - defaultWorkingDirectory: The directory a `tools.shell.run` call
     ///     runs in when it omits `workingDirectory`. The default, `nil`, keeps
     ///     the current directory of this process.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
     public init(
         store: ShellStore,
         sessionID: @escaping @Sendable () -> String? = { nil },
         outputChunkStream: ShellOutputChunkStream? = nil,
         defaultWorkingDirectory: URL? = nil
-    ) {
-        self.init(
+    ) throws {
+        try self.init(
             store: store, sessionID: sessionID, outputChunkStream: outputChunkStream,
             defaultWorkingDirectory: defaultWorkingDirectory, runWillSpawn: { _ in })
     }
@@ -161,18 +165,20 @@ public struct ShellCapability: Capability {
     ///   - sessionID: The session this capability runs commands for.
     ///   - outputChunkStream: The live view of the output a subscribed host
     ///     reads.
-    ///   - defaultWorkingDirectory: The directory a `tools.shell.execute` call
+    ///   - defaultWorkingDirectory: The directory a `tools.shell.run` call
     ///     runs in when it omits `workingDirectory`.
     ///   - runWillSpawn: The closure that each run calls before it spawns its
     ///     child — see `ShellRunner.runWillSpawn`.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
     init(
         store: ShellStore,
         sessionID: @escaping @Sendable () -> String?,
         outputChunkStream: ShellOutputChunkStream?,
         defaultWorkingDirectory: URL?,
         runWillSpawn: @escaping @Sendable (ShellRunner.Request) -> Void
-    ) {
-        self.init(
+    ) throws {
+        try self.init(
             runner: ShellRunner(
                 store: store, sessionID: sessionID, outputChunkStream: outputChunkStream,
                 defaultWorkingDirectory: defaultWorkingDirectory, runWillSpawn: runWillSpawn))
@@ -180,14 +186,16 @@ public struct ShellCapability: Capability {
 
     /// Makes the shell capability over one configured runner.
     ///
-    /// `Execute` is configured with the runner and with nothing else. The two
-    /// content-plane verbs take the store of the runner, thus each verb of one
-    /// capability reads the same store. A test gives a runner with a hook of
-    /// its own here, and the capability stays the type a host registers.
+    /// The `shell` tool takes the runner, and its read and its search take
+    /// the store of the runner, thus each operation of one capability reads
+    /// the same store. A test gives a runner with a hook of its own here, and
+    /// the capability stays the type a host registers.
     ///
-    /// - Parameter runner: The runner each command of `tools.shell.execute`
+    /// - Parameter runner: The runner each command of `tools.shell.run`
     ///   spawns through.
-    init(runner: ShellRunner) {
-        self.tools = ShellVerbs(runner: runner).tools
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    init(runner: ShellRunner) throws {
+        self.tools = [try ShellTool(runner: runner)]
     }
 }

@@ -47,19 +47,19 @@ struct InnerCallWitnessOpTests {
     /// directory is traceable to this suite.
     private static let testDirectoryNamePrefix = "inner-call-witness-op-tests"
 
-    /// The group the stub code-reading verb registers under, the name the
-    /// Router expects a code-context host to register.
-    private static let codeContextGroup = "code_context"
+    /// The group the stub code-reading verb registers under: the group of
+    /// the `code` tool of FoundationModelsCodeContext.
+    private static let codeContextGroup = "code"
 
     /// The `Tool.name` of the stub code-reading verb.
-    private static let getSymbolVerb = "getSymbol"
+    private static let getSymbolVerb = "searchSymbols"
 
     /// The `(tool, op)` pairs the witness must see, in call order: the bare
     /// verb, and the `"<verb> <group>"` op of its registration.
     private static let expectedPairs: [WitnessedPair] = [
         WitnessedPair(tool: "read", op: "read files"),
         WitnessedPair(tool: "edit", op: "edit files"),
-        WitnessedPair(tool: "getSymbol", op: "getSymbol code_context"),
+        WitnessedPair(tool: "searchSymbols", op: "searchSymbols code"),
     ]
 
     /// The seeded file of the snippets, which `NounVerbCallFixtures` owns.

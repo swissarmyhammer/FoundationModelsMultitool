@@ -15,9 +15,8 @@
 // decision 2026-08-11 in eventplan.md removes the bridge from this package,
 // thus the result carries no diagnostics field and the edit folds nothing.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `edit` and the
-// surface path renders as `tools.files.edit`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // An edit the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a payload that cannot
@@ -504,11 +503,6 @@ extension Edit {
 /// atomically with encoding and line-ending preservation, or replaces the
 /// whole content of a file that exists.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const edited = await tools.files.edit({ path: "notes/draft.md", find: ["old"], replace: ["new"] });
-/// ```
-///
 /// The contract: each `find` resolves through the shape-inferred
 /// ``EditEngine`` cascade — a hashline anchor from a prior read or write,
 /// then a literal substring, then the recovery ladder — and the whole
@@ -544,8 +538,8 @@ extension Edit {
 /// thus each verb of one capability answers for the same session.
 struct Edit: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.edit`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.edit`.
     let name = "edit"
 
     /// The usage instructions, as the model reads them.

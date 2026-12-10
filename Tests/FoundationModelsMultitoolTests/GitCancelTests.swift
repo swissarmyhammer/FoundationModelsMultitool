@@ -455,7 +455,7 @@ struct GitCancelTests {
 
     /// Each git verb throws the cancel, and gives no answer, when the task of
     /// its call is cancelled.
-    @Test("each git verb throws the cancel", arguments: VerbCall.allCases)
+    @Test("each git engine throws the cancel", arguments: VerbCall.allCases)
     func eachGitVerbThrowsTheCancel(_ verb: VerbCall) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
@@ -474,9 +474,9 @@ struct GitCancelTests {
         #expect(isCancellation)
     }
 
-    /// One call of each git verb.
+    /// One call of each git engine of the `git` group.
     enum VerbCall: CaseIterable, Sendable {
-        case log, commit, show, blame, diff, status, branches, changes
+        case log, commit, blame, diff, branches, changes
 
         /// Calls the verb over a context, and drops its answer.
         ///
@@ -486,10 +486,8 @@ struct GitCancelTests {
             switch self {
             case .log: _ = try await Log(context: context).call(arguments: LogArguments())
             case .commit: _ = try await Commit(context: context).call(arguments: CommitArguments())
-            case .show: _ = try await Show(context: context).call(arguments: ShowArguments(path: "a.txt"))
             case .blame: _ = try await Blame(context: context).call(arguments: BlameArguments(path: "a.txt"))
             case .diff: _ = try await Diff(context: context).call(arguments: DiffArguments())
-            case .status: _ = try await Status(context: context).call(arguments: StatusArguments())
             case .branches: _ = try await Branches(context: context).call(arguments: BranchesArguments())
             case .changes: _ = try await Changes(context: context).call(arguments: ChangesArguments())
             }

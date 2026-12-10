@@ -1,15 +1,14 @@
-// `MakeDirectory` — the `tools.files.makeDirectory` verb.
+// `MakeDirectory` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // Before this verb, the files capability could not make a directory. A
 // `write` to a path whose parent folder is absent gets the "Parent directory
 // does not exist" correction (`PathGuard.AbsentFolderRule.refused`), thus the
-// model had to use `tools.shell.execute`. This verb closes that gap, in the
+// model had to use `tools.shell.run`. This verb closes that gap, in the
 // pattern of `Capabilities/Files/Write.swift`: a plain `FoundationModels.Tool`
 // that holds the `FileContext` it works against.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `makeDirectory` and
-// the surface path renders as `tools.files.makeDirectory`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A directory the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a read-only session, a path
@@ -24,7 +23,7 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.files.makeDirectory`: the directory to make, and
+/// The arguments of the field `addFolder` of the group `files`: the directory to make, and
 /// whether to make its absent parent folders.
 @Generable
 struct MakeDirectoryArguments {
@@ -38,7 +37,7 @@ struct MakeDirectoryArguments {
     var parents: Bool?
 }
 
-/// The result of `tools.files.makeDirectory`: the directory's absolute path
+/// The result of the field `addFolder` of the group `files`: the directory's absolute path
 /// and whether this call made it, or the correction that says why nothing
 /// was made.
 ///
@@ -137,11 +136,6 @@ extension MakeDirectory {
 /// Makes a directory under the session root, with its absent parent folders
 /// by default.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const made = await tools.files.makeDirectory({ path: "src/feature/tests" });
-/// ```
-///
 /// The contract: the path is bounded through the session's ``PathGuard``.
 /// When `parents` is `true` (the default) each absent parent folder is made
 /// too; when it is `false` an absent parent is a correction. A directory that
@@ -155,8 +149,8 @@ extension MakeDirectory {
 /// thus each verb of one capability answers for the same session.
 struct MakeDirectory: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.makeDirectory`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of the field `addFolder` of the group `files`.
     let name = "makeDirectory"
 
     /// The usage instructions, as the model reads them.

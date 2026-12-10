@@ -1,13 +1,9 @@
 // `SessionsSkillTests` — the unit suite that checks the text of the built-in
 // `sessions` skill against the `sessions` tool (D200): each `{"op": ...}`
 // example names an operation of the tool and only its parameters, each
-// operation of the tool has an example, the parameter list of `read
-// session`, of `export
-// session`, of `fork session`, of `search sessions`, of `show share`, of
-// `add share`, of `edit share`, of `remove share`, of `list external sessions`, of
-// `count external sessions`, of
-// `read external session`, of `continue external session` and of
-// `rebuild external session index` (D212) in the skill names each parameter, the skill tells the limit of `search
+// operation of the model view of the tool has an example, the parameter list
+// of `read session`, of `export session`, of `search sessions` and of `read
+// external session` (D212) in the skill names each parameter, the skill tells the limit of `search
 // sessions` (D207 (d)), the skill says to share a session only when the user
 // asks (D208 (k)), the skill says not to read the files of other agents
 // (D209 (l)), each code-mode verb of the skill is a verb of the tool,
@@ -243,12 +239,11 @@ import Testing
         #expect(unnamed == ["id"])
     }
 
-    /// The operations whose parameter list the skill must give in full.
+    /// The operations of the model view whose parameter list the skill must
+    /// give in full. A GraphQL-only operation has no parameter of the tool:
+    /// the model reads the arguments of its field from the schema.
     static let listedOperations = [
-        ReadSession.opString, ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShowShare.opString,
-        AddShare.opString, EditShare.opString, RemoveShare.opString,
-        ListExternalSessions.opString, CountExternalSessions.opString, ReadExternalSession.opString, ContinueExternalSession.opString,
-        RebuildExternalSessionIndex.opString,
+        ReadSession.opString, ExportSession.opString, SearchSessions.opString, ReadExternalSession.opString,
     ]
 
     @Test("the skill names each parameter of the operation", arguments: listedOperations)

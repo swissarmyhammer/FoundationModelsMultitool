@@ -534,9 +534,9 @@ struct SessionsGraphChangesTests {
         var subscription = try await Self.subscribe(to: graph, after: before)
 
         let reply = try await GraphQLReply.run(
-            "mutation { startSession(input: {agentId: \"\(Fixtures.agentID)\", message: \"\(Self.messageText)\"}) "
+            "mutation { addSession(input: {agent: \"\(Fixtures.agentID)\", message: \"\(Self.messageText)\"}) "
                 + "{ id } }", viewer: .testClient, on: graph)
-        let startedID = try #require(try reply.object("startSession")["id"] as? String)
+        let startedID = try #require(try reply.object("addSession")["id"] as? String)
         let started = try #require(ULID(ulidString: startedID))
         let added = try await subscription.nextChange()
         let turn = try await subscription.nextChange()

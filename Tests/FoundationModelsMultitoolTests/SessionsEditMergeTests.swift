@@ -25,12 +25,11 @@ struct SessionsEditMergeTests {
     /// The op string of `edit session`.
     private static let editOp = "edit session"
 
-    /// The number of operations of the tool that a model sees
-    /// (`exposure.includesTool`): 27 before, less the five one-field
-    /// operations, with `show share` as the fourth share operation, and with
-    /// `restore session` and `empty trash` of the Trash. The GraphQL-only
-    /// `read message` is not one of them.
-    private static let operationCount = 25
+    /// The count of the operations that a model sees: the model view of the
+    /// tool (`search sessions`, `read session`, `read inbox`, `send message`,
+    /// `reply message`, `export session` and `read external session`). Each
+    /// other operation is GraphQL only.
+    private static let operationCount = 7
 
     /// The op strings that the tool does not have now. `edit message` is not
     /// an operation of the tool: a mark as read is only the `updateMessage`
@@ -65,7 +64,7 @@ struct SessionsEditMergeTests {
 
     // MARK: - The operations
 
-    @Test("a model sees 25 operations (operationCount), none of the five one-field operations, and no edit message")
+    @Test("a model sees 7 operations (operationCount), none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
         let opStrings = SessionsTool.operations.filter(\.exposure.includesTool).map(\.opString)
 
@@ -87,11 +86,11 @@ struct SessionsEditMergeTests {
         ]
 
         let renamed = try await Fixtures.asCaller(in: renamedDirectory) { _ in
-            try await SessionsTool(directory: renamedDirectory).call(
-                arguments: Fixtures.payload("rename session", fields))
+            try await SessionsTool(directory: renamedDirectory).run(
+                Fixtures.payload("rename session", fields))
         }
         let edited = try await Fixtures.asCaller(in: editedDirectory) { _ in
-            try await SessionsTool(directory: editedDirectory).call(arguments: Fixtures.payload(Self.editOp, fields))
+            try await SessionsTool(directory: editedDirectory).run(Fixtures.payload(Self.editOp, fields))
         }
 
         #expect(renamed == edited)

@@ -60,9 +60,6 @@ struct RegistryRebuildTests {
     /// may publish and the renderer must refuse.
     private static let illegalVerb = "bad verb!"
 
-    /// The rendered path of the `getLines` verb of the shell.
-    private static let shellGetLinesPath = "shell.getLines"
-
     /// The rendered path of the `read` verb of the files capability.
     private static let filesReadPath = "files.read"
 
@@ -353,12 +350,13 @@ struct RegistryRebuildTests {
 
             let rebuilt = try await builder.rebuildRegistry()
 
-            let firstGetLines = try #require(first.tools[Self.shellGetLinesPath] as? GetLines)
-            let rebuiltGetLines = try #require(rebuilt.tools[Self.shellGetLinesPath] as? GetLines)
-            #expect(firstGetLines.state === rebuiltGetLines.state)
+            let firstShell = try ShellExecuteVerb.verbs(in: first)
+            let rebuiltShell = try ShellExecuteVerb.verbs(in: rebuilt)
+            #expect(firstShell.getLines.state === rebuiltShell.getLines.state)
 
-            let firstRead = try #require(first.tools[Self.filesReadPath] as? Read)
-            let rebuiltRead = try #require(rebuilt.tools[Self.filesReadPath] as? Read)
+            let firstRead = try #require((first.tools[Self.filesReadPath] as? OperationVerbTool)?.parent as? FilesTool)
+            let rebuiltRead = try #require(
+                (rebuilt.tools[Self.filesReadPath] as? OperationVerbTool)?.parent as? FilesTool)
             #expect(firstRead.context === rebuiltRead.context)
 
             // The MCP verb is a new instance over the same server: the catalog

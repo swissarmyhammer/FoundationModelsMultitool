@@ -86,7 +86,7 @@ struct SessionsPageCostTests {
         _ tool: SessionsTool, _ op: String, _ fields: Fields, budget: ModelTextBudget? = nil
     ) async throws -> String {
         try await withModelTextBudget(budget) {
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 

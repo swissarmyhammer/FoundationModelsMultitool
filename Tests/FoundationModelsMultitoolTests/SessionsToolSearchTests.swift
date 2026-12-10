@@ -113,7 +113,7 @@ struct SessionsToolSearchTests {
     ) async throws -> String {
         let tool = try SessionsTool(directory: directory, searcher: searcher)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 
@@ -304,8 +304,8 @@ struct SessionsToolSearchTests {
         let searcher = RecordingTranscriptSearcher(page: Self.page(of: found.id, hits: [hit]))
         let tool = try SessionsTool(directory: directory, searcher: searcher)
 
-        let answer = try await tool.call(
-            arguments: Fixtures.payload("search sessions", [("query", "swift test")]))
+        let answer = try await tool.run(
+            Fixtures.payload("search sessions", [("query", "swift test")]))
 
         #expect(answer.contains("\n  message 12, entry tool-1, tool: \"swift test\"\n"), "answer: \(answer)")
     }
@@ -416,10 +416,10 @@ struct SessionsToolSearchTests {
             externalSessions: externals)
         let tool = try SessionsTool(directory: directory, searcher: searcher)
         let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
-        let whole = try await tool.call(arguments: call)
+        let whole = try await tool.run(call)
 
         let answer = try await withModelTextBudget(.units(whole.utf16.count / 2)) {
-            try await tool.call(arguments: call)
+            try await tool.run(call)
         }
 
         let shown = answer.matches(of: #/(?m)^codex external-\d+ /#).count

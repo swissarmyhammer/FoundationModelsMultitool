@@ -25,11 +25,22 @@ struct ToolParameterDescriptionTests {
     /// an MCP server or from the tool that the type wraps.
     private static let forwardingTypes: [any Tool.Type] = [MCPTool.self, RunToCompletionInnerTool<MCPTool>.self]
 
+    /// The engines of the noun tools and of the GraphQL groups of the
+    /// package: `Tool` types that no registry mounts. A noun tool and an
+    /// endpoint call each one as an engine, so the model reads no
+    /// description of them.
+    private static let engineTypes: [any Tool.Type] = [
+        Read.self, Write.self, MakeDirectory.self, RemoveDirectory.self, Delete.self, Edit.self, Patch.self,
+        List.self, Glob.self, Grep.self, Execute.self, GetLines.self, GrepHistory.self, Search.self, Fetch.self,
+        Log.self, Blame.self, Branches.self, Changes.self, Commit.self, Diff.self, Now.self, OperatingSystem.self,
+        Variables.self,
+    ]
+
     // MARK: - The tools
 
-    /// Each tool of the package: the tools of each capability, the verb of each
-    /// operation, `runCode`, `searchTools`, `graphql`, and the `files`, `shell`,
-    /// `snapshots` and `web` operation tools, which no builder mounts yet.
+    /// Each tool of the package: the tools of each capability (the `files`,
+    /// `shell`, `snapshots` and `web` noun tools), the verb of each operation,
+    /// `runCode`, `searchTools` and `graphql`.
     ///
     /// - Returns: The tools.
     /// - Throws: What a tool or the registry throws.
@@ -43,20 +54,13 @@ struct ToolParameterDescriptionTests {
             .withGit(root: root, deniedPaths: .none)
             .withEnvironment()
             .withWeb(configuration: WebConfiguration(providers: []))
-            .withCapability(SnapshotsCapability(store: snapshots))
+            .withCapability(try SnapshotsCapability(store: snapshots))
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
-        // The `files`, `shell`, `snapshots` and `web` operation tools are
-        // beside their capabilities, and no builder method mounts them, so the
-        // check takes them here.
-        let shellTool = try ShellTool(
-            store: ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName)))
-        let webTool = try WebTool(configuration: WebConfiguration(providers: []))
-        let registered =
-            builder.registrySource.registrations.flatMap { registration -> [any Tool] in
-                guard case .capability(let capability) = registration else { return [] }
-                return capability.tools
-            } + [try FilesTool(root: root, deniedPaths: .none), shellTool, try SnapshotsTool(store: snapshots), webTool]
+        let registered = builder.registrySource.registrations.flatMap { registration -> [any Tool] in
+            guard case .capability(let capability) = registration else { return [] }
+            return capability.tools
+        }
         let verbs = try registered.compactMap { $0 as? any OperationDescribing }.flatMap { tool in
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }
@@ -107,7 +111,7 @@ struct ToolParameterDescriptionTests {
     @Test("each tool type of the module is in the check of the descriptions")
     func eachToolTypeIsInTheCheck() throws {
         let declared = ToolConformances.types(in: "FoundationModelsMultitool")
-        let checked = try Self.tools().map { type(of: $0) as any Tool.Type } + Self.forwardingTypes
+        let checked = try Self.tools().map { type(of: $0) as any Tool.Type } + Self.forwardingTypes + Self.engineTypes
         let descriptors = Set(checked.compactMap(ToolConformances.descriptor))
 
         #expect(declared.contains { $0.descriptor == ToolConformances.descriptor(of: SessionsTool.self) })

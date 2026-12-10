@@ -1,4 +1,4 @@
-// `ShellGrepPagesTests` — the pages of `tools.shell.grepHistory` (cards
+// `ShellGrepPagesTests` — the pages of `tools.shell.search` (cards
 // `^wr2qbrd` and `01M988B2M8R3ZCWRV2Z9W21DQJ`).
 //
 // Each list gives pages of `ListPaging.defaultSize` items with a cursor: the

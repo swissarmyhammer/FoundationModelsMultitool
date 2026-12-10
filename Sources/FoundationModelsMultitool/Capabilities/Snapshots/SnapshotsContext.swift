@@ -96,8 +96,16 @@ struct SnapshotsContext: Sendable {
     /// - Parameter error: The error that the store threw.
     /// - Returns: The correction that the model reads.
     private static func failureCorrection(for error: any Error) -> String {
-        "The snapshot operation failed: \(error). Call tools.snapshots.list to see the checkpoints."
+        "The snapshot operation failed: \(error). \(seeCheckpoints)"
     }
+
+    /// The sentence that tells the model where to read the checkpoints: the
+    /// field `list` of the `snapshots` GraphQL group, through the tool
+    /// `graphql`.
+    static let seeCheckpoints =
+        "Read `{ snapshots { list { items { index trigger files } } } }` with the `graphql` tool to see the "
+        + "checkpoints."
+
 }
 
 extension SnapshotError: CorrectiveFailure {
@@ -109,8 +117,8 @@ extension SnapshotError: CorrectiveFailure {
     /// The correction that tells the model why the operation gave no value,
     /// and what to do next.
     ///
-    /// The verbs of this capability call only the list, take and rollback
-    /// operations of the store. Thus ``sessionKeyOpen``, ``invalidSessionKey``
+    /// The operations and the fields of this capability call only the list,
+    /// take and rollback operations of the store. Thus ``sessionKeyOpen``, ``invalidSessionKey``
     /// and ``unreadableTimeline`` come only from an open or a remove that a
     /// caller of ``SnapshotsContext/perform(_:)`` runs, and ``noTimeline``
     /// comes only from `SnapshotStore.timelineSummary(sessionKey:)`, which no
@@ -137,8 +145,7 @@ extension SnapshotError: CorrectiveFailure {
                 + Self.stopCallingSnapshots
         case .invalidCheckpoint(let index):
             "There is no checkpoint \(index). A valid index is from 0 (the baseline, the state when the "
-                + "session opened) to the count of checkpoints. Call tools.snapshots.list to see the checkpoints "
-                + "and their indexes."
+                + "session opened) to the count of checkpoints. \(SnapshotsContext.seeCheckpoints)"
         case .workingDirectoryMismatch:
             "The snapshots of this session key belong to a different working folder, thus no snapshot is "
                 + "available for this working folder."
@@ -151,13 +158,13 @@ extension SnapshotError: CorrectiveFailure {
                 + "available for this session. \(Self.stopCallingSnapshots)"
         case .sessionKeyOpen:
             "The snapshots of this session cannot be removed while a session has them open. The checkpoints did "
-                + "not change. Call tools.snapshots.list to see the checkpoints."
+                + "not change. \(SnapshotsContext.seeCheckpoints)"
         case .invalidSessionKey:
             "The session key of this session is not a valid name for its snapshots, thus no snapshot is "
                 + "available for this session. \(Self.stopCallingSnapshots)"
         case .fileNotInCheckpoint(let path):
-            "The file \(path) is not one of the files that this checkpoint changed. Call tools.snapshots.list to "
-                + "see the files of each checkpoint."
+            "The file \(path) is not one of the files that this checkpoint changed. "
+                + SnapshotsContext.seeCheckpoints
         }
     }
 }

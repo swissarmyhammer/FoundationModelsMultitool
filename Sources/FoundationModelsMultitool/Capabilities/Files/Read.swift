@@ -13,9 +13,8 @@
 // `ReadOutput` enum does not port either: the flat result carries a
 // `correction` field in its place.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `read` and the
-// surface path renders as `tools.files.read`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A read the verb cannot make stays IN BAND, as a `correction` beside
 // empty content. It is never thrown: an out-of-range `offset` or `limit`,
@@ -398,11 +397,6 @@ extension Read {
 
 /// Reads a file's contents, windowed by line and tagged with hashline anchors.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const page = await tools.files.read({ path: "Sources/App/main.swift", offset: 40, limit: 20 });
-/// ```
-///
 /// The contract: the default `hashline` format tags each windowed line
 /// with an absolute `N:HH|text` anchor — the line number and content hash
 /// the edit verb resolves against — and the `plain` format returns the raw
@@ -420,14 +414,14 @@ extension Read {
 /// thus each verb of one capability answers for the same session.
 struct Read: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.read`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.read`.
     let name = "read"
 
     /// The usage instructions, as the model reads them.
     let description = """
         read looks at a file that stands on disk — a source file, a note, a log file a run left \
-        behind. What a command printed while it ran is not on disk: tools.shell.getLines reads \
+        behind. What a command printed while it ran is not on disk: tools.shell.read reads \
         that. It reads a file's contents, windowed by line. offset is the 1-based line to start \
         from and limit is the maximum number of lines, thus a large file is read one window \
         at a time. The default hashline format tags each line as N:HH|text with its absolute \

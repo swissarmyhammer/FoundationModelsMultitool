@@ -16,7 +16,7 @@ import FoundationModelsExtras
 // it takes longer than grace, background'"). The outer `runCode` call waits for
 // `configuration.inlineSettleGrace`. Inner `tools.*` calls run on the same
 // engine under `RunBinding.innerCallMount`, which runs to completion, also for
-// a tool that declares the background, for example `tools.shell.execute` (see
+// a tool that declares the background, for example `tools.shell.run` (see
 // `RunToCompletionInnerTool`). So an inner call always gives the snippet its
 // real result, and a snippet that runs longer than the settle period goes to
 // the background as one run (task `^6nnykct`).

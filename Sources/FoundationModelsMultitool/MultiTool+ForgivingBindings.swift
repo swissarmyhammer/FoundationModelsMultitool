@@ -9,15 +9,15 @@
 //    wrote `(await tools.files.read({ path })).slice(0, 2000)`, treating the
 //    result as the text, and `(await tools.files.glob({ pattern })).slice(0,
 //    40)`, treating it as the list. The result keeps its fields, and a name
-//    it does not have reads from the text (`files.read`) or from the list
-//    (`files.glob`, `files.grep`, `files.list`). Each entry of a list result
-//    is a `String` object with a `name`, thus `e.name` and `e.endsWith("/")`
+//    it does not have reads from the text (`files.read`) or from the list of
+//    its page (`files.search`, `files.list`). Each name entry of a list
+//    result is a `String` object with a `name`, thus `e.name` and `e.endsWith("/")`
 //    both work, and it still serializes as the plain string. A field name the
 //    model guessed for that value answers it too, unless the result has a
 //    real field of that name: `content`, `text`, `body`, `data` give the text
 //    (`tox.content.slice(0, 1500)`, bench24-1023b django__django-14238), and
 //    `items`, `results`, `entries`, `files`, `matches` give the list. A
-//    `shell.execute` result answers `stdout`, `out`, `text` (its output as
+//    `shell.run` result answers `stdout`, `out`, `text` (its output as
 //    one string, without the `N: ` of each line), `stderr` (`""`: the shell
 //    merges the two streams), `code`, `returncode`, `exit` (its `exitCode`),
 //    and `ok`, `success` (django__django-14534: `r.stdout.slice(-3000)`).
@@ -34,7 +34,7 @@
 //    one string (noqueue24 django__django-14752: `r1.output.split is not a
 //    function`). A method an array has (`slice`, `includes`, `join`, ...)
 //    stays the array method: `output.slice(-15)` is the last 15 lines.
-//    A list field that is `null` (`files.grep` on no match, or on a path that
+//    A list field that is `null` (a search on no match, or on a path that
 //    is not there, beside its `correction`) reads as `[]`
 //    (django__django-14608: `r2.matches.map(...)`), and each item of a list
 //    result answers the names the other verbs use: `file`, `filePath`,
@@ -53,28 +53,29 @@
 //    a Number object broke `===`, `typeof`, and Set keys). An item with only an LSP
 //    `range` answers `line`, `startLine` from `range.start.line` and
 //    `endLine` from `range.end.line`, as they are: every line and column of
-//    `code_context` is 1-based since FoundationModelsCodeContext 223732b,
-//    the same as the `line` of `files.grep` and the lines of `files.read`,
+//    the `code` tool is 1-based since FoundationModelsCodeContext 223732b,
+//    the same as the `line` of `files.search` and the lines of `files.read`,
 //    thus one convention holds across all groups and nothing adds or
-//    subtracts 1. The list-shaped
-//    `code_context` verbs act as their list too (django__django-14752:
-//    `refs.map(...)` on a `grepCode` result). A list verb that answers a
-//    corrective text acts as an empty list with that text as `correction`,
-//    and still serializes as the text; a `grepCode` pattern that is not a
-//    valid regular expression is searched again as literal text, with a
-//    note (noturn24 django__django-15061: `MultiWidget)`, then `g1.map is
-//    not a function`).
+//    subtracts 1. The list-shaped verbs (`files.search`, `files.list`,
+//    `code.search`, `code.searchSymbols`, `code.detectProjects`) act as
+//    their list too (django__django-14752: `refs.map(...)`). A list verb
+//    that answers a corrective text acts as an empty list with that text as
+//    `correction`, and still serializes as the text.
 // 2. **A name that is not there finds the verb it means.** `tools` and each
 //    group are `Proxy` objects: a missing name is read in any letter case
-//    with `_` and `-` ignored, then through ``VerbSynonyms`` (`files.search`
-//    → `files.grep`; the verbs that each catalog noun has, such as
+//    with `_` and `-` ignored, then through ``VerbSynonyms`` (`files.find`
+//    → `files.search`; the verbs that each catalog noun has, such as
 //    `files.add`, only in their group), and at the top a bare verb that one group holds
 //    (`tools.grep`), or a synonym (`tools.ls` → `files.list`), resolves to
-//    that verb. In a group, a made-up name that holds the name of one verb
-//    that reads (`listEntries` ⊃ `list`) calls it (see `containedVerbPaths`).
+//    that verb. The old names `files.glob` and `files.grep` run
+//    `files.search` with the meaning of their arguments: the `pattern` of
+//    `glob` is the name pattern (`glob`) of the search, and a single string
+//    is the name pattern of `glob` and the text pattern of `grep`. In a
+//    group, a made-up name that holds the name of one verb that reads
+//    (`listEntries` ⊃ `list`) calls it (see `containedVerbPaths`).
 //    A shell verb (`run`, `exec`, ...) under any group, or under a group a
 //    model makes up for running code (`tools.code.run`, noturn24
-//    django__django-13964), is `shell.execute`; `docs` and `help` at the top
+//    django__django-13964), is `shell.run`; `docs` and `help` at the top
 //    are the `docs` global, and in a group give the docs of the group
 //    (noturn24 django__django-14730: `tools.docs("files")`). `files.exists`,
 //    `isFile`, `isDir` answer `true` or `false`, and `files.stat` answers
@@ -82,17 +83,22 @@
 //    parent folder (forgive24 django__django-13447).
 //    A made-up group name for the files (`fs`, `fileSystem`, `file`) is the
 //    `files` group, at the top and under any group (kanban24
-//    django__django-13447: `const fs = await tools.code_context.fs`), and a
-//    files read verb (`read`, `list`, `glob`, `grep`) or its synonym under
-//    another group calls that files verb (kanban24 django__django-14017:
-//    `tools.code_context.readFile`). A verb under a made-up group calls the
-//    verb its name means: `tools.search.grep` is `files.grep`, not
-//    `web.search` (dotask24 django__django-14534).
-//    A `files.patch` call with no `patch` text and the pairs of an edit
-//    (`edits: [{ oldText, newText }]`, or one `old_string`, `new_string`
-//    pair) runs `files.edit` with them as `find` and `replace`, and
-//    `files.edit` takes that shape too (dotask24 django__django-13447 seq
-//    738: `Tool "patch" is missing its required argument "patch"`).
+//    django__django-13447: `const fs = await tools.code_context.fs`, a
+//    group of the run that is now `code`), and a
+//    files read verb (`read`, `list`, `search`), its synonym, or a made-up
+//    name that holds one of them (`readFile`), under another group calls
+//    that files verb (kanban24 django__django-14017:
+//    `tools.code_context.readFile`, now `tools.code.readFile`). A verb
+//    under a made-up group calls the verb its name means:
+//    `tools.search.grep` is `files.search`, not
+//    `web.search` (dotask24 django__django-14534). A verb that two groups
+//    have (`search` of `files` and of `web`) is no function at the top: its
+//    call throws an error that names the groups.
+//    A `files.edit` call with the pairs of an edit (`edits: [{ oldText,
+//    newText }]`, or one `old_string`, `new_string` pair) and no `patch`
+//    text runs with them as `find` and `replace` (dotask24
+//    django__django-13447 seq 738: `Tool "patch" is missing its required
+//    argument "patch"`).
 //    A name that nothing answers is still `undefined`, thus the
 //    snippet fails the way it did before and `UnknownToolHint` answers it.
 //
@@ -106,32 +112,21 @@ extension MultiTool {
 
     /// How a result of one verb also acts as its main value.
     ///
-    /// The `code_context` symbol verbs answer `{ file, symbols: [...] }`
-    /// since FoundationModelsCodeContext 502d26d, and `listSymbol` answered a
-    /// bare array before; the model writes both `syms.symbols.filter(...)`
-    /// and `syms.filter(...)` (SWE-bench run bench24-1023b). A path that a
-    /// surface does not hold is skipped.
+    /// A verb answers a page `{ items: [...] }`, and the model writes both
+    /// `page.items.filter(...)` and `page.filter(...)` (SWE-bench run
+    /// bench24-1023b). A path that a surface does not hold is skipped.
     private static let resultShapes: [String: String] = [
         "files.read": "text",
-        "files.glob": "files",
-        "files.grep": "matches",
-        "files.list": "entries",
-        // django__django-14608: `r1.matches.map(m => m.file)`, see `aliased`;
-        // django__django-14752: `refs.map(...)`. The field names are those of
-        // the FoundationModelsCodeContext results; `searchSymbol` answers a
-        // bare list.
-        "code_context.grepCode": "matches",
-        "code_context.searchCode": "hits",
-        "code_context.searchSymbol": "symbols",
-        "code_context.getReferences": "references",
-        "code_context.getImplementations": "implementations",
-        "code_context.getInboundCalls": "calls",
-        "code_context.getDefinition": "locations",
-        "code_context.getTypeDefinition": "locations",
-        "code_context.listSymbol": "symbols",
-        "code_context.getSymbol": "symbols",
+        "files.search": "items",
+        "files.list": "items",
+        // The `code` noun tool of FoundationModelsCodeContext, whose three
+        // operations are its only snippet verbs: each one answers a standard
+        // page, whose list is `items` (django__django-14752: `refs.map(...)`).
+        "code.search": "items",
+        "code.searchSymbols": "items",
+        "code.detectProjects": "items",
         // django__django-14534: `r.stdout.slice(-3000)`, see `asShell`.
-        "shell.execute": "shell",
+        "shell.run": "shell",
     ]
 
     /// The group names a model makes up, each with the real group it means.
@@ -194,17 +189,11 @@ extension MultiTool {
     /// The verbs a made-up name that holds their name, or a synonym of it,
     /// calls: `files.listEntries` → `files.list` (bench24-1023b,
     /// django__django-14382). Only verbs that read are here, thus a name such
-    /// as `files.deleteAllFiles` never runs anything. The read verbs of
-    /// `code_context` are here too (django__django-14411:
-    /// `searchSymbolByName` → `searchSymbol`); `rebuildIndex` and the LSP
-    /// start and stop verbs are not.
+    /// as `files.deleteAllFiles` never runs anything. The two search verbs
+    /// of the `code` tool are here too (django__django-14411:
+    /// `searchSymbolByName` → `searchSymbols`).
     private static let containedVerbPaths: [String] = [
-        "files.read", "files.list", "files.glob", "files.grep",
-        "code_context.searchSymbol", "code_context.getSymbol", "code_context.listSymbol",
-        "code_context.grepCode", "code_context.searchCode", "code_context.getDefinition",
-        "code_context.getTypeDefinition", "code_context.getReferences", "code_context.getImplementations",
-        "code_context.getInboundCalls", "code_context.getHover", "code_context.getCallgraph",
-        "code_context.getBlastradius",
+        "files.read", "files.list", "files.search", "code.searchSymbols", "code.search",
     ]
 
     /// The JS object, as source, that maps each name of
@@ -274,8 +263,8 @@ extension MultiTool {
             return line === undefined && text === undefined ? undefined : [aliased({ number: line, line, text })]; } \
             return field(matchNames[norm(k)]); } })); \
             const asArray = (v, field) => { if (!v || typeof v !== "object") { return v; } \
-            if (field === "entries" && Array.isArray(v.entries)) { v.entries = named(v.entries); } \
-            if (field !== "entries" && Array.isArray(v[field])) { v[field] = v[field].map(aliased); } \
+            const names = Array.isArray(v[field]) && v[field].length > 0 && v[field].every((e) => typeof e === "string"); \
+            if (names) { v[field] = named(v[field]); } else if (Array.isArray(v[field])) { v[field] = v[field].map(aliased); } \
             const list = () => { const a = v[field]; if (Array.isArray(a)) { return a; } \
             const other = listNames.find((n) => Array.isArray(v[n])); return other ? v[other] : []; }; \
             return new Proxy(v, { get(target, k) { \
@@ -287,7 +276,7 @@ extension MultiTool {
             if (k === Symbol.iterator) { return a[Symbol.iterator].bind(a); } \
             if (isIndex(k)) { return a[k]; } \
             const m = a[k]; if (typeof m === "function") { return m.bind(a); } \
-            if (typeof k === "string" && field !== "entries" && a[0] && typeof a[0] === "object") { return a[0][k]; } \
+            if (typeof k === "string" && !names && a[0] && typeof a[0] === "object") { return a[0][k]; } \
             return undefined; } }); }; \
             const shellNames = { stdout: "text", out: "text", text: "text", stderr: "stderr", code: "code", returncode: "code", exit: "code", exitstatus: "code", ok: "ok", success: "ok" }; \
             const outputLimitNames = ["maxoutputchars", "maxoutput", "maxchars", "maxlines", "maxoutputlines", "outputlimit", "limit", "maxbytes", "maxoutputbytes"]; \
@@ -295,7 +284,7 @@ extension MultiTool {
             const whole = Array.isArray(v.\(Execute.wholeOutputField)) ? v.\(Execute.wholeOutputField) : undefined; delete v.\(Execute.wholeOutputField); \
             const a0 = args && args[0]; const limitKeys = a0 && typeof a0 === "object" ? Object.keys(a0).filter((k) => outputLimitNames.includes(norm(k))) : []; \
             if (limitKeys.length > 0) { v.notes = [...(Array.isArray(v.notes) ? v.notes : []), \
-            `${limitKeys.join(", ")} is not an argument of shell.execute and was ignored. In the snippet, r.output holds the whole output as raw lines; filter it there, and return what you found.`]; } \
+            `${limitKeys.join(", ")} is not an argument of shell.run and was ignored. In the snippet, r.output holds the whole output as raw lines; filter it there, and return what you found.`]; } \
             const raw = whole || (Array.isArray(v.output) ? v.output : []).map((l) => String(l).replace(/^\\d+: /, "")); \
             const firstNumber = typeof v.lineCount === "number" ? v.lineCount - raw.length + 1 : 1; \
             const numbered = whole ? whole.map((l, i) => `${firstNumber + i}: ${l}`) : v.lines; \
@@ -317,13 +306,6 @@ extension MultiTool {
             if (kind === "code") { return target.exitCode; } \
             if (kind === "ok") { return target.exitCode === undefined ? undefined : target.exitCode === 0; } \
             return undefined; } }); }; \
-            const patternKeys = ["pattern", "regex", "regexp", "query", "search", "expression"]; \
-            const literal = (fn) => function (...args) { const a = args[0]; const key = a && typeof a === "object" ? patternKeys.find((n) => typeof a[n] === "string") : undefined; \
-            const p = key ? a[key] : a; \
-            return fn(...args).then((v) => { if (typeof v !== "string" || !/not a valid regular expression/i.test(v) || typeof p !== "string") { return v; } \
-            const q = p.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"); \
-            return fn(...(key ? [{ ...a, [key]: q }] : [q]), ...args.slice(1)).then((r) => { if (r && typeof r === "object") { \
-            r.notes = [...(Array.isArray(r.notes) ? r.notes : []), `pattern "${p}" is not a valid regular expression; it was searched as literal text.`]; } return r; }); }); }; \
             const fromText = (v, kind) => { const o = { [kind]: [], correction: v }; \
             Object.defineProperty(o, "toJSON", { value: () => v }); Object.defineProperty(o, "toString", { value: () => v }); return o; }; \
             const shaped = (fn, shape) => function (...args) { const pending = fn(...args); \
@@ -332,7 +314,7 @@ extension MultiTool {
             return Reflect.get(pending, k); } }); }; \
             for (const path of Object.keys(shapes)) { const [g, verb] = path.split("."); \
             if (tools[g] && typeof tools[g][verb] === "function") { const kind = shapes[path]; \
-            const fn = path === "code_context.grepCode" ? literal(tools[g][verb]) : tools[g][verb]; \
+            const fn = tools[g][verb]; \
             tools[g][verb] = kind === "shell" ? function (...args) { return shaped(fn, (v) => asShell(v, args))(...args); } : shaped(fn, kind === "text" ? asText : (v) => asArray(typeof v === "string" ? fromText(v, kind) : v, kind)); } } \
             const oldNames = \(fileParameterSource(of: FileNames.findParameter)); \
             const newNames = \(fileParameterSource(of: FileNames.replaceParameter)); \
@@ -344,11 +326,17 @@ extension MultiTool {
             if (typeof o !== "string" || typeof n !== "string") { return undefined; } find.push(o); replace.push(n); } \
             const rest = {}; for (const k of Object.keys(a)) { if (k !== listKey && !oldNames.includes(norm(k)) && !newNames.includes(norm(k))) { rest[k] = a[k]; } } \
             return { ...rest, find, replace }; }; \
-            if (tools.files && typeof tools.files.patch === "function" && typeof tools.files.edit === "function") { \
-            const patch = tools.files.patch; const edit = tools.files.edit; \
-            tools.files.edit = function (a, ...rest) { const e = a && typeof a === "object" && !Array.isArray(a.find) ? editShape(a) : undefined; return edit(e || a, ...rest); }; \
-            tools.files.patch = function (a, ...rest) { const e = a && typeof a === "object" && typeof a.patch !== "string" && typeof a.diff !== "string" ? editShape(a) : undefined; \
-            return e ? edit(e) : patch(a, ...rest); }; } \
+            if (tools.files && typeof tools.files.edit === "function") { \
+            const edit = tools.files.edit; \
+            tools.files.edit = function (a, ...rest) { const e = a && typeof a === "object" && !Array.isArray(a.find) && typeof a.patch !== "string" ? editShape(a) : undefined; return edit(e || a, ...rest); }; } \
+            if (tools.files && typeof tools.files.search === "function") { \
+            const search = tools.files.search; \
+            const asSearch = (key) => function (a, ...rest) { if (typeof a === "string") { return search({ [key]: a }, ...rest); } \
+            if (key === "glob" && a && typeof a === "object" && !Array.isArray(a) && a.glob === undefined && typeof a.pattern === "string") { \
+            const { pattern, ...others } = a; return search({ ...others, glob: pattern }, ...rest); } \
+            return search(a, ...rest); }; \
+            for (const [name, key] of [["glob", "glob"], ["grep", "pattern"]]) { \
+            Object.defineProperty(tools.files, name, { value: asSearch(key), enumerable: false, configurable: true, writable: true }); } } \
             const isGroup = (v) => v !== null && typeof v === "object"; \
             const groups = Object.keys(tools).filter((g) => isGroup(tools[g])); \
             const shellVerbs = ["run", "exec", "execute", "runcommand", "command", "sh", "bash", "shell", "cmd", "system", "spawn", "terminal"]; \
@@ -357,8 +345,8 @@ extension MultiTool {
             const base = tools; \
             const groupAliases = \(jsonSource(of: groupAliases, fallback: "{}")); \
             const groupNamed = (n) => { const g = groups.find((x) => norm(x) === n) || groupAliases[n]; return g && isGroup(base[g]) ? base[g] : undefined; }; \
-            const readers = ["read", "list", "glob", "grep"]; \
-            const shellExecute = () => (isGroup(base.shell) && typeof base.shell.execute === "function" ? base.shell.execute : undefined); \
+            const readers = ["read", "list", "search"]; \
+            const shellExecute = () => (isGroup(base.shell) && Reflect.has(base.shell, "run") && typeof base.shell.run === "function" ? base.shell.run : undefined); \
             const docsOf = (name) => (n) => globalThis.docs(n === undefined ? name : n); \
             const statNames = { exists: "exists", fileexists: "exists", pathexists: "exists", isfile: "isFile", isdir: "isDirectory", isdirectory: "isDirectory", isfolder: "isDirectory", stat: "stat", lstat: "stat" }; \
             const pathKeys = \(pathKeySource); \
@@ -368,9 +356,10 @@ extension MultiTool {
             const clean = p.replace(/\\/+$/, ""); const cut = clean.lastIndexOf("/"); \
             const dir = cut < 0 ? "." : clean.slice(0, cut) || "/"; const name = cut < 0 ? clean : clean.slice(cut + 1); \
             let isDirectory = clean === "" || clean === "."; let isFile = false; \
-            if (!isDirectory) { const r = await files.list({ path: dir }); \
-            const e = r && !r.correction && Array.isArray(r.entries) ? r.entries.map(String) : []; \
-            isDirectory = e.includes(name + "/"); isFile = e.includes(name); } \
+            let cursor; while (!isDirectory && !isFile) { const r = await files.list(cursor === undefined ? { path: dir } : { path: dir, cursor }); \
+            const e = r && !r.correction && Array.isArray(r.items) ? r.items.map(String) : []; \
+            isDirectory = e.includes(name + "/"); isFile = e.includes(name); \
+            if (!r || typeof r.nextCursor !== "string") { break; } cursor = r.nextCursor; } \
             const s = { path: p, exists: isFile || isDirectory, isFile, isDirectory }; \
             return kind === "stat" ? s : s[kind]; }; \
             for (const g of groups) { tools[g] = new Proxy(tools[g], { get(target, k) { \
@@ -387,7 +376,10 @@ extension MultiTool {
             if (meant.length === 1) { return target[meant[0].slice(g.length + 1)]; } \
             const other = groupNamed(n); if (other) { return other; } \
             const files = g !== "files" && isGroup(base.files) ? base.files : undefined; \
-            const reader = files && readers.find((verb) => typeof files[verb] === "function" && (norm(verb) === n || (synonyms[n] || []).includes("files." + verb))); \
+            const heldReaders = Object.keys(contained).filter((c) => n.includes(c) && (contained[c] || []).some((p) => p.startsWith("files."))); \
+            const longestReader = Math.max(0, ...heldReaders.map((c) => c.length)); \
+            const meantReaders = [...new Set(heldReaders.filter((c) => c.length === longestReader).flatMap((c) => contained[c].filter((p) => p.startsWith("files."))))]; \
+            const reader = files && readers.find((verb) => typeof files[verb] === "function" && (norm(verb) === n || (synonyms[n] || []).includes("files." + verb) || (meantReaders.length === 1 && meantReaders[0] === "files." + verb))); \
             if (reader) { return files[reader]; } \
             return undefined; } }); } \
             const verbGroup = (f) => (typeof f !== "function" ? f : new Proxy(f, { get(t, verb) { \
@@ -401,6 +393,7 @@ extension MultiTool {
             const alias = groupAliases[n]; if (alias && isGroup(target[alias])) { return target[alias]; } \
             const owners = groups.filter((g) => Object.keys(target[g]).some((verb) => norm(verb) === n)); \
             if (owners.length === 1) { return verbGroup(target[owners[0]][k]); } \
+            if (owners.length > 1) { return verbGroup(() => { throw new TypeError(`tools.${k} is a verb of ${owners.join(" and ")}: call tools.${owners[0]}.${k}`); }); } \
             const path = (synonyms[n] || []).find((p) => { const [g, verb] = p.split("."); return isGroup(target[g]) && typeof target[g][verb] === "function"; }); \
             const sh = shellExecute(); \
             if (path) { const [g, verb] = path.split("."); return verbGroup(target[g][verb]); } \

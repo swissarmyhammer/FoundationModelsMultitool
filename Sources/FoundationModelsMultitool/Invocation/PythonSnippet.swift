@@ -9,7 +9,7 @@
 // The rule that keeps this safe: only a snippet that does NOT parse as
 // JavaScript, that has a line only Python has, and that has no JavaScript
 // declaration or `tools.*` call is run this way. It runs as one
-// `tools.shell.execute` call, thus with the sandbox, the timeout, and the
+// `tools.shell.run` call, thus with the sandbox, the timeout, and the
 // permission of every other shell command of the session, and only on a
 // surface that has that verb.
 
@@ -89,7 +89,7 @@ enum PythonSnippet {
     }
 
     /// The JavaScript snippet that runs the Python `code` with
-    /// `tools.shell.execute`, in the working directory of the shell (the
+    /// `tools.shell.run`, in the working directory of the shell (the
     /// session root), with the `.venv` of the clone when it has one.
     ///
     /// Its value is the value the Python returned; each other line the
@@ -109,7 +109,7 @@ enum PythonSnippet {
         let commandLiteral = String(
             decoding: (try? JSONSerialization.data(withJSONObject: [command])) ?? Data("[\"\"]".utf8), as: UTF8.self)
         return """
-            const r = await tools.shell.execute({ command: \(commandLiteral)[0] });
+            const r = await tools.shell.run({ command: \(commandLiteral)[0] });
             if (r.pending) { return r; }
             if (!r.output) { return r; }
             const lines = r.output.map((l) => String(l).replace(/^\\d+: /, ""));

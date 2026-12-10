@@ -55,8 +55,8 @@ struct RegisteredJournalOpTests {
     /// The noun the shell capability owns.
     private static let shellNoun = "shell"
 
-    /// The `Tool.name` of the run-plane verb of the shell capability.
-    private static let executeVerb = "execute"
+    /// The verb of the `shell` noun tool that runs a command on the run plane.
+    private static let executeVerb = "run"
 
     /// The name of the MCP server of the MCP cases, which is the noun its
     /// verbs register under.
@@ -94,7 +94,7 @@ struct RegisteredJournalOpTests {
         #expect(entry.journalOp == "\(Self.demoVerb) \(Self.demoNoun)")
     }
 
-    @Test("the shell capability renders tools.shell.execute and the journal op \"execute shell\"")
+    @Test("the shell capability renders tools.shell.run and the journal op \"run shell\"")
     func theShellCapabilityRendersBothHalvesOfItsPair() throws {
         let registry = try Self.makeShellRegistry(in: scratch)
 
@@ -175,7 +175,7 @@ struct RegisteredJournalOpTests {
     /// background (task `^6nnykct`). So a held command holds the snippet, and
     /// its run never stands on the run plane. Only the cancel of the outer run
     /// ends it, and the cancel ends the snippet with a `CancellationError`.
-    @Test("an inner tools.shell.execute run of a held command never stands on the run plane, and the cancel ends it")
+    @Test("an inner tools.shell.run run of a held command never stands on the run plane, and the cancel ends it")
     func anInnerShellRunStaysOffTheRunPlane() async throws {
         let probe = JournalOpProbe()
         let registry = try Self.makeShellRegistry(in: scratch, observedBy: probe)
@@ -212,7 +212,7 @@ struct RegisteredJournalOpTests {
     /// An inner call runs to completion, so the run reached its spawn before
     /// the snippet returns, and the run never stands on the run plane. The
     /// test reads the stamp from the probe.
-    @Test("a tools.shell.execute run carries the journal op \"execute shell\" into its own call")
+    @Test("a tools.shell.run run carries the journal op \"run shell\" into its own call")
     func aShellRunCarriesThePairIntoItsOwnCall() async throws {
         let probe = JournalOpProbe()
         let registry = try Self.makeShellRegistry(in: scratch, observedBy: probe)
@@ -320,7 +320,7 @@ struct RegisteredJournalOpTests {
         var runner = ShellRunner(state: store.state)
         runner.runWillSpawn = { _ in probe.recordCurrentStamp() }
         return try MultiTool.Builder(mode: .open)
-            .withCapability(ShellCapability(runner: runner))
+            .withCapability(try ShellCapability(runner: runner))
             .buildRegistry()
     }
 

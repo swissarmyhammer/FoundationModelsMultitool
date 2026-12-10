@@ -75,7 +75,7 @@ struct SessionsToolReferenceTests {
     ) async throws -> String {
         let tool = try SessionsTool(directory: directory)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 

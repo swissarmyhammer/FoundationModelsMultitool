@@ -41,11 +41,6 @@ struct ShellVerbs: Sendable {
         grepHistory = GrepHistory(state: runner.state)
     }
 
-    /// The three verbs, in the order they render under `tools.shell`.
-    var tools: [any Tool] {
-        [execute, getLines, grepHistory]
-    }
-
     /// The JSON text of the answer of a content-plane verb, or the correction
     /// of its error.
     ///

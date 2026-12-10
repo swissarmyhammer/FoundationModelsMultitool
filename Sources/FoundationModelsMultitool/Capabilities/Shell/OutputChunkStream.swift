@@ -2,8 +2,8 @@
 // host outside this module.
 //
 // Each other read-back path of the shell capability answers after the fact: the
-// files of `ShellCommandOutput`, `tools.shell.getLines`,
-// `tools.shell.grepHistory`, the tail of the execute operation. A host that must show a build log while the
+// files of `ShellCommandOutput`, `tools.shell.read`,
+// `tools.shell.search`, the tail of the execute operation. A host that must show a build log while the
 // child writes it needs the bytes now. This file is that one path, and it is
 // the one place of the shell capability that carries raw bytes across the
 // module boundary.

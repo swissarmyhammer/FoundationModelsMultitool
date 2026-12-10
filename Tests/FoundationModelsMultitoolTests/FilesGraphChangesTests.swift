@@ -337,8 +337,7 @@ struct FilesGraphChangesTests {
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .watcher(FolderWatcher(events: service, clock: GivenClock())))
             .buildRegistry()
-        let tool: any Tool = MultiTool(registry: registry)
-        let endpoint = try #require((tool as? any GraphQLEndpointTool)?.graphQLEndpoints.first)
+        let endpoint = try #require(registry.graphQLGroups.first { $0.name == "files" }?.endpoint(nil))
 
         _ = try await GraphQLReply.cursor(of: endpoint)
 
@@ -356,7 +355,7 @@ struct FilesGraphChangesTests {
 
     @Test("the change feed with no watch starts no stream")
     func noWatchStartsNoStream() async throws {
-        let graph = FilesCapability(root: FilesGraphTests.Setup().root, deniedPaths: .none, folderWatch: .none).graph
+        let graph = try FilesCapability(root: FilesGraphTests.Setup().root, deniedPaths: .none, folderWatch: .none).graph
 
         _ = try await GraphQLReply.cursor(of: graph)
 
@@ -366,7 +365,7 @@ struct FilesGraphChangesTests {
     @Test("with no watch, the change of a mutation still comes in the change feed")
     func noWatchKeepsTheChangesOfTheTools() async throws {
         let root = FilesGraphTests.Setup().root
-        let graph = FilesCapability(root: root, deniedPaths: .none, folderWatch: .none).graph
+        let graph = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none).graph
         let cursor = try await GraphQLReply.cursor(of: graph)
         var iterator = try await Self.subscribe(to: graph, after: cursor).makeAsyncIterator()
 

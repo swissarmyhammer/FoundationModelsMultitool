@@ -291,8 +291,8 @@ struct SessionsPageSizeTests {
         _ list: ToolList, in world: World, _ extra: Fields = [], budget: Int? = nil
     ) async throws -> String {
         try await withModelTextBudget(budget.map { .units($0) }) {
-            try await world.tool.call(
-                arguments: Fixtures.payload(list.opString, fields(of: list, in: world) + extra))
+            try await world.tool.run(
+                Fixtures.payload(list.opString, fields(of: list, in: world) + extra))
         }
     }
 
@@ -451,8 +451,8 @@ struct SessionsPageSizeTests {
         world.directory.register(Fixtures.summary(id: ULID(timestamp: newest), lastUsedAt: newest))
         let grown = try world.tool(count: Self.fewItems + Self.addedItems, addsExternalSession: true)
 
-        let second = try await grown.call(
-            arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
+        let second = try await grown.run(
+            Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
 
         #expect(list.items(in: second) == Array(expected[Self.firstPage..<Self.firstTwoPages]), "\(second)")
     }
@@ -609,7 +609,7 @@ struct SessionsPageSizeTests {
         let fields = Self.fields(of: .externalMessages, in: world)
         let first = try await Self.tool(
             over: world, messages: Self.externalMessages(Self.fewItems, sessionDate: Fixtures.fixedDate)
-        ).call(arguments: Fixtures.payload("read external session", fields + [("limit", Self.firstPage)]))
+        ).run(Fixtures.payload("read external session", fields + [("limit", Self.firstPage)]))
         let cursor = try #require(ToolList.externalMessages.next(in: first), "answer: \(first)")
         let later = Fixtures.fixedDate.addingTimeInterval(Self.timeOfNewRecord)
         var grown = Self.externalMessages(Self.fewItems + 1, sessionDate: later)
@@ -663,8 +663,8 @@ struct SessionsPageSizeTests {
         let first = try await Self.call(.messages, in: world, [("limit", Self.firstPage)])
         let cursor = try #require(ToolList.messages.next(in: first), "answer: \(first)")
 
-        let other = try await world.tool.call(
-            arguments: Fixtures.payload("read session", [("id", world.sessions[1].id.ulidString), cursor]))
+        let other = try await world.tool.run(
+            Fixtures.payload("read session", [("id", world.sessions[1].id.ulidString), cursor]))
 
         #expect(other.hasPrefix("INVALID_CURSOR"), "answer: \(other)")
     }
@@ -681,8 +681,8 @@ struct SessionsPageSizeTests {
         let tool = try SessionsTool(
             directory: InMemorySessionDirectory(), externalSessionHost: Host(invalidCursor: "bad"))
 
-        let answer = try await tool.call(
-            arguments: Fixtures.payload("list external sessions", [("cursor", "bad")]))
+        let answer = try await tool.run(
+            Fixtures.payload("list external sessions", [("cursor", "bad")]))
 
         #expect(answer.hasPrefix("INVALID_CURSOR"), "answer: \(answer)")
     }

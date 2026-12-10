@@ -27,9 +27,6 @@ struct EnvironmentCapabilityTests {
     /// separator.
     private static let environmentPathPrefix = "\(environmentNoun)."
 
-    /// The verbs of the capability, in render order.
-    private static let verbNames = ["variables", "os", "now"]
-
     /// The rendered call path of the one tool the off-by-default test
     /// registers instead, which proves that test reads a surface that was
     /// really built.
@@ -37,22 +34,24 @@ struct EnvironmentCapabilityTests {
 
     // MARK: - The noun
 
-    /// The capability owns the `environment` noun, and holds each verb that a
-    /// verb task added, in render order.
-    @Test("the capability owns the environment noun and holds its verbs")
-    func theCapabilityOwnsTheEnvironmentNounAndHoldsItsVerbs() {
+    /// The capability owns the `environment` noun, and holds no tool: the
+    /// environment is a GraphQL group only.
+    @Test("the capability owns the environment noun and holds no tool")
+    func theCapabilityOwnsTheEnvironmentNounAndHoldsNoTool() {
         let capability = EnvironmentCapability()
 
         #expect(capability.noun == Self.environmentNoun)
-        #expect(capability.tools.map(\.name) == Self.verbNames)
+        #expect(capability.tools.isEmpty)
     }
 
-    /// `withEnvironment()` renders each verb under the `environment` noun.
-    @Test("withEnvironment renders each verb under the environment noun")
-    func withEnvironmentRendersEachVerbUnderTheEnvironmentNoun() throws {
-        let surface = try MultiTool.Builder(mode: .open).withEnvironment().build()
+    /// `withEnvironment()` renders no verb, and gives the group
+    /// `environment`.
+    @Test("withEnvironment renders no verb and gives the environment group")
+    func withEnvironmentRendersNoVerbAndGivesTheGroup() throws {
+        let registry = try MultiTool.Builder(mode: .open).withEnvironment().buildRegistry()
 
-        #expect(surface.entries.map(\.path) == Self.verbNames.map { Self.environmentPathPrefix + $0 })
+        #expect(registry.surface.entries.isEmpty)
+        #expect(registry.graphQLGroups.map(\.name) == [Self.environmentNoun])
     }
 
     /// The capability holds the context it was made with, thus each verb
@@ -114,10 +113,8 @@ struct EnvironmentCapabilityTests {
         }
     }
 
-    /// A second `withEnvironment()` is a second claim on the same noun. Its
-    /// verbs collide path by path, so `buildRegistry()` reports the first
-    /// path collision, the same as a second `withGit(root: , deniedPaths: .none)` — loudly, and
-    /// never a quiet merge.
+    /// A second `withEnvironment()` is a second claim on the same noun, so
+    /// `buildRegistry()` fails loudly, and never merges quietly.
     @Test("a second withEnvironment registration makes buildRegistry() throw")
     func aSecondWithEnvironmentRegistrationThrows() {
         #expect {
@@ -126,19 +123,20 @@ struct EnvironmentCapabilityTests {
                 .withEnvironment()
                 .buildRegistry()
         } throws: { error in
-            Self.isBuilderError(error, of: .duplicateName, naming: Self.verbNames.first)
+            Self.isBuilderError(error, of: .duplicateNoun, naming: Self.environmentNoun)
         }
     }
 
     /// The internal short form registers the capability over the context that
-    /// a test gives, under the same noun.
-    @Test("withEnvironment(context:) renders each verb under the environment noun")
-    func withEnvironmentContextRendersEachVerbUnderTheEnvironmentNoun() throws {
-        let surface = try MultiTool.Builder(mode: .open)
+    /// a test gives, under the same noun: it gives the group and no verb.
+    @Test("withEnvironment(context:) gives the environment group and no verb")
+    func withEnvironmentContextGivesTheGroup() throws {
+        let registry = try MultiTool.Builder(mode: .open)
             .withEnvironment(context: EnvironmentContext(variables: { [:] }))
-            .build()
+            .buildRegistry()
 
-        #expect(surface.entries.map(\.path) == Self.verbNames.map { Self.environmentPathPrefix + $0 })
+        #expect(registry.surface.entries.isEmpty)
+        #expect(registry.graphQLGroups.map(\.name) == [Self.environmentNoun])
     }
 
     /// eventplan.md § "The capability contract": "The modules are opt-in ...

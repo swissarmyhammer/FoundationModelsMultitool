@@ -8,6 +8,7 @@
 // - kanban24 13447 seq 687: `const fs = await tools.code_context.fs;
 //   fs.listDir(...)` failed with `undefined is not an object`.
 // - kanban24 14017 seq 5238: `tools.code_context.readFile(...)`.
+// The group of the run, `code_context`, is now `code`.
 // - dotask24 14534 seq 9451: `tools.search.grep(...)`.
 
 import Foundation
@@ -26,7 +27,7 @@ import Testing
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .addGroup(named: "web", [CatalogEntryTool(name: "search", description: "Searches the web.")])
-            .addGroup(named: "code_context", [CatalogEntryTool(name: "grepCode", description: "Greps code.")])
+            .addGroup(named: "code", [CatalogEntryTool(name: "search", description: "Searches the code.")])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
@@ -43,25 +44,25 @@ import Testing
         #expect(output.contains(#"[["a.txt"],"hello",1]"#), "output was: \(output)")
     }
 
-    @Test("a group name under another group is that group: code_context.fs.listDir")
+    @Test("a group name under another group is that group: code.fs.listDir")
     func aGroupUnderAGroupIsThatGroup() async throws {
         let output = try await Self.run(
-            #"const fs = await tools.code_context.fs; return (await fs.listDir({ path: "." })).entries.map(String);"#)
+            #"const fs = await tools.code.fs; return (await fs.listDir({ path: "." })).entries.map(String);"#)
 
         #expect(output.contains(#"["a.txt"]"#), "output was: \(output)")
     }
 
-    @Test("a file read verb under another group calls the files verb: code_context.readFile")
+    @Test("a file read verb under another group calls the files verb: code.readFile")
     func aReadVerbUnderAnotherGroupCallsFiles() async throws {
-        let output = try await Self.run(#"return (await tools.code_context.readFile({ path: "a.txt" })).slice(0, 5);"#)
+        let output = try await Self.run(#"return (await tools.code.readFile({ path: "a.txt" })).slice(0, 5);"#)
 
         #expect(output.contains(#""hello""#), "output was: \(output)")
     }
 
-    @Test("a verb under a made-up group calls the verb: search.grep is files.grep")
+    @Test("a verb under a made-up group calls the verb: search.grep is files.search")
     func aVerbUnderAMadeUpGroupCallsTheVerb() async throws {
         let output = try await Self.run(
-            #"return (await tools.search.grep({ pattern: "label", path: "a.txt" })).matches.filter((m) => m.isMatch).map((m) => m.lineNumber);"#)
+            #"return (await tools.search.grep({ pattern: "label", path: "a.txt" })).items.filter((m) => m.isMatch).map((m) => m.line);"#)
 
         #expect(output.contains("[2]"), "output was: \(output)")
     }

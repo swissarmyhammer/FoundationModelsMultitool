@@ -11,7 +11,7 @@ import Testing
 struct DiscoveryAnswerCheckTests {
 
     /// The catalog of every check: three paths of the files-and-shell surface.
-    private static let catalog = ["files.read", "files.write", "shell.execute"]
+    private static let catalog = ["files.read", "files.write", "shell.run"]
 
     /// The check of every test, with a limit of the size of the catalog — the
     /// limit `searchTools` takes when the host gives none.
@@ -29,20 +29,20 @@ struct DiscoveryAnswerCheckTests {
 
     @Test("An answer that holds one path two times fails the check")
     func aRepeatedPathIsAFault() {
-        let faults = Self.check.faults(in: ["files.read", "shell.execute", "files.read"])
+        let faults = Self.check.faults(in: ["files.read", "shell.run", "files.read"])
         #expect(faults == [.repeatedPath("files.read")])
     }
 
     @Test("An answer with more paths than the limit fails the check")
     func anAnswerOverTheLimitIsAFault() {
         let check = DiscoveryAnswerCheck(catalog: Self.catalog, limit: 1)
-        let faults = check.faults(in: ["files.read", "shell.execute"])
+        let faults = check.faults(in: ["files.read", "shell.run"])
         #expect(faults == [.overLimit(count: 2, limit: 1)])
     }
 
     @Test("An answer of catalog paths, one time each, inside the limit, has no fault")
     func aWellFormedAnswerHasNoFault() {
-        #expect(Self.check.faults(in: ["shell.execute", "files.read"]).isEmpty)
+        #expect(Self.check.faults(in: ["shell.run", "files.read"]).isEmpty)
     }
 
     @Test("An empty answer has no fault, because how many paths a model selects is not a rule of the code")
@@ -53,7 +53,7 @@ struct DiscoveryAnswerCheckTests {
     @Test("A query that declares a path the catalog does not define is found")
     func aDeclaredPathOutsideTheCatalogIsFound() {
         let query = GradedDiscoveryQuery(
-            task: "remove a file", correctPaths: ["shell.execute", Self.pathOutsideTheCatalog])
+            task: "remove a file", correctPaths: ["shell.run", Self.pathOutsideTheCatalog])
         #expect(Self.check.declaredPathsOutsideTheCatalog(of: query) == [Self.pathOutsideTheCatalog])
     }
 }

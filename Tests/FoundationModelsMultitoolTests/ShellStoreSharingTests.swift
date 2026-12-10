@@ -74,7 +74,9 @@ struct ShellStoreSharingTests {
     private static func verb<Verb: Tool>(
         _ kind: Verb.Type, in capability: ShellCapability
     ) throws -> Verb {
-        try #require(capability.tools.compactMap { $0 as? Verb }.first)
+        let verbs = try ShellExecuteVerb.verbs(of: capability)
+        let engines: [any Tool] = [verbs.execute, verbs.getLines, verbs.grepHistory]
+        return try #require(engines.compactMap { $0 as? Verb }.first)
     }
 
     /// Runs `command` to its end through `runner`.
@@ -110,8 +112,8 @@ struct ShellStoreSharingTests {
     func aCapabilityReadsWhatAnotherCapabilityOnTheStoreRan() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capabilityA = ShellCapability(store: store)
-        let capabilityB = ShellCapability(store: store)
+        let capabilityA = try ShellCapability(store: store)
+        let capabilityB = try ShellCapability(store: store)
 
         let token = try await Self.run(
             "echo \(Self.sharedMarker)", with: Self.runner(of: capabilityA))
@@ -139,9 +141,9 @@ struct ShellStoreSharingTests {
         let rootB = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
 
         let runnerA = try Self.runner(
-            of: ShellCapability(store: store, defaultWorkingDirectory: rootA))
+            of: try ShellCapability(store: store, defaultWorkingDirectory: rootA))
         let runnerB = try Self.runner(
-            of: ShellCapability(store: store, defaultWorkingDirectory: rootB))
+            of: try ShellCapability(store: store, defaultWorkingDirectory: rootB))
 
         #expect(runnerA.state === runnerB.state)
         #expect(runnerA.defaultWorkingDirectory == rootA.path)
@@ -157,7 +159,7 @@ struct ShellStoreSharingTests {
 
         let registry = try MultiTool.Builder(mode: .open).withShell(store: store).buildRegistry()
 
-        let execute = try #require(registry.tools["shell.execute"] as? Execute)
+        let execute = try ShellExecuteVerb.verbs(in: registry).execute
         #expect(execute.runner.state === store.state)
     }
 
@@ -169,7 +171,7 @@ struct ShellStoreSharingTests {
     func concurrentCommandsOnOneStoreLeaveEveryLineWhole() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let runners = try [ShellCapability(store: store), ShellCapability(store: store)]
+        let runners = try [try ShellCapability(store: store), try ShellCapability(store: store)]
             .map(Self.runner(of:))
 
         let tokens = try await Self.runConcurrently(on: runners)
@@ -187,8 +189,8 @@ struct ShellStoreSharingTests {
         let directory = try scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix)
         let storeA = try ShellStore(storeDirectory: directory)
         let storeB = try ShellStore(storeDirectory: directory)
-        let runnerA = try Self.runner(of: ShellCapability(store: storeA))
-        let runnerB = try Self.runner(of: ShellCapability(store: storeB))
+        let runnerA = try Self.runner(of: try ShellCapability(store: storeA))
+        let runnerB = try Self.runner(of: try ShellCapability(store: storeB))
 
         let tokens = try await Self.runConcurrently(on: [runnerA, runnerB])
 
@@ -253,8 +255,8 @@ struct ShellStoreSharingTests {
     func eachResultNamesTheSessionThatRanTheCommand() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capabilityA = ShellCapability(store: store, sessionID: { Self.sessionA })
-        let capabilityB = ShellCapability(store: store, sessionID: { Self.sessionB })
+        let capabilityA = try ShellCapability(store: store, sessionID: { Self.sessionA })
+        let capabilityB = try ShellCapability(store: store, sessionID: { Self.sessionB })
 
         let token = try await Self.run(
             "echo \(Self.sharedMarker)", with: Self.runner(of: capabilityA))
@@ -279,7 +281,7 @@ struct ShellStoreSharingTests {
     func aCapabilityWithNoSessionIDNamesNoSession() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capability = ShellCapability(store: store)
+        let capability = try ShellCapability(store: store)
 
         let token = try await Self.run("echo \(Self.sharedMarker)", with: Self.runner(of: capability))
 
@@ -299,7 +301,7 @@ struct ShellStoreSharingTests {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
         let current = OSAllocatedUnfairLock<String?>(initialState: nil)
-        let capability = ShellCapability(store: store, sessionID: { current.withLock { $0 } })
+        let capability = try ShellCapability(store: store, sessionID: { current.withLock { $0 } })
         let runner = try Self.runner(of: capability)
 
         current.withLock { $0 = Self.sessionA }
@@ -327,7 +329,7 @@ struct ShellStoreSharingTests {
     func aCommandIsOwnedByTheSessionOfItsToolContext() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capability = ShellCapability(store: store, sessionID: { Self.sessionA })
+        let capability = try ShellCapability(store: store, sessionID: { Self.sessionA })
         let runner = try Self.runner(of: capability)
         let root = LeasedSession()
         let child = try await root.makeChild()
@@ -351,7 +353,7 @@ struct ShellStoreSharingTests {
     func theOutputIsInTheFolderOfItsSession() async throws {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let store = try ShellStore(storeDirectory: root.appendingPathComponent(".shell"))
-        let runner = try Self.runner(of: ShellCapability(store: store))
+        let runner = try Self.runner(of: try ShellCapability(store: store))
 
         for name in ["a", "b"] {
             let folder = root.appendingPathComponent(name, isDirectory: true)
@@ -375,7 +377,7 @@ struct ShellStoreSharingTests {
     func aCommandWithNoToolContextIsOwnedByTheSessionClosure() async throws {
         let store = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capability = ShellCapability(store: store, sessionID: { Self.sessionA })
+        let capability = try ShellCapability(store: store, sessionID: { Self.sessionA })
 
         try await Self.run("echo \(Self.sharedMarker)", with: Self.runner(of: capability))
 
@@ -390,7 +392,7 @@ struct ShellStoreSharingTests {
 
         let registry = try MultiTool.Builder(mode: .open).withShell(store: store, sessionID: { Self.sessionA }).buildRegistry()
 
-        let execute = try #require(registry.tools["shell.execute"] as? Execute)
+        let execute = try ShellExecuteVerb.verbs(in: registry).execute
         #expect(execute.runner.sessionID() == Self.sessionA)
     }
 
@@ -403,8 +405,8 @@ struct ShellStoreSharingTests {
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
         let storeB = try ShellStore(
             storeDirectory: scratch.makeShellStoreDirectory(prefix: Self.testDirectoryNamePrefix))
-        let capabilityA = ShellCapability(store: storeA)
-        let capabilityB = ShellCapability(store: storeB)
+        let capabilityA = try ShellCapability(store: storeA)
+        let capabilityB = try ShellCapability(store: storeB)
 
         let token = try await Self.run(
             "echo \(Self.sharedMarker)", with: Self.runner(of: capabilityA))
@@ -430,9 +432,9 @@ struct ShellStoreSharingTests {
         let storeB = try ShellStore(storeDirectory: directory)
 
         try await Self.run(
-            "echo \(Self.sharedMarker)", with: Self.runner(of: ShellCapability(store: storeA)))
+            "echo \(Self.sharedMarker)", with: Self.runner(of: try ShellCapability(store: storeA)))
 
-        let grepB = try Self.verb(GrepHistory.self, in: ShellCapability(store: storeB))
+        let grepB = try Self.verb(GrepHistory.self, in: try ShellCapability(store: storeB))
         let found = try await grepB.call(
             arguments: GrepHistoryArguments(pattern: Self.sharedMarker, literal: true))
         #expect(found.matches.isEmpty)

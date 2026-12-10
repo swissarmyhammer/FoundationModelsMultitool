@@ -42,15 +42,15 @@ struct ToolModeBuilderTests {
 
     /// A `sandboxed` builder in a sandboxed process, with each capability
     /// that works in the App Sandbox.
-    private static func makeSandboxedBuilder() -> MultiTool.Builder {
+    private static func makeSandboxedBuilder() throws -> MultiTool.Builder {
         let root = TestSupport.makeTemporaryDirectory(named: directoryName)
         let snapshots = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: directoryName))
-        return MultiTool.Builder(mode: .sandboxed, sandboxProbe: sandboxedProcess)
+        return try MultiTool.Builder(mode: .sandboxed, sandboxProbe: sandboxedProcess)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withGit(root: root, deniedPaths: .none)
             .withEnvironment()
             .withWeb(configuration: .keyless)
-            .withCapability(SnapshotsCapability(store: snapshots))
+            .withCapability(try SnapshotsCapability(store: snapshots))
     }
 
     /// Adds the shell capability to `builder`, over a new temporary store.
@@ -93,11 +93,14 @@ struct ToolModeBuilderTests {
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
-    @Test("sandboxed mode registers files, git, environment, web and snapshots, and no shell")
+    /// `git` and `environment` have no verbs: they are groups of the
+    /// `graphql` tool only.
+    @Test("sandboxed mode registers the verbs of files, web and snapshots, the groups of git and environment, and no shell")
     func sandboxedModeRegistersTheSandboxNouns() throws {
         let registry = try Self.makeSandboxedBuilder().buildRegistry()
 
-        #expect(Self.nouns(of: registry) == ["environment", "files", "git", "snapshots", "web"])
+        #expect(Self.nouns(of: registry) == ["files", "snapshots", "web"])
+        #expect(Set(registry.graphQLGroups.map(\.name)).isSuperset(of: ["environment", "git"]))
     }
 
     @Test("sandboxed mode with withShell throws notAvailable for the shell")

@@ -1,5 +1,5 @@
 // `GitPageCursor` — the cursor of a page of a list of the git capability: the
-// commits of `tools.git.log`, and the files of `tools.git.commit`.
+// commits of `log` of the group `git`, and the files of `commit` of the group `git`.
 //
 // Each list gives pages of 10 items with a cursor: the decision of the user of
 // 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). The cursor holds the full sha

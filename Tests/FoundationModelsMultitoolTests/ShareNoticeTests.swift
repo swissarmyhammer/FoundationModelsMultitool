@@ -106,7 +106,7 @@ struct ShareNoticeTests {
         let (directory, target) = try await NoticeCases.sessionDirectory()
         let tool = try SessionsTool(directory: directory, sharer: sharer(shareCase.shares(of: target.id)))
         return try await KeepingNoticeSink.withCaller(in: directory) { sink, _ in
-            let answer = try await tool.call(arguments: try shareCase.payload(target: target.id))
+            let answer = try await tool.run(try shareCase.payload(target: target.id))
             return (sink.notices, target.id, answer)
         }
     }

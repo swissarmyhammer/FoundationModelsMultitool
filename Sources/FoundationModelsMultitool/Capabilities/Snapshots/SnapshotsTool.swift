@@ -9,9 +9,8 @@
 // gives no endpoint of its own.
 //
 // The tool has the shape of `SessionsTool`: a public struct that holds an
-// `OperationTool` of its operations. It is built BESIDE the verbs of
-// `SnapshotsCapability` (`tools.snapshots.list`, `take` and `rollback`), which
-// do not change. No builder mounts the tool yet.
+// `OperationTool` of its operations. `SnapshotsCapability` mounts it as its
+// one tool, so its model view renders as `tools.snapshots.take`.
 
 import Foundation
 import FoundationModels

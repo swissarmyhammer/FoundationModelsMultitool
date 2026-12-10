@@ -21,7 +21,7 @@ enum GraphQLToolFieldMarks {
     /// can select (Extras `GraphQLFieldMark.personOnly`): none. A name is the
     /// name of the field in the group (for example `add` of `files`) for a
     /// mark that the group derives, and the name of the root field of the
-    /// endpoint (for example `startSession`) for a mark of a table
+    /// endpoint (for example `addSession`) for a mark of a table
     /// (``marks(_:tool:renamedParameters:selections:)``).
     ///
     /// The mark STATES the behavior of `main` before 2026-12-09, and changes

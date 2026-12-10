@@ -241,3 +241,21 @@ enum SessionReferenceForm: String, CaseIterable, Sendable {
         }
     }
 }
+
+extension SessionsTool {
+    /// Runs one payload the way its caller reaches the operation: a model
+    /// calls an operation of the model view through `call(arguments:)`, and
+    /// a field of the `sessions` group runs a GraphQL-only operation through
+    /// `perform(_:)`. A payload that neither resolves goes to `call`, which
+    /// answers its corrective in band.
+    ///
+    /// - Parameter payload: The payload with the `op` key and the fields.
+    /// - Returns: The answer of the operation, or the corrective text.
+    /// - Throws: What the tool throws.
+    func run(_ payload: GeneratedContent) async throws -> String {
+        if operationDescriptor(for: payload) == nil, let answer = try? await perform(payload) {
+            return answer
+        }
+        return try await call(arguments: payload)
+    }
+}

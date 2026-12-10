@@ -5,15 +5,13 @@
 // The schema, the resolver and the coded errors are in
 // `EnvironmentGraphSchema.swift`. This file holds the endpoint.
 //
-// **The endpoint reuses the engines of the verbs.** Each query calls the verb
-// of `tools.environment` with the same name (`Now`, `OperatingSystem`,
-// `Variables`) over one `EnvironmentContext`. Thus the endpoint and the verbs
-// give the same values, with the same filter and the same secret handling.
+// **The endpoint uses the engines of the capability.** Each query calls the
+// engine with the same name (`Now`, `OperatingSystem`, `Variables`) over one
+// `EnvironmentContext`, with its filter and its secret handling.
 //
-// **The endpoint is a group only.** `EnvironmentCapability` does not give it
-// in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves no
-// new endpoint. It gives it as the group `environment` of the unified
-// namespace (``EnvironmentGraph/catalogGroup``, step 3).
+// **The endpoint is a group only.** `EnvironmentCapability` gives it as the
+// group `environment` of the unified namespace
+// (``EnvironmentGraph/catalogGroup``), and no tool.
 
 import Foundation
 import FoundationModelsExtras

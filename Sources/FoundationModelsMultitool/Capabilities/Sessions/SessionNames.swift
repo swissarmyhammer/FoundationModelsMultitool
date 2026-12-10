@@ -219,9 +219,7 @@ enum SessionNames {
     /// The old verb of a change of the title: an alias of ``EditSession``.
     static let renameVerb = "rename"
 
-    /// The old verb of ``AddSession``. The endpoint keeps the mutation
-    /// `startSession` as its own field, because the fields of its input are
-    /// different.
+    /// A verb alias of ``AddSession`` in the tool.
     static let startVerb = "start"
 
     // MARK: - The verbs

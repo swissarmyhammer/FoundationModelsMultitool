@@ -317,28 +317,6 @@ struct GitDiffTests {
         return ("fn big() {\n\(body)}\n", "fn big() {\n\(body)    let last = 1;\n}\n")
     }
 
-    /// No model reads the value that a snippet gets, thus the budget does not
-    /// cut it (task `^f06gyk4`).
-    @Test("a snippet gets the full content of each change, and isContentCapped is false")
-    func aSnippetGetsTheFullContent() async throws {
-        let (left, right) = Self.longVersions()
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let registry = try MultiTool.Builder(mode: .open).withGit(root: root, deniedPaths: .none).buildRegistry()
-
-        let code = """
-            const right = \(ToolAPIRenderer.jsStringLiteral(right));
-            const diff = await tools.git.diff({
-              leftText: \(ToolAPIRenderer.jsStringLiteral(left)), rightText: right, language: "rust" });
-            const change = diff.changes[0];
-            return [change.afterContent.trim() === right.trim(), change.isContentCapped];
-            """
-        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
-            try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
-        }
-
-        #expect(output.hasPrefix("[true,false]"), "output was: \(output)")
-    }
-
     /// A host can mount the verb on a session with no `runCode`. A model then
     /// reads the result, thus the contents fit in the budget of the host, and
     /// the change says when one of them is cut.

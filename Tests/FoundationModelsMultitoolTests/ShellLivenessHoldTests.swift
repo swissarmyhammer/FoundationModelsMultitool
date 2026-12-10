@@ -146,11 +146,11 @@ struct ShellLivenessHoldTests {
         try await withOuterRunContext(runClock: clock) { context in
             let mounted = try MountedRunCode.mounted(
                 registry: try MultiTool.Builder(mode: .open)
-                    .withCapability(ShellCapability(runner: ShellExecuteVerb.makeVerb(over: state).runner))
+                    .withCapability(try ShellCapability(runner: ShellExecuteVerb.makeVerb(over: state).runner))
                     .buildRegistry(),
                 window: MountedRunCode.stallWindowSeconds, on: context)
             let snippet =
-                "const ran = await tools.shell.execute({ command: \"\(gate.waitCommand)\" }); return ran.exitCode;"
+                "const ran = await tools.shell.run({ command: \"\(gate.waitCommand)\" }); return ran.exitCode;"
 
             let rendered = try await mounted.call(arguments: RunCodeArguments(code: snippet))
             let runEnded = try TerminalDetail.runEnd(of: rendered, in: context)

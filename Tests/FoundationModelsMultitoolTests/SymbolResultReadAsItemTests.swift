@@ -14,8 +14,12 @@ import Testing
 //   `s.text` was `undefined`.
 // - django__django-13710, seq 1351: `grep.matches[0]` on a `grepCode` that
 //   matched nothing, then `m.startLine`. The list is empty; the shape is right.
+//
+// `getSymbol` and `grepCode` are now fields of the GraphQL group `code`. The
+// snippet verbs of the `code` tool, `searchSymbols` and `search`, answer a
+// page whose list is `items`, thus the snippets here call them.
 
-/// The arguments of the stand-in `getSymbol` and `grepCode`.
+/// The arguments of the stand-in `searchSymbols` and `search`.
 @Generable
 struct SymbolReadArguments {
     @Guide(description: "The symbol or the pattern.")
@@ -45,14 +49,13 @@ struct SymbolReadMatch {
     var text: String
 }
 
-/// The result of the stand-in `getSymbol`: FoundationModelsCodeContext
-/// `GetSymbolResult`.
+/// The result of the stand-in `searchSymbols`: a page of symbols.
 @Generable
 struct SymbolReadResult {
     @Guide(description: "The query.")
     var query: String
     @Guide(description: "The symbols.")
-    var symbols: [SymbolReadMatch]
+    var items: [SymbolReadMatch]
 }
 
 /// One grep match, with the fields of FoundationModelsCodeContext
@@ -67,56 +70,56 @@ struct SymbolReadGrepMatch {
     var text: String
 }
 
-/// The result of the stand-in `grepCode`.
+/// The result of the stand-in `search`: a page of matches.
 @Generable
 struct SymbolReadGrepResult {
     @Guide(description: "The pattern.")
     var pattern: String
     @Guide(description: "The matches.")
-    var matches: [SymbolReadGrepMatch]
+    var items: [SymbolReadGrepMatch]
 }
 
-/// A stand-in for `code_context.getSymbol`: one symbol for each query, whose
+/// A stand-in for `code.searchSymbols`: one symbol for each query, whose
 /// name is the last part of the query, except `Nothing.there`, which matches
 /// nothing.
 struct SymbolReadGetSymbolTool: Tool {
-    let name = "getSymbol"
+    let name = "searchSymbols"
     let description = "Gets a symbol and its source."
     func call(arguments: SymbolReadArguments) async throws -> SymbolReadResult {
         let query = arguments.query ?? ""
-        guard query != "Nothing.there" else { return SymbolReadResult(query: query, symbols: []) }
+        guard query != "Nothing.there" else { return SymbolReadResult(query: query, items: []) }
         let name = String(query.split(separator: ".").last ?? "")
         let symbol = SymbolReadMatch(
             name: name, qualifiedPath: query, filePath: "django/contrib/admin/sites.py",
             startLine: 10, endLine: 20, text: "def \(name)(self, request):\n    pass")
-        return SymbolReadResult(query: query, symbols: [symbol])
+        return SymbolReadResult(query: query, items: [symbol])
     }
 }
 
-/// A stand-in for `code_context.grepCode` that matches nothing.
+/// A stand-in for `code.search` that matches nothing.
 struct SymbolReadEmptyGrepTool: Tool {
-    let name = "grepCode"
+    let name = "search"
     let description = "Greps the indexed code."
     func call(arguments: SymbolReadArguments) async throws -> SymbolReadGrepResult {
-        SymbolReadGrepResult(pattern: arguments.pattern ?? "", matches: [])
+        SymbolReadGrepResult(pattern: arguments.pattern ?? "", items: [])
     }
 }
 
 @Suite("SymbolResultReadAsItemTests")
 struct SymbolResultReadAsItemTests {
-    /// The snippet of django__django-13447 seq 212, byte for byte.
+    /// The snippet of django__django-13447 seq 212, with the verb of today.
     private static let trimSnippet = """
-        const s1 = await tools.code_context.getSymbol({ query: "AdminSite.index", maxResults: 1 });
-        const s2 = await tools.code_context.getSymbol({ query: "AdminSite.app_index", maxResults: 1 });
-        const s3 = await tools.code_context.getSymbol({ query: "AdminSite.get_app_list", maxResults: 1 });
-        const s4 = await tools.code_context.getSymbol({ query: "AdminSite.each_context", maxResults: 1 });
+        const s1 = await tools.code.searchSymbols({ query: "AdminSite.index", maxResults: 1 });
+        const s2 = await tools.code.searchSymbols({ query: "AdminSite.app_index", maxResults: 1 });
+        const s3 = await tools.code.searchSymbols({ query: "AdminSite.get_app_list", maxResults: 1 });
+        const s4 = await tools.code.searchSymbols({ query: "AdminSite.each_context", maxResults: 1 });
         function trim(s){ if(!s) return null; return { file: s.file, startLine: s.startLine, endLine: s.endLine, text: s.text.slice(0, 3500) }; }
         return { s1: trim(s1), s2: trim(s2), s3: trim(s3), s4: trim(s4) };
         """
 
-    /// The snippet of django__django-13710 seq 1351, byte for byte.
+    /// The snippet of django__django-13710 seq 1351, with the verb of today.
     private static let emptyGrepSnippet = """
-        const grep = await tools.code_context.grepCode({ pattern: "class ForeignObjectRel", filePattern: "django/db/models/fields/related.py", maxResults: 3 });
+        const grep = await tools.code.search({ pattern: "class ForeignObjectRel", filePattern: "django/db/models/fields/related.py", maxResults: 3 });
         const m = grep.matches[0];
         const file = await tools.files.read({ path: "django/db/models/fields/related.py", offset: m.startLine, limit: 40 });
         return file.lines.join("\\n");
@@ -136,19 +139,18 @@ struct SymbolResultReadAsItemTests {
         let s4: Trimmed
     }
 
-    /// Runs `code` with the files group beside the stand-in `code_context`
-    /// verbs.
+    /// Runs `code` with the files group beside the stand-in `code` verbs.
     private static func run(_ code: String) async throws -> String {
         let root = TestRunFolder.temporary.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .addGroup(named: "code_context", [SymbolReadGetSymbolTool(), SymbolReadEmptyGrepTool()] as [any Tool])
+            .addGroup(named: "code", [SymbolReadGetSymbolTool(), SymbolReadEmptyGrepTool()] as [any Tool])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
-    @Test("the snippet of the run: a getSymbol result read as one symbol answers from its first symbol")
+    @Test("the snippet of the run: a searchSymbols result read as one symbol answers from its first symbol")
     func aGetSymbolResultReadAsOneSymbolAnswersFromItsFirst() async throws {
         let output = try await Self.run(Self.trimSnippet)
         let answer = try RunOutput.decoded(TrimAnswer.self, from: output)
@@ -163,24 +165,24 @@ struct SymbolResultReadAsItemTests {
     @Test("a symbol answers its source as text, source, code, body and snippet", arguments: ["text", "source", "code", "body", "snippet"])
     func aSymbolAnswersItsSourceUnderEachName(field: String) async throws {
         let output = try await Self.run(
-            #"const r = await tools.code_context.getSymbol({ query: "AdminSite.index" }); return [r.symbols[0].\#(field), r.\#(field)];"#)
+            #"const r = await tools.code.searchSymbols({ query: "AdminSite.index" }); return [r.items[0].\#(field), r.\#(field)];"#)
 
         let source = "def index(self, request):\n    pass"
         #expect(try RunOutput.decoded([String].self, from: output) == [source, source], "output was: \(output)")
     }
 
-    @Test("a getSymbol result keeps its own fields and its list")
+    @Test("a searchSymbols result keeps its own fields and its list")
     func aGetSymbolResultKeepsItsOwnFields() async throws {
         let output = try await Self.run(
-            #"const r = await tools.code_context.getSymbol({ query: "AdminSite.index" }); return [r.query, r.length, r[0].name, r.symbols.length];"#)
+            #"const r = await tools.code.searchSymbols({ query: "AdminSite.index" }); return [r.query, r.length, r[0].name, r.items.length];"#)
 
         #expect(output.contains(#"["AdminSite.index",1,"index",1]"#), "output was: \(output)")
     }
 
-    @Test("an empty getSymbol result read as one symbol is still undefined, so `if (!s)` still sees no symbol")
+    @Test("an empty searchSymbols result read as one symbol is still undefined, so `if (!s)` still sees no symbol")
     func anEmptyResultAnswersNoField() async throws {
         let output = try await Self.run(
-            #"const r = await tools.code_context.getSymbol({ query: "Nothing.there" }); return [r.text === undefined, r.startLine === undefined];"#)
+            #"const r = await tools.code.searchSymbols({ query: "Nothing.there" }); return [r.text === undefined, r.startLine === undefined];"#)
 
         #expect(output.contains("[true,true]"), "output was: \(output)")
     }

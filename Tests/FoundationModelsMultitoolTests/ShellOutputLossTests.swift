@@ -87,7 +87,7 @@ struct ShellOutputLossTests {
         try #require(try await gate.release(whileAlive: pid) == .reached)
         try await stop(live, runner, token)
         return try await Run(
-            capability: ShellCapability(runner: runner), execute: verb, live: live, report: report,
+            capability: try ShellCapability(runner: runner), execute: verb, live: live, report: report,
             record: #require(await state.record(commandID: token)))
     }
 
@@ -126,7 +126,9 @@ struct ShellOutputLossTests {
             },
         ]
 
-        #expect(Set(readers.keys) == Set(run.capability.tools.map(\.name)), "a verb has no entry in the table")
+        let verbs = try ShellExecuteVerb.verbs(of: run.capability)
+        let engines = [verbs.execute.name, verbs.getLines.name, verbs.grepHistory.name]
+        #expect(Set(readers.keys) == Set(engines), "an engine has no entry in the table")
         for (name, read) in readers {
             let text = try await read()
             #expect(text.contains("\"\(Self.lossField)\""), "\(name) gave: \(text)")
@@ -186,7 +188,7 @@ struct ShellOutputLossTests {
         var runner = ShellRunner(state: state, registry: ProcessRegistry())
         runner.maxOutputSize = size
         runner.defaultWorkingDirectory = directory.path
-        return (ShellCapability(runner: runner), runner)
+        return (try ShellCapability(runner: runner), runner)
     }
 
     /// The search gives no match, and the line that it looks for was printed.
@@ -216,18 +218,18 @@ struct ShellOutputLossTests {
     /// Each way a snippet gives the output of a command and leaves the field of
     /// the loss out. The command `C` prints more than ``smallCap`` bytes.
     private static let snippets: [String] = [
-        "const r = await tools.shell.execute({ command: C }); return r.stdout;",
-        "const r = await tools.shell.execute({ command: C }); return r.text;",
-        "const r = await tools.shell.execute({ command: C }); return r.output.filter((l) => /line3/.test(l)).length;",
-        "const r = await tools.shell.execute({ command: C }); console.log(r.stdout);",
-        "const r = await tools.shell.execute({ command: C }); throw new Error(r.stdout);",
+        "const r = await tools.shell.run({ command: C }); return r.stdout;",
+        "const r = await tools.shell.run({ command: C }); return r.text;",
+        "const r = await tools.shell.run({ command: C }); return r.output.filter((l) => /line3/.test(l)).length;",
+        "const r = await tools.shell.run({ command: C }); console.log(r.stdout);",
+        "const r = await tools.shell.run({ command: C }); throw new Error(r.stdout);",
         "const r = await tools.shell.run({ command: C }); return r.stdout;",
         "const r = await tools.bash({ command: C }); return r.stdout;",
         "const r = await tools.console.exec({ command: C }); return r.stdout;",
-        "tools.shell.execute({ command: C }); return 1;",
-        "const r = await tools.shell.execute({ command: C }); "
-            + "return (await tools.shell.getLines({ commandID: r.commandID })).lines.join();",
-        "await tools.shell.execute({ command: C }); return (await tools.shell.grepHistory({ pattern: 'line3' })).total;",
+        "tools.shell.run({ command: C }); return 1;",
+        "const r = await tools.shell.run({ command: C }); "
+            + "return (await tools.shell.read({ commandID: r.commandID })).lines.join();",
+        "await tools.shell.run({ command: C }); return (await tools.shell.search({ pattern: 'line3' })).total;",
         // Python: a value before the cut, a value line that the cut divides, no
         // value line, and a failure.
         "import atexit\natexit.register(lambda: print('x' * 500))\nreturn 1",
@@ -282,7 +284,7 @@ struct ShellOutputLossTests {
         let (capability, _) = try Self.cutCapability()
         let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
         let answer = try await tool.call(
-            arguments: RunCodeArguments(code: "return (await tools.shell.execute({ command: 'echo whole' })).stdout;"))
+            arguments: RunCodeArguments(code: "return (await tools.shell.run({ command: 'echo whole' })).stdout;"))
 
         #expect(answer == "\"whole\"")
     }

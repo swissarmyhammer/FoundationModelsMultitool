@@ -23,7 +23,7 @@ import ULID
 @Operation(
     verb: "list", noun: "sessions",
     description: "List the sessions on this server, the newest first. Each filter that you give must match.",
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .graphQL)
 struct ListSessions {
     /// The working folder of the sessions.
     @Guide(description: "Optional. The absolute path of the working folder of the sessions. ~ expands.")
@@ -132,7 +132,7 @@ extension ListSessions {
         Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits. \
         With no id, it gives the list of the sessions, as `list sessions` does.
         """,
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .graphQL)
 struct ShowSession {
     /// The session to show: its id, its short id or its slug, or `nil` for
     /// the list of the sessions.

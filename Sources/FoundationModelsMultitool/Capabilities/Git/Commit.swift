@@ -1,19 +1,18 @@
-// `Commit` — the `tools.git.commit` verb.
+// `Commit` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.commit` takes `ref?`, and gives the facts of
+// git.md § "Verbs": `commit` of the group `git` takes `ref?`, and gives the facts of
 // one commit: the author, the date, the full message, the parents, and the
 // changed files with their line counts. It is the same as the `git_show` tool
 // of docker-agent. The `LibGit2` layer (`LibGit2CommitDetail.swift`) reads the
 // commit, and this verb calls only that layer, never the C API (git.md §
 // "Decisions", item 10).
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `commit`
-// and the surface path renders as `tools.git.commit`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
 // Each path is relative to the root, and a file outside the root is not in
-// the list (git.md § "Decisions", item 8), the same as in `tools.git.status`.
+// the list (git.md § "Decisions", item 8), the same as in `status` of the group `git`.
 // A rename from outside the root is a new file below the root, and a rename
 // from the root to a path outside the root is a removal of the old path.
 //
@@ -40,7 +39,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.git.commit`: the ref of the commit to show, the
+/// The arguments of `commit` of the group `git`: the ref of the commit to show, the
 /// largest number of files, and the cursor of a page before.
 @Generable
 struct CommitArguments {
@@ -79,7 +78,7 @@ extension CommitArguments {
     static let minimumLimit = 1
 }
 
-/// One file that the commit of `tools.git.commit` changes.
+/// One file that the commit of `commit` of the group `git` changes.
 @Generable(description: "one file that the commit changes, with its line counts.")
 struct CommitFile {
 
@@ -108,7 +107,7 @@ struct CommitFile {
     var deletions: Int?
 }
 
-/// The result of `tools.git.commit`: the facts of one commit, or the
+/// The result of `commit` of the group `git`: the facts of one commit, or the
 /// correction that says why there is none.
 ///
 /// `correction` and the facts are exclusive. A result that answers a commit
@@ -286,7 +285,11 @@ extension Commit {
     /// the commit, with a mark that names the verb with the rest.
     private static let messageCut = ModelTextRoom.PageCut<CommitResult>(
         parts: { page in
-            [ModelTextRoom.Part(text: page.message) { _ in "The rest of the message is in tools.git.show with ref \(page.sha)." }]
+            [
+                ModelTextRoom.Part(text: page.message) { _ in
+                    "The rest of the message is in the field commit of the group git with ref \(page.sha)."
+                }
+            ]
         },
         showing: { page, texts in
             var shown = page
@@ -354,11 +357,6 @@ extension Commit {
 /// Gives the facts of one commit: the author, the date, the full message, the
 /// parents, and the changed files with their line counts.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const commit = await tools.git.commit({ ref: "HEAD~1" });
-/// ```
-///
 /// The contract: the sha, the short sha, the author, the author date in ISO
 /// 8601, the full message, the sha of each parent, and the files that the
 /// commit changes against its first parent, each with its status and its line
@@ -374,7 +372,7 @@ extension Commit {
 struct Commit: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.commit`.
+    /// `commit` of the group `git`.
     let name = "commit"
 
     /// The usage instructions, as the model reads them.
@@ -402,7 +400,7 @@ struct Commit: Tool {
     let context: GitContext
 }
 
-/// The place of one page of the files of `tools.git.commit` in the list of
+/// The place of one page of the files of `commit` of the group `git` in the list of
 /// the files of the commit.
 private struct FilePlace {
 

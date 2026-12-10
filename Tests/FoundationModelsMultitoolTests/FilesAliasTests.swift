@@ -88,21 +88,25 @@ struct FilesAliasTests {
     // MARK: - The verbs
 
     /// The names that a model can write in `tools.files` for each verb.
+    ///
+    /// The long form of a verb that changes a file (`writeFile`, `editFile`)
+    /// is no name of it (the coordinator, 2026-12-08: the long form is no
+    /// alias). The old verbs `glob` and `grep` are names of `search`; the old
+    /// verbs `delete` and `removeDirectory` are names of `trash`.
     private static let verbNames = [
         "read": [
             "show", "get", "cat", "view", "open", "readFile", "getFile", "showFile", "readText",
         ],
-        "write": ["add", "create", "new", "save", "writeFile", "createFile", "addFile", "saveFile"],
-        "edit": ["update", "change", "editFile", "updateFile"],
-        "delete": [
-            "remove", "rm", "del", "unlink", "erase", "deleteFile", "removeFile", "unlinkFile", "eraseFile",
+        "write": ["add", "create", "new", "save", "createFile", "addFile", "saveFile"],
+        "edit": ["update", "change", "updateFile", "patch", "patchFiles"],
+        "trash": [
+            "delete", "remove", "rm", "del", "unlink", "erase", "deleteFile", "removeFile", "unlinkFile", "eraseFile",
+            "removeDirectory", "rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder",
         ],
         "list": ["all", "allFiles", "ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
-        "glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
-        "grep": ["search", "rg", "findText", "searchText", "searchFiles", "grepFiles"],
-        "patch": ["patchFiles"],
-        "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory", "addFolder"],
-        "removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder"],
+        "search": [
+            "find", "findFiles", "globFiles", "matchFiles", "rg", "findText", "searchText", "grepFiles",
+        ],
     ]
 
     @Test("each other name of a verb is the verb", arguments: verbNames.keys.sorted())
@@ -126,7 +130,7 @@ struct FilesAliasTests {
 
     @Test(
         "a made-up name that holds a name of the catalog is the verb that its other word means",
-        arguments: [("findAllFiles", "glob"), ("searchMatchFiles", "grep"), ("searchShowFile", "grep")])
+        arguments: [("findAllFiles", "search"), ("searchMatchFiles", "search"), ("searchShowFile", "search")])
     func aCatalogNameIsNotPartOfAnotherName(name: String, verb: String) async throws {
         let output = try await Self.run("return String(tools.files.\(name) === tools.files.\(verb));", in: Setup())
 
@@ -166,11 +170,26 @@ struct FilesAliasTests {
     static let twoNameWrites = [
         (#"write({ file: "a.txt", id: "7", content: "new\n" })"#, "new\n"),
         (#"write({ path: "a.txt", content: "new\n", text: "other" })"#, "new\n"),
-        (#"edit({ path: "a.txt", find: ["hello"], replace: ["bye"], text: "other" })"#, "bye\n"),
-        (#"edit({ path: "a.txt", find: "hello", replace: "bye", text: "other" })"#, "bye\n"),
-        (#"edit({ path: "a.txt", oldText: "hello", newText: "bye", text: "other" })"#, "bye\n"),
         (#"edit({ file: "a.txt", id: "7", find: ["hello"], replace: ["bye"] })"#, "bye\n"),
     ]
+
+    /// The edit of `tools.files` takes `content` too, and `text` is a name of
+    /// `content`: an edit that gives `find` and `text` gives the two forms of
+    /// an edit, and gets the correction that names them.
+    @Test(
+        "an edit with find and text answers the correction, and the file stays",
+        arguments: [
+            #"edit({ path: "a.txt", find: ["hello"], replace: ["bye"], text: "other" })"#,
+            #"edit({ path: "a.txt", oldText: "hello", newText: "bye", text: "other" })"#,
+        ])
+    func anEditWithFindAndTextIsCorrected(call: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let output = try await Self.run("return await tools.files.\(call);", in: setup)
+
+        #expect(output.contains("Give `content` to replace the whole file"), "output: \(output)")
+        #expect(setup.text(of: "a.txt") == "hello\n", "output: \(output)")
+    }
 
     @Test("a write with an old name and a new alias uses the old name", arguments: twoNameWrites)
     func anOldNameWinsInAWrite(call: String, text: String) async throws {
@@ -377,13 +396,13 @@ struct FilesAliasTests {
         let code = """
             const a = await tools.files.glob({ pattern: "*.txt", limit: 2 });
             const b = await tools.files.glob({ pattern: "*.txt", limit: 2, cursor: a.nextCursor });
-            return JSON.stringify({ paths: a.files.concat(b.files).map(String), total: b.total });
+            return JSON.stringify({ paths: a.files.concat(b.files).map(String) });
             """
 
         let output = try await Self.run(code, in: setup)
         let returned = try JSONDecoder().decode(String.self, from: Data(output.utf8))
 
-        #expect(returned == #"{"paths":["e.txt","d.txt","c.txt","b.txt"],"total":5}"#, "output: \(output)")
+        #expect(returned == #"{"paths":["e.txt","d.txt","c.txt","b.txt"]}"#, "output: \(output)")
     }
 
     /// The verb took `first` before; it takes `limit` in its place, with no
@@ -398,12 +417,12 @@ struct FilesAliasTests {
         }
         let code = """
             const a = await tools.files.glob({ pattern: "*.txt", first: 2 });
-            return a.files.length;
+            return a.files.map(String);
             """
 
         let output = try await Self.run(code, in: setup)
 
-        #expect(output == "\(Self.pagedNames.count)", "output: \(output)")
+        #expect(try RunOutput.decoded([String].self, from: output).count == Self.pagedNames.count, "output: \(output)")
     }
 
     /// The verb took `first` and `after` before; it took `limit` and `cursor`

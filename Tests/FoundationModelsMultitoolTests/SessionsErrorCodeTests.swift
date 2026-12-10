@@ -138,7 +138,7 @@ struct SessionsErrorCodeTests {
             var reply: GraphQLReply?
             if let json = codeCase.payload {
                 answer = try await SessionsTool(directory: directory, searcher: searcher)
-                    .call(arguments: GeneratedContent(json: json))
+                    .run(GeneratedContent(json: json))
             }
             if let document = codeCase.document {
                 reply = try await GraphQLReply.run(
@@ -260,8 +260,8 @@ struct SessionsErrorCodeTests {
         let message = ULID().ulidString
 
         let (answer, reply) = try await Fixtures.asCaller(in: directory) { caller in
-            let answer = try await SessionsTool(directory: directory).call(
-                arguments: GeneratedContent(
+            let answer = try await SessionsTool(directory: directory).run(
+                GeneratedContent(
                     json: #"{"op": "reply message", "inReplyTo": "\#(message)", "message": "go"}"#))
             let document = """
                 mutation { replyMessage(input: {sessionId: "\(caller.ulidString)", inReplyTo: "\(message)", \

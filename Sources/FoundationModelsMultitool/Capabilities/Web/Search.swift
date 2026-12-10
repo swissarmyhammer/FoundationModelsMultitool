@@ -1,10 +1,9 @@
-// `Search` — the `tools.web.search` verb (web.md § "The surface" and
+// `Search` — an engine of the `web` noun tool (web.md § "The surface" and
 // § "Corrections, not throws").
 //
-// The verb is a plain `FoundationModels.Tool` that holds the `WebContext` of
-// the web capability, in the pattern of `Capabilities/Files/Read.swift`. The
-// capability supplies the noun, thus the verb's `name` is the bare `search`
-// and the surface path renders as `tools.web.search`.
+// The engine is a plain `FoundationModels.Tool` that holds the `WebContext` of
+// the web capability, in the pattern of `Capabilities/Files/Read.swift`. No
+// registry mounts it as a verb: the `web` noun tool calls it.web.search`.
 //
 // The verb checks its arguments, then gives one query to the search chain of
 // the context. It never fetches a page (web.md § "Decisions", item 2). It is
@@ -213,11 +212,6 @@ extension Search {
 }
 
 /// Searches the web, and gives ranked hits: rank, title, URL, and snippet.
-///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const found = await tools.web.search({ query: "swift concurrency", count: 3 });
-/// ```
 ///
 /// The verb never fetches a page. The search chain of the context tries the
 /// providers in order, and the first provider that gives hits wins. A bad

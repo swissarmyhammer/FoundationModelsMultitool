@@ -1,6 +1,6 @@
 // `GrepEngine` — the pattern and filter validation, the bounded git-aware
 // walk, the binary skip, the line matching, and the context assembly
-// behind the `tools.files.grep` verb.
+// behind the `Grep` engine.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // GrepEngine.swift`, unchanged in behavior. One name changes: the sibling
@@ -346,9 +346,9 @@ struct GrepEngine: Sendable {
     ///     ``GlobEngine/run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``,
     ///     so the two engines spell the same concept the same way. The
     ///     *defaults* still differ on purpose, and identical spellings now hide
-    ///     that: `tools.files.grep` defaults to case-**sensitive** (matching
+    ///     that: `tools.files.search` defaults to case-**sensitive** (matching
     ///     the upstream Rust tool's `caseInsensitive: false`), while
-    ///     `tools.files.glob` defaults to case-**insensitive** (matching the
+    ///     `tools.files.search` defaults to case-**insensitive** (matching the
     ///     filesystem). Only the name and polarity are shared. The grep verb's
     ///     *wire* parameter also stays `caseInsensitive` (the upstream
     ///     spelling); the verb's `call(arguments:)` is the single place that

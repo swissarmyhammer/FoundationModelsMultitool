@@ -38,7 +38,6 @@ extension SessionsGraph {
         "Query.externalSessions": [ListExternalSessions.opString],
         "Query.externalSessionCounts": [CountExternalSessions.opString],
         "Mutation.addSession": [AddSession.opString],
-        "Mutation.startSession": [AddSession.opString],
         "Mutation.updateSession": [EditSession.opString, TagSession.opString, UntagSession.opString],
         "Mutation.tagSession": [TagSession.opString],
         "Mutation.untagSession": [UntagSession.opString],
@@ -90,13 +89,11 @@ extension SessionsGraph {
 
     /// The name in the tool, then the name in the endpoint, of each
     /// parameter with another name, by the coordinate of the field.
-    /// `startSession` writes the agent and the folder of `add session` as
-    /// `agentId` and `cwd`, and the pages of the lists and of the searches
-    /// write `limit` and `cursor` as `first` and `after`. A hit of
+    /// The pages of the lists and of the searches write `limit` and `cursor`
+    /// as `first` and `after`. A hit of
     /// `searchSessions` gets the session of the search, its argument
     /// `session`, as the `id` of `read session`.
     static let renamedParameters: [String: [String: String]] = [
-        "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
         "Query.sessions": SessionNames.pageParameters,
         "Query.recentSessions": SessionNames.pageParameters,
         "Query.searchSessions": SessionNames.pageParameters,
