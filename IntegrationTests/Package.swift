@@ -175,7 +175,9 @@ let package = Package(
                 // `multitoolTestSupportTargetName`. The live web suites of
                 // `Web/` call each web verb through its `WebVerbCall`, and
                 // decode a `runCode` output through its `RunOutput`, the same
-                // helpers that the unit tests use.
+                // helpers that the unit tests use. Each scenario session states
+                // the settle period and the corrective retry cap of its host
+                // through its `FormerDefaults`.
                 .product(name: "MultitoolTestSupport", package: productPackageName),
                 // The `@Operation` macro and `OperationTool` — see
                 // `extrasDependencyName`. The root package expands an
@@ -185,7 +187,9 @@ let package = Package(
                 .product(name: "Operations", package: extrasDependencyName),
                 // The core product of `extrasDependencyName`, for
                 // `TracedCall`: the nested-generation fixture opens its span
-                // and writes its enter record through it.
+                // and writes its enter record through it. Each scenario
+                // session also states `DroppingPersonNoticeSink` from it: a
+                // scenario has no person to show a notice to.
                 .product(name: extrasDependencyName, package: extrasDependencyName),
                 .product(name: routerDependencyName, package: routerDependencyName),
                 .product(name: metadataRegistryDependencyName, package: metadataRegistryDependencyName),

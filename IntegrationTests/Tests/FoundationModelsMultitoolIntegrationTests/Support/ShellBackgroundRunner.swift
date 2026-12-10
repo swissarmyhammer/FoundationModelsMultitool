@@ -5,6 +5,7 @@ import FoundationModelsRouter
 
 @testable import FoundationModelsMultitool
 import ScenarioGrading
+import MultitoolTestSupport
 
 // MARK: - The shell background scenario
 //
@@ -189,7 +190,10 @@ func runShellBackgroundScenario(name: String) async throws {
         let seams = fixture.discoverySeams
         let session = fixture.profile.standard.makeSession(
             tools: try registry.makeSessionTools(selection: seams.selection, embedder: seams.embedder),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // Started before the answer and read after it. The run plane has to be

@@ -358,7 +358,9 @@ struct ShellStoreSharingTests {
             let context = ToolContext(
                 sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
                 tool: "test", op: "test",
-                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false }, toolOutputFolder: folder)
+                completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+                inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink(), toolOutputFolder: folder)
             let token = try await ToolContext.$current.withValue(context) {
                 try await Self.run("echo \(name)", with: runner)
             }

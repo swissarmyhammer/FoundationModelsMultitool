@@ -1,7 +1,7 @@
 // The doctor of the one GraphQL endpoint `sah` (card 01M9BDR3H9VS8RSRT0CRZVW336;
 // ACPAgent need B). The doctor runs in a process of its own, with no agent, no
 // session and no model. It composes the static SDL of the groups through
-// `ComposedGraphQLEndpoint(groups:)`, the same path as the endpoint of the
+// `ComposedGraphQLEndpoint(groups:gate:)`, the same path as the endpoint of the
 // host, and it gives the Extras `HealthCheck` rows of the result. It closes
 // the endpoint that it composes, so the check keeps no group.
 
@@ -91,7 +91,7 @@ public struct ComposedGraphQLDoctor: Doctorable {
     private static func compositionChecks(of groups: [GraphQLCatalogGroup]) -> [HealthCheck] {
         let endpoint: ComposedGraphQLEndpoint
         do {
-            endpoint = try ComposedGraphQLEndpoint(groups: groups)
+            endpoint = try ComposedGraphQLEndpoint(groups: groups, gate: .refusingEachGroup)
         } catch {
             return [compositionErrorCheck(of: error)]
         }

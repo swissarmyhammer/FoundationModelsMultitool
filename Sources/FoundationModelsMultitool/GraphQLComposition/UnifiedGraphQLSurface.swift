@@ -39,7 +39,14 @@ extension MultiTool {
             checks = registry.graphQLFieldChecks
         }
 
+        /// The folder hook of the gate: none. The caller of the tool is the agent of the session, and the session
+        /// folder is its own folder, so no hook of a host checks it.
+        private static let folderCheck: (any GroupFolderCheck)? = nil
+
         /// Composes the one endpoint of the groups.
+        ///
+        /// The endpoint has the gate ``ComposedGraphQLGate/refusingEachGroup``: each call states the gate of the call
+        /// (``ComposedGraphQLEndpoint/with(session:gate:)``).
         ///
         /// - Parameter groups: The groups of the registry.
         /// - Returns: The endpoint, ``UnifiedGraphQLRefusal/noGroup`` for no group, or
@@ -51,7 +58,7 @@ extension MultiTool {
                 return .failure(.noGroup)
             }
             do {
-                return .success(try ComposedGraphQLEndpoint(groups: groups))
+                return .success(try ComposedGraphQLEndpoint(groups: groups, gate: .refusingEachGroup))
             } catch {
                 return .failure(.compositionFailed(error))
             }
@@ -78,7 +85,8 @@ extension MultiTool {
             }
             let context = ToolContext.current
             let gate = ComposedGraphQLGate(
-                checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups)
+                checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups,
+                folderCheck: Self.folderCheck)
             return try await composed.with(session: context?.sessionID.ulidString, gate: gate).execute(
                 query: query, variables: variables, operationName: operationName, viewer: nil)
         }

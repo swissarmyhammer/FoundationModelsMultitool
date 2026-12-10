@@ -258,9 +258,14 @@ struct ChangeVerbFactsTests {
         /// - Returns: The endpoint.
         /// - Throws: An error of the build of the endpoint.
         func composed(checking check: any GraphQLFieldCheck) throws -> ComposedGraphQLEndpoint {
-            try ComposedGraphQLEndpoint(groups: [
-                MCPServersGraph.endpoint(of: registry).catalogGroup, SessionsGraph.endpoint(of: directory).catalogGroup,
-            ]).with(session: ComposedGraphQLPrePassTests.session, gate: ComposedGraphQLGate(checks: [check]))
+            try ComposedGraphQLEndpoint(
+                groups: [
+                    MCPServersGraph.endpoint(of: registry).catalogGroup,
+                    SessionsGraph.endpoint(of: directory).catalogGroup,
+                ], gate: .rootRunWithNoHostRule
+            ).with(
+                session: ComposedGraphQLPrePassTests.session,
+                gate: .rootRun(checks: [check]))
         }
     }
 

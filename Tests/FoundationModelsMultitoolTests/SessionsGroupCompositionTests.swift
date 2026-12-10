@@ -60,7 +60,8 @@ struct SessionsGroupCompositionTests {
         /// - Returns: The endpoint.
         /// - Throws: An error of the build of the endpoint.
         func composed() throws -> ComposedGraphQLEndpoint {
-            try ComposedGraphQLEndpoint(groups: [SessionsGraph.endpoint(of: directory).catalogGroup])
+            try ComposedGraphQLEndpoint(
+                groups: [SessionsGraph.endpoint(of: directory).catalogGroup], gate: .rootRunWithNoHostRule)
         }
     }
 
@@ -80,7 +81,10 @@ struct SessionsGroupCompositionTests {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(
             denial: ComposedGraphQLPrePassTests.denial, deniedOp: ReadSession.opString)
         return try await ComposedGraphQLReleaseTests.run(
-            query, on: endpoint.with(session: session, gate: ComposedGraphQLGate(checks: [check])))
+            query,
+            on: endpoint.with(
+                session: session,
+                gate: .rootRun(checks: [check])))
     }
 
     /// The value of the field `sessions` of the `data` of a response.

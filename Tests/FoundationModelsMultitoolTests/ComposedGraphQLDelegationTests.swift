@@ -5,6 +5,7 @@ import Testing
 import ULID
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the run of a document on the composed schema (M3 of the
 /// unified namespace): the delegation of each group selection to ONE package
@@ -59,7 +60,8 @@ struct ComposedGraphQLDelegationTests {
     ) async throws -> String {
         try await asRootModel(viewer: viewer) {
             try await composed.execute(
-                query: query, variables: variables, viewer: viewer, session: session, formattedWith: .sortedKeys)
+                query: query, variables: variables, viewer: viewer, session: session, gate: .rootRunWithNoHostRule,
+                formattedWith: .sortedKeys)
         }
     }
 
@@ -79,7 +81,7 @@ struct ComposedGraphQLDelegationTests {
     /// - Throws: A fault of the run, or a stream with no response.
     private func firstEvent(of query: String) async throws -> String {
         let stream = try await composed.subscribe(
-            query: query, viewer: nil, session: nil, formattedWith: .sortedKeys)
+            query: query, viewer: nil, session: nil, gate: .rootRunWithNoHostRule, formattedWith: .sortedKeys)
         var iterator = stream.makeAsyncIterator()
         return try #require(try await iterator.next())
     }
@@ -226,7 +228,8 @@ struct ComposedGraphQLDelegationTests {
         let endpoint = RootNamedEndpoint()
         let labels = endpoint.group
         _ = try await ComposedGraphQLSchema(groups: [labels]).execute(
-            query: "{ labels { ...All } } fragment All on LabelsQuery { list }", viewer: nil, session: nil)
+            query: "{ labels { ...All } } fragment All on LabelsQuery { list }", viewer: nil, session: nil,
+            gate: .rootRunWithNoHostRule)
 
         #expect(endpoint.documents.current == ["query { ...All } fragment All on RootQuery { list: labels }"])
     }
@@ -324,7 +327,8 @@ struct ComposedGraphQLDelegationTests {
 
         #expect(
             try await ComposedGraphQLSchema(groups: [endpoint.group]).execute(
-                query: "{ labels { list } }", viewer: nil, session: nil, formattedWith: .sortedKeys)
+                query: "{ labels { list } }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule,
+                formattedWith: .sortedKeys)
                 == #"{"data":{"labels":null},"#
                 + #""errors":[{"extensions":{"code":"BOOM"},"message":"Boom.","path":["labels"]}]}"#)
     }
@@ -372,6 +376,7 @@ struct ComposedGraphQLDelegationTests {
         #expect(
             try await transactions.execute(
                 query: "{ a: notes { cursor } b: notes { cursor } }", viewer: nil, session: nil,
+                gate: .rootRunWithNoHostRule,
                 formattedWith: .sortedKeys)
                 == #"{"data":{"a":{"cursor":"2"},"b":{"cursor":"2"}},"#
                 + #""extensions":{"groups":{"a":{"txn":"t1"},"b":{"txn":"t1"}}}}"#)
@@ -385,6 +390,7 @@ struct ComposedGraphQLDelegationTests {
         #expect(
             try await transactions.execute(
                 query: "{ notes { cursor } tags { list(first: 1) { name } } }", viewer: nil, session: nil,
+                gate: .rootRunWithNoHostRule,
                 formattedWith: .sortedKeys)
                 == #"{"data":{"notes":{"cursor":"2"},"tags":{"list":[{"name":"red"}]}},"#
                 + #""extensions":{"groups":{"notes":{"txn":"t1"}}}}"#)
@@ -395,7 +401,8 @@ struct ComposedGraphQLDelegationTests {
         let endpoint = RootNamedEndpoint()
         let labels = endpoint.group
         var events = try await ComposedGraphQLSchema(groups: [labels]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil, formattedWith: .sortedKeys
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule,
+            formattedWith: .sortedKeys
         ).makeAsyncIterator()
 
         #expect(
@@ -407,7 +414,8 @@ struct ComposedGraphQLDelegationTests {
     @Test("a feed document with a variable that it does not read fails validation")
     func feedWithAnUnreadVariableFailsValidation() async throws {
         var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
-            query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil
+            query: "subscription ($unread: Int) { labelsChanged }", viewer: nil, session: nil,
+            gate: .rootRunWithNoHostRule
         ).makeAsyncIterator()
         let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
 
@@ -417,7 +425,7 @@ struct ComposedGraphQLDelegationTests {
     @Test("a near-miss name of a feed is refused with a correction that names the feed")
     func nearMissFeedNameIsRefused() async throws {
         var events = try await ComposedGraphQLSchema(groups: [RootNamedEndpoint().group]).subscribe(
-            query: "subscription { labelChanged }", viewer: nil, session: nil
+            query: "subscription { labelChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule
         ).makeAsyncIterator()
         let event = try JSONDecoder().decode(Response.self, from: Data(try #require(try await events.next()).utf8))
         let realNames = GraphQLReply.names(in: event.errors?.first?["extensions", "correction"].string ?? "")
@@ -471,7 +479,7 @@ struct ComposedGraphQLDelegationTests {
             }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
         let reader = Task {
             for try await _ in stream {}
         }
@@ -488,7 +496,7 @@ struct ComposedGraphQLDelegationTests {
             AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedFault()) }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
 
         await #expect(throws: CompositionFeedFault.self) {
             for try await _ in stream {}
@@ -502,7 +510,7 @@ struct ComposedGraphQLDelegationTests {
             AsyncThrowingStream { continuation in continuation.finish(throwing: CompositionFeedCodedFault()) }
         }
         let stream = try await ComposedGraphQLSchema(groups: [endpoint.group]).subscribe(
-            query: "subscription { labelsChanged }", viewer: nil, session: nil)
+            query: "subscription { labelsChanged }", viewer: nil, session: nil, gate: .rootRunWithNoHostRule)
         let codes = try await stream.reduce(into: [Map]()) { codes, event in
             let response = try JSONDecoder().decode(Response.self, from: Data(event.utf8))
             codes += (response.errors ?? []).map { error in error["extensions", "code"] }
@@ -593,7 +601,9 @@ struct ComposedGraphQLDelegationTests {
         let context = ToolContext(
             sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
             tool: "graphql", op: "graphql",
-            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
+            completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink())
         _ = try await ToolContext.$current.withValue(context) {
             try await run("{ notes { list(first: 1) { items { id } } } }")
         }

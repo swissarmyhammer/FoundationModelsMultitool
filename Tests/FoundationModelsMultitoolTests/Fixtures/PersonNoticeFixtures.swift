@@ -11,6 +11,7 @@ import Testing
 import ULID
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// A host's receiver of the notices of a session that keeps each notice, in the order of the posts.
 final class KeepingNoticeSink: PersonNoticeSink {
@@ -41,7 +42,7 @@ extension KeepingNoticeSink {
         let sink = KeepingNoticeSink()
         let site = MountSite(
             sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: RecordingEventSink(),
-            personNoticeSink: sink)
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil, personNoticeSink: sink)
         let box = CapturedContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)

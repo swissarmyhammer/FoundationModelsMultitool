@@ -95,7 +95,17 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// The name hints of the group `snapshots` and of this endpoint alone,
     /// from the noun table of a snapshot (``GroupNameHints``). The
     /// initializer makes them one time, after the marks.
-    private(set) var nameHints: GroupNameHints
+    private(set) var groupNameHints: GroupNameHints
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``SnapshotsGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SnapshotsGraphAPI.builtSchema)
 
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
@@ -171,9 +181,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = .none
-        nameHints = .none
+        groupNameHints = .none
         fieldMarks = Self.marks(of: group(marks: .none), store: store)
-        nameHints = GroupNameHints(of: group(marks: fieldMarks))
+        groupNameHints = GroupNameHints(of: group(marks: fieldMarks))
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -191,7 +201,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// Runs one GraphQL document.
     ///
     /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a mutation of a call with no viewer and no `ToolContext` has no known
     /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
     /// does not validate or cannot run never reaches the engine. A wrong
@@ -209,9 +219,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -224,7 +235,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
     ///
     /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a denied document gives one response with the denial, and the stream
     /// ends with no run of the engine.
     ///
@@ -240,9 +251,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

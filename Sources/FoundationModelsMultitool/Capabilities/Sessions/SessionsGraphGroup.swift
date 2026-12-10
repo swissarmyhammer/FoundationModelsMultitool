@@ -65,16 +65,26 @@ extension SessionsGraph {
     }()
 
     /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``) and the name hints of ``nameHints``.
+    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        nameHints.applied(to: group(marks: fieldMarks))
+        groupNameHints.applied(to: group(marks: fieldMarks))
     }
 
     /// The name hints of the group and of this endpoint alone
     /// (``endpointNameHints``).
-    var nameHints: GroupNameHints {
+    var groupNameHints: GroupNameHints {
         Self.endpointNameHints
     }
+
+    /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
+    /// in its correction of a wrong name.
+    public var nameHints: [String: String] {
+        groupNameHints.package
+    }
+
+    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
+    /// process built one time (``SessionsGraphAPI/builtSchema``), so the gate builds no schema for a call.
+    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SessionsGraphAPI.builtSchema)
 
     /// The name hints of the group and of each endpoint, from the noun
     /// tables of the `sessions` tool (``GroupNameHints``). They read only the

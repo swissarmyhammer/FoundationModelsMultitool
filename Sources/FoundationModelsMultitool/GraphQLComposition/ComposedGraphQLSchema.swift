@@ -31,6 +31,11 @@ public struct ComposedGraphQLSchema: Sendable {
         owner.groups
     }
 
+    /// The schema of the package of each group, by the name of the group, which the gate checks each package document
+    /// against. The composition built each one (``GroupPackageSchema``), so the gate builds no schema for a call. A
+    /// package schema holds no group, so it stays after ``close()``.
+    let gateSchemas: [String: GraphQLGateSchema]
+
     /// The one owner of the groups and of the resolvers of their root fields. Each resolver on a type of ``schema``
     /// holds it weakly, so the release of the last copy of this schema releases each group.
     let owner: ComposedGraphQLOwner
@@ -69,6 +74,10 @@ public struct ComposedGraphQLSchema: Sendable {
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
         }
+        gateSchemas = Dictionary(
+            uniqueKeysWithValues: packages.map { package in
+                (package.group.name, GraphQLGateSchema(schema: package.schema))
+            })
         owner = ComposedGraphQLOwner(
             groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
         ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)

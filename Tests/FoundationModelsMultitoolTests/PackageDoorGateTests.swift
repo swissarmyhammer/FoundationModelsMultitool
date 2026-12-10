@@ -22,6 +22,7 @@
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Graphiti
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -183,6 +184,7 @@ struct PackageDoorGateTests {
         let document = denial.document(field: probe.field, selection: probe.selection)
         return try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: probe.endpoint,
+            schema: GraphQLGateSchema(endpoint: probe.endpoint),
             viewer: denial.viewer, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
@@ -303,6 +305,7 @@ struct PackageDoorGateTests {
     {
         try await GraphQLGate.check(
             query: document.query, variables: [:], operationName: document.operationName, endpoint: endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint),
             viewer: .testClient, checks: [], isChildRun: false, refusesUnknownCaller: true, nameHints: [:]
         )?.responseJSON()
     }
@@ -344,7 +347,7 @@ struct PackageDoorGateTests {
 
         let json = try await endpoint.gatedRun(
             query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
-            nameHints: [:]
+            nameHints: [:], gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return ""
@@ -363,7 +366,7 @@ struct PackageDoorGateTests {
 
         let stream = try await endpoint.gatedFeed(
             query: document.query, variables: [:], operationName: document.operationName, viewer: .testClient,
-            nameHints: [:]
+            nameHints: [:], gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return .single("")
@@ -379,7 +382,8 @@ struct PackageDoorGateTests {
         var runs = 0
 
         _ = try await endpoint.gatedRun(
-            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:],
+            gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return ""
@@ -397,7 +401,8 @@ struct PackageDoorGateTests {
         var runs = 0
 
         let stream = try await endpoint.gatedFeed(
-            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:]
+            query: Self.allowedQuery.query, variables: [:], operationName: nil, viewer: .testClient, nameHints: [:],
+            gateSchema: GraphQLGateSchema(endpoint: endpoint)
         ) {
             runs += 1
             return .single(engineResponse)
@@ -405,5 +410,23 @@ struct PackageDoorGateTests {
         let responses = try await stream.reduce(into: [String]()) { responses, response in responses.append(response) }
 
         #expect(runs == 1 && responses == [engineResponse])
+    }
+
+    // MARK: - A schema that did not build
+
+    /// The fault of a schema build that failed.
+    private struct SchemaBuildFault: Error {}
+
+    @Test("the gate schema of an endpoint whose schema did not build refuses each call with GATE_CANNOT_CHECK")
+    func aSchemaThatDidNotBuildCannotBeChecked() async {
+        let failed = Result<Schema<EnvironmentGraphResolver, EnvironmentGraphContext>, any Error>.failure(
+            SchemaBuildFault())
+
+        let denial = await GraphQLGate.check(
+            query: "{ now }", variables: [:], operationName: nil, endpoint: EnvironmentGraph(),
+            schema: .package(named: EnvironmentGraph.endpointName, built: failed), viewer: .testClient, checks: [],
+            isChildRun: false, refusesUnknownCaller: true, nameHints: [:])
+
+        #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
     }
 }

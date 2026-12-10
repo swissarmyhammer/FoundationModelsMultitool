@@ -193,8 +193,11 @@ struct UnknownCallerTests {
                 try await probe.package.execute(
                     query: probe.packageMutation, variables: [:], operationName: nil, viewer: viewer)
             case .composed:
-                try await ComposedGraphQLEndpoint(groups: [probe.group])
-                    .with(session: session, gate: ComposedGraphQLGate(isChildRun: origin == .childRun))
+                try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule)
+                    .with(
+                        session: session,
+                        gate: origin == .childRun ? .childRunWithNoHostRule : .rootRunWithNoHostRule
+                    )
                     .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: viewer)
             }
         }
@@ -321,7 +324,7 @@ struct UnknownCallerTests {
                         query: shape.package, variables: shape.variables, operationName: shape.operationName,
                         viewer: nil)
                 case .composed:
-                    try await ComposedGraphQLEndpoint(groups: [probe.group]).execute(
+                    try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule).execute(
                         query: shape.composed, variables: shape.variables, operationName: shape.operationName,
                         viewer: nil)
                 }
@@ -346,7 +349,7 @@ struct UnknownCallerTests {
                 try await probe.package.execute(
                     query: queryAndMutationPackage, variables: [:], operationName: operationName, viewer: nil)
             case .composed:
-                try await ComposedGraphQLEndpoint(groups: [probe.group]).execute(
+                try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule).execute(
                     query: queryAndMutationComposed, variables: [:], operationName: operationName, viewer: nil)
             }
         return Outcome(codes: try GraphQLReply(json: json).codes, applied: try await probe.applied())
@@ -374,8 +377,11 @@ struct UnknownCallerTests {
     func aChildRunGateWithNoToolContextIsRefused() async throws {
         let probe = try Self.mcpServersProbe()
 
-        let json = try await ComposedGraphQLEndpoint(groups: [probe.group])
-            .with(session: Self.session, gate: ComposedGraphQLGate(isChildRun: true))
+        let json = try await ComposedGraphQLEndpoint(groups: [probe.group], gate: .rootRunWithNoHostRule)
+            .with(
+                session: Self.session,
+                gate: .childRunWithNoHostRule
+            )
             .execute(query: probe.composedMutation, variables: [:], operationName: nil, viewer: nil)
 
         #expect(try GraphQLReply(json: json).codes == [Self.unknownCaller])
@@ -388,7 +394,8 @@ struct UnknownCallerTests {
 
         let package = try await GraphQLReply.runAsUnknownCaller("{ sessions { items { id } } }", on: endpoint)
         let composed = try await GraphQLReply.runAsUnknownCaller(
-            "{ sessions { list { items { id } } } }", on: try ComposedGraphQLEndpoint(groups: [endpoint.catalogGroup]))
+            "{ sessions { list { items { id } } } }",
+            on: try ComposedGraphQLEndpoint(groups: [endpoint.catalogGroup], gate: .rootRunWithNoHostRule))
 
         #expect(package.codes.isEmpty && package.data != nil)
         #expect(composed.codes.isEmpty && composed.data != nil)

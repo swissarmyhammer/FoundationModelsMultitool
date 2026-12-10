@@ -38,7 +38,8 @@ struct ComposedGraphQLEndpointTests {
     /// - Throws: An error of the build of the endpoint.
     init() throws {
         endpoint = try ComposedGraphQLEndpoint(
-            groups: [CompositionGroups.tags(probe: probe), CompositionGroups.notes(probe: probe)])
+            groups: [CompositionGroups.tags(probe: probe), CompositionGroups.notes(probe: probe)],
+            gate: .rootRunWithNoHostRule)
     }
 
     // MARK: - Helpers
@@ -60,7 +61,9 @@ struct ComposedGraphQLEndpointTests {
     /// - Returns: The error.
     /// - Throws: When the build throws no `GraphQLCompositionError`.
     private static func buildError(of groups: [GraphQLCatalogGroup]) throws -> GraphQLCompositionError {
-        let error = #expect(throws: GraphQLCompositionError.self) { try ComposedGraphQLEndpoint(groups: groups) }
+        let error = #expect(throws: GraphQLCompositionError.self) {
+            try ComposedGraphQLEndpoint(groups: groups, gate: .rootRunWithNoHostRule)
+        }
         return try #require(error)
     }
 
@@ -71,7 +74,7 @@ struct ComposedGraphQLEndpointTests {
     ///   - gate: The gate of the call.
     /// - Returns: The response.
     /// - Throws: A fault of the run, or a response that does not decode.
-    private func run(_ query: String, gate: ComposedGraphQLGate = ComposedGraphQLGate()) async throws -> Response {
+    private func run(_ query: String, gate: ComposedGraphQLGate = .rootRunWithNoHostRule) async throws -> Response {
         let json = try await endpoint.with(session: Self.session, gate: gate).execute(
             query: query, variables: [:], operationName: nil, viewer: nil)
         return try JSONDecoder().decode(Response.self, from: Data(json.utf8))
@@ -85,7 +88,7 @@ struct ComposedGraphQLEndpointTests {
     /// - Returns: The first response.
     /// - Throws: A fault of the run, a stream with no response, or a response that does not decode.
     private func firstEvent(
-        of query: String, gate: ComposedGraphQLGate = ComposedGraphQLGate()
+        of query: String, gate: ComposedGraphQLGate = .rootRunWithNoHostRule
     ) async throws -> Response {
         let stream = try await endpoint.with(session: Self.session, gate: gate).subscribe(
             query: query, variables: [:], operationName: nil, viewer: nil)
@@ -113,14 +116,25 @@ struct ComposedGraphQLEndpointTests {
     func schemaIsTheComposedSDL() throws {
         let groups = [Fixtures.tags, Fixtures.notes]
 
-        #expect(try ComposedGraphQLEndpoint(groups: groups).schema == ComposedGraphQLSchema(groups: groups).sdl)
+        #expect(
+            try ComposedGraphQLEndpoint(groups: groups, gate: .rootRunWithNoHostRule).schema
+                == ComposedGraphQLSchema(groups: groups).sdl)
+    }
+
+    @Test("the name hints of the endpoint are the composed name hints of its groups, with the hint of notes")
+    func nameHintsAreTheComposedHints() throws {
+        let groups = [try CompositionGroups.tags(probe: probe), try CompositionGroups.notes(probe: probe)]
+
+        #expect(
+            try ComposedGraphQLEndpoint(groups: groups, gate: .rootRunWithNoHostRule).nameHints
+                == GraphQLCatalogGroup.composedNameHints(of: groups))
     }
 
     @Test("the version of the endpoint is the composed version of its groups, sorted by name")
     func versionIsTheComposedVersion() throws {
         let groups = [Self.group(Fixtures.tags, version: "7"), Self.group(Fixtures.notes, version: "3")]
 
-        #expect(try ComposedGraphQLEndpoint(groups: groups).version == "notes:3,tags:7")
+        #expect(try ComposedGraphQLEndpoint(groups: groups, gate: .rootRunWithNoHostRule).version == "notes:3,tags:7")
     }
 
     // MARK: - The build
@@ -146,7 +160,7 @@ struct ComposedGraphQLEndpointTests {
 
     @Test("the endpoint of a session has the schema of the endpoint with no session")
     func endpointOfASessionHasTheSameSchema() {
-        #expect(endpoint.with(session: Self.session, gate: ComposedGraphQLGate()).schema == endpoint.schema)
+        #expect(endpoint.with(session: Self.session, gate: .rootRunWithNoHostRule).schema == endpoint.schema)
     }
 
     // MARK: - The runs
@@ -160,7 +174,9 @@ struct ComposedGraphQLEndpointTests {
 
     @Test("execute runs the gate of the host before any group runs")
     func executeRunsTheGate() async throws {
-        let response = try await run("{ notes { cursor } }", gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+        let response = try await run(
+            "{ notes { cursor } }",
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }
@@ -174,7 +190,9 @@ struct ComposedGraphQLEndpointTests {
 
     @Test("subscribe runs the gate of the host before the feed starts")
     func subscribeRunsTheGate() async throws {
-        let response = try await firstEvent(of: Self.notesFeed, gate: ComposedGraphQLGate(sessionGroups: ["tags"]))
+        let response = try await firstEvent(
+            of: Self.notesFeed,
+            gate: .rootRun(sessionGroups: ["tags"]))
 
         #expect(response.firstCode == ComposedGraphQLRefusal.unknownGroupCode)
     }

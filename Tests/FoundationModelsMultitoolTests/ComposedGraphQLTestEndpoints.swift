@@ -514,6 +514,9 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The marks of the root fields of the package, which the gate reads.
     var fieldMarks = GraphQLFieldMarks.none
 
+    /// The name hints of the package: none. The engine gets `[:]` too.
+    let nameHints: [String: String] = [:]
+
     /// The schema in SDL.
     var schema: String {
         engine.sdl
@@ -685,6 +688,9 @@ struct RootNamedEndpoint: GraphQLEndpoint {
     /// The schema in SDL.
     let schema = sdl
 
+    /// The name hints of the package: none.
+    let nameHints: [String: String] = [:]
+
     /// The documents that the endpoint ran, in the order of the runs.
     let documents = RecordedTexts()
 
@@ -811,4 +817,42 @@ enum CompositionMarks {
         "Mutation.addTag": GraphQLFieldMark(
             operations: [operation("add", "tag", tool: tagsTool)], parentOnly: false, personOnly: false)
     ])
+}
+
+// MARK: - The gate of a root run
+
+extension ComposedGraphQLGate {
+    /// The gate of a test call in a root run with no rule of a host: no check, not a child run, each group of the
+    /// schema, and no folder hook. The gate has no default, so a test states this one by its name.
+    static let rootRunWithNoHostRule = ComposedGraphQLGate(
+        checks: [], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+
+    /// The gate of a test call in a child run with no rule of a host: no check, each group of the schema, and no
+    /// folder hook.
+    static let childRunWithNoHostRule = ComposedGraphQLGate(
+        checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil)
+
+    /// Gives the gate of a test call in a root run with some checks: each group of the schema, and no folder hook.
+    ///
+    /// - Parameter checks: The checks of the gate.
+    /// - Returns: The gate.
+    static func rootRun(checks: [any GraphQLFieldCheck]) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run of a session with some groups: no check, and no folder hook.
+    ///
+    /// - Parameter sessionGroups: The groups of the session.
+    /// - Returns: The gate.
+    static func rootRun(sessionGroups: Set<String>) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: sessionGroups, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run with a folder hook: no check, and each group of the schema.
+    ///
+    /// - Parameter folderCheck: The folder hook.
+    /// - Returns: The gate.
+    static func rootRun(folderCheck: any GroupFolderCheck) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: folderCheck)
+    }
 }

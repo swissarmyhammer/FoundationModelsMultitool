@@ -32,8 +32,8 @@
 // **The background is a declaration of the verb, and never a choice of the
 // call.** A command can run for hours, so the verb declares the background
 // mount through `BackgroundTool`. A mounted call waits for the settle period
-// that the host configured (`ToolMount.defaultInlineSettleGrace` when the host
-// set none). A command that ends in that time answers with its report, the same
+// that the host states on its `MountSite` (it has no default). A command that
+// ends in that time answers with its report, the same
 // as a synchronous call. Only a command that runs longer answers with the
 // pending envelope, and its report comes back later as mail. There is no
 // argument that selects the wait, because the host owns it. The verb never tracks a run

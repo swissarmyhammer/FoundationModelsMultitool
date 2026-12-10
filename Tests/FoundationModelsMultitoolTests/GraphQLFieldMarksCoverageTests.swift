@@ -442,7 +442,8 @@ struct GraphQLFieldMarksCoverageTests {
         try FileContentMarksTests.requireValid(document, on: endpoint)
 
         let denial = await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil, checks: [],
+            query: document, variables: [:], operationName: nil, endpoint: endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint), viewer: nil, checks: [],
             isChildRun: false, refusesUnknownCaller: false, nameHints: [:])
 
         #expect(denial == nil, "denial: \(String(describing: denial))")
@@ -473,7 +474,8 @@ struct GraphQLFieldMarksCoverageTests {
     /// - Returns: The denial, or `nil` when no field runs an operation.
     private static func work(of document: String, in group: Group) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
-            query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint, viewer: nil,
+            query: document, variables: [:], operationName: nil, endpoint: endpoint(group).endpoint,
+            schema: GraphQLGateSchema(endpoint: endpoint(group).endpoint), viewer: nil,
             checks: [EchoingCheck()], isChildRun: false, refusesUnknownCaller: false, nameHints: [:])
     }
 

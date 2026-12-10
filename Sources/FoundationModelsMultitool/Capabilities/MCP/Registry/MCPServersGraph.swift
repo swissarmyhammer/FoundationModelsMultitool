@@ -129,7 +129,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// Runs a query or a mutation.
     ///
     /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a mutation of a call with no viewer and no `ToolContext` has no known
     /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
     /// does not validate or cannot run never reaches the engine. A wrong
@@ -147,9 +147,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
@@ -160,7 +161,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// Runs a subscription.
     ///
     /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:)``):
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
     /// a denied document gives one response with the denial, and the stream
     /// ends with no run of the engine.
     ///
@@ -175,9 +176,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let hints = nameHints.package
+        let hints = nameHints
         return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,

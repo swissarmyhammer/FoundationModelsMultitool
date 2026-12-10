@@ -137,7 +137,8 @@ struct LeasedSession: Sendable {
             context: ToolContext(
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: Self.probeTool, op: Self.probeTool,
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
-                inlineSettleGrace: inlineSettleGrace))
+                inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink()))
     }
 
     /// Makes a session from its parts.

@@ -1,5 +1,7 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
+import MultitoolTestSupport
 import ScenarioGrading
 
 @testable import FoundationModelsMultitool
@@ -49,7 +51,10 @@ func runGatedAnswerScenario(
     try await withLiveRouterFixture(name: name) { fixture in
         let session = fixture.profile.standard.makeSession(
             tools: try makeTools(fixture),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // The session is closed on each path before this body returns: on a

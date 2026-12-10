@@ -47,14 +47,13 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. The package
     ///     subscription runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of the group gets it.
-    ///   - gate: The gate of the call, which the pre-pass reads. The default has no check, no child run, no limit on
-    ///     the groups and no folder hook.
+    ///   - gate: The gate of the call, which the pre-pass reads. It has no default: the caller states it.
     ///   - formatting: The formatting of the JSON text. Slashes are never escaped.
     /// - Returns: The response of each event, in the order of the events.
     /// - Throws: A fault that is not a GraphQL error, for example a fault of the package endpoint.
     public func subscribe(
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
-        session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
+        session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
         let groups: [GraphQLCatalogGroup]
@@ -95,8 +94,8 @@ extension ComposedGraphQLSchema {
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
         do {
-            delegation = try await GroupPrePass(viewer: viewer, session: session, gate: gate).delegations(of: [plan])[
-                feed.responseKey]
+            let prePass = GroupPrePass(viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas)
+            delegation = try await prePass.delegations(of: [plan])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
