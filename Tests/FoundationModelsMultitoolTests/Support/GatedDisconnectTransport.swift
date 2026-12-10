@@ -8,6 +8,7 @@
 import struct Foundation.Data
 import Logging
 import MCP
+import MCPTestServer
 
 /// A `Transport` wrapper whose `disconnect()` blocks until ``release()`` is
 /// called, then delegates to the wrapped transport — the disconnect-side

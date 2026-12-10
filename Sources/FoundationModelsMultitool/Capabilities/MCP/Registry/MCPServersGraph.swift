@@ -25,7 +25,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "3"
+    static let schemaVersion = "3"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The input field of the secret header values of `addMCPServer` and `updateMCPServer`.
     static let headerSecretsField = "headerSecrets"
@@ -38,7 +41,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     static let secretValueFields: Set = [headerSecretsField, envSecretsField]
 
     /// The scope: the host has one list of MCP servers.
-    public let scope = GraphQLEndpointScope.server
+    static let endpointScope = GraphQLEndpointScope.server
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The registry.
     let registry: MCPServerRegistry
@@ -133,10 +139,13 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The static SDL of the schema. It needs no registry, thus a host reads
     /// it with no store (the group ``catalogGroup``).
     public static var sdl: String {
-        switch MCPServersGraphAPI.builtSchema {
-        case .success(let built): printSchema(schema: built.schema)
-        case .failure: ""
-        }
+        schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``MCPServersGraphAPI/builtSchema``), or the error of
+    /// that build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: MCPServersGraphAPI.builtSchema)
     }
 
     /// Runs a query or a mutation.

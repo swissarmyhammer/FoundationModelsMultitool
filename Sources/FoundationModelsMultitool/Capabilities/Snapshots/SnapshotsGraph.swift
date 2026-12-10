@@ -72,10 +72,16 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "1"
+    static let schemaVersion = "1"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the server.
-    public let scope = GraphQLEndpointScope.server
+    static let endpointScope = GraphQLEndpointScope.server
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The root resolver over the store.
     private let resolver: SnapshotsGraphResolver
@@ -88,14 +94,13 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     private let diff: SnapshotsGraphDiffProvider
 
     /// The marks of the fields: the marks of the group `snapshots`
-    /// (``marks(of:store:)``). The gate reads them, and the group gives the
-    /// same.
-    public private(set) var fieldMarks: GraphQLFieldMarks
+    /// (``marks(of:)``). The gate reads them, and the group gives the same.
+    public let fieldMarks: GraphQLFieldMarks
 
     /// The name hints of the group `snapshots` and of this endpoint alone,
     /// from the noun table of a snapshot (``GroupNameHints``). The
     /// initializer makes them one time, after the marks.
-    private(set) var groupNameHints: GroupNameHints
+    let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
     /// in its correction of a wrong name.
@@ -180,22 +185,21 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
-        fieldMarks = .none
-        groupNameHints = .none
-        fieldMarks = Self.marks(of: group(marks: .none), store: store)
-        groupNameHints = GroupNameHints(of: group(marks: fieldMarks))
+        fieldMarks = Self.describedMarks()
+        groupNameHints = Self.describedNameHints(marks: fieldMarks)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch SnapshotsGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``SnapshotsGraphAPI/builtSchema``), or the error of
+    /// that build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: SnapshotsGraphAPI.builtSchema)
     }
 
     /// Runs one GraphQL document.

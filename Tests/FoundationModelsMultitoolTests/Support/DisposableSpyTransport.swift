@@ -8,6 +8,7 @@
 import struct Foundation.Data
 import Logging
 import MCP
+import MCPTestServer
 
 @testable import FoundationModelsMultitool
 

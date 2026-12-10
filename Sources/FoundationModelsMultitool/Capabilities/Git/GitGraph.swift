@@ -60,7 +60,7 @@ import GraphQL
 /// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
 /// field and argument has one name. A wrong name fails validation, with a
 /// correction that names the real names.
-public struct GitGraph: GraphQLEndpoint {
+public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// The name of the endpoint.
     public static let endpointName = "git"
 
@@ -68,15 +68,21 @@ public struct GitGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    public let version = "1"
+    static let schemaVersion = "1"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the session folder.
-    public let scope = GraphQLEndpointScope.sessionFolder
+    static let endpointScope = GraphQLEndpointScope.sessionFolder
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The name hints of the group `git` and of this endpoint alone: the
     /// long names of the read of each field (``GroupNameHints``). The
     /// initializer makes them one time.
-    private(set) var groupNameHints: GroupNameHints
+    let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
     /// in its correction of a wrong name.
@@ -104,11 +110,15 @@ public struct GitGraph: GraphQLEndpoint {
     /// (``queryFields``: each one reads, and no tool has an operation of
     /// git), and the mark `read file` of each field of ``contentFields``. The
     /// group gives the same.
-    public let fieldMarks = GraphQLFieldMarks(
+    static let endpointFieldMarks = GraphQLFieldMarks(
         GraphQLToolFieldMarks.queryReadMarks(of: queryFields)
             .merging(FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())) { root, _ in
                 root
             })
+
+    /// The marks of the fields (``endpointFieldMarks``). The group gives the
+    /// same.
+    public let fieldMarks = endpointFieldMarks
 
     /// Makes the endpoint over a session folder.
     ///
@@ -133,8 +143,7 @@ public struct GitGraph: GraphQLEndpoint {
     /// - Parameter context: The git context of the session folder.
     init(context: GitContext) {
         resolver = GitGraphResolver(git: context)
-        groupNameHints = .none
-        groupNameHints = GroupNameHints(of: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints = Self.describedNameHints(marks: Self.endpointFieldMarks)
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -144,19 +153,31 @@ public struct GitGraph: GraphQLEndpoint {
     /// The group `git` of the namespace: a graph with no changes. The endpoint
     /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: .readOnlyGraph(of: self, queryFields: Self.queryFields))
+        groupNameHints.applied(to: Self.group(marks: fieldMarks, endpoint: { [self] _ in self }))
+    }
+
+    /// The schema-only form of the group `git`: the same group as
+    /// ``catalogGroup``, with an endpoint that refuses each call with
+    /// `STORE_NOT_BOUND`. It opens no repository and reads no file. The host
+    /// binds the endpoint of the folder of a session at the call with
+    /// `with(endpoint:)`.
+    ///
+    /// - Returns: The group.
+    /// - Throws: The error of the build of the schema.
+    public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
+        try makeSchemaOnlyGroup()
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch GitGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``GitGraphAPI/builtSchema``), or the error of that build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: GitGraphAPI.builtSchema)
     }
 
     /// Runs one GraphQL document.

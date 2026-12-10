@@ -123,15 +123,18 @@ extension SessionsGraph {
     /// The marks read only the static declarations of the operations of the
     /// `sessions` tool and the static shape of the group, so they are the
     /// same for each directory, and the process builds them one time, as it
-    /// builds the schema. The build makes one `SessionsTool` over an empty
-    /// directory in memory, with its endpoint, and then releases them.
-    /// `SessionsTool.init` and `SessionsGraph.init` must never read
-    /// ``fieldMarks``: a read during this build enters the build again and
+    /// builds the schema. The build makes the operation tool of the
+    /// `sessions` tool over an empty directory in memory
+    /// (``SessionsTool/makeOperationTool(context:)``), and no endpoint, so it
+    /// starts no change feed. ``SessionsTool/makeOperationTool(context:)``
+    /// and ``describedGroup(marks:)`` must never read ``endpointFieldMarks``
+    /// or ``fieldMarks``: a read during this build enters the build again and
     /// stops the process.
     static let endpointFieldMarks: GraphQLFieldMarks = {
-        let directory = InMemorySessionDirectory()
-        let tool = GraphQLToolFieldMarks.describingTool { try SessionsTool(directory: directory) }
-        return marks(of: endpoint(of: directory).group(marks: .none), tool: tool)
+        let tool = GraphQLToolFieldMarks.describingTool {
+            try SessionsTool.makeOperationTool(context: SessionsToolContext(directory: InMemorySessionDirectory()))
+        }
+        return marks(of: describedGroup(marks: .none), tool: tool)
     }()
 
     /// The marks of the endpoint and of its group: the marks of
@@ -152,7 +155,8 @@ extension SessionsGraph {
     ///
     /// - Parameters:
     ///   - group: The group of the endpoint with no marks.
-    ///   - tool: The `sessions` tool.
+    ///   - tool: The operation tool of the `sessions` tool
+    ///     (``SessionsTool/makeOperationTool(context:)``).
     /// - Returns: The marks.
     static func marks(of group: GraphQLCatalogGroup, tool: any OperationDescribing) -> GraphQLFieldMarks {
         let operations = rootFieldOperations.merging(contentFieldOperations) { root, _ in root }

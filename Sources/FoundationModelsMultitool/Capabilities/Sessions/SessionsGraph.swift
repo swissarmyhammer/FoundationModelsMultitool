@@ -193,10 +193,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// alias: a wrong name such as `results`, `nodes`, `archived` or
     /// `includeTrashed` fails, and its correction names the real name. A
     /// query that names `archived` gives that key in `unknownKeys`.
-    public let version = "6"
+    static let schemaVersion = "6"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the server.
-    public let scope = GraphQLEndpointScope.server
+    static let endpointScope = GraphQLEndpointScope.server
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
 
     /// The marks of the fields (``endpointFieldMarks``): the operation of the
     /// `sessions` tool of each root field, and the read of each nested field
@@ -400,12 +406,13 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch SessionsGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The SDL of the schema that the process built one time (``SessionsGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtSDL: Result<String, any Error> {
+        GraphQLCatalogGroup.sdl(of: SessionsGraphAPI.builtSchema)
     }
 
     /// Runs one GraphQL document.
