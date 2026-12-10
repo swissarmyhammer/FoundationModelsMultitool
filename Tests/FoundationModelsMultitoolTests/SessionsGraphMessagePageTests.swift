@@ -59,8 +59,10 @@ struct SessionsGraphMessagePageTests {
     /// The key of ``unknownKeyFilter``.
     private static let unknownKey = "nokey"
 
-    /// A filter that does not parse: a group with no end.
-    private static let brokenFilter = "is:read ("
+    /// A filter that does not parse: a group with no term in the middle of the
+    /// query. An open group at the end is not an error (QUERY.md of the
+    /// registry, "The errors").
+    private static let brokenFilter = "is:read ()"
 
     /// The ids of the fixed messages, each with the same time part, so the
     /// three ids are of one millisecond. The id order is the opposite of the

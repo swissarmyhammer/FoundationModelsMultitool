@@ -49,23 +49,34 @@ struct ListFilterTermsTests {
     private static let textWithNoKey = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [])
 
     /// The forms of the syntax that name no key: each form of
-    /// ``textWithNoKey``, but not the form of the id, which names `id`. A form
-    /// that the parser refuses is also in this set: it names no key that the
-    /// parser tests.
+    /// ``textWithNoKey`` that the parser reads as a word, a phrase, or a test
+    /// of a placeholder key. A form that names a real key is not in this set,
+    /// and a form that the parser refuses is not in this set. So the term
+    /// checks examine them.
     private static let formsWithNoKey = Set(
-        parts(of: textWithNoKey, isCode: true).filter { (try? parsedKey(of: $0))?.key != SearchMetadata.Key.id })
+        parts(of: textWithNoKey, isCode: true).filter { (try? parsedTest(of: $0)).map(namesNoKey) == true })
 
-    /// The key with no row of its own that ``dateRule`` uses: a date key adds
-    /// only the date rule to the text of the registry.
+    /// The key with no row of its own that ``dateRuleSentences`` uses: a date
+    /// key adds only the date rule to the text of the registry.
     private static let ruleProbeKey = SearchMetadata.Key.name
 
-    /// The date rule of the text of the registry: the part that a date key
-    /// adds to the text for the same key with no date.
-    private static let dateRule: String = {
+    /// The text between two sentences of a text of the syntax.
+    private static let sentenceBreak = ". "
+
+    /// The mark at the end of a sentence.
+    private static let sentenceEnd = "."
+
+    /// The sentences that a date key adds to the text of the registry for the
+    /// same key with no date. The date rule is the one sentence here.
+    private static let dateRuleSentences: Set<String> = {
         let withNoDate = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [ruleProbeKey])
         let withDate = FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [], dateKeys: [ruleProbeKey])
-        return withDate.dropFirst(withNoDate.count).trimmingCharacters(in: .whitespaces)
+        return sentences(of: withDate).subtracting(sentences(of: withNoDate))
     }()
+
+    /// The date rule of the text of the registry, or `nil` when a date key
+    /// does not add exactly one sentence.
+    private static let dateRule = dateRuleSentences.count == 1 ? dateRuleSentences.first : nil
 
     /// The date keys whose terms the syntax names: a list whose items have a
     /// date for one of these keys names its date terms.
@@ -207,7 +218,22 @@ struct ListFilterTermsTests {
     @Test("the filter text has the date rule when the items have a date", arguments: FilterList.allCases)
     func theDateRuleFollowsTheDatesOfTheItems(list: FilterList) async throws {
         let hasDate = !Self.dateKeys(of: try await list.itemMetadata()).isEmpty
-        #expect(list.text.contains(Self.dateRule) == hasDate)
+        #expect(list.text.contains(try #require(Self.dateRule)) == hasDate)
+    }
+
+    /// A date key adds exactly one sentence, the date rule, to the text of
+    /// the registry. So the test of the date rule above looks for a real rule.
+    @Test("a date key adds one sentence to the syntax text of the registry")
+    func aDateKeyAddsOneSentence() {
+        #expect(Self.dateRuleSentences.count == 1, "the added sentences: \(Self.dateRuleSentences.sorted())")
+    }
+
+    /// The parser of the registry reads each form of the text with no key. So
+    /// no form goes out of ``formsWithNoKey`` because the parser refuses it.
+    @Test("each form of the syntax text of the registry with no key parses")
+    func eachFormWithNoKeyParses() {
+        let refused = Self.parts(of: Self.textWithNoKey, isCode: true).filter { (try? Self.parsedTest(of: $0)) == nil }
+        #expect(refused.isEmpty, "the parser refuses: \(refused)")
     }
 
     /// The text of a filter writes each term as code, so that the tests above
@@ -258,19 +284,44 @@ struct ListFilterTermsTests {
     /// - Returns: The key, or `nil` for a form that names no key.
     /// - Throws: `SearchQueryError` for a term that does not parse.
     static func namedKey(of term: String) throws -> NamedKey? {
-        try formsWithNoKey.contains(term) ? nil : parsedKey(of: term)
+        if formsWithNoKey.contains(term) { return nil }
+        return try parsedTest(of: term).flatMap { namedKey(of: $0, term: term) }
     }
 
-    /// The key that one term names as the parser of the registry reads it,
-    /// also for a form that names no key.
+    /// The test of the first term of one form, as the parser of the registry
+    /// reads the form. Each placeholder gets an example value first.
     ///
-    /// - Parameter term: The term, with no backticks.
-    /// - Returns: The key, or `nil` for a phrase.
-    /// - Throws: `SearchQueryError` for a term that does not parse.
-    static func parsedKey(of term: String) throws -> NamedKey? {
+    /// - Parameter term: The form, with no backticks.
+    /// - Returns: The test, or `nil` for a form with no term.
+    /// - Throws: `SearchQueryError` for a form that does not parse.
+    static func parsedTest(of term: String) throws -> FoundationModelsMetadataRegistry.SearchQuery.Test? {
         let concrete = term.replacing("<date>", with: exampleDate).replacing(/<[^>]*>/, with: exampleValue)
         let query = try FoundationModelsMetadataRegistry.SearchQuery(parsing: concrete, timeZone: parseTimeZone)
-        return query.expression.terms.first.flatMap { namedKey(of: $0.test, term: term) }
+        return query.expression.terms.first?.test
+    }
+
+    /// Tells if the test of a form names no key: a word, a phrase, or a test
+    /// of the example value that replaces a `<key>` placeholder.
+    ///
+    /// - Parameter test: The test of the form.
+    /// - Returns: `true` for a test that names no key.
+    static func namesNoKey(_ test: FoundationModelsMetadataRegistry.SearchQuery.Test) -> Bool {
+        switch test {
+        case .word, .phrase:
+            true
+        case .field(let key, _), .isTrue(let key), .isNotTrue(let key):
+            key.lowercased() == exampleValue
+        case .dates, .reference:
+            false
+        }
+    }
+
+    /// The sentences of a text of the syntax, each one with its end mark.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The sentences.
+    static func sentences(of text: String) -> Set<String> {
+        Set(text.split(separator: sentenceBreak).map { String($0.hasSuffix(sentenceEnd) ? $0 : $0 + sentenceEnd) })
     }
 
     /// The key that the test of one parsed term names.
