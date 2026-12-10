@@ -86,44 +86,21 @@ struct MCPServerHostRefusalTests {
     /// A fault of the host that is not a `CodedError`.
     struct HostFault: Error {}
 
-    /// A Keychain port that throws one error for each value.
-    struct RefusingSecrets: MCPServerSecrets {
-        /// The error of each call.
-        let error: any Error
-
-        /// Throws ``error``.
-        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
-            throw error
-        }
-
-        /// Throws ``error``.
-        func request(server: String, key: MCPSecretKey) async throws -> String? {
-            throw error
-        }
-    }
-
-    /// A storage that gives its servers, and throws one error for each save.
-    struct RefusingStorage: MCPServerStorage {
-        /// The servers that each load gives.
-        let servers: [MCPServerEntry]
-
-        /// The error of each save.
-        let error: any Error
-
-        /// Gives ``servers``.
-        func loadServers() async throws -> [MCPServerEntry] {
-            servers
-        }
-
-        /// Throws ``error``.
-        func saveServers(_ servers: [MCPServerEntry]) async throws {
-            throw error
-        }
-    }
-
     /// The stdio server that each registry holds first.
     private static let github = MCPServerEntry(
         name: "github", transport: .stdio(command: "/usr/local/bin/github-mcp", args: [], env: [:]))
+
+    /// The name of the http server that an add adds.
+    private static let remoteName = "remote"
+
+    /// The url of the http server that an add adds.
+    private static let remoteURL = "https://example.com/mcp"
+
+    /// The secret header of an add.
+    private static let headerName = "Authorization"
+
+    /// The secret env variable of an update.
+    private static let envName = "TOKEN"
 
     /// The secret value of each change.
     private static let token = "s3cr3t-t0ken-value"
@@ -155,14 +132,15 @@ struct MCPServerHostRefusalTests {
         /// - Parameter error: The error of the port.
         /// - Returns: The registry.
         func registry(throwing error: any Error) -> MCPServerRegistry {
-            switch self {
+            let servers = [MCPServerHostRefusalTests.github]
+            return switch self {
             case .keychain:
                 MCPServerRegistry(
-                    storage: InMemoryMCPServerStorage([MCPServerHostRefusalTests.github]),
-                    secrets: RefusingSecrets(error: error))
+                    storage: InMemoryMCPServerStorage(servers),
+                    secrets: MCPServerEditReconnectTests.FailingSecrets(error: error))
             case .storage:
                 MCPServerRegistry(
-                    storage: RefusingStorage(servers: [MCPServerHostRefusalTests.github], error: error),
+                    storage: MCPServerEditReconnectTests.FailingSaveStorage(servers: servers, error: error),
                     secrets: MCPServerSecretsTests.RecordingSecrets())
             }
         }
@@ -186,12 +164,14 @@ struct MCPServerHostRefusalTests {
 
         /// The input of the mutation.
         private var input: String {
-            switch self {
+            let token = MCPServerHostRefusalTests.token
+            return switch self {
             case .add:
-                "{id: \"remote\", url: \"https://example.com/mcp\", "
-                    + "headerSecrets: [{name: \"Authorization\", value: \"\(MCPServerHostRefusalTests.token)\"}]}"
+                "{id: \"\(MCPServerHostRefusalTests.remoteName)\", url: \"\(MCPServerHostRefusalTests.remoteURL)\", "
+                    + "headerSecrets: [{name: \"\(MCPServerHostRefusalTests.headerName)\", value: \"\(token)\"}]}"
             case .update:
-                "{id: \"github\", envSecrets: [{name: \"TOKEN\", value: \"\(MCPServerHostRefusalTests.token)\"}]}"
+                "{id: \"\(MCPServerHostRefusalTests.github.name)\", "
+                    + "envSecrets: [{name: \"\(MCPServerHostRefusalTests.envName)\", value: \"\(token)\"}]}"
             }
         }
 
@@ -223,10 +203,62 @@ struct MCPServerHostRefusalTests {
         var toolFields: [(String, any ConvertibleToGeneratedContent)] {
             switch self {
             case .add:
-                [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", ["Authorization"])]
-            case .update: [("name", "github"), ("secretEnvNames", ["TOKEN"])]
+                [
+                    ("name", MCPServerHostRefusalTests.remoteName), ("url", MCPServerHostRefusalTests.remoteURL),
+                    ("secretHeaderNames", [MCPServerHostRefusalTests.headerName]),
+                ]
+            case .update:
+                [
+                    ("name", MCPServerHostRefusalTests.github.name),
+                    ("secretEnvNames", [MCPServerHostRefusalTests.envName]),
+                ]
             }
         }
+    }
+
+    /// A GraphQL door of the MCP servers.
+    enum GraphQLDoor: CaseIterable, CustomTestStringConvertible {
+        /// The `mcpServers` endpoint.
+        case endpoint
+
+        /// The composed `sah` endpoint, with the group `mcpServers`.
+        case composed
+
+        /// The name of the case in the test report.
+        var testDescription: String {
+            switch self {
+            case .endpoint: "the mcpServers endpoint"
+            case .composed: "the composed sah endpoint"
+            }
+        }
+
+        /// Runs a change through this door on a registry.
+        ///
+        /// - Parameters:
+        ///   - change: The change.
+        ///   - registry: The registry.
+        /// - Returns: The reply.
+        /// - Throws: What the endpoint throws.
+        func reply(to change: Change, on registry: MCPServerRegistry) async throws -> GraphQLReply {
+            let endpoint = MCPServersGraph.endpoint(of: registry)
+            switch self {
+            case .endpoint:
+                return try await GraphQLReply.run(change.endpointDocument, on: endpoint)
+            case .composed:
+                let composed = try ComposedGraphQLEndpoint(
+                    groups: [endpoint.catalogGroup], gate: .rootRunWithNoHostRule)
+                return try await GraphQLReply.run(change.composedDocument, on: composed)
+            }
+        }
+    }
+
+    /// One refused change: the port that refuses, the change and the
+    /// refusal.
+    typealias RefusedChange = (port: RefusingPort, change: Change, refusal: HostRefusal)
+
+    /// Each port with each change and each refusal of the host.
+    static let refusedChanges: [RefusedChange] = RefusingPort.allCases.flatMap { port in
+        Change.allCases.flatMap { change in HostRefusal.allCases.map { refusal in (port, change, refusal) } }
     }
 
     /// The code, the message and the correction of each error of a reply.
@@ -235,24 +267,6 @@ struct MCPServerHostRefusalTests {
     /// - Returns: The codes, the messages and the corrections.
     private static func refusal(of reply: GraphQLReply) -> [[String]] {
         [reply.codes, reply.messages, reply.corrections]
-    }
-
-    /// Each change with each refusal of the host.
-    static let refusedChanges: [(change: Change, refusal: HostRefusal)] = Change.allCases.flatMap { change in
-        HostRefusal.allCases.map { refusal in (change, refusal) }
-    }
-
-    /// Runs a change on the composed endpoint over the group of a registry.
-    ///
-    /// - Parameters:
-    ///   - change: The change.
-    ///   - registry: The registry.
-    /// - Returns: The reply.
-    /// - Throws: What the endpoint throws.
-    private static func composed(_ change: Change, on registry: MCPServerRegistry) async throws -> GraphQLReply {
-        let endpoint = try ComposedGraphQLEndpoint(
-            groups: [MCPServersGraph.endpoint(of: registry).catalogGroup], gate: .rootRunWithNoHostRule)
-        return try await GraphQLReply.run(change.composedDocument, on: endpoint)
     }
 
     /// Runs a change through the tool of a registry, whose approver approves
@@ -271,60 +285,38 @@ struct MCPServerHostRefusalTests {
     // MARK: - A coded refusal of the host
 
     @Test(
-        "the mcpServers endpoint gives the code, the message and the correction of the host",
-        arguments: RefusingPort.allCases, refusedChanges)
-    func theEndpointKeepsTheRefusal(
-        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
-    ) async throws {
-        let registry = port.registry(throwing: refused.refusal)
+        "each GraphQL door gives the code, the message and the correction of the host",
+        arguments: GraphQLDoor.allCases, refusedChanges)
+    func theGraphQLDoorKeepsTheRefusal(_ door: GraphQLDoor, _ refused: RefusedChange) async throws {
+        let registry = refused.port.registry(throwing: refused.refusal)
 
-        let reply = try await GraphQLReply.run(
-            refused.change.endpointDocument, on: MCPServersGraph.endpoint(of: registry))
-
-        #expect(Self.refusal(of: reply) == refused.refusal.reply, "messages: \(reply.messages)")
-    }
-
-    @Test(
-        "the composed sah endpoint gives the code, the message and the correction of the host",
-        arguments: RefusingPort.allCases, refusedChanges)
-    func theComposedEndpointKeepsTheRefusal(
-        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
-    ) async throws {
-        let reply = try await Self.composed(refused.change, on: port.registry(throwing: refused.refusal))
+        let reply = try await door.reply(to: refused.change, on: registry)
 
         #expect(Self.refusal(of: reply) == refused.refusal.reply, "messages: \(reply.messages)")
     }
 
     @Test(
         "the mcpServers tool answers with the code and the correction, or the message, of the host",
-        arguments: RefusingPort.allCases, refusedChanges)
-    func theToolKeepsTheRefusal(
-        _ port: RefusingPort, _ refused: (change: Change, refusal: HostRefusal)
-    ) async throws {
-        let answer = try await Self.tool(refused.change, on: port.registry(throwing: refused.refusal))
+        arguments: refusedChanges)
+    func theToolKeepsTheRefusal(_ refused: RefusedChange) async throws {
+        let answer = try await Self.tool(refused.change, on: refused.port.registry(throwing: refused.refusal))
 
         #expect(answer == refused.refusal.toolAnswer)
     }
 
     // MARK: - A plain fault of the host
 
-    @Test("the mcpServers endpoint gives INTERNAL for a plain error of the host", arguments: RefusingPort.allCases)
-    func theEndpointGivesInternalForAFault(_ port: RefusingPort) async throws {
-        let registry = port.registry(throwing: HostFault())
-
-        let reply = try await GraphQLReply.run(Change.add.endpointDocument, on: MCPServersGraph.endpoint(of: registry))
-
-        #expect(reply.codes == [Self.internalCode], "messages: \(reply.messages)")
-    }
-
-    @Test("the composed sah endpoint gives INTERNAL for a plain error of the host", arguments: RefusingPort.allCases)
-    func theComposedEndpointGivesInternalForAFault(_ port: RefusingPort) async throws {
-        let reply = try await Self.composed(.add, on: port.registry(throwing: HostFault()))
+    @Test(
+        "each GraphQL door gives INTERNAL for a plain error of the host",
+        arguments: GraphQLDoor.allCases, RefusingPort.allCases)
+    func theGraphQLDoorGivesInternalForAFault(_ door: GraphQLDoor, _ port: RefusingPort) async throws {
+        let reply = try await door.reply(to: .add, on: port.registry(throwing: HostFault()))
 
         #expect(reply.codes == [Self.internalCode], "messages: \(reply.messages)")
     }
 
-    @Test("the mcpServers tool answers that the change failed for a plain error of the host",
+    @Test(
+        "the mcpServers tool answers that the change failed for a plain error of the host",
         arguments: RefusingPort.allCases)
     func theToolGivesTheFaultText(_ port: RefusingPort) async throws {
         let answer = try await Self.tool(.add, on: port.registry(throwing: HostFault()))

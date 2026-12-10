@@ -511,19 +511,25 @@ struct MCPServerEditReconnectTests {
         }
     }
 
-    /// A storage with no server, whose each save fails.
+    /// A storage whose each save fails.
     struct FailingSaveStorage: MCPServerStorage {
-        /// The error of each save.
+        /// The default error of each save.
         struct SaveFailed: Error {}
 
-        /// Gives no server.
+        /// The servers that each load gives. The default is no server.
+        var servers: [MCPServerEntry] = []
+
+        /// The error of each save. The default is ``SaveFailed``.
+        var error: any Error = SaveFailed()
+
+        /// Gives ``servers``.
         func loadServers() async throws -> [MCPServerEntry] {
-            []
+            servers
         }
 
-        /// Throws ``SaveFailed``.
+        /// Throws ``error``.
         func saveServers(_ servers: [MCPServerEntry]) async throws {
-            throw SaveFailed()
+            throw error
         }
     }
 
@@ -660,19 +666,22 @@ struct MCPServerEditReconnectTests {
         }
     }
 
-    /// A Keychain port whose each store fails.
+    /// A Keychain port whose each store and each request fails.
     struct FailingSecrets: MCPServerSecrets {
-        /// The error of each store.
+        /// The default error of each call.
         struct StoreFailed: Error {}
 
-        /// Throws ``StoreFailed``.
+        /// The error of each call. The default is ``StoreFailed``.
+        var error: any Error = StoreFailed()
+
+        /// Throws ``error``.
         func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
-            throw StoreFailed()
+            throw error
         }
 
-        /// Gives no value.
+        /// Throws ``error``.
         func request(server: String, key: MCPSecretKey) async throws -> String? {
-            nil
+            throw error
         }
     }
 
