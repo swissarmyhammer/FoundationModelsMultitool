@@ -6,8 +6,9 @@
 // Each case runs a snippet through the check of the host before each call
 // (`MultiTool.Builder.withInnerCallCheck(_:)`), as a snippet of ACPAgent does,
 // with a deny rule of a person (`PersonRule`). The tools are a tool of a host
-// of no known kind, an MCP tool with no hints, and an MCP tool that says that
-// it does not only read. The MCP server runs on an in-memory transport. No
+// of no known kind, an MCP tool with no hints, an MCP tool that says that it
+// does not only read, and an MCP tool that says that it only reads. The MCP
+// server runs on an in-memory transport. No
 // case waits for a time.
 
 import Foundation
@@ -29,11 +30,17 @@ struct InnerCallUnknownFactsTests {
     /// The name of the MCP tool that says that it does not only read.
     static let claimsChangeToolName = "lookup"
 
-    /// A path in the folder of the read rule.
-    static let secretPath = "secrets/key.txt"
+    /// The name of the MCP tool that says that it only reads.
+    static let claimsReadToolName = "peekOnly"
+
+    /// The folder of the read rule: an absolute path, as Rules reads a folder.
+    static let secretFolder = "/work/secrets/"
+
+    /// An absolute path in the folder of the read rule.
+    static let secretPath = secretFolder + "key.txt"
 
     /// The rule "never read files under secrets/".
-    static let readSecrets = PersonRule(actions: [.read], folders: ["secrets/"])
+    static let readSecrets = PersonRule(actions: [.read], folders: [secretFolder])
 
     /// The rule "never delete".
     static let neverDelete = PersonRule(actions: [.delete])
@@ -49,6 +56,10 @@ struct InnerCallUnknownFactsTests {
     /// The call of the MCP tool with `readOnlyHint: false`, with a text in the folder of the read rule.
     static let claimsChangeCall =
         #"tools.\#(serverName).\#(claimsChangeToolName)({ \#(ScriptedServer.echoTextArgument): "\#(secretPath)" })"#
+
+    /// The call of the MCP tool with `readOnlyHint: true`, with a text in the folder of the read rule.
+    static let claimsReadCall =
+        #"tools.\#(serverName).\#(claimsReadToolName)({ \#(ScriptedServer.echoTextArgument): "\#(secretPath)" })"#
 
     /// One call of a snippet and the rule that must select it.
     struct RuleCase: Sendable, CustomTestStringConvertible {
@@ -72,17 +83,23 @@ struct InnerCallUnknownFactsTests {
         RuleCase(kind: "an MCP tool with no hints", call: noHintsCall, rule: readSecrets),
         RuleCase(kind: "an MCP tool with no hints", call: noHintsCall, rule: neverDelete),
         RuleCase(kind: "an MCP tool with readOnlyHint false", call: claimsChangeCall, rule: readSecrets),
+        RuleCase(kind: "an MCP tool with readOnlyHint true", call: claimsReadCall, rule: readSecrets),
     ]
 
-    /// The MCP tool that says that it does not only read: an echo with `readOnlyHint: false`.
-    static let claimsChangeTool: ScriptedTool = {
-        let echo = ScriptedServer.echoTool(named: claimsChangeToolName)
+    /// An echo MCP tool with a name and hints.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the tool.
+    ///   - annotations: The hints of the tool.
+    /// - Returns: The scripted tool.
+    static func hintedEcho(named name: String, annotations: MCP.Tool.Annotations) -> ScriptedTool {
+        let echo = ScriptedServer.echoTool(named: name)
         return ScriptedTool(
             definition: MCP.Tool(
-                name: claimsChangeToolName, description: ScriptedServer.echoToolDescription,
-                inputSchema: echo.definition.inputSchema, annotations: MCP.Tool.Annotations(readOnlyHint: false)),
+                name: name, description: ScriptedServer.echoToolDescription, inputSchema: echo.definition.inputSchema,
+                annotations: annotations),
             handler: echo.handler)
-    }()
+    }
 
     /// Runs one call in a snippet, with the check of a rule.
     ///
@@ -93,7 +110,11 @@ struct InnerCallUnknownFactsTests {
     /// - Throws: An error of the connect, of the build or of the snippet.
     static func run(_ call: String, under rule: PersonRule) async throws -> String {
         let (scripted, server) = try await MCPTestSupport.connectedMCPServer(
-            serving: [ScriptedServer.echoTool(), claimsChangeTool], name: serverName)
+            serving: [
+                ScriptedServer.echoTool(),
+                hintedEcho(named: claimsChangeToolName, annotations: MCP.Tool.Annotations(readOnlyHint: false)),
+                hintedEcho(named: claimsReadToolName, annotations: MCP.Tool.Annotations(readOnlyHint: true)),
+            ], name: serverName)
         let registry = try await MultiTool.Builder(mode: .open)
             .addGroup(named: UnknownKindTool.group, [UnknownKindTool()])
             .withMCP(servers: [server])

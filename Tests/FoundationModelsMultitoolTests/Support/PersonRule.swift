@@ -6,8 +6,10 @@
 // rule. This package does not link Rules. Thus this fixture does the same two
 // steps on the `InnerCall` that the check of the host gets: the rule selects a
 // call when the call has one of its actions and, when the rule names folders,
-// when a text value of the arguments is in one of the folders. The check of
-// the rule denies each call that the rule selects.
+// when the arguments have an absolute path and each absolute path is in one of
+// the folders. As in Rules, a text that does not start with `/` is not a path,
+// and a call with no path is not in a folder. The check of the rule denies
+// each call that the rule selects.
 
 import Foundation
 import FoundationModelsExtras
@@ -25,8 +27,8 @@ struct PersonRule: Sendable, CustomStringConvertible {
     /// The facts that the rule selects: a call with one of them.
     let actions: Set<OperationFact>
 
-    /// The folders of the rule, each as a prefix of a path, or none for each
-    /// call of the actions.
+    /// The folders of the rule, each as the prefix of an absolute path, or
+    /// none for each call of the actions.
     let folders: [String]
 
     /// Makes a rule.
@@ -57,7 +59,8 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///
     /// - Parameter call: The call that the check of the host gets.
     /// - Returns: `true` when the call has one of the actions and, for a rule
-    ///   with folders, a text value of its arguments is in one of them.
+    ///   with folders, its arguments have an absolute path and each absolute
+    ///   path is in one of the folders.
     func selects(_ call: InnerCall) -> Bool {
         guard !actions.isDisjoint(with: call.facts) else {
             return false
@@ -65,7 +68,8 @@ struct PersonRule: Sendable, CustomStringConvertible {
         guard !folders.isEmpty else {
             return true
         }
-        return Self.texts(inJSON: call.argumentsJSON).contains { text in folders.contains { text.hasPrefix($0) } }
+        let paths = Self.texts(inJSON: call.argumentsJSON).filter { $0.hasPrefix("/") }
+        return !paths.isEmpty && paths.allSatisfy { path in folders.contains { path.hasPrefix($0) } }
     }
 
     /// Gives each text value of a JSON document, at each depth.
