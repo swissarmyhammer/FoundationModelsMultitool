@@ -52,7 +52,7 @@ struct SecretArgumentPathsTests {
     /// - Throws: An error of the parse of the SDL.
     static func refusedPathsOfTheSchema() throws -> Set<SecretArgumentPath> {
         Set(
-            try inputFieldsOfTheSchema().map(\.path)
+            try inputFieldsOfTheSchema()
             .filter { path in
                 let query =
                     "mutation { \(path.mutation)(\(path.argument): {\(path.inputField): \"value\"}) { __typename } }"
@@ -60,50 +60,60 @@ struct SecretArgumentPathsTests {
             })
     }
 
-    /// Each input field of an input object of an argument of a mutation of the `mcpServers` schema, with its type.
+    /// Each input field of an input object of an argument of a mutation of the `mcpServers` schema.
     ///
-    /// - Returns: The path of each input field, and its type.
+    /// - Returns: The path of each input field.
     /// - Throws: An error of the parse of the SDL.
-    static func inputFieldsOfTheSchema() throws -> [(path: SecretArgumentPath, type: any GraphQL.`Type`)] {
+    static func inputFieldsOfTheSchema() throws -> [SecretArgumentPath] {
         let sdl = try parse(source: MCPServersGraph.sdl)
         let inputs = Dictionary(
             uniqueKeysWithValues: sdl.definitions.compactMap { definition in definition as? InputObjectTypeDefinition }
-                .map { input in (input.name.value, input.fields) })
+                .map { input in (input.name.value, input.fields.map(\.name.value)) })
         let mutation = sdl.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
             .filter { object in object.name.value == "Mutation" }
             .flatMap(\.fields)
         return mutation.flatMap { field in
             field.arguments.flatMap { argument in
                 inputs[namedType(argument.type), default: []].map { inputField in
-                    (
-                        SecretArgumentPath(
-                            endpoint: MCPServersGraph.endpointName, mutation: field.name.value,
-                            argument: argument.name.value, inputField: inputField.name.value),
-                        inputField.type
-                    )
+                    SecretArgumentPath(
+                        endpoint: MCPServersGraph.endpointName, mutation: field.name.value,
+                        argument: argument.name.value, inputField: inputField)
                 }
             }
         }
     }
 
-    /// A GraphQL literal of a type of the SDL that holds the secret value, where the type can hold a text.
-    ///
-    /// - Parameter type: The type.
-    /// - Returns: The literal.
-    static func literal(of type: any GraphQL.`Type`) -> String {
-        if let nonNull = type as? NonNullType {
-            return literal(of: nonNull.type)
-        }
-        if let list = type as? ListType {
-            return "[\(literal(of: list.type))]"
-        }
-        return switch (type as? NamedType)?.name.value {
-        case "Boolean": "true"
-        case "Int": "1"
-        case "MCPServerSettingInput": "{name: \"A\", value: \"\(token)\"}"
-        default: "\"\(token)\""
-        }
-    }
+    /// A valid input object of an add or an update for each input field that takes no secret value, by
+    /// `<mutation>.<input field>`. Each one gives the field with a value, and each other field that the change needs.
+    /// The inputs of `trashMCPServer`, `restoreMCPServer` and `emptyTrash` are left out: they hold only ids, and no
+    /// such mutation takes a secret value.
+    static let validInputs: [String: String] = {
+        let github = MCPSecretValueRefusalTests.github.name
+        let url = MCPSecretValueRefusalTests.remoteURL
+        let remote = "id: \"\(MCPSecretValueRefusalTests.remoteName)\", url: \"\(url)\""
+        let plain = "id: \"plain\", command: \"/usr/local/bin/plain-mcp\""
+        let setting = "[{name: \"A\", value: \"\(token)\"}]"
+        let addHeader = "[{name: \"Authorization\", value: \"\(MCPSecretValueRefusalTests.reference)\"}]"
+        let githubReference = MCPSecretKey.header("Authorization").keychainReference(server: github)
+        let updateHeader = "[{name: \"Authorization\", value: \"\(githubReference)\"}]"
+        let add = MCPServersGraph.addServerMutation
+        let update = MCPServersGraph.updateServerMutation
+        return [
+            "\(add).id": "{\(plain)}", "\(add).command": "{\(plain)}", "\(add).url": "{\(remote)}",
+            "\(add).args": "{\(plain), args: [\"\(token)\"]}", "\(add).env": "{\(plain), env: \(setting)}",
+            "\(add).headers": "{\(remote), headers: \(addHeader)}", "\(add).enabled": "{\(plain), enabled: false}",
+            "\(add).tags": "{\(plain), tags: [\"\(token)\"]}",
+            "\(update).id": "{id: \"\(github)\"}", "\(update).newName": "{id: \"\(github)\", newName: \"renamed\"}",
+            "\(update).command": "{id: \"\(github)\", command: \"/usr/local/bin/other-mcp\"}",
+            "\(update).args": "{id: \"\(github)\", args: [\"\(token)\"]}",
+            "\(update).env": "{id: \"\(github)\", env: \(setting)}",
+            "\(update).url": "{id: \"\(github)\", url: \"\(url)\"}",
+            "\(update).headers": "{id: \"\(github)\", url: \"\(url)\", headers: \(updateHeader)}",
+            "\(update).enabled": "{id: \"\(github)\", enabled: false}",
+            "\(update).addTags": "{id: \"\(github)\", addTags: [\"\(token)\"]}",
+            "\(update).removeTags": "{id: \"\(github)\", removeTags: [\"\(token)\"]}",
+        ]
+    }()
 
     /// The name of the named type of a type of the SDL.
     ///
@@ -131,28 +141,31 @@ struct SecretArgumentPathsTests {
         #expect(SecretArgumentPaths.inputFieldNames == Set(SecretArgumentPaths.paths.map(\.inputField)))
     }
 
-    @Test("no input field out of the list sends the value of a user-device viewer to the Keychain")
-    func noOtherInputFieldSendsAValueToTheKeychain() async throws {
-        let others = try Self.inputFieldsOfTheSchema().filter { field in
-            !SecretArgumentPaths.inputFieldNames.contains(field.path.inputField)
-        }
-        var stored: [String] = []
-        for field in others {
-            let setup = try MCPSecretValueRefusalTests.Setup()
-            let id = field.path.inputField == "id" ? "" : "id: \"\(MCPSecretValueRefusalTests.github.name)\", "
-            let query = "mutation { \(field.path.mutation)(\(field.path.argument): {\(id)"
-                + "\(field.path.inputField): \(Self.literal(of: field.type))}) { __typename } }"
-            _ = try await KeepingNoticeSink.withSession { _ in
-                try await setup.graph.execute(
-                    query: query, variables: [:], operationName: nil,
-                    viewer: MCPSecretValueViewerTrustTests.userDeviceViewer)
-            }
-            if !setup.keychain.isEmpty {
-                stored.append("\(field.path.mutation).\(field.path.inputField)")
-            }
+    @Test("the valid inputs cover each input field of an add and an update that takes no secret value")
+    func theValidInputsCoverEachOtherInputField() throws {
+        let others = try Self.inputFieldsOfTheSchema().filter { path in
+            MCPServersGraph.secretValueMutations.contains(path.mutation)
+                && !SecretArgumentPaths.inputFieldNames.contains(path.inputField)
         }
 
-        #expect(!others.isEmpty && stored.isEmpty, "stored: \(stored)")
+        #expect(Set(others.map { path in "\(path.mutation).\(path.inputField)" }) == Set(Self.validInputs.keys))
+    }
+
+    @Test(
+        "an input field out of the list runs and sends no value of a user-device viewer to the Keychain",
+        arguments: validInputs.keys.sorted())
+    func noOtherInputFieldSendsAValueToTheKeychain(_ key: String) async throws {
+        let setup = try MCPSecretValueRefusalTests.Setup()
+        let mutation = String(key.prefix { character in character != "." })
+        let query = "mutation { \(mutation)(input: \(try #require(Self.validInputs[key]))) { name } }"
+
+        let answer = try await KeepingNoticeSink.withSession { _ in
+            try await setup.graph.execute(
+                query: query, variables: [:], operationName: nil,
+                viewer: MCPSecretValueViewerTrustTests.userDeviceViewer)
+        }
+
+        #expect(!answer.contains("\"errors\"") && setup.keychain.isEmpty, "answer: \(answer)")
     }
 
     // MARK: - A document
