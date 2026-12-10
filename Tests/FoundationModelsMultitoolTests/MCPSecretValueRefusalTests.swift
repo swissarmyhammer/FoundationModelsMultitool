@@ -579,6 +579,30 @@ struct MCPSecretValueRefusalTests {
         #expect(try await setup.changedNothing(), "answer: \(answer)")
     }
 
+    /// A `tools.graphql` call that gives a secret value in a place that the document does not read: a variable with
+    /// the name of the field, a key beside the arguments, or a value that the call drops.
+    static let unreadGraphQLCalls: [String] = {
+        let add = "mutation { mcpServers { add(input: {id: \\\"remote\\\", url: \\\"https://example.com/mcp\\\"}) { id } } }"
+        let secret = "{headerSecrets: [{name: \"Authorization\", value: \"\(token)\"}]}"
+        return [
+            "tools.graphql(\"\(add)\", \(secret))",
+            "tools.graphql({query: \"\(add)\"}, \(secret))",
+            "tools.graphql({query: \"\(add)\", headerSecrets: [\"\(token)\"]})",
+            "tools.graphql(\"\(add)\", {}, null, \(secret))",
+        ]
+    }()
+
+    @Test("tools.graphql refuses a secret value that the document does not read", arguments: unreadGraphQLCalls)
+    func graphQLRefusesAnUnreadSecret(_ call: String) async throws {
+        let setup = try Setup()
+
+        let answer = try await setup.runCode("try { return await \(call); } catch (error) { return String(error); }")
+
+        #expect(answer.contains(Self.refusalCode), "answer: \(answer)")
+        #expect(!answer.contains(Self.token), "answer: \(answer)")
+        #expect(try await setup.changedNothing(), "answer: \(answer)")
+    }
+
     @Test("the mcpServers tool still asks the user for a secret that the call names")
     func theToolAsksForANamedSecret() async throws {
         let setup = try Setup()
