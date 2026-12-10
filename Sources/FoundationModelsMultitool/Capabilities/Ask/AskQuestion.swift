@@ -24,8 +24,10 @@ struct ElicitationArgumentError: Error, Equatable {
 /// The question that one call asks, and how the content of an accepted answer
 /// goes back to the caller.
 struct ElicitationQuestion: Sendable {
-    /// The source of each question of the `ask` tool: the model asked it
-    /// (Extras `docs/SHARED-SURFACES.md`, "Needs Input").
+    /// The source text of each question of the `ask` tool: the model asked
+    /// it (Extras `docs/SHARED-SURFACES.md`, "Needs Input"). Each question
+    /// also has the typed source `ElicitationSource.model`. Without it,
+    /// `ToolContext.elicit` gives the tool of the run as the source.
     static let modelSource = "model"
 
     /// The one field of the form that each operation but `form ask` sends. An
@@ -100,7 +102,8 @@ struct ElicitationQuestion: Sendable {
     static func oneField(message: String, field: ElicitationPrimitiveSchema) -> ElicitationQuestion {
         let schema = ElicitationRequestedSchema(properties: [answerField: field], required: [answerField])
         let request = ElicitationRequest(
-            message: message, elicitationId: ULID(), requestedSchema: schema, source: modelSource)
+            message: message, elicitationId: ULID(), requestedSchema: schema, source: modelSource,
+            typedSource: .model)
         return ElicitationQuestion(request: request) { content in
             content?[answerField].map(renderValue) ?? .null
         }
@@ -121,7 +124,7 @@ struct ElicitationQuestion: Sendable {
     ) -> ElicitationQuestion {
         let request = ElicitationRequest(
             message: message, elicitationId: ULID(), requestedSchema: requestedSchema, source: modelSource,
-            sensitive: sensitive)
+            typedSource: .model, sensitive: sensitive)
         return ElicitationQuestion(request: request) { content in
             content.map { .object($0.mapValues(renderValue)) } ?? .null
         }

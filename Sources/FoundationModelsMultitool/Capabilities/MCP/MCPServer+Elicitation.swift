@@ -169,10 +169,12 @@ extension MCPServer {
     /// its URL flow can come only on the old transport, whose relay names the
     /// old generation.
     ///
-    /// The `source` of the request is the ``name`` of this server, the noun
-    /// that its tools have in `tools.<name>`. Thus the host shows the server
-    /// as the one that asks, and not the `runCode` tool whose snippet made
-    /// the call. A relay keeps a `source` that is set.
+    /// The `typedSource` of the request is `ElicitationSource.mcpServer`
+    /// with the ``name`` of this server, the noun that its tools have in
+    /// `tools.<name>`, and the `source` text is that name. Thus the host shows
+    /// the server as the one that asks, and not the `runCode` tool whose
+    /// snippet made the call. `ToolContext.elicit` keeps a typed source that
+    /// is set, and a relay keeps the two.
     ///
     /// A cancel of the calling task ends this function at once, also when the
     /// answerer does not stop on the cancel. The client cancels the task of its
@@ -271,7 +273,8 @@ extension MCPServer {
                 return Self.wireResult(of: .decline(reason: Self.schemaOutsideTheSubsetReason))
             }
             let request = ElicitationRequest(
-                message: form.message, elicitationId: ULID(), requestedSchema: requestedSchema, source: name)
+                message: form.message, elicitationId: ULID(), requestedSchema: requestedSchema, source: name,
+                typedSource: .mcpServer(name))
             return Self.wireResult(
                 of: await resolve(request, urlElicitationId: nil, linkedBy: form._meta, generation: generation))
         case .url(let url):
@@ -286,7 +289,8 @@ extension MCPServer {
                     metadata: [MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(url.elicitationId)"])
                 return Self.wireResult(of: .decline(reason: Self.invalidURLReason))
             }
-            let request = ElicitationRequest(message: url.message, elicitationId: ULID(), url: link, source: name)
+            let request = ElicitationRequest(
+                message: url.message, elicitationId: ULID(), url: link, source: name, typedSource: .mcpServer(name))
             return Self.wireResult(
                 of: await resolve(
                     request, urlElicitationId: url.elicitationId, linkedBy: url._meta, generation: generation))

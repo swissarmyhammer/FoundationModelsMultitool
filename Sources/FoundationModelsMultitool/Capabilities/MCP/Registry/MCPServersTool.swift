@@ -54,14 +54,15 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// The approver that asks the user through an elicitation of the
     /// current tool call: a form with no field, which the user accepts or
     /// declines. With no tool call, or with no answer, the change is not
-    /// approved.
+    /// approved. The source of the question is the tool `mcpServers`, also
+    /// when the context of the call is the context of another tool.
     public static let askTheUser: MCPServerApprover = { message in
         guard let context = ToolContext.current else {
             return false
         }
         let request = ElicitationRequest(
             message: message, elicitationId: ULID(), requestedSchema: ElicitationRequestedSchema(properties: [:]),
-            source: toolName)
+            source: toolName, typedSource: .tool(toolName))
         guard let answer = try? await context.elicit(request) else {
             return false
         }
