@@ -2,7 +2,6 @@
 
 import Foundation
 import FoundationModelsExtras
-import FoundationModelsMetadataRegistry
 import Graphiti
 import GraphQL
 
@@ -83,7 +82,7 @@ struct MCPServersGraphAPI: API {
                 .description("One MCP server, or null when no server has the id.")
                 Field(MCPServerSearch.name, at: MCPServersGraphResolver.searchMCPServers) {
                     Argument("query", at: \.query)
-                        .description(FoundationModelsMetadataRegistry.SearchQuery.syntaxSummary)
+                        .description(MCPServerSearch.queryText)
                     Argument(PageList.filterArgument, at: \.filter).description(MCPServerSearch.filterText)
                     Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                         .description(firstDescription)

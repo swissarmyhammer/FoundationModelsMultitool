@@ -185,6 +185,12 @@ enum MCPServerSearch {
         + "that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query "
         + "or filter. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: MCPServerMetadata.liveKeys)
 
+    /// The one text of the argument `query` of the search, in the tool and in
+    /// the endpoint. It names the keys of a live server, as ``filterText``
+    /// does: the search refuses a query that asks for the Trash.
+    static let queryText =
+        "The query. " + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: MCPServerMetadata.liveKeys)
+
     /// One page of the servers that match `query` and `filter`, the best match
     /// first, with the one searcher of `registry`
     /// (``MCPServerRegistry/searchPage(query:filter:first:after:)``).

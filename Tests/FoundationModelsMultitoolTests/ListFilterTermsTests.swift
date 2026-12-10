@@ -1,6 +1,7 @@
 // `ListFilterTermsTests` — the text of the `filter` of each list names only
 // the terms that the items of that list can match, and names each key that
-// the items give (card ^21b66ym).
+// the items give (card ^21b66ym). The text of the `query` of a search with the
+// same items obeys the same rules (card ^1j7zr9k).
 //
 // A term of a text is each part between two backticks. The parser of the
 // metadata registry (`SearchQuery(parsing:timeZone:)`) reads each term, so a
@@ -103,13 +104,16 @@ struct ListFilterTermsTests {
         let isDateTerm: Bool
     }
 
-    /// One list that takes a `filter`.
+    /// One list that takes a `filter`, or the `query` of one search.
     enum FilterList: String, CaseIterable, Sendable {
         /// `Query.mcpServers` and `list mcp servers`.
         case mcpServers
 
         /// `Query.searchMCPServers` and `search mcp servers`.
         case mcpServerSearch
+
+        /// The `query` of `Query.searchMCPServers` and `search mcp servers`.
+        case mcpServerSearchQuery
 
         /// `Query.sessions`.
         case sessions
@@ -126,11 +130,13 @@ struct ListFilterTermsTests {
         /// `Query.search` of the files.
         case fileSearch
 
-        /// The text of the argument `filter` of the list.
+        /// The text of the argument `filter` of the list, or of the argument
+        /// `query` of the search.
         var text: String {
             switch self {
             case .mcpServers: MCPServerList.filterText
             case .mcpServerSearch: MCPServerSearch.filterText
+            case .mcpServerSearchQuery: MCPServerSearch.queryText
             case .sessions: SessionsGraphAPI.sessionsFilterText
             case .messages: SessionsGraphAPI.messagesFilterText
             case .snapshots: SnapshotsGraphAPI.filterText
@@ -141,9 +147,9 @@ struct ListFilterTermsTests {
 
         /// The keys of the items that a filter of the list cannot name,
         /// because the list refuses a filter that names them. The search of the
-        /// servers refuses a filter that asks for the Trash.
+        /// servers refuses a query or a filter that asks for the Trash.
         var refusedKeys: Set<String> {
-            self == .mcpServerSearch ? [SearchMetadata.Key.trashed] : []
+            self == .mcpServerSearch || self == .mcpServerSearchQuery ? [SearchMetadata.Key.trashed] : []
         }
 
         /// The metadata of the items of the list, with each optional value.
@@ -159,7 +165,7 @@ struct ListFilterTermsTests {
                             trashID: "trash-one", item: ListFilterTermsTests.servers()[0], index: 0,
                             trashed: ListFilterTermsTests.fixedDate))
                 ]).map(\.searchMetadata)
-            case .mcpServerSearch:
+            case .mcpServerSearch, .mcpServerSearchQuery:
                 ListFilterTermsTests.servers().map { MCPServerMetadata($0).searchMetadata }
             case .sessions:
                 [SearchableSession(ListFilterTermsTests.summary()).searchMetadata]
