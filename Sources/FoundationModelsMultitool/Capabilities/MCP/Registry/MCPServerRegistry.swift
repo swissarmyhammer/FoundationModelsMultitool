@@ -673,8 +673,11 @@ public actor MCPServerRegistry {
     /// record disconnected (``MCPServerConnections/restore(_:trashID:enabled:)``):
     /// a server that is on starts a new connect, and a server that is off
     /// stays disconnected, and a later call of one of its tools is refused
-    /// with ``MCPServerDisabledRefusal/disabledCode``. A server that the
-    /// trash of another record disconnected does not change.
+    /// with ``MCPServerDisabledRefusal/disabledCode``. A server whose settings
+    /// a change of a secret value of the name took away gets no connect, and
+    /// a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``. A server that the trash of
+    /// another record disconnected does not change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.

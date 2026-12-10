@@ -686,11 +686,13 @@ endpoint takes the name of each field alone:
   (`MCPServerConnections.edit(_:to:)`). A server that is on makes a new connect
   with them at once, and the old connection closes. A server that is off keeps
   them, and an enable connects it with them, never with the old address, the
-  old program or the old secret. No live object keeps the old settings. A
-  server of the name that a trash took out of a session loses its old settings
-  too, and a restore of its record does not connect it in that session: a call
-  is refused with `MCP_SERVER_EDITED`, and a new session has the server. An add
-  with a secret does the same. The
+  old program or the old secret. No live object keeps the old settings. Each
+  new value of a secret of a name (an add, an edit, a rename or a question to
+  the user) also takes the old settings away from each server of the name that
+  a trash took out of a session: a restore of its record does not connect it in
+  that session, a call is refused with `MCP_SERVER_EDITED`, and a new session
+  has the server. An edit that stores no secret leaves a trashed server as it
+  is. The
   host gives `MCPSessionConnections(logger:transports:)` the maker of a
   transport factory from an entry, because the host resolves each `keychain:`
   reference. A port with no maker cannot connect with the new settings: an

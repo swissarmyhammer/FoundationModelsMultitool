@@ -75,11 +75,6 @@ extension MCPServerRegistry {
     /// secret port. The entry, the storage and the change hold only the
     /// references.
     ///
-    /// A new secret value changes what the references of the name give, so
-    /// after the add the live sessions get the new settings of the name
-    /// (``MCPServerConnections/edit(_:to:)``): a server of the name that a
-    /// trash took out keeps no old secret.
-    ///
     /// The registry checks the server with the references of the name scheme
     /// before it stores a value, so a refused server stores no secret.
     ///
@@ -94,11 +89,7 @@ extension MCPServerRegistry {
     public func add(_ entry: MCPServerEntry, secrets: [MCPSecretKey: String]) async throws -> MCPServerEntry {
         try await validate(try entry.setting(references: entry.schemeReferences(of: secrets.keys)))
         let references = try await storeSecrets(secrets, server: entry.name)
-        let added = try await add(try entry.setting(references: references))
-        if !references.isEmpty {
-            await connections.edit(added.name, to: added)
-        }
-        return added
+        return try await add(try entry.setting(references: references))
     }
 
     /// Changes one server, and first stores each secret value through the
@@ -124,7 +115,9 @@ extension MCPServerRegistry {
     }
 
     /// Asks the user for each secret through the secret port, for a change
-    /// by the model. The model never sees a value.
+    /// by the model. The model never sees a value. Each stored value then
+    /// takes the old settings away from the trashed servers of the name in
+    /// the live sessions (``MCPServerConnections/secretsChanged(of:)``).
     ///
     /// - Parameters:
     ///   - keys: The keys.
@@ -139,12 +132,18 @@ extension MCPServerRegistry {
         }
         let port = try secretPort()
         var references: [MCPSecretKey: String] = [:]
-        for key in keys {
-            guard let reference = try await port.request(server: server, key: key) else {
-                throw MCPServerRegistryError.secretDeclined(server: server, key: key)
+        do {
+            for key in keys {
+                guard let reference = try await port.request(server: server, key: key) else {
+                    throw MCPServerRegistryError.secretDeclined(server: server, key: key)
+                }
+                references[key] = reference
             }
-            references[key] = reference
+        } catch {
+            await tellTheSessions(about: references, of: server)
+            throw error
         }
+        await tellTheSessions(about: references, of: server)
         return references
     }
 
@@ -164,10 +163,31 @@ extension MCPServerRegistry {
         }
         let port = try secretPort()
         var references: [MCPSecretKey: String] = [:]
-        for (key, value) in secrets.sorted(by: { $0.key.description < $1.key.description }) {
-            references[key] = try await port.store(value, server: server, key: key)
+        do {
+            for (key, value) in secrets.sorted(by: { $0.key.description < $1.key.description }) {
+                references[key] = try await port.store(value, server: server, key: key)
+            }
+        } catch {
+            await tellTheSessions(about: references, of: server)
+            throw error
         }
+        await tellTheSessions(about: references, of: server)
         return references
+    }
+
+    /// Tells the live sessions that secret values of a name changed
+    /// (``MCPServerConnections/secretsChanged(of:)``), when the port stored
+    /// at least one: also when a later step of the call fails, because the
+    /// Keychain holds the new value already.
+    ///
+    /// - Parameters:
+    ///   - references: The reference of each stored value.
+    ///   - server: The name of the server whose values the port stored.
+    private func tellTheSessions(about references: [MCPSecretKey: String], of server: String) async {
+        guard !references.isEmpty else {
+            return
+        }
+        await connections.secretsChanged(of: server)
     }
 
     /// The secret port of the host.

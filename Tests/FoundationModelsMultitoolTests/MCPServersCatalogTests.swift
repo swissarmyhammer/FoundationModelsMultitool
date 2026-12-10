@@ -136,6 +136,21 @@ struct MCPServersCatalogTests {
             edits.withLock { $0.map(\.server) }
         }
 
+        /// The name of each change of the secrets, in order.
+        private let secretChanges = Mutex<[String]>([])
+
+        /// The name of each change of the secrets.
+        var secretsChangedNames: [String] {
+            secretChanges.withLock { $0 }
+        }
+
+        /// Records the change of the secrets.
+        ///
+        /// - Parameter server: The name of the servers.
+        func secretsChanged(of server: String) async {
+            secretChanges.withLock { $0.append(server) }
+        }
+
         /// True: the recording port stands for a port with a maker.
         var connectsWithNewSettings: Bool {
             true

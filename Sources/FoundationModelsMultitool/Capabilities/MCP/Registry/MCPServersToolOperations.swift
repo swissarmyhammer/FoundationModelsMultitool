@@ -723,7 +723,9 @@ enum MCPServersToolText {
     static let restoreConnectsAgain = """
         Each session that starts after the change has the server. Each server that the trash of this record \
         disconnected in a session that runs now makes a new connect; when the connect succeeds, its tools come back at \
-        the next message. A server that another trash disconnected does not change.
+        the next message. A server that another trash disconnected does not change. A server whose secret got a new \
+        value while it was in the Trash does not connect in a session that runs now: a call of one of its tools is \
+        refused with \(MCPServerDisabledRefusal.editedCode), and a new session has the server.
         """
 
     /// What a restore of a server that is off does now: each server that the

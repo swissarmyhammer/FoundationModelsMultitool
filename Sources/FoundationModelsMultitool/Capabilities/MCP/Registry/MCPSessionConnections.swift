@@ -27,10 +27,12 @@
 //   (`init(logger:transports:)`): a server that is on connects again with
 //   them, and a server that is off connects with them at its enable. With no
 //   maker, the edit disconnects the server, a later call is refused with
-//   `MCP_SERVER_EDITED`, and a new session has the server. A trashed server
-//   of the name loses its old settings too, and a restore of its record is
-//   refused in the same way. No connection, and no reference of the port,
-//   keeps the old settings.
+//   `MCP_SERVER_EDITED`, and a new session has the server. No connection,
+//   and no reference of the port, keeps the old settings;
+// - a new secret value of a name takes the settings away from each trashed
+//   server of the name, which can hold the old value: a restore of its
+//   record does not connect it, and its calls are refused with
+//   `MCP_SERVER_EDITED`.
 //
 // The port holds the servers and no copy of their state: each read asks the
 // server. It keeps the task of each new connect, so that a disable and the
@@ -53,9 +55,9 @@ public final class MCPSessionConnections: MCPServerConnections {
 
     /// The connected servers of each session.
     ///
-    /// A change takes this lock alone, or inside the lock of ``reconnects``
-    /// (the check of a new connect). Code that holds this lock takes no
-    /// other lock.
+    /// Code takes this lock alone, or inside the lock of ``reconnects`` (the
+    /// read of ``isAttached(_:)`` in the check of a new connect). Code that
+    /// holds this lock takes no other lock.
     private let sessions = Mutex<[ULID: [MCPServer]]>([:])
 
     /// The task of the last new connect of each server that an enable
@@ -77,8 +79,8 @@ public final class MCPSessionConnections: MCPServerConnections {
 
     /// The servers whose settings an edit took away, by their identity: a
     /// server of a session on a port with no maker, and a server that a
-    /// trash marked when an edit or an add with a secret changed the
-    /// settings of its name. A new connect never connects such a server: a
+    /// trash marked when a secret value of its name changed
+    /// (``secretsChanged(of:)``). A new connect never connects such a server: a
     /// later enable or restore refuses its calls with
     /// ``MCPServerDisabledRefusal/editedCode``, and a new session has the
     /// server. An edit through the maker takes the mark off. A server leaves
@@ -337,8 +339,11 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// a restore of that record: it takes their marks off. Then a server that
     /// is on starts a new connect, and a server that is off stays
     /// disconnected; a later call of one of its tools is refused with the
-    /// refusal of a disable, with no new teardown. A server that another
-    /// trash marked does not change.
+    /// refusal of a disable, with no new teardown. A server whose settings a
+    /// change of a secret value took away (``secretsChanged(of:)``) gets no
+    /// connect: its calls are refused with
+    /// ``MCPServerDisabledRefusal/editedCode``. A server that another trash
+    /// marked does not change.
     ///
     /// - Parameters:
     ///   - server: The name of the server.
@@ -386,15 +391,14 @@ public final class MCPSessionConnections: MCPServerConnections {
     /// server is on: a server whose connect a fault or a cancel ended
     /// connects again too.
     ///
-    /// A server that a trash marked loses its factory and gets the mark of
-    /// an edit (``editMarks``): the reference of its record can give a new
-    /// secret value now, so a restore of the record does not connect it.
+    /// A server that a trash marked does not change: it keeps the settings
+    /// of its record. A change of a secret value of the name takes them away
+    /// (``secretsChanged(of:)``).
     ///
     /// - Parameters:
     ///   - server: The name of the server in the sessions.
     ///   - entry: The server after the change.
     public func edit(_ server: String, to entry: MCPServerEntry) async {
-        await forgetTheSettings(of: trashed(named: server))
         for connected in unmarked(named: server) {
             await endReconnect(of: connected)
             guard let transports else {
@@ -422,6 +426,17 @@ public final class MCPSessionConnections: MCPServerConnections {
             await connected.replaceTransportFactory(with: nil)
             _ = editMarks.withLock { $0.insert(ObjectIdentifier(connected)) }
         }
+    }
+
+    /// Takes the settings away from each server of the name that a trash
+    /// marked, after a change of a secret value of the name: its factory can
+    /// hold the old value. The server gets the mark of an edit
+    /// (``editMarks``), so a restore of its record does not connect it. A
+    /// server that no trash marked does not change.
+    ///
+    /// - Parameter server: The name whose secret values changed.
+    public func secretsChanged(of server: String) async {
+        await forgetTheSettings(of: trashed(named: server))
     }
 
     /// Ends one server after an edit on a port with no maker: a server that

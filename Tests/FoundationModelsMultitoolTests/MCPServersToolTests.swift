@@ -292,7 +292,7 @@ struct MCPServersToolTests {
         #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
     }
 
-    @Test("with a port of live sessions, an edit of a secret value alone says that a running session gets the new settings")
+    @Test("with a port of live sessions, an edit of a secret value alone says that a running session gets it")
     func anEditOfASecretWithAPortSaysNewSettings() async throws {
         let setup = try Setup([Self.githubWithToken], connections: Self.portWithMaker)
 
@@ -302,7 +302,7 @@ struct MCPServersToolTests {
         #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
     }
 
-    @Test("with a port of live sessions and no maker, an edit of the args says that a running session disconnects the server")
+    @Test("with a port of live sessions and no maker, an edit of the args says that a running session disconnects it")
     func anEditOfTheArgsWithAPortWithNoMakerSaysDisconnect() async throws {
         let setup = try Setup(connections: MCPSessionConnections())
 

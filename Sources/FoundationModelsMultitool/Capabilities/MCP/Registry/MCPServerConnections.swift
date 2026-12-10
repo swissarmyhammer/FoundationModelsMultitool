@@ -91,7 +91,9 @@ public protocol MCPServerConnections: Sendable {
     /// Puts back the servers that the trash of one record disconnected in the
     /// live sessions, after a restore of that record. A server that is on
     /// starts a new connect, and a server that is off stays disconnected with
-    /// the refusal of a disable.
+    /// the refusal of a disable. A server whose settings a change of a secret
+    /// value took away (``secretsChanged(of:)``) gets no connect: a call of
+    /// one of its tools is refused with ``MCPServerDisabledRefusal/editedCode``.
     ///
     /// - Parameters:
     ///   - server: The name of the server.
@@ -128,6 +130,18 @@ public protocol MCPServerConnections: Sendable {
     ///     before the change.
     ///   - entry: The server after the change.
     func edit(_ server: String, to entry: MCPServerEntry) async
+
+    /// Tells the port that a secret value of a name changed in the Keychain:
+    /// each `keychain:` reference of the name gives the new value now. Each
+    /// server of the name that a trash took out of a live session loses its
+    /// settings, which can hold the old value, and a later restore of its
+    /// record does not connect it: a call of one of its tools is refused with
+    /// ``MCPServerDisabledRefusal/editedCode``, and a new session has the
+    /// server. A server of the name in a live session does not change: an
+    /// edit (``edit(_:to:)``) gives it its new settings.
+    ///
+    /// - Parameter server: The name whose secret values changed.
+    func secretsChanged(of server: String) async
 }
 
 /// The port of a host with no live session: no connection, no change.
@@ -189,4 +203,9 @@ public struct NoMCPServerConnections: MCPServerConnections {
     ///   - server: The name of the server.
     ///   - entry: The server after the change.
     public func edit(_ server: String, to entry: MCPServerEntry) async {}
+
+    /// Does nothing: no session has a connection.
+    ///
+    /// - Parameter server: The name whose secret values changed.
+    public func secretsChanged(of server: String) async {}
 }

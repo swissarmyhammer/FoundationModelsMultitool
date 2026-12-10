@@ -219,7 +219,9 @@ struct MCPServerEditReconnectTests {
             do {
                 let process = try StdioServerProcess(
                     command: command, args: args,
-                    env: env.sorted { $0.key < $1.key }.map { StdioServerProcess.EnvVariable(name: $0.key, value: $0.value) },
+                    env: env.sorted { $0.key < $1.key }.map {
+                        StdioServerProcess.EnvVariable(name: $0.key, value: $0.value)
+                    },
                     name: entry.name, registry: ProcessRegistry())
                 processes.withLock { $0.append(process) }
                 return process.respawn
@@ -416,21 +418,76 @@ struct MCPServerEditReconnectTests {
         try await gates.transport.wait()
     }
 
-    /// Adds a new server with the name of the server of the case and with a
-    /// new value of its secret, through an add with the secret or through an
-    /// add and then an edit of the secret.
+    /// A way to store a new value of the secret of the name of the server of
+    /// a case, while a trash keeps the server of the case out of its session.
+    enum NewSecretPath: CaseIterable, Sendable {
+        /// An add of a new server of the name, with the secret.
+        case add
+
+        /// An add of a new server of the name, then an edit of its secret.
+        case edit
+
+        /// `add mcp server` of the model, which asks the user for the secret.
+        case toolAdd
+
+        /// A rename of another server to the name, with the secret.
+        case rename
+
+        /// The name of another server of the case.
+        private static let otherName = "other"
+
+        /// Stores the new secret on this path, and requires the saved server.
+        ///
+        /// - Parameter ground: The pieces of the case.
+        /// - Throws: An error of the registry or the tool, or a failed
+        ///   requirement.
+        func storeANewSecret(in ground: Ground) async throws {
+            let name = MCPServerEditReconnectTests.serverName
+            let newSecrets = [MCPServerEditReconnectTests.secretKey: MCPServerEditReconnectTests.newSecret]
+            let entry = MCPServerEditReconnectTests.oldHTTPEntry
+            switch self {
+            case .add:
+                try #require(try await ground.registry.add(entry, secrets: newSecrets) == entry)
+            case .edit:
+                try #require(try await ground.registry.add(entry) == entry)
+                try await ground.edit(MCPServerUpdate(), secrets: newSecrets, saving: entry.transport)
+            case .toolAdd:
+                let tool = try MCPServersTool(registry: ground.registry) { _ in true }
+                let headerName = MCPServerEditReconnectTests.headerName
+                let answer = try await tool.call(
+                    arguments: SessionsToolFixtures.payload(
+                        "add mcp server",
+                        [("name", name), ("url", MCPServerEditReconnectTests.oldAddress),
+                         ("secretHeaderNames", [headerName])]))
+                try #require(answer.hasPrefix("Added MCP server"), "answer: \(answer)")
+            case .rename:
+                let other = MCPServerEntry(
+                    name: Self.otherName, transport: .http(url: MCPServerEditReconnectTests.oldAddress, headers: [:]))
+                try #require(try await ground.registry.add(other) == other)
+                let renamed = try await ground.registry.update(
+                    named: Self.otherName, with: MCPServerUpdate(name: name), secrets: newSecrets)
+                try #require(renamed.name == name)
+            }
+        }
+    }
+
+    /// Moves the live server of the name to the Trash, puts the record
+    /// `first` back, and calls the echo verb of the server of the case.
     ///
     /// - Parameters:
+    ///   - first: The record of the trash of the server of the case.
     ///   - ground: The pieces of the case.
-    ///   - byAdd: True to give the secret in the add.
+    ///   - verb: The echo verb of the server of the case.
+    /// - Returns: The answer of the call.
     /// - Throws: An error of the registry, or a failed requirement.
-    private static func addWithANewSecret(to ground: Ground, byAdd: Bool) async throws {
-        let newSecrets = [secretKey: newSecret]
-        let added = try await ground.registry.add(oldHTTPEntry, secrets: byAdd ? newSecrets : [:])
-        try #require(added == oldHTTPEntry)
-        if !byAdd {
-            try await ground.edit(MCPServerUpdate(), secrets: newSecrets, saving: oldHTTPEntry.transport)
-        }
+    private static func restoreAndCall(
+        _ first: TrashedItem<MCPServerEntry>, in ground: Ground, with verb: MCPTool
+    ) async throws -> String {
+        let second = try await ground.trash()
+        try #require(second.trashID != first.trashID)
+        let restored = try await ground.registry.restore(named: serverName, trashID: first.trashID)
+        try #require(restored.enabled)
+        return try await verb.call(arguments: MCPServerDisableTests.echoArguments)
     }
 
     /// Gives the server of the disable tests the new arguments, and requires
@@ -484,7 +541,8 @@ struct MCPServerEditReconnectTests {
             server = MCPTestSupport.makeServer(name: entry.name)
             try await server.connect(via: first ?? transports(entry), backoffPolicy: .default)
             sessions = MCPSessionConnections(
-                logger: MCPSessionConnections.defaultLogger, hooks: hooks, transports: makesTransports ? transports : nil)
+                logger: MCPSessionConnections.defaultLogger, hooks: hooks,
+                transports: makesTransports ? transports : nil)
             sessions.attach([server], to: session)
             registry = MCPServerRegistry(
                 storage: InMemoryMCPServerStorage([entry]), secrets: keychain, connections: sessions)
@@ -520,6 +578,18 @@ struct MCPServerEditReconnectTests {
             let saved = try await registry.update(
                 named: MCPServerEditReconnectTests.serverName, with: update, secrets: secrets)
             try #require(saved.transport == transport)
+        }
+
+        /// Moves the server of the name to the Trash, and requires the record.
+        ///
+        /// - Returns: The record.
+        /// - Throws: An error of the registry, or the failed requirement.
+        @discardableResult
+        func trash() async throws -> TrashedItem<MCPServerEntry> {
+            let record = try await registry.trash(
+                named: MCPServerEditReconnectTests.serverName, at: MCPServerTrashDisconnectTests.trashTime)
+            try #require(record.item.name == MCPServerEditReconnectTests.serverName)
+            return record
         }
 
         /// Gives the http server the new address and the new secret.
@@ -584,7 +654,7 @@ struct MCPServerEditReconnectTests {
     // MARK: - The new settings
 
     @Test(
-        "after an edit of the address and the secret of an http server, its connection reaches the new address with the new secret",
+        "after an edit of the address and the secret of an http server, its connection uses the new ones",
         arguments: [true, false])
     func theConnectionUsesTheNewAddressAndSecret(whileOff: Bool) async throws {
         let hosts = Hosts()
@@ -659,31 +729,45 @@ struct MCPServerEditReconnectTests {
     }
 
     @Test(
-        "a new secret of a new server with the name takes the old secret from a trashed server, and its restore does not connect with it",
-        arguments: [true, false])
-    func aNewSecretTakesTheOldSecretFromATrashedServer(byAdd: Bool) async throws {
+        "a new secret of the name takes the old secret from a trashed server, and its restore does not connect",
+        arguments: NewSecretPath.allCases)
+    func aNewSecretTakesTheOldSecretFromATrashedServer(path: NewSecretPath) async throws {
         let factories = SecretHoldingFactories()
         let ground = try await Ground(
             entry: Self.oldHTTPEntry, keychain: factories.keychain, transports: { factories.factory(of: $0) })
         let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: ground.server)
         try await MCPTestSupport.withConnection(of: ground.server) {
             let old = try #require(factories.gates(of: Self.oldHTTPEntry.transport))
-            let first = try await ground.registry.trash(named: Self.serverName, at: MCPServerTrashDisconnectTests.trashTime)
-            try #require(first.item == Self.oldHTTPEntry)
+            let first = try await ground.trash()
 
-            try await Self.addWithANewSecret(to: ground, byAdd: byAdd)
+            try await path.storeANewSecret(in: ground)
             try await Self.waitForTheRelease(of: old)
-            let second = try await ground.registry.trash(named: Self.serverName, at: MCPServerTrashDisconnectTests.trashTime)
-            try #require(second.trashID != first.trashID)
-            let restored = try await ground.registry.restore(named: Self.serverName, trashID: first.trashID)
-            try #require(restored.enabled)
-            let answer = try await verb.call(arguments: MCPServerDisableTests.echoArguments)
+            let answer = try await Self.restoreAndCall(first, in: ground, with: verb)
 
             #expect(answer.contains(#""code":"\#(Self.editedCode)""#), "answer: \(answer)")
         }
     }
 
-    // MARK: - The order of the changes
+    @Test("an edit of the url alone of a new server with the name leaves a trashed server that its restore connects")
+    func anEditOfTheURLLeavesATrashedServer() async throws {
+        let hosts = Hosts()
+        let ground = try await Ground(
+            entry: Self.oldHTTPEntry, keychain: hosts.keychain, transports: { hosts.factory(of: $0) })
+        let verb = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: ground.server)
+        try await MCPTestSupport.withConnection(of: ground.server) {
+            let first = try await ground.trash()
+            let added = try await ground.registry.add(Self.oldHTTPEntry)
+            try #require(added == Self.oldHTTPEntry)
+            try await ground.edit(MCPServerUpdate(url: Self.newAddress), saving: Self.newHTTPTransport)
+            let changes = ground.sessions.changes()
+
+            _ = try await Self.restoreAndCall(first, in: ground, with: verb)
+            await ground.wait(on: changes) { await ground.states == [.ready] }
+
+            #expect(await ground.states == [.ready])
+        }
+    }
+
     // MARK: - The order of the changes
 
     @Test("an edit while the new connect of an enable waits to start connects the server with the new settings")
@@ -797,8 +881,7 @@ struct MCPServerEditReconnectTests {
             entry: Self.oldHTTPEntry, keychain: Self.keychainWithTheOldSecret(),
             transports: { maker.factory(of: $0) })
         try await MCPTestSupport.withConnection(of: ground.server) {
-            let record = try await ground.registry.trash(named: Self.serverName, at: MCPServerTrashDisconnectTests.trashTime)
-            try #require(record.item == Self.oldHTTPEntry)
+            try await ground.trash()
             let added = try await ground.registry.add(Self.oldHTTPEntry)
             try #require(added == Self.oldHTTPEntry)
             let mark = maker.count
@@ -822,6 +905,18 @@ struct MCPServerEditReconnectTests {
             named: Self.serverName, with: MCPServerUpdate(name: "renamed", url: Self.newAddress))
 
         #expect(port.editedServers == [Self.serverName] && port.editedEntries == [saved])
+    }
+
+    @Test("an add with a secret gives the sessions no edit, and tells the port that the secrets of the name changed")
+    func anAddWithASecretGivesNoEdit() async throws {
+        let port = MCPServersCatalogTests.RecordingConnections()
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+
+        let added = try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
+        try #require(added == Self.oldHTTPEntry)
+
+        #expect(port.editedEntries.isEmpty && port.secretsChangedNames == [Self.serverName])
     }
 
     @Test("a change of the tags alone gives the sessions no edit")
