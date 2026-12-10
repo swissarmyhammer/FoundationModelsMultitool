@@ -955,7 +955,10 @@ corrective `GRAPHQL_ONLY_OPERATION`.
   `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
   `pin session` or `unpin session` gives a corrective that names
   `edit session` with `pinned`.
-- `show session` with no `id` gives the list. `Query.session` needs the `id`.
+- `show session` is in GraphQL only, and `Query.session` needs the `id`. A host
+  that calls `SessionsTool.perform` with `show session` and no `id` gets the
+  first page of `list sessions`, with no filter (the fallback of the operation
+  tool of Extras).
 - `edit session` changes each field that the call gives. `addTags` adds tags and
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
   refused. So two callers
