@@ -18,7 +18,7 @@ enum FileContentMarks {
     /// - Returns: The tool.
     static func describingTool() -> FilesTool {
         GraphQLToolFieldMarks.describingTool {
-            try FilesTool(context: FileContext(root: FileManager.default.temporaryDirectory))
+            try FilesTool(context: FileContext(root: FileManager.default.temporaryDirectory, deniedPaths: .none))
         }
     }
 

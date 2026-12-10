@@ -74,11 +74,16 @@ These are the rules of the modes:
 
 ### Files
 
-The files capability is off by default. Call `withFiles(root:folderWatch:)`
-on the builder to mount it. The capability adds ten verbs under `tools.files`:
+The files capability is off by default. Call
+`withFiles(root:deniedPaths:folderWatch:)` on the builder to mount it. The capability adds ten verbs under `tools.files`:
 `read`, `write`, `makeDirectory`, `removeDirectory`, `delete`, `edit`,
 `patch`, `list`, `glob`, and `grep`. Each path stays in `root` (and in the `additionalRoots` that you
 give).
+
+The `deniedPaths` argument is necessary, and it has no default. It names the
+paths that the capability refuses (`FilesDeniedPaths`); give `.none` when the
+capability can use each path in its roots. The rules of denied paths are
+below.
 
 The `folderWatch` argument is necessary, and it has no default. It tells the
 `files` GraphQL endpoint how to watch `root` for its change feed:
@@ -98,7 +103,7 @@ import FolderWatch
 
 let folderWatcher = FolderWatcher()  // the one watcher of the app process
 let builder = MultiTool.Builder(mode: .open)
-    .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
+    .withFiles(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher))
 ```
 
 Give `excludePatterns` to hide files from the search verbs. The patterns use
@@ -108,7 +113,7 @@ the gitignore syntax, and they are relative to `root`:
 let builder = MultiTool.Builder(mode: .open)
     .withFiles(
         root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"],
-        folderWatch: .watcher(folderWatcher))
+        deniedPaths: .none, folderWatch: .watcher(folderWatcher))
 ```
 
 These are the rules of the option:
@@ -139,7 +144,54 @@ These are the rules of the option:
 - The package has no default pattern. The host names its own folders (for
   example, the ACP agent gives `.acp-agent/` to hide its transcripts).
 
-`FilesCapability(root:excludePatterns:folderWatch:)` takes the same options.
+Give `deniedPaths` to keep paths away from the model. An exclude pattern only
+hides a file from a search walk; a denied path is refused for each call. For
+example, the ACP agent keeps the addresses of its Keychain secrets in
+`secrets/addresses.json` in its local home, and the model must not read or
+write that file:
+
+```swift
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(
+        root: workspaceURL,
+        deniedPaths: FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")]),
+        folderWatch: .watcher(folderWatcher))
+```
+
+These are the rules of denied paths:
+
+- A denied path is a file or a folder. The guard refuses the path itself and
+  each path below a denied folder, for each verb: `read`, `write`, `edit`,
+  `patch` (each path of an update, an add, a delete, and the two ends of a
+  move), `delete`, `makeDirectory`, `removeDirectory`, `list`, `glob` and
+  `grep` of an explicit path, and `trash file` of the `files` tool. The
+  correction of a verb starts with "The host denies this path to the session".
+- `removeDirectory` and `trash file` also refuse a folder that holds a denied
+  path, because the removal of the folder removes the denied path too.
+- The guard resolves symbolic links and `..` before the check. A symlink in
+  the root that points at a denied path, or at a folder that holds one, is
+  refused, whether `allowSymlinks` is on or off.
+- The check compares by the rule of a volume with no letter case, the same
+  rule as the exclude patterns: each spelling of a denied path (for example
+  `SECRETS/Addresses.JSON`) is refused. On a volume with case-sensitive names
+  this refuses more names, and never fewer.
+- A path next to a denied path is open: `secrets/addresses.json.bak` beside a
+  denied `secrets/addresses.json`, and the folder `secrets` that holds it.
+- `list` and the tree of the endpoint do not show a denied path, the same as
+  an excluded path.
+- `glob` and `grep` skip each file in a denied path when they walk a folder
+  tree. They name each denied path that holds a skipped file one time, in
+  `skipped.files`, with the reason `denied`. Thus a file in a denied folder is
+  never named, only the folder.
+- The `files` endpoint refuses a denied path with `PATH_DENIED`. `Query.diffs`
+  gives no diff of a denied file, and the change feed gives no change of one.
+- A denied path does not have to exist. The guard resolves the paths again at
+  each call, so a file that the host makes later is denied too.
+- The denied paths guard the files capability only. `tools.shell`, `runCode`
+  and the git capability do not read them.
+
+`FilesCapability(root:excludePatterns:deniedPaths:folderWatch:)` takes the same
+options.
 
 The capability also gives the `files` GraphQL endpoint to the clients of the
 host. The endpoint does the same work as the verbs, over the same root, the
@@ -229,6 +281,7 @@ same path guard and the same change journal:
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `PATH_DENIED` | The host denies the path to the session (`deniedPaths` of `withFiles`). No other spelling of the path, and no link to it, gets to it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
   | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |

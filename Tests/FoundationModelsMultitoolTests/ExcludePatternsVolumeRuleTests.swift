@@ -225,7 +225,7 @@ import Testing
         try #require(FileManager.default.fileExists(atPath: root.appendingPathComponent("\u{212A}x.txt").path))
 
         let context = FileContext(
-            root: root, excludePatterns: ["/[\u{17E}-\u{180}]x.txt", Self.letterlikeRange])
+            root: root, excludePatterns: ["/[\u{17E}-\u{180}]x.txt", Self.letterlikeRange], deniedPaths: .none)
         let result = try await Glob(context: context).call(arguments: GlobArguments(pattern: "*.txt"))
         #expect(result.correction == nil)
         #expect(Set(result.files) == ["other.txt"])

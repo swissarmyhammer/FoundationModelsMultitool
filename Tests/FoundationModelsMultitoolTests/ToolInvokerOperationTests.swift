@@ -48,7 +48,7 @@ import Testing
     private static func makeFilesTool() throws -> FilesTool {
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         try Data(fileContent.utf8).write(to: root.appendingPathComponent(fileName, isDirectory: false))
-        return try FilesTool(root: root)
+        return try FilesTool(root: root, deniedPaths: .none)
     }
 
     /// Calls the `files` tool through ``ToolInvoker/invoke(_:content:)`` with

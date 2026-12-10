@@ -135,7 +135,7 @@ struct CodeContextListResultTests {
         let text = (1...100).map { "line \($0)" }.joined(separator: "\n") + "\n"
         try Data(text.utf8).write(to: url)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .addGroup(
                 named: "code_context",
                 [

@@ -55,7 +55,7 @@ import Testing
         _ call: String, root: URL, excludePatterns: [String] = []
     ) async throws -> ListValue {
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, excludePatterns: excludePatterns, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, excludePatterns: excludePatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

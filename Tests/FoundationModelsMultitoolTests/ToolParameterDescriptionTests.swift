@@ -39,7 +39,7 @@ struct ToolParameterDescriptionTests {
         let servers = MCPServerRegistry(storage: InMemoryMCPServerStorage([]))
         let builder = try MultiTool.Builder(mode: .open)
             .withShell(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
-            .withFiles(root: root, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withGit(root: root)
             .withEnvironment()
             .withWeb(configuration: WebConfiguration(providers: []))
@@ -56,7 +56,7 @@ struct ToolParameterDescriptionTests {
             builder.registrySource.registrations.flatMap { registration -> [any Tool] in
                 guard case .capability(let capability) = registration else { return [] }
                 return capability.tools
-            } + [try FilesTool(root: root), shellTool, try SnapshotsTool(store: snapshots), webTool]
+            } + [try FilesTool(root: root, deniedPaths: .none), shellTool, try SnapshotsTool(store: snapshots), webTool]
         let verbs = try registered.compactMap { $0 as? any OperationDescribing }.flatMap { tool in
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }

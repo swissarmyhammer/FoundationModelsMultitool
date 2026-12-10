@@ -76,7 +76,7 @@ import Testing
     ///   - excludePatterns: the host exclude patterns.
     /// - Returns: the context.
     private static func makeContext(root: URL, excludePatterns: [String]) -> FileContext {
-        FileContext(root: root, excludePatterns: excludePatterns)
+        FileContext(root: root, excludePatterns: excludePatterns, deniedPaths: .none)
     }
 
     /// Run the glob verb for the JSON Lines files of a root.
@@ -205,10 +205,11 @@ import Testing
             roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns(Self.agentFolderPatterns),
+            deniedPaths: .none,
             accept: { _, _ in true },
             build: { _, sessionRelativePath in sessionRelativePath }
         )
-        #expect(walked == [Self.notesPath])
+        #expect(walked.found == [Self.notesPath])
     }
 
     /// The patterns match the path relative to the session root, also when
@@ -221,10 +222,11 @@ import Testing
             roots: [root],
             respectGitIgnore: true,
             excludePatterns: ExcludePatterns(["/.acp-agent/transcripts/"]),
+            deniedPaths: .none,
             accept: { _, _ in true },
             build: { _, sessionRelativePath in sessionRelativePath }
         )
-        #expect(walked.isEmpty)
+        #expect(walked.found.isEmpty)
     }
 
     // MARK: Composition
@@ -233,7 +235,7 @@ import Testing
     @Test func capabilityGivesThePatternsToItsVerbs() async throws {
         let root = try Self.makeAgentTree()
         let capability = FilesCapability(
-            root: root, excludePatterns: Self.agentFolderPatterns, folderWatch: .testProcessWatcher)
+            root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
         let glob = try #require(capability.tools.compactMap { $0 as? Glob }.first)
         let result = try await glob.call(arguments: GlobArguments(pattern: Self.jsonLinesPattern))
         #expect(result.files == [Self.notesPath])
@@ -244,7 +246,7 @@ import Testing
     @Test func builderGivesThePatternsToTheSnippetVerbs() async throws {
         let root = try Self.makeAgentTree()
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

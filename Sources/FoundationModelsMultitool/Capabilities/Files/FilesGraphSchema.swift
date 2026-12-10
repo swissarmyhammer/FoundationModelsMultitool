@@ -254,12 +254,20 @@ struct FilesGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The diffs, in path order, or none for a folder in no
-    ///   repository.
+    ///   repository. A diff of a denied path, before or after a rename, is
+    ///   not in the list.
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` when libgit2 cannot
     ///   read the repository; `CancellationError` when the task of the call
     ///   is cancelled (the toolkit gives it the code `INTERNAL`).
     func diffs(context _: FilesGraphContext, arguments _: NoArguments) throws -> [FilesGraphDiff] {
-        try FilesGraphDiffReader(root: root).diffs()
+        let denied = context.pathGuard.resolvedDeniedPaths()
+        let diffs = try FilesGraphDiffReader(root: root).diffs()
+        guard !denied.isEmpty else { return diffs }
+        return diffs.filter { diff in
+            [diff.path, diff.oldPath].compactMap(\.self).allSatisfy { path in
+                denied.denial(of: root.path + "/" + path) == nil
+            }
+        }
     }
 
     /// Resolves `Query.diff`: the diff of one file.
@@ -284,13 +292,14 @@ struct FilesGraphResolver: Sendable {
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses.
+    ///   guard refuses, and ``FilesGraphError/pathDenied(reason:)`` for a
+    ///   denied path.
     func guardedURL(of path: String) throws -> URL {
         switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
         case .success(let url):
             return url
         case .failure(let violation):
-            throw FilesGraphError.pathRefused(reason: violation.correctiveMessage)
+            throw FilesGraphError.refusing(violation)
         }
     }
 

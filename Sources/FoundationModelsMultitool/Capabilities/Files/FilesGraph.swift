@@ -25,7 +25,7 @@ import Logging
 /// session gives it, and a call reaches the files that the model of that
 /// session can see, and no more. The paths go through the `PathGuard` of the
 /// capability, so a path outside the root set of the session gives
-/// `PATH_REFUSED`.
+/// `PATH_REFUSED`, and a denied path of the host gives `PATH_DENIED`.
 ///
 /// - `Query.files(path:filter:first:after:)` gives one page of one level of
 ///   the file tree, in path order: each file and each folder that the ignore
@@ -216,6 +216,9 @@ enum FilesGraphError: CodedError, Equatable {
         /// The code of ``FilesGraphError/pathRefused(reason:)``.
         case pathRefused = "PATH_REFUSED"
 
+        /// The code of ``FilesGraphError/pathDenied(reason:)``.
+        case pathDenied = "PATH_DENIED"
+
         /// The code of ``FilesGraphError/unreadableFile(path:reason:)``.
         case unreadableFile = "FILE_UNREADABLE"
 
@@ -242,6 +245,26 @@ enum FilesGraphError: CodedError, Equatable {
     /// `PATH_REFUSED`: the `PathGuard` of the files capability refuses the
     /// path, for example a path outside the root set of the session.
     case pathRefused(reason: String)
+
+    /// `PATH_DENIED`: the host denies the path to the session
+    /// (``FilesDeniedPaths``). It has its own code because no correction of
+    /// the call gets to the path, and the path can be in the session folder:
+    /// the advice of `PATH_REFUSED` ("give a path in the session folder")
+    /// does not apply, and a client shows the person that the host keeps
+    /// the path.
+    case pathDenied(reason: String)
+
+    /// The error of a path that the `PathGuard` refused: `PATH_DENIED` for a
+    /// denied path, else `PATH_REFUSED`.
+    ///
+    /// - Parameter violation: The refusal of the guard.
+    /// - Returns: The error.
+    static func refusing(_ violation: PathViolation) -> FilesGraphError {
+        switch violation.kind {
+        case .refused: .pathRefused(reason: violation.correctiveMessage)
+        case .denied: .pathDenied(reason: violation.correctiveMessage)
+        }
+    }
 
     /// `FILE_UNREADABLE`: the file is at the path, but it cannot be read.
     case unreadableFile(path: String, reason: String)
@@ -275,6 +298,7 @@ enum FilesGraphError: CodedError, Equatable {
     var code: String {
         switch self {
         case .pathRefused: Code.pathRefused.rawValue
+        case .pathDenied: Code.pathDenied.rawValue
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .readOnly: Code.readOnly.rawValue
@@ -297,6 +321,8 @@ enum FilesGraphError: CodedError, Equatable {
         switch self {
         case .pathRefused(let reason):
             "The path is not one that this session can read: \(reason) Give a path in the session folder."
+        case .pathDenied(let reason):
+            "The host keeps this path from the session: \(reason)"
         case .unreadableFile(let path, let reason):
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):

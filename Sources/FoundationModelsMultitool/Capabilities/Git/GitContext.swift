@@ -63,7 +63,9 @@ struct GitContext: Sendable {
     ///   ``pathGuard`` workspace boundary and relative-path base.
     init(root: URL) {
         self.root = root
-        self.pathGuard = PathGuard(root: root, workspaceRoot: root)
+        // The denied paths of a host guard the files capability only
+        // (`withFiles`); the git capability takes none.
+        self.pathGuard = PathGuard(root: root, workspaceRoot: root, deniedPaths: .none)
         self.repository = Self.locateRepository(containing: root)
     }
 

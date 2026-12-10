@@ -60,13 +60,17 @@ struct FilesGraphItem: Equatable, Sendable {
 ///
 /// The paths of the tree are relative to the root. The host exclude patterns
 /// are relative to the session folder, so they name no item outside it, the
-/// same as in the `list` verb.
+/// same as in the `list` verb. The denied paths of the host are absolute, and
+/// the tree excludes each item in one of them (``FilesDeniedPaths``).
 struct FilesGraphTreeRoot: Sendable {
     /// The canonical root.
     let url: URL
 
     /// The host exclude patterns of the files capability.
     private let excludePatterns: ExcludePatterns
+
+    /// The denied paths of the files capability, resolved for this tree.
+    private let deniedPaths: FilesDeniedPaths.Resolved
 
     /// The path of the root relative to the session folder, or `nil` when the
     /// session folder does not hold the root. It is empty for the session
@@ -102,6 +106,8 @@ struct FilesGraphTreeRoot: Sendable {
     ///   - folder: The root.
     ///   - sessionFolder: The session folder.
     ///   - excludePatterns: The host exclude patterns of the files capability.
+    ///   - deniedPaths: The denied paths of the files capability, resolved
+    ///     for this tree (``PathGuard/resolvedDeniedPaths()``).
     ///   - holder: The canonical root of the session that holds `folder`, or
     ///     `nil` when no root is given: `folder` is a root of the session, or
     ///     the root of an inner repository that ``root(at:)`` makes. Only
@@ -112,11 +118,12 @@ struct FilesGraphTreeRoot: Sendable {
     ///     folder. The tree of the `files` endpoint joins it, as on the main
     ///     branch. The search verbs do not join it, as on the main branch.
     init(
-        _ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns, heldBy holder: URL? = nil,
-        joinsLetterCase: Bool = true
+        _ folder: URL, sessionFolder: URL, excluding excludePatterns: ExcludePatterns,
+        denying deniedPaths: FilesDeniedPaths.Resolved, heldBy holder: URL? = nil, joinsLetterCase: Bool = true
     ) {
         url = FileWalker.canonicalDirectory(folder)
         self.excludePatterns = excludePatterns
+        self.deniedPaths = deniedPaths
         session = FileWalker.canonicalDirectory(sessionFolder)
         pathInSession = FileWalker.relativePath(ofAbsolute: url.path, under: session.path)
         sessionInRoot = FileWalker.relativePath(ofAbsolute: session.path, under: url.path)
@@ -137,15 +144,15 @@ struct FilesGraphTreeRoot: Sendable {
         !(sessionInRoot?.isEmpty ?? true)
     }
 
-    /// The root for a folder of this root, with the same session folder and the
-    /// same host patterns.
+    /// The root for a folder of this root, with the same session folder, the
+    /// same host patterns and the same denied paths.
     ///
     /// - Parameter path: The path of the folder, relative to this root.
     /// - Returns: The root.
     func root(at path: String) -> FilesGraphTreeRoot {
         FilesGraphTreeRoot(
             url.appendingPathComponent(path, isDirectory: true), sessionFolder: session, excluding: excludePatterns,
-            joinsLetterCase: joinsLetterCase)
+            denying: deniedPaths, joinsLetterCase: joinsLetterCase)
     }
 
     /// The same root, with the name that a list of the files gives to the root.
@@ -241,26 +248,49 @@ struct FilesGraphTreeRoot: Sendable {
         sessionPath(of: path) ?? shownRootPath + "/" + path
     }
 
-    /// Tells if the host exclude patterns exclude a file.
+    /// Tells if the tree excludes a file: the host exclude patterns exclude
+    /// it, or a denied path holds it.
+    ///
+    /// - Parameter path: The path of the file, relative to the root.
+    /// - Returns: `true` for an excluded file of the session folder, for a
+    ///   file whose path names the session folder with another spelling than
+    ///   the disk, and for a file in a denied path.
+    func excludes(file path: String) -> Bool {
+        excludesByPatterns(file: path) || denial(of: path) != nil
+    }
+
+    /// Tells if the host exclude patterns exclude a file. A search walk reads
+    /// this before ``denial(of:)``, so it names no denied path that the
+    /// patterns hide.
     ///
     /// - Parameter path: The path of the file, relative to the root.
     /// - Returns: `true` for an excluded file of the session folder, and for a
     ///   file whose path names the session folder with another spelling than
     ///   the disk.
-    func excludes(file path: String) -> Bool {
+    func excludesByPatterns(file path: String) -> Bool {
         namesTheSessionFolderWithAnotherSpelling(path)
             || (sessionPath(of: path).map(excludePatterns.excludes(relativePath:)) ?? false)
     }
 
-    /// Tells if the host exclude patterns exclude a folder.
+    /// Tells if the tree excludes a folder: the host exclude patterns exclude
+    /// it, or a denied path holds it.
     ///
     /// - Parameter path: The path of the folder, relative to the root.
-    /// - Returns: `true` for an excluded folder of the session folder, and for
-    ///   a folder whose path names the session folder with another spelling
-    ///   than the disk.
+    /// - Returns: `true` for an excluded folder of the session folder, for a
+    ///   folder whose path names the session folder with another spelling
+    ///   than the disk, and for a folder in a denied path.
     func excludes(folder path: String) -> Bool {
         namesTheSessionFolderWithAnotherSpelling(path)
             || (sessionPath(of: path).map(excludePatterns.excludes(folderPath:)) ?? false)
+            || denial(of: path) != nil
+    }
+
+    /// The denied path that holds an item, or `nil` when the item is open.
+    ///
+    /// - Parameter path: The path of the item, relative to the root.
+    /// - Returns: The physical path of the denied path.
+    func denial(of path: String) -> String? {
+        deniedPaths.isEmpty ? nil : deniedPaths.denial(of: url.path + "/" + path)
     }
 }
 

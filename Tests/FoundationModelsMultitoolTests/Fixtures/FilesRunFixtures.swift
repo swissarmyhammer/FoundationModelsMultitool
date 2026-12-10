@@ -68,7 +68,7 @@ func makeFilesRun(
 ) async throws -> FilesRun {
     let root = TestSupport.makeCanonicalTemporaryDirectory(named: directoryName)
     let registry = try MultiTool.Builder(mode: .open)
-        .withFiles(root: root, recordsChanges: recordsChanges, folderWatch: .testProcessWatcher)
+        .withFiles(root: root, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .testProcessWatcher)
         .addTools(tools)
         .buildRegistry()
     let write = try #require(registry.tools[writeVerbPath] as? Write)

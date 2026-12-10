@@ -38,9 +38,12 @@ struct FilesGraphTreePage {
     /// The arguments of the call.
     let arguments: FilesGraphFilesArguments
 
-    /// The root of the tree of the list, with the host exclude patterns.
+    /// The root of the tree of the list, with the host exclude patterns and
+    /// the denied paths.
     var treeRoot: FilesGraphTreeRoot {
-        FilesGraphTreeRoot(base, sessionFolder: resolver.root, excluding: resolver.context.excludePatterns)
+        FilesGraphTreeRoot(
+            base, sessionFolder: resolver.root, excluding: resolver.context.excludePatterns,
+            denying: resolver.context.pathGuard.resolvedDeniedPaths())
     }
 
     /// Whether the list has each level below the folder: the filter names

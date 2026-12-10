@@ -71,7 +71,7 @@ struct EnvironmentSearchTests {
         try MultiTool.Builder(mode: .open)
             .withEnvironment(context: InjectedEnvironment.context())
             .withGit(root: repository.workDirectory)
-            .withFiles(root: repository.workDirectory, folderWatch: .testProcessWatcher)
+            .withFiles(root: repository.workDirectory, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .buildRegistry()
     }
 

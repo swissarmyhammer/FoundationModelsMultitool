@@ -147,6 +147,10 @@ extension FilesGraphAPI {
                 .description("The number of matching files of the whole search, not of the page.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
+            Field("skipped", at: \.skipped)
+                .description(
+                    "The denied paths that hold a matching file, each one time with the reason denied, or null when "
+                        + "the search skipped no file.")
         }
         .description("The result of glob: one page of the result of tools.files.glob.")
     }

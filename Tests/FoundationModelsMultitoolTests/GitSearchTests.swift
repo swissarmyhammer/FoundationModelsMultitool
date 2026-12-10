@@ -63,7 +63,7 @@ struct GitSearchTests {
     private static func makeRegistry(over repository: TemporaryGitRepository) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
             .withGit(root: repository.workDirectory)
-            .withFiles(root: repository.workDirectory, folderWatch: .testProcessWatcher)
+            .withFiles(root: repository.workDirectory, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .buildRegistry()
     }
 

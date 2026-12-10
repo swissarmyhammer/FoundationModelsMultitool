@@ -80,6 +80,9 @@ public struct FilesTool: Tool, OperationDescribing {
     ///   - excludePatterns: The host exclude patterns, in gitignore syntax,
     ///     relative to `root`. `search files` and `list files` skip each file
     ///     that they name. The default, empty, excludes nothing.
+    ///   - deniedPaths: The paths that each operation refuses, with each path
+    ///     below a denied folder (``FilesDeniedPaths``). No default: a caller
+    ///     that denies nothing gives ``FilesDeniedPaths/none``.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
@@ -88,12 +91,13 @@ public struct FilesTool: Tool, OperationDescribing {
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        deniedPaths: FilesDeniedPaths
     ) throws {
         try self.init(
             context: FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns))
+                recordsChanges: recordsChanges, excludePatterns: excludePatterns, deniedPaths: deniedPaths))
     }
 
     /// Makes the `files` tool over a session context, so the tool and the

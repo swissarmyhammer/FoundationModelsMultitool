@@ -46,7 +46,7 @@ struct StandInCodeContextTool: Tool {
         if files {
             builder = builder.withFiles(
                 root: TestSupport.makeTemporaryDirectory(named: "CodeContextSynonymTests"),
-                folderWatch: .testProcessWatcher)
+                deniedPaths: .none, folderWatch: .testProcessWatcher)
         }
         return try await MultiTool(registry: try builder.buildRegistry()).call(arguments: RunCodeArguments(code: code))
     }

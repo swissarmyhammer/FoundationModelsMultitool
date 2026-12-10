@@ -119,6 +119,12 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
+    ///   - deniedPaths: the paths that the capability refuses, with each
+    ///     path below a denied folder, whatever path of a call leads to them
+    ///     (``FilesDeniedPaths``). The verbs, the `files` GraphQL endpoint
+    ///     (code `PATH_DENIED`) and its change feed refuse them, and
+    ///     `tools.files.glob` and `tools.files.grep` skip them and say so. No
+    ///     default: a host that denies nothing gives `.none`.
     ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
     ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
     ///     of the host process: each watcher has its own FSEvents stream, and
@@ -135,6 +141,7 @@ extension MultiTool.Builder {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
+        deniedPaths: FilesDeniedPaths,
         folderWatch: FilesFolderWatch
     ) -> Self {
         withCapability(
@@ -145,6 +152,7 @@ extension MultiTool.Builder {
                 allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
+                deniedPaths: deniedPaths,
                 folderWatch: folderWatch
             )
         )
@@ -283,7 +291,7 @@ extension MultiTool.Builder {
     /// `MCPServer.waitUntilReady()` and reads its catalog.
     ///
     /// A server whose name is a noun another registration owns — a server
-    /// named `files` beside `withFiles(root:folderWatch:)` — makes `buildRegistry()`
+    /// named `files` beside `withFiles(root:deniedPaths:folderWatch:)` — makes `buildRegistry()`
     /// fail, as for any other capability. When a tool of the server has the
     /// name of a verb under that noun, the two paths collide first, and the
     /// failure is `.duplicateName`. Otherwise the failure is

@@ -87,7 +87,7 @@ import Testing
     /// - Throws: a failed requirement when the capability holds no such verb.
     private static func verb<Verb: Tool>(of type: Verb.Type, in root: URL) throws -> Verb {
         try #require(
-            FilesCapability(root: root, folderWatch: .testProcessWatcher).tools.compactMap { $0 as? Verb }.first)
+            FilesCapability(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher).tools.compactMap { $0 as? Verb }.first)
     }
 
     /// Require that a result carries the outside-the-root correction.

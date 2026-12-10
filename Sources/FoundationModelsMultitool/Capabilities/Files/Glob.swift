@@ -100,6 +100,10 @@ struct GlobResult {
     /// The cursor of the next page, or `nil` on the last page.
     var nextCursor: String?
 
+    /// The denied paths that hold a file the pattern matches, each one time
+    /// with the reason `denied`, or `nil` when the search skipped no file.
+    var skipped: GrepSkipped?
+
     /// Why the search answered no file, or `nil` when the matches stand.
     var correction: String?
 }
@@ -194,6 +198,7 @@ extension Glob {
                 files: matches.files,
                 total: matches.total,
                 nextCursor: matches.nextCursor,
+                skipped: GrepSkipped.of(matches.deniedPaths.map { GrepSkip(file: $0, reason: .denied) }),
                 correction: nil
             )
         case .corrective(let message):
@@ -202,6 +207,7 @@ extension Glob {
                 files: [],
                 total: 0,
                 nextCursor: nil,
+                skipped: nil,
                 correction: message
             )
         }

@@ -49,7 +49,7 @@ import Testing
             for (path, content) in files {
                 try Self.write(content, to: path, in: root)
             }
-            tool = try FilesTool(root: root, readOnly: readOnly)
+            tool = try FilesTool(root: root, readOnly: readOnly, deniedPaths: .none)
         }
 
         /// Writes `content` to `path` under `root`, with its folders.
