@@ -260,17 +260,31 @@ struct SessionsToolReadTests {
         "showSessions", "show",
     ]
 
-    @Test("an op that shows a session gives the list when it has no id", arguments: showOps)
-    func showWithNoIDGivesTheList(_ op: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary(title: Self.reviewTitle)
-        directory.register(session)
-        let tool = try SessionsTool(directory: directory)
+    /// The fields after the op of a show with no id, as JSON: no `id`, and a
+    /// null `id`.
+    static let absentIDFields = ["", #", "id": null"#]
+
+    @Test("an op that shows a session gives the list when it has no id", arguments: showOps, absentIDFields)
+    func showWithNoIDGivesTheList(_ op: String, _ fields: String) async throws {
+        let (tool, id) = try Self.toolWithOneSession()
 
         let expected = try await tool.call(arguments: Fixtures.payload("list sessions"))
+        let output = try await tool.call(arguments: try GeneratedContent(json: #"{"op": "\#(op)"\#(fields)}"#))
 
-        #expect(expected.contains(session.id.ulidString), "output was: \(expected)")
-        #expect(try await tool.call(arguments: Fixtures.payload(op)) == expected)
+        #expect(expected.contains(id.ulidString), "output was: \(expected)")
+        #expect(output == expected)
+    }
+
+    /// Makes a tool over a directory with one session, which has the title
+    /// ``reviewTitle``.
+    ///
+    /// - Returns: The tool, and the id of the session.
+    /// - Throws: What the tool throws when it starts.
+    private static func toolWithOneSession() throws -> (tool: SessionsTool, id: ULID) {
+        let directory = InMemorySessionDirectory()
+        let session = Fixtures.summary(title: reviewTitle)
+        directory.register(session)
+        return (try SessionsTool(directory: directory), session.id)
     }
 
     /// Calls a tool over a directory with one session, which has the title
@@ -281,10 +295,8 @@ struct SessionsToolReadTests {
     /// - Returns: The answer of the tool.
     /// - Throws: What the payload or the tool throws.
     private static func callWithOneSession(_ payload: (ULID) throws -> GeneratedContent) async throws -> String {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary(title: reviewTitle)
-        directory.register(session)
-        return try await SessionsTool(directory: directory).call(arguments: try payload(session.id))
+        let (tool, id) = try toolWithOneSession()
+        return try await tool.call(arguments: try payload(id))
     }
 
     /// The blank texts of an `id`: empty, and only space.
@@ -296,18 +308,6 @@ struct SessionsToolReadTests {
         let output = try await Self.callWithOneSession { _ in Fixtures.payload(op, [("id", blankID)]) }
 
         #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
-    }
-
-    @Test("an op that shows a session gives the list when its id is null", arguments: showOps)
-    func showWithANullIDGivesTheList(_ op: String) async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(title: Self.reviewTitle))
-        let tool = try SessionsTool(directory: directory)
-        let expected = try await tool.call(arguments: Fixtures.payload("list sessions"))
-
-        let output = try await tool.call(arguments: try GeneratedContent(json: #"{"op": "\#(op)", "id": null}"#))
-
-        #expect(output == expected)
     }
 
     /// The blank values of an `id`, as JSON.
@@ -410,13 +410,16 @@ struct SessionsToolReadTests {
         arguments: showOps)
     func showWithNoIDIgnoresTheFilters(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(tags: [Self.reviewTag]))
-        directory.register(Fixtures.summary())
+        let tagged = Fixtures.summary(tags: [Self.reviewTag])
+        let other = Fixtures.summary()
+        directory.register(tagged)
+        directory.register(other)
         let tool = try SessionsTool(directory: directory)
         let all = try await tool.call(arguments: Fixtures.payload("list sessions"))
 
         let output = try await tool.call(arguments: Fixtures.payload(op, [("tag", Self.reviewTag)]))
 
+        #expect([tagged, other].allSatisfy { all.contains($0.id.ulidString) }, "list was: \(all)")
         #expect(output == (try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)))
     }
 
@@ -555,19 +558,18 @@ struct SessionsToolReadTests {
         #expect(report.oldDocumentation == report.documentation)
     }
 
-    /// The refusal of the code-mode bridge of Extras for a call with no
-    /// required `id`.
+    /// The refusal of the argument check of code mode (`ToolInvoker`) for a
+    /// call with no required `id`.
     private static let missingIDInSnippet = #"is missing its required argument "id""#
 
-    /// This test pins the current code-mode rule of Extras. The bridge of a
-    /// snippet refuses a call with no required argument before the tool gets
-    /// the call. Thus `show` with no id gives no first page in a snippet. When
-    /// Extras gives the first page there, this test changes.
-    @Test("the current code-mode rule of Extras: show with no id in a snippet is refused for its missing id")
-    func showWithNoIDInASnippetPinsTheCurrentCodeModeRuleOfExtras() async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(title: Self.reviewTitle))
-        let tool = try SessionsTool(directory: directory)
+    /// This test pins the current argument check of code mode
+    /// (`ToolInvoker`). The check refuses a call with no required argument
+    /// before the tool gets the call. Thus `show` with no id gives no first
+    /// page in a snippet. When the check lets an absent `id` of `show`
+    /// through, this test changes.
+    @Test("the current argument check of code mode: show with no id in a snippet is refused for its missing id")
+    func showWithNoIDInASnippetPinsTheArgumentCheckOfCodeMode() async throws {
+        let (tool, _) = try Self.toolWithOneSession()
         let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
 
         let output = try await multiTool.call(

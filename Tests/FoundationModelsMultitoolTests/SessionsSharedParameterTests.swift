@@ -50,10 +50,12 @@ struct SessionsSharedParameterTests {
     /// none, because it changes only a session with no share.
     ///
     /// The call runs as a host runs it (`perform`), so that an operation in
-    /// GraphQL only also runs. A refusal of the host is the answer.
+    /// GraphQL only also runs. The text of an error that `perform` throws is
+    /// the answer.
     ///
-    /// - Parameter operation: The operation. The call gives a value to each
-    ///   parameter of the fields that it has, by its name only.
+    /// - Parameter operation: The operation. The call gives a value from
+    ///   `fields` to each parameter that the operation has. It finds the
+    ///   parameter by its name, and not by an alias.
     /// - Returns: The behavior.
     /// - Throws: What the tool throws.
     private static func realBehavior(of operation: OperationDescriptor) async throws -> WithNoID {
