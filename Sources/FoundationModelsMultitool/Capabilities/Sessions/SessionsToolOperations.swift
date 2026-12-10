@@ -195,7 +195,7 @@ extension ShowSession {
 @Operation(
     verb: "read", noun: "inbox",
     description: "Read the unread messages to your session and mark them read, after which they never start a turn.",
-    facts: [.change], exposure: .both)
+    facts: [.read, .change], exposure: .both)
 struct ReadInbox {}
 
 extension ReadInbox {

@@ -43,9 +43,22 @@ public struct InnerCall: Sendable, Equatable {
     /// network call reads ``facts``, not this value.
     public let isReadOnly: Bool
 
+    /// `true` when the call is unresolved: it has each fact of
+    /// `OperationFact`, because what it does is not known (a tool of an MCP
+    /// server, a tool of no known kind, a GraphQL document that is not only
+    /// queries) or because it can do each thing (a shell command).
+    ///
+    /// A host whose rules have a fact that `OperationFact` does not have
+    /// gives that fact to such a call too. With FoundationModelsRules, the
+    /// host gives `RuleWork.unknownFacts`, which has `first-read`, in place of
+    /// ``facts``. Without this, a rule about `first-read` does not see the
+    /// call.
+    public let isUnresolved: Bool
+
     /// What the call does, for the deny rules. A call whose facts are not
     /// known has each fact (`OperationFact.allCases`), so that each deny rule
-    /// sees it: the rule gate fails closed for an unresolved operation.
+    /// sees it: the rule gate fails closed for an unresolved operation. See
+    /// ``isUnresolved``.
     public let facts: [OperationFact]
 
     /// The operation that the call runs, as `OperationLookup` of Extras gives
@@ -77,6 +90,7 @@ public struct InnerCall: Sendable, Equatable {
         self.facts = facts
         self.operation = operation
         isReadOnly = !facts.isEmpty && facts.allSatisfy(InnerCallFacts.readOnlyFacts.contains)
+        isUnresolved = Set(facts).isSuperset(of: InnerCallFacts.unknown)
     }
 }
 
@@ -165,7 +179,7 @@ enum InnerCallFacts {
     /// operation (the decision of the user, 2026-12-07). The call is not
     /// refused: it runs when the check allows it. `RuleWork.unknownFacts` of
     /// FoundationModelsRules is the same set, with the fact `first-read` that
-    /// only Rules has.
+    /// only Rules has: `InnerCall.isUnresolved` tells the host to give it.
     static let unknown = OperationFact.allCases
 
     /// The facts of a shell command: each fact, because a command can read,
@@ -181,8 +195,15 @@ enum InnerCallFacts {
     ///     tool reads for the kind of its document.
     /// - Returns: The facts: the table of the built-in verbs, the operation of
     ///   a tool of one operation (a verb of an operation tool, or a
-    ///   `SingleOperationTool` of the host), the hints of an MCP tool, the kind
-    ///   of a GraphQL document, else ``unknown``.
+    ///   `SingleOperationTool` of the host), the kind of a GraphQL document,
+    ///   else ``unknown``.
+    ///
+    /// A tool of an MCP server has ``unknown``, whatever its hints say. A hint
+    /// (`readOnlyHint`, `destructiveHint`, `openWorldHint`) is the claim of
+    /// the server, which is the thing that the rules check, so a hint never
+    /// removes a fact (the rule gate fails closed, the decision of the user,
+    /// 2026-12-07). A tool inside a wrapper has ``unknown`` too: the wrapper
+    /// can do more than the tool beneath it.
     static func facts(of tool: any Tool, argumentsJSON: String) -> [OperationFact] {
         if let builtIn = builtInFacts(of: tool) {
             return builtIn
@@ -190,8 +211,6 @@ enum InnerCallFacts {
         switch tool {
         case let single as any SingleOperationTool:
             return single.operation.facts
-        case let mcp as MCPTool:
-            return facts(of: mcp.entry.annotations)
         case is GraphQLTool, is UnifiedGraphQLTool:
             return graphQLFacts(of: argumentsJSON)
         default:
@@ -202,18 +221,26 @@ enum InnerCallFacts {
     /// The facts of each built-in verb of this package, by the type of the
     /// verb: one table, so that a test can check that each built-in verb has
     /// its facts (`InnerCallCheckTests`).
+    ///
+    /// A verb whose answer shows data has `read`, also when it changes
+    /// something: the lines of a written, edited or patched file, the count of
+    /// the files of a removed folder, the files of a snapshot. A web verb has
+    /// `send`, because the text of the model goes out with it: the query of a
+    /// search, and the url of a fetch.
     static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = {
         let read: [any Tool.Type] = [
             Read.self, List.self, Glob.self, Grep.self, Log.self, Branches.self, Blame.self, Show.self, Changes.self,
             Commit.self, Status.self, Diff.self, GetLines.self, GrepHistory.self, Variables.self, OperatingSystem.self,
             Now.self, ListSnapshots.self, SearchToolsTool.self,
         ]
-        let change: [any Tool.Type] = [Write.self, Edit.self, MakeDirectory.self, TakeSnapshot.self]
-        let delete: [any Tool.Type] = [Patch.self, Delete.self, RemoveDirectory.self, RollbackSnapshot.self]
-        let network: [any Tool.Type] = [Fetch.self, Search.self]
+        let change: [any Tool.Type] = [MakeDirectory.self]
+        let readAndChange: [any Tool.Type] = [Write.self, Edit.self, TakeSnapshot.self]
+        let delete: [any Tool.Type] = [Delete.self]
+        let readAndDelete: [any Tool.Type] = [Patch.self, RemoveDirectory.self, RollbackSnapshot.self]
+        let web: [any Tool.Type] = [Fetch.self, Search.self]
         let groups: [([any Tool.Type], [OperationFact])] = [
-            (read, [.read]), (change, [.change]), (delete, [.change, .delete]), (network, [.read, .network]),
-            ([Execute.self], shellFacts),
+            (read, [.read]), (change, [.change]), (readAndChange, [.read, .change]), (delete, [.change, .delete]),
+            (readAndDelete, [.read, .change, .delete]), (web, [.read, .network, .send]), ([Execute.self], shellFacts),
         ]
         return Dictionary(
             uniqueKeysWithValues: groups.flatMap { types, facts in types.map { (ObjectIdentifier($0), facts) } })
@@ -225,41 +252,6 @@ enum InnerCallFacts {
     /// - Returns: The facts, or `nil` for a tool that is not a built-in verb.
     static func builtInFacts(of tool: any Tool) -> [OperationFact]? {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
-    }
-
-    /// The facts of a tool of an MCP server, from the hints of the server.
-    ///
-    /// A tool with no hint about what it does (no `readOnlyHint`, no
-    /// `destructiveHint` and no `openWorldHint`) has ``unknown``. A title or
-    /// `idempotentHint` does not tell what a call does.
-    ///
-    /// A hint is only a claim of the server, so no hint removes `read`. A hint
-    /// that the server does not give, beside one that it gives, has the
-    /// default of the MCP specification: `readOnlyHint` false,
-    /// `destructiveHint` true and `openWorldHint` true.
-    ///
-    /// - Parameter annotations: The hints of the tool.
-    /// - Returns: Each fact for a tool with no hint about what it does. Else
-    ///   `read`; `change` unless the tool says it only reads, with `delete`
-    ///   unless the tool says it does not destroy; and `network` unless the
-    ///   tool says it stays in a closed world.
-    static func facts(of annotations: ToolAnnotations) -> [OperationFact] {
-        guard annotations.readOnlyHint != nil || annotations.destructiveHint != nil
-            || annotations.openWorldHint != nil
-        else {
-            return unknown
-        }
-        var facts: [OperationFact] = [.read]
-        if annotations.readOnlyHint != true {
-            facts.append(.change)
-            if annotations.destructiveHint != false {
-                facts.append(.delete)
-            }
-        }
-        if annotations.openWorldHint != false {
-            facts.append(.network)
-        }
-        return facts
     }
 
     /// The facts of a call of a GraphQL tool: `read` for a document with only

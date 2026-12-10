@@ -1038,7 +1038,8 @@ whole snippet. With no check, each call runs as before.
   call gives a corrective, runs nothing, and no check sees it.
 - The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, and `operation` (`OperationDescriptor` of Extras).
+  Extras), `isReadOnly`, `isUnresolved`, and `operation`
+  (`OperationDescriptor` of Extras).
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
@@ -1047,15 +1048,32 @@ whole snippet. With no check, each call runs as before.
   object that the tool runs with: after the merge of positional values, the
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
-- The facts: a built-in verb has its own (`files.delete` has `delete`,
-  `web.fetch` has `network`, and `shell.execute` has each fact); an operation
-  verb has the facts of its `@Operation` (`send message` has `send` and
-  `delegate`, `add session` and `fork session` have `delegate`, `remove share`
-  has `delete`, `add share` has `send`); an MCP tool has the facts of its hints,
-  with the defaults of the MCP specification (no hint means `delete` and
-  `network`); a GraphQL document with only queries reads; each other call has
-  `change`. `isReadOnly` is true only for facts that are `read` or `network`; a
+- The facts: a built-in verb has its own (`files.delete` has `delete`, and
+  `shell.execute` has each fact); an operation verb has the facts of its
+  `@Operation` (`send message` has `send` and `delegate`, `add session` and
+  `fork session` have `delegate`, `remove share` has `delete`, `add share` has
+  `send`); a GraphQL document with only queries reads; each other call has each
+  fact. `isReadOnly` is true only for facts that are `read` or `network`; a
   host that must stop each network call reads `facts`.
+- A call that changes something and shows data in its answer has `read` too:
+  `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
+  `rollback` of `snapshots`, the file operations, the snapshot operations, and
+  each change operation of `sessions` and `mcpServers` but
+  `rebuild external session index`.
+- `edit file` has `delete`, because a patch can delete a file. The four share
+  operations of `sessions` have `network`, because the share is in iCloud.
+- A web call (`web.search`, `web.fetch`, and `search web` and `read web` of
+  `WebTool`) has `read`, `network` and `send`: the text of the model goes out
+  with it, as the query of a search and as the url of a read.
+- Each tool of an MCP server has each fact, with or without hints. A hint is
+  the claim of the server that the rules check, so it removes no fact. Thus a
+  host that asks a judge asks it for each MCP call that a rule can select.
+- `isUnresolved` is true for a call that has each fact of `OperationFact`: a
+  tool of an MCP server, a tool of no known kind (also a tool inside a
+  wrapper), a GraphQL document that is not only queries, and a shell command.
+  A host with more facts than `OperationFact` gives them to such a call too:
+  with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
+  `first-read`.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
