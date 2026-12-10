@@ -32,7 +32,7 @@ extension ComposedGraphQLSchema {
     /// stream of one response with `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``), before the parse and the
     /// pre-pass.
     ///
-    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a `sessionFolder` group,
+    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a call with a session,
     /// then checks the scope of the group of the feed, then runs `GraphQLGate.check` on the package document with the
     /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
     /// with the error, and no package feed starts.
