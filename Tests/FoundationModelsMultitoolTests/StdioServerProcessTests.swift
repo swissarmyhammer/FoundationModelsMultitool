@@ -382,8 +382,8 @@ struct StdioServerProcessTests {
     ///
     /// The close of a stdio transport reaps its process, thus the `didReap`
     /// event of the pid came before the end of the connect. The test checks
-    /// the event at that end, and does not wait for it: a wait would also pass
-    /// when the connect ended before the reap.
+    /// the event at that end, and does not wait for it: a wait also passes
+    /// when the connect ends before the reap.
     @Test func aCancelledConnectKillsAndReapsTheProcess() async throws {
         let reaped = Mutex<[pid_t]>([])
         let stdio = try makeHeldChild(
@@ -423,8 +423,9 @@ struct StdioServerProcessTests {
     ///   of `aCancelledConnectKillsAndReapsTheProcess()` in a full run.
     /// - A `shutdown()`: a host that shut the process down must not see it.
     ///
-    /// `didReap` holds the teardown of the first `disconnect()` until the
-    /// second path waits for it.
+    /// `didReap` holds the teardown of the first `disconnect()`. The test
+    /// releases it only after it checked that the second path waits and did
+    /// not end.
     ///
     /// - Parameter second: The teardown path that comes second.
     @Test(

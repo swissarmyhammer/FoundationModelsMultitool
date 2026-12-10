@@ -875,7 +875,8 @@ private final class SpawnEnvironment: Sendable {
 /// itself gives: `deinit` cannot `await`, so the state it touches (a
 /// `Mutex`-guarded slot with the optional pid) must be reachable without one.
 private final class ProcessState: Sendable {
-    /// The live pid, and the call that owns it.
+    /// The live pid, the call that owns it, the ticket counter, and each
+    /// teardown in flight.
     private struct Slot {
         /// The live pid, or `nil` when nothing is fronted.
         var pid: pid_t?
@@ -917,7 +918,8 @@ private final class ProcessState: Sendable {
         }
     }
 
-    /// The live pid, and the call that owns it.
+    /// The live pid, the call that owns it, the ticket counter, and each
+    /// teardown in flight, under one lock.
     private let slot = Mutex(Slot())
 
     /// The registry every recorded pid is registered into and deregistered
@@ -1105,9 +1107,9 @@ private final class ProcessState: Sendable {
     /// Two paths can tear down at the same time. For example, a transport can
     /// get a second `disconnect()` while the first one reaps its pid:
     /// `DropObservingTransport` closes its transport again when a close came
-    /// during its connect. The second call finds an empty slot. When it
-    /// returned at once, a server that waits for that close could see the
-    /// process before its reap. Thus each path waits for each teardown in
+    /// during its connect. The second call finds an empty slot. If it returns
+    /// at once, a server that waits for that close can see the process before
+    /// its reap. Thus each path waits for each teardown in
     /// flight, and the return of a path means that each pid taken before it
     /// is reaped.
     ///
