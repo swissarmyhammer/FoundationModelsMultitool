@@ -143,7 +143,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) throws {
