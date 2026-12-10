@@ -32,6 +32,9 @@ struct GitDeniedPathsFixture {
     /// A file in the denied folder.
     static let fileInDeniedFolder = DeniedPathsFixture.fileInDeniedFolder
 
+    /// A folder in the denied folder. Git does not track it.
+    static let folderInDeniedFolder = DeniedPathsFixture.folderInDeniedFolder
+
     /// An open file at the work folder.
     static let openFile = DeniedPathsFixture.openFile
 
@@ -50,6 +53,12 @@ struct GitDeniedPathsFixture {
 
     /// The open path that a rename moves the denied file to.
     static let renamedFile = "moved.txt"
+
+    /// The path in the denied folder that a rename moves an open file to.
+    static let deniedRenameTarget = "\(deniedFolder)/moved.txt"
+
+    /// The folder below the work folder that a root in a subfolder names.
+    static let subfolder = "proj"
 
     /// The open files that each commit, and the work folder, change, in
     /// path order.
@@ -79,16 +88,49 @@ struct GitDeniedPathsFixture {
                 try repository.commit(message: version)
             }
         }
+        try FileManager.default.createDirectory(
+            at: repository.workDirectory.appendingPathComponent(Self.folderInDeniedFolder, isDirectory: true),
+            withIntermediateDirectories: true)
         deniedPaths = DeniedPathsFixture.deniedPaths(in: repository.workDirectory)
     }
 
-    /// Moves the denied file to ``renamedFile`` and stages the rename. The
-    /// file first gets its text of HEAD again, so git finds the rename.
+    /// Moves the denied file to an open path and stages the rename. The file
+    /// first gets its text of HEAD again, so git finds the rename.
+    ///
+    /// - Parameter newPath: The open path, relative to the work folder.
+    /// - Throws: An error when the write, the move or the stage fails.
+    func stageRenameOfDeniedFile(to newPath: String = renamedFile) throws {
+        try stageRename(from: Self.deniedFile, to: newPath, mark: Self.deniedMark)
+    }
+
+    /// Moves the open file into the denied folder, at
+    /// ``deniedRenameTarget``, and stages the rename. The file first gets
+    /// its text of HEAD again, so git finds the rename.
     ///
     /// - Throws: An error when the write, the move or the stage fails.
-    func stageRenameOfDeniedFile() throws {
-        try repository.write("\(Self.deniedMark) \(Self.versions[Self.commitCount - 1])\n", to: Self.deniedFile)
-        try repository.stageRename(from: Self.deniedFile, to: Self.renamedFile)
+    func stageRenameIntoDeniedFolder() throws {
+        try stageRename(from: Self.openFile, to: Self.deniedRenameTarget, mark: Self.openMark)
+    }
+
+    /// Writes the text of HEAD to a file, then moves it and stages the
+    /// rename.
+    ///
+    /// - Parameters:
+    ///   - oldPath: The file, relative to the work folder.
+    ///   - newPath: The new path, relative to the work folder.
+    ///   - mark: The mark that the file holds.
+    /// - Throws: An error when the write, the move or the stage fails.
+    private func stageRename(from oldPath: String, to newPath: String, mark: String) throws {
+        try repository.write("\(mark) \(Self.versions[Self.commitCount - 1])\n", to: oldPath)
+        try repository.stageRename(from: oldPath, to: newPath)
+    }
+
+    /// A git context whose root is ``subfolder``: the denied file is outside
+    /// the root.
+    var subfolderContext: GitContext {
+        GitContext(
+            root: repository.workDirectory.appendingPathComponent(Self.subfolder, isDirectory: true),
+            deniedPaths: deniedPaths)
     }
 
     /// The git context over the work folder, with the denied paths.

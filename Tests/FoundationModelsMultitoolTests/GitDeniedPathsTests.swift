@@ -101,14 +101,26 @@ struct GitDeniedPathsTests {
 
     /// A `..` part gets no content: the guard refuses it before each other
     /// check.
-    @Test("blame of the denied file through a dot-dot part gives no content")
-    func blameThroughADotDotPartGivesNoContent() async throws {
+    @Test("blame of the denied file through a dot-dot part gives the blocked-pattern refusal")
+    func blameThroughADotDotPartIsRefused() async throws {
         let fixture = try GitDeniedPathsFixture()
 
         let result = try await Blame(context: fixture.context).call(
             arguments: BlameArguments(path: "\(GitDeniedPathsFixture.secretsFolder)/../\(GitDeniedPathsFixture.deniedFile)"))
 
-        #expect(result.correction != nil && result.lines.isEmpty)
+        #expect(result.correction?.contains(PathGuard.blockedPatternDescription) == true && result.lines.isEmpty)
+    }
+
+    /// A trailing `..` part resolves to its folder before the check: a
+    /// folder in the denied folder, then `..`, is the denied folder.
+    @Test("log of a trailing dot-dot part in the denied folder gives the refusal of the host")
+    func logOfATrailingDotDotPartIsRefused() async throws {
+        let fixture = try GitDeniedPathsFixture()
+
+        let result = try await Log(context: fixture.context).call(
+            arguments: LogArguments(path: "\(GitDeniedPathsFixture.folderInDeniedFolder)/.."))
+
+        #expect(DeniedPathsFixture.isDenied(result.correction))
     }
 
     /// `show` of the denied file gives the refusal of the guard, and no
@@ -204,7 +216,66 @@ struct GitDeniedPathsTests {
 
         let result = try await Diff(context: fixture.context).call(arguments: DiffArguments())
 
-        #expect(!result.changes.map(\.filePath).contains(GitDeniedPathsFixture.renamedFile))
+        #expect(result.correction == nil && Set(result.changes.map(\.filePath)) == Set(GitDeniedPathsFixture.openFiles))
+    }
+
+    /// A staged rename of an open file into the denied folder is not in
+    /// `status`: neither its new path nor its old path.
+    @Test("status leaves out a staged rename into the denied folder")
+    func statusLeavesOutARenameIntoTheDeniedFolder() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameIntoDeniedFolder()
+
+        let result = try await Status(context: fixture.context).call(arguments: StatusArguments())
+
+        #expect(
+            result.correction == nil
+                && (result.staged + result.unstaged + result.untracked + result.renamed) == [GitDeniedPathsFixture.neighborFile])
+    }
+
+    /// A committed rename into the denied folder is not in the files of the
+    /// commit, and its patch has no section of it.
+    @Test("commit and show leave out a committed rename into the denied folder")
+    func commitAndShowLeaveOutACommittedRenameIntoTheDeniedFolder() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameIntoDeniedFolder()
+        try fixture.repository.commit(message: "rename")
+
+        let commit = try await Commit(context: fixture.context).call(arguments: CommitArguments())
+        let show = try await Show(context: fixture.context).call(arguments: ShowArguments())
+        let content = try #require(show.content)
+
+        #expect(
+            commit.files.map(\.path) == [GitDeniedPathsFixture.neighborFile] && show.correction == nil
+                && !content.contains(GitDeniedPathsFixture.deniedRenameTarget))
+    }
+
+    /// The root is a subfolder, and the denied file is outside it. A commit
+    /// that moves the denied file into the root is not in the files of the
+    /// commit, and the patch of the root has no section of it.
+    @Test("a rename from a denied file outside the root is left out of commit and show")
+    func aRenameFromOutsideTheRootIsLeftOut() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile(to: "\(GitDeniedPathsFixture.subfolder)/\(GitDeniedPathsFixture.renamedFile)")
+        try fixture.repository.commit(message: "rename into the root")
+
+        let commit = try await Commit(context: fixture.subfolderContext).call(arguments: CommitArguments())
+        let show = try await Show(context: fixture.subfolderContext).call(arguments: ShowArguments())
+
+        #expect(
+            commit.correction == nil && commit.files.isEmpty && show.correction == nil
+                && !GitDeniedPathsFixture.showsDeniedContent(show.content))
+    }
+
+    /// The same rename, staged: `status` of the root does not name it.
+    @Test("a staged rename from a denied file outside the root is left out of status")
+    func aStagedRenameFromOutsideTheRootIsLeftOutOfStatus() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        try fixture.stageRenameOfDeniedFile(to: "\(GitDeniedPathsFixture.subfolder)/\(GitDeniedPathsFixture.renamedFile)")
+
+        let result = try await Status(context: fixture.subfolderContext).call(arguments: StatusArguments())
+
+        #expect(result.correction == nil && result.isClean)
     }
 
     /// A committed rename of the denied file is not in the files of the
@@ -219,7 +290,7 @@ struct GitDeniedPathsTests {
         let show = try await Show(context: fixture.context).call(arguments: ShowArguments())
 
         #expect(
-            commit.files.map(\.path) == GitDeniedPathsFixture.openFiles
+            commit.files.map(\.path) == GitDeniedPathsFixture.openFiles && show.correction == nil
                 && !GitDeniedPathsFixture.showsDeniedContent(show.content))
     }
 

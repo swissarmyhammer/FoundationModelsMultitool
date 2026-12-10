@@ -306,12 +306,7 @@ struct FilesGraphResolver: Sendable {
     ///   guard refuses, and ``FilesGraphError/pathDenied(reason:)`` for a
     ///   denied path.
     func guardedURL(of path: String) throws -> URL {
-        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url):
-            return url
-        case .failure(let violation):
-            throw FilesGraphError.refusing(violation)
-        }
+        try FilesGraphError.guardedURL(of: path, by: context.pathGuard)
     }
 
     /// The path of a location that a client sees: relative to the session

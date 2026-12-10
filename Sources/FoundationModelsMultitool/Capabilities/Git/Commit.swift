@@ -251,9 +251,14 @@ extension Commit {
                 try repository.commitDetail(forRevision: ref)
             }
             .map { detail in
-                let isDenied = context.deniedPathCheck(below: context.root)
-                let files = detail.files.compactMap { stat in Self.file(of: stat, in: location) }
-                return (detail, files.filter { file in ![file.path, file.oldPath].compactMap(\.self).contains(where: isDenied) })
+                // The check reads the paths of the repository, before the root
+                // rule: a rename from a denied path outside the root is a new
+                // file for the root, and it holds the content of that path.
+                let isDenied = context.deniedPathCheck(below: location.workDirectory)
+                let openFiles = detail.files.filter { stat in
+                    ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied)
+                }
+                return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
             }
         }
     }

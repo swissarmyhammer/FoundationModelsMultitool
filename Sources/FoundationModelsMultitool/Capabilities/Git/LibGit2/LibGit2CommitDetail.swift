@@ -161,7 +161,10 @@ extension LibGit2Repository {
     ///   - isOmitted: Tells if a path relative to the work folder is left out
     ///     of the patch: a file whose path, or whose path before a rename, it
     ///     names has no section. The verbs give the denied paths of the host
-    ///     here.
+    ///     here. With a `path`, the renames come from the diff of the whole
+    ///     commit, because the limit to `path` hides a rename from a path
+    ///     outside it: such a file is new for the limited diff, and it holds
+    ///     the content of the omitted path.
     /// - Returns: The patch text, or `nil` when no object has that name.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
     ///   that it names does not peel to a commit, or when a tree, the diff, or
@@ -177,7 +180,32 @@ extension LibGit2Repository {
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        return try Self.patchText(of: diff, omitting: isOmitted)
+        guard path != nil else { return try Self.patchText(of: diff, omitting: isOmitted) }
+        let renamedFromOmitted = try newPathsOfRenames(of: commit, omitting: isOmitted)
+        return try Self.patchText(of: diff) { path in isOmitted(path) || renamedFromOmitted.contains(path) }
+    }
+
+    /// The new path of each rename of a commit, against its first parent,
+    /// whose old path or new path is omitted.
+    ///
+    /// - Parameters:
+    ///   - commit: The open commit.
+    ///   - isOmitted: Tells if a path relative to the work folder is omitted.
+    /// - Returns: The new paths, relative to the work folder.
+    /// - Throws: ``LibGit2Error`` when a tree or the diff cannot be read;
+    ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
+    private func newPathsOfRenames(
+        of commit: OpaquePointer,
+        omitting isOmitted: (_ repositoryPath: String) -> Bool
+    ) throws(LibGit2Error) -> Set<String> {
+        let diff = try firstParentDiff(of: commit, limitedTo: nil)
+        defer { git_diff_free(diff) }
+        try Self.findRenames(in: diff)
+        return Set(
+            (0..<git_diff_num_deltas(diff)).compactMap { index in
+                let paths = Self.paths(ofDeltaAt: index, in: diff)
+                return paths.contains(where: isOmitted) ? paths.last : nil
+            })
     }
 
     /// The patch of a diff, as `git show` prints it, with no section of an

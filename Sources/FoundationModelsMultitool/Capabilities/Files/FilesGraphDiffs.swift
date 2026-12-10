@@ -105,7 +105,12 @@ struct FilesGraphDiffReader {
             return []
         }
         let (status, repository) = try Self.reading("the status of the repository") { () throws(LibGit2Error) in
-            (try GitContext.readStatus(in: location), try LibGit2Repository(discoveringFrom: location.workDirectory))
+            // The resolver of `Query.diffs` leaves out each diff of a denied
+            // path itself, with the path guard of the files capability.
+            (
+                try GitContext.readStatus(in: location, omitting: { _ in false }),
+                try LibGit2Repository(discoveringFrom: location.workDirectory)
+            )
         }
         let diffs = try status.allFiles.map { path throws(FilesGraphError) in
             try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)

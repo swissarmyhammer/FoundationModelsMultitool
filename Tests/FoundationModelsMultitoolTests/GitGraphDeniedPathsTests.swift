@@ -70,6 +70,18 @@ struct GitGraphDeniedPathsTests {
         #expect(reply.codes == [Self.pathRefused])
     }
 
+    /// A trailing `..` part resolves to its folder before the check, so a
+    /// folder in the denied folder, then `..`, gives `PATH_DENIED`.
+    @Test("the diff of a commit at a trailing dot-dot part in the denied folder gives PATH_DENIED")
+    func theCommitDiffAtATrailingDotDotPartGivesPathDenied() async throws {
+        let fixture = try GitDeniedPathsFixture()
+        let path = "\(GitDeniedPathsFixture.folderInDeniedFolder)/.."
+
+        let reply = try await GraphQLReply.run("{ commit(ref: \"HEAD\") { diff(path: \"\(path)\") } }", on: fixture.graph)
+
+        #expect(reply.codes == [Self.pathDenied])
+    }
+
     /// The group that the capability mounts in the namespace reads the
     /// same denied paths.
     @Test("the mounted group of the capability gives PATH_DENIED")

@@ -105,10 +105,12 @@ struct GitGraphResolver: Sendable {
     ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
     ///   denied path, each when `kinds` holds its kind.
     func checkPath(_ path: String, refusing kinds: Set<PathViolation.Kind> = [.refused, .denied]) throws {
-        if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted),
-            kinds.contains(violation.kind)
-        {
-            throw GitGraphError.refusing(violation)
+        do {
+            _ = try guardedURL(of: path)
+        } catch GitGraphError.pathRefused where !kinds.contains(.refused) {
+            return
+        } catch GitGraphError.pathDenied where !kinds.contains(.denied) {
+            return
         }
     }
 
@@ -120,12 +122,7 @@ struct GitGraphResolver: Sendable {
     ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
     ///   denied path.
     func guardedURL(of path: String) throws -> URL {
-        switch git.pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url):
-            return url
-        case .failure(let violation):
-            throw GitGraphError.refusing(violation)
-        }
+        try GitGraphError.guardedURL(of: path, by: git.pathGuard)
     }
 
     /// Gives the correction of a verb as an error.

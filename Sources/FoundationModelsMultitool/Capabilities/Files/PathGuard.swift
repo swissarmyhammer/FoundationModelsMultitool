@@ -216,6 +216,10 @@ struct PathGuard: Sendable {
     /// suffix (``FilesDeniedPaths``).
     static let deniedDescription = "The host denies this path to the session"
 
+    /// The description of the refusal of a path with a blocked pattern
+    /// (``blockedPatterns``), before the pattern and the path.
+    static let blockedPatternDescription = "Path contains blocked pattern"
+
     /// The corrective-message prefix reported when a parent directory is missing.
     ///
     /// ``parentDirectoryMissing(_:)`` reads this constant, thus the exact
@@ -1244,7 +1248,7 @@ struct PathGuard: Sendable {
     ///   pattern, or `nil` when no blocked pattern is present.
     private func blockedPatternViolation(_ path: String) -> PathViolation? {
         for pattern in Self.blockedPatterns where path.contains(pattern) {
-            return PathViolation("Path contains blocked pattern '\(pattern)': \(shownPath(path))")
+            return PathViolation("\(Self.blockedPatternDescription) '\(pattern)': \(shownPath(path))")
         }
         return nil
     }
@@ -1324,7 +1328,7 @@ struct PathGuard: Sendable {
 /// ``PathViolation``: `PATH_REFUSED` and `PATH_DENIED`. The `files` endpoint
 /// and the `git` endpoint each conform, so the two map a refusal of the
 /// guard by one rule (``refusing(_:)``).
-protocol PathRefusalCoding {
+protocol PathRefusalCoding: Error {
     /// The error of a path that the caller can correct (``PathViolation/Kind/refused``).
     ///
     /// - Parameter reason: The corrective message of the guard.
@@ -1348,6 +1352,25 @@ extension PathRefusalCoding {
         switch violation.kind {
         case .refused: pathRefused(reason: violation.correctiveMessage)
         case .denied: pathDenied(reason: violation.correctiveMessage)
+        }
+    }
+
+    /// Sends a path argument of an endpoint through a path guard. The folders
+    /// of the path can be absent: a path can name a file of the history, or
+    /// a file that a mutation makes.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the call.
+    ///   - pathGuard: The path guard of the capability.
+    /// - Returns: The absolute location.
+    /// - Throws: The error of ``refusing(_:)`` for a path that the guard
+    ///   refuses.
+    static func guardedURL(of path: String, by pathGuard: PathGuard) throws -> URL {
+        switch pathGuard.validatePath(path, absentFolders: .accepted) {
+        case .success(let url):
+            return url
+        case .failure(let violation):
+            throw refusing(violation)
         }
     }
 }

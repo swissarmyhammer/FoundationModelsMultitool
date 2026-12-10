@@ -75,28 +75,6 @@ struct GitStatus: Equatable, Sendable {
         staged.isEmpty && unstaged.isEmpty && untracked.isEmpty && renamed.isEmpty
     }
 
-    /// The same status with no file that `isOmitted` names: each list leaves
-    /// the file out. A staged rename is left out when `isOmitted` names its
-    /// new path or its old path, the same rule as the diffs of the `files`
-    /// endpoint: the file at the new path holds the content of the old path.
-    ///
-    /// The reader calls it with the denied paths of the host, so no verb
-    /// names a denied file (card `^n6fen6w`).
-    ///
-    /// - Parameter isOmitted: Tells if a path, relative to the root, is left
-    ///   out.
-    /// - Returns: The status without those files.
-    func omitting(_ isOmitted: (_ rootRelativePath: String) -> Bool) -> GitStatus {
-        let renamedFromOmitted = Set(oldPathsOfRenamedFiles.filter { _, oldPath in isOmitted(oldPath) }.keys)
-        let omitted = Set(allFiles.filter(isOmitted)).union(renamedFromOmitted)
-        let isKept = { (path: String) in !omitted.contains(path) }
-        return GitStatus(
-            staged: staged.filter(isKept), unstaged: unstaged.filter(isKept), untracked: untracked.filter(isKept),
-            renamed: renamed.filter(isKept),
-            oldPathsOfRenamedFiles: oldPathsOfRenamedFiles.filter { newPath, _ in isKept(newPath) },
-            branch: branch)
-    }
-
     /// Each file of the four lists, in path order, one time each.
     ///
     /// A port of `get_uncommitted_changes` of the `changes` operation of the
@@ -123,7 +101,8 @@ extension GitContext {
     func status() -> Result<GitStatus, CorrectiveRejection> {
         repository.flatMap { location in
             do {
-                return .success(try Self.readStatus(in: location).omitting(deniedPathCheck(below: root)))
+                return .success(
+                    try Self.readStatus(in: location, omitting: deniedPathCheck(below: location.workDirectory)))
             } catch {
                 return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
             }
@@ -140,13 +119,21 @@ extension GitContext {
     /// a `nil` branch and keeps the lists, and is recorded
     /// (``currentBranchName(of:)``).
     ///
-    /// - Parameter location: The repository of the root.
+    /// - Parameters:
+    ///   - location: The repository of the root.
+    ///   - isOmitted: Tells if a path relative to the work folder is left
+    ///     out: each list leaves out the file at that path, and each staged
+    ///     rename from or to that path (``LibGit2Status/omitting(_:)``). The
+    ///     verbs give the denied paths of the host (card `^n6fen6w`).
     /// - Returns: The status, with each path relative to the root.
     /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
     ///   text can have a path of the disk.
-    static func readStatus(in location: GitRepositoryLocation) throws(LibGit2Error) -> GitStatus {
+    static func readStatus(
+        in location: GitRepositoryLocation,
+        omitting isOmitted: (_ repositoryPath: String) -> Bool
+    ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-        let status = try repository.status()
+        let status = try repository.status().omitting(isOmitted)
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }
