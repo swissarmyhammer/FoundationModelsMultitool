@@ -151,6 +151,9 @@ struct SessionsGraphSearchHit: Sendable {
     /// The number of the message that holds the snippet, or `nil`.
     let messageNumber: Int?
 
+    /// The metadata keys that the hit matched, in sorted order.
+    let matchedKeys: [String]
+
     /// Makes the object of a hit of the searcher.
     ///
     /// - Parameter hit: The hit.
@@ -163,6 +166,7 @@ struct SessionsGraphSearchHit: Sendable {
         ranges = hit.ranges.map(SessionsGraphTextRange.init)
         terms = hit.terms
         messageNumber = hit.messageNumber
+        matchedKeys = hit.matchedKeys
     }
 }
 
@@ -378,6 +382,10 @@ extension SessionsGraphAPI {
                     change later, so also give entryId as the entry of messages. For a hit in a thought, also give \
                     thoughts true to messages.
                     """)
+            Field("matchedKeys", at: \.matchedKeys)
+                .description(
+                    "The metadata keys that the hit matched, for example title or tag, in sorted order. Empty when "
+                        + "the hit matched no key.")
         }
         .description("One hit in the transcript of a session.")
     }
@@ -440,7 +448,7 @@ extension SessionsGraphAPI {
             Field(GraphQLPage.totalField, at: \.total)
                 .description(
                     "The count of the sessions of this server that match, or null when the host does not count "
-                        + "them.")
+                        + "them. It counts sessions, not the matches of the search.")
         }
         .description("One page of the sessions that match a search.")
     }

@@ -61,6 +61,13 @@ struct SessionsGraphSearchTests {
     private static let messageNumberQuery =
         "query($query: String!) { searchSessions(query: $query) { items { hits { messageNumber } } } }"
 
+    /// The metadata keys that the `SESSION` hit matched, not in order.
+    private static let matchedKeys = ["title", "tag"]
+
+    /// The query of the matched metadata keys of each hit.
+    private static let matchedKeysQuery =
+        "query($query: String!) { searchSessions(query: $query) { items { hits { matchedKeys } } } }"
+
     /// The cursor of the next page that the fake searcher gives.
     private static let nextCursor = "page-2"
 
@@ -141,6 +148,17 @@ struct SessionsGraphSearchTests {
     /// have.
     private static let resultsQuery = """
         query($query: String!) { searchSessions(query: $query) { results { hitCount } } }
+        """
+
+    /// The document with the field `nodes`, which the schema does not have.
+    private static let nodesQuery = """
+        query($query: String!) { searchSessions(query: $query) { nodes { hitCount } } }
+        """
+
+    /// The document with the argument `includeTrashed`, a name of the tool
+    /// that the schema does not have.
+    private static let includeTrashedQuery = """
+        query($query: String!) { searchSessions(query: $query, includeTrashed: true) { nextCursor } }
         """
 
     /// The document that names a filter.
@@ -272,7 +290,7 @@ struct SessionsGraphSearchTests {
                     ranges: [rangeStart..<rangeEnd], terms: terms, messageNumber: messageNumber),
                 SessionSearchHit(
                     entryID: id.ulidString, kind: .session, author: nil, date: nil, snippet: foundTitle,
-                    ranges: [], terms: []),
+                    ranges: [], terms: [], matchedKeys: matchedKeys),
             ])
     }
 
@@ -369,6 +387,13 @@ struct SessionsGraphSearchTests {
         let hits = try Self.firstHits(of: try await Setup().run(Self.messageNumberQuery))
 
         #expect(hits.map { $0["messageNumber"] as? Int } == [Self.messageNumber, nil])
+    }
+
+    @Test("searchSessions gives the sorted matched keys of each hit, and none for a hit that matched no key")
+    func searchSessionsGivesTheMatchedKeys() async throws {
+        let hits = try Self.firstHits(of: try await Setup().run(Self.matchedKeysQuery))
+
+        #expect(hits.map { $0["matchedKeys"] as? [String] } == [[], Self.matchedKeys.sorted()])
     }
 
     @Test("searchSessions gives a SESSION hit with no author, no date, no range and no term")
@@ -573,18 +598,6 @@ struct SessionsGraphSearchTests {
         #expect(page["total"] as? Int == Self.total)
     }
 
-    @Test(
-        "searchSessions has no argument archived and no field results, with no alias",
-        arguments: [archivedQuery, resultsQuery])
-    func theOldNamesAreRefused(_ document: String) async throws {
-        let setup = Setup()
-
-        let reply = try await setup.run(document)
-
-        #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
-        #expect(try await setup.requestCount() == 0)
-    }
-
     // MARK: - The refusals
 
     @Test("searchSessions on an endpoint with no searcher gives MISSING_SEARCHER with the corrective of the tool")
@@ -608,23 +621,24 @@ struct SessionsGraphSearchTests {
         #expect(reply.refusesWrongName(correctingTo: "query"), "errors: \(reply.messages)")
     }
 
+    // MARK: - The wrong names
+
     /// The tool takes `includeTrashed` for `trashed`, but the endpoint has no
-    /// alias: each wrong name of the page and of the Trash fails, and its
-    /// correction names the real name.
+    /// alias: each wrong name of the page and of the Trash fails before the
+    /// search, and its correction names the real name.
     @Test(
         "searchSessions refuses a wrong name of the page or of the Trash with a correction that names the real name",
         arguments: [
-            (#"{ searchSessions(query: "a") { nodes { hitCount } } }"#, GraphQLPage.itemsField),
-            (#"{ searchSessions(query: "a") { results { hitCount } } }"#, GraphQLPage.itemsField),
-            (#"{ searchSessions(query: "a", includeTrashed: true) { nextCursor } }"#, "trashed"),
-            (#"{ searchSessions(query: "a", archived: true) { nextCursor } }"#, "trashed"),
+            (archivedQuery, "trashed"), (includeTrashedQuery, "trashed"),
+            (resultsQuery, GraphQLPage.itemsField), (nodesQuery, GraphQLPage.itemsField),
         ])
     func searchSessionsCorrectsAWrongName(_ document: String, realName: String) async throws {
         let setup = Setup()
 
-        let reply = try await GraphQLReply.run(document, on: setup.graph)
+        let reply = try await setup.run(document)
 
         #expect(reply.refusesWrongName(correctingTo: realName), "errors: \(reply.messages)")
+        #expect(try await setup.requestCount() == 0)
     }
 
     // MARK: - The schema

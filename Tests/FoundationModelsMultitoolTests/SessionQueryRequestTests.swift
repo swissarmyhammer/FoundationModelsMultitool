@@ -299,6 +299,32 @@ struct SessionQueryRequestTests {
         #expect(decoded == page)
     }
 
+    @Test("a hit sorts the metadata keys that it matched")
+    func theHitSortsItsMatchedKeys() {
+        let hit = Self.keyHit(matchedKeys: ["title", "tag", "agent"])
+
+        #expect(hit.matchedKeys == ["agent", "tag", "title"])
+    }
+
+    @Test("a coded hit keeps the metadata keys that it matched")
+    func theHitKeepsItsMatchedKeysInCode() throws {
+        let hit = Self.keyHit(matchedKeys: ["title", "tag"])
+
+        let decoded = try JSONDecoder().decode(SessionSearchHit.self, from: try JSONEncoder().encode(hit))
+
+        #expect(decoded == hit)
+    }
+
+    /// A `SESSION` hit that matched metadata keys.
+    ///
+    /// - Parameter matchedKeys: The keys that the hit matched.
+    /// - Returns: The hit.
+    private static func keyHit(matchedKeys: [String]) -> SessionSearchHit {
+        SessionSearchHit(
+            entryID: nil, kind: .session, author: nil, date: nil, snippet: "the retry budget", ranges: [],
+            terms: [], matchedKeys: matchedKeys)
+    }
+
     // MARK: - The page
 
     @Test("the session, the cursor and the folder of the caller go into the request as they are")

@@ -473,6 +473,11 @@ type SessionSearchHit {
   The number of the message that holds it, for the offset of messages, or null. The number can change later, so also give entryId as the entry of messages. For a hit in a thought, also give thoughts true to messages.
   """
   messageNumber: Int
+
+  """
+  The metadata keys that the hit matched, for example title or tag, in sorted order. Empty when the hit matched no key.
+  """
+  matchedKeys: [String!]!
 }
 
 """One session that matches a search, with its hits."""
@@ -530,7 +535,7 @@ type SessionSearchConnection {
   unknownKeys: [String!]!
 
   """
-  The count of the sessions of this server that match, or null when the host does not count them.
+  The count of the sessions of this server that match, or null when the host does not count them. It counts sessions, not the matches of the search.
   """
   total: Int
 }

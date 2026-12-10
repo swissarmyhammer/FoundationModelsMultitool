@@ -55,7 +55,7 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// when the hit has one.
     ///
     /// An empty text is never a valid entry id, so the hit reads it as `nil`, in
-    /// ``init(entryID:kind:author:date:snippet:ranges:terms:messageNumber:)`` and
+    /// ``init(entryID:kind:author:date:snippet:ranges:terms:messageNumber:matchedKeys:)`` and
     /// in the decode.
     public var entryID: String?
 
@@ -86,6 +86,11 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     /// when the searcher does not know the number, and for the session item.
     public var messageNumber: Int?
 
+    /// The metadata keys that the hit matched, for example `title` or `tag`,
+    /// in sorted order, so that the host can tell why a session matched.
+    /// Empty when the hit matched no key.
+    public var matchedKeys: [String]
+
     /// Makes a hit.
     ///
     /// - Parameters:
@@ -99,6 +104,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
     ///   - terms: The matched words.
     ///   - messageNumber: The number of the message that holds the snippet, or
     ///     `nil`. The default is `nil`.
+    ///   - matchedKeys: The metadata keys that the hit matched, in any order.
+    ///     The hit sorts them. The default is no key.
     public init(
         entryID: String?,
         kind: Kind,
@@ -107,7 +114,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         snippet: String,
         ranges: [Range<Int>],
         terms: [String],
-        messageNumber: Int? = nil
+        messageNumber: Int? = nil,
+        matchedKeys: [String] = []
     ) {
         self.entryID = Self.validEntryID(entryID)
         self.kind = kind
@@ -117,14 +125,16 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
         self.ranges = ranges
         self.terms = terms
         self.messageNumber = messageNumber
+        self.matchedKeys = matchedKeys.sorted()
     }
 
     /// The coded keys of a hit.
     private enum CodingKeys: String, CodingKey {
-        case entryID, kind, author, date, snippet, ranges, terms, messageNumber
+        case entryID, kind, author, date, snippet, ranges, terms, messageNumber, matchedKeys
     }
 
-    /// Decodes a hit. An empty entry id is `nil`, as in the initializer.
+    /// Decodes a hit. An empty entry id is `nil`, and the matched keys are
+    /// sorted, as in the initializer.
     ///
     /// - Parameter decoder: The decoder.
     /// - Throws: Each error of the decoder.
@@ -138,7 +148,8 @@ public struct SessionSearchHit: Sendable, Equatable, Codable {
             snippet: try container.decode(String.self, forKey: .snippet),
             ranges: try container.decode([Range<Int>].self, forKey: .ranges),
             terms: try container.decode([String].self, forKey: .terms),
-            messageNumber: try container.decodeIfPresent(Int.self, forKey: .messageNumber))
+            messageNumber: try container.decodeIfPresent(Int.self, forKey: .messageNumber),
+            matchedKeys: try container.decode([String].self, forKey: .matchedKeys))
     }
 
     /// An entry id, or `nil` for no id and for an empty text, which is never a

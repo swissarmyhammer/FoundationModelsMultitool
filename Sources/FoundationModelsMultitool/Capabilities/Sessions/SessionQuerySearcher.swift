@@ -229,9 +229,10 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     /// keys that an argument added to the query are not in it.
     public var unknownKeys: [String]
 
-    /// The count of the sessions of this server that match the query (the
-    /// `SearchPage.total` of the registry), or `nil` when the searcher does not
-    /// count them. It is a count, not a score.
+    /// The count of the sessions of this server that match the query, or `nil`
+    /// when the searcher does not count them. It counts the matching sessions,
+    /// not the matches of the registry: a session with many matched items
+    /// counts one time. It is a count, not a score.
     public var total: Int?
 
     /// Makes a page.
