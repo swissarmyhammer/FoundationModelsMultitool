@@ -11,8 +11,8 @@
 // document: the composer adds only the rewrites of the composed document.
 //
 // A feed gets the same gate pre-pass as a group selection (M3b), before the
-// package feed starts: the scope of its group, `GraphQLGate.check` with the
-// path `subscription.<feed>`, and the folder hook of the host.
+// package feed starts: the folder hook of the host, the scope of its group,
+// and `GraphQLGate.check` with the path `subscription.<feed>`.
 
 import FoundationModelsExtras
 import GraphQL
@@ -28,10 +28,10 @@ extension ComposedGraphQLSchema {
     /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
     /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
     ///
-    /// Before the package feed starts, the gate pre-pass checks the scope of the group of the feed, runs
-    /// `GraphQLGate.check` on the package document with the path `subscription.<feed>`, for example
-    /// `subscription.notesChanged`, and runs the folder hook of the host for a `sessionFolder` group. A denial gives a
-    /// stream of one response with the error, and no package feed starts.
+    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a `sessionFolder` group,
+    /// then checks the scope of the group of the feed, then runs `GraphQLGate.check` on the package document with the
+    /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
+    /// with the error, and no package feed starts.
     ///
     /// A call with no viewer, or with an `.external` viewer, that gives a secret value of an MCP server gets a stream
     /// of one response with `SECRET_VALUE_REFUSED`, and no package feed starts.
