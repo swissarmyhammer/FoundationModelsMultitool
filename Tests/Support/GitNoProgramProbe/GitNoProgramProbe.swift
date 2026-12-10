@@ -224,7 +224,7 @@ enum NoProgramProbe {
     /// - Parameter repository: The repository.
     /// - Returns: The result of the glob, then of the grep.
     private static func fileChecks(in repository: TemporaryGitRepository) async -> [ProbeCheck] {
-        let context = FileContext(root: repository.workDirectory)
+        let context = FileContext(root: repository.workDirectory, deniedPaths: .none)
         let root = repository.workDirectory.path
         return [
             await check("files.glob") {

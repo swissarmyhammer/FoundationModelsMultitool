@@ -87,7 +87,7 @@ struct FileChangeDisplayTests {
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
         let capability = FilesCapability(
-            root: root, readOnly: readOnly, recordsChanges: recordsChanges, folderWatch: .testProcessWatcher)
+            root: root, readOnly: readOnly, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .testProcessWatcher)
         try await withStubRun { run in
             try await body(
                 Ground(run: run, capability: capability, root: root, sink: RecordingEventSink()))
@@ -287,7 +287,7 @@ struct FileChangeDisplayTests {
         try await Self.withGround { ground in
             let path = ground.path("snippet.txt")
             let registry = try MultiTool.Builder(mode: .open).withFiles(
-                root: ground.root, folderWatch: .testProcessWatcher
+                root: ground.root, deniedPaths: .none, folderWatch: .testProcessWatcher
             ).buildRegistry()
             let multiTool = MultiTool(registry: registry)
             let mounted = ground.run.context.mount(multiTool, as: .synchronous, postingTo: ground.sink)

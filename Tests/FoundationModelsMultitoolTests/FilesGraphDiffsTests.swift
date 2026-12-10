@@ -37,7 +37,7 @@ struct FilesGraphDiffsTests {
     /// - Parameter repository: The repository.
     /// - Returns: The endpoint.
     private static func graph(of repository: TemporaryGitRepository) -> FilesGraph {
-        FilesGraph(context: FileContext(root: repository.workDirectory), folderWatch: .none)
+        FilesGraph(context: FileContext(root: repository.workDirectory, deniedPaths: .none), folderWatch: .none)
     }
 
     /// A repository whose first commit holds `a.txt` and `b.txt`.
@@ -117,7 +117,7 @@ struct FilesGraphDiffsTests {
     @Test("a folder in no repository gives no diff and no error")
     func aFolderInNoRepositoryGivesNoDiff() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphDiffsTests"))
-        let graph = FilesGraph(context: FileContext(root: root), folderWatch: .none)
+        let graph = FilesGraph(context: FileContext(root: root, deniedPaths: .none), folderWatch: .none)
 
         let reply = try await GraphQLReply.run("{ diffs { path } }", on: graph)
 

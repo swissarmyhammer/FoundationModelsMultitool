@@ -93,7 +93,7 @@ struct InnerCallCheckTests {
                 over: .inMemory, name: InnerCallCheckTests.serverName)
             self.scripted = scripted
             var builder = try await MultiTool.Builder(mode: .open)
-                .withFiles(root: root, folderWatch: .testProcessWatcher)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
                 .withCapability(ShellCapability(runner: runner))
                 .withWeb(
                     configuration: stub.inPageDirectory(
@@ -263,7 +263,7 @@ struct InnerCallCheckTests {
         let root = TestSupport.makeTemporaryDirectory(named: "InnerCallCheckTests")
         let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .withGit(root: root)
             .withEnvironment(context: InjectedEnvironment.context())
             .withCapability(ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))

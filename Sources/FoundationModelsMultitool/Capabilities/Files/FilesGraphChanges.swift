@@ -71,8 +71,8 @@ final class FilesGraphChangeFeed: Sendable {
     ///     start, or `nil` for the logger of the library.
     init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger?) {
         tree = FilesGraphTreeState(
-            root: context.root, excludePatterns: context.excludePatterns, log: log, folderWatch: folderWatch,
-            batchLogger: batchLogger)
+            root: context.root, excludePatterns: context.excludePatterns, pathGuard: context.pathGuard, log: log,
+            folderWatch: folderWatch, batchLogger: batchLogger)
     }
 
     /// The change log, once the watch runs and the first tree is read.
@@ -143,6 +143,10 @@ actor FilesGraphTreeState {
 
     /// The host exclude patterns of the files capability.
     private let excludePatterns: ExcludePatterns
+
+    /// The path guard of the files capability: each read resolves its denied
+    /// paths again, so the feed gives no change of a denied path.
+    private let pathGuard: PathGuard
 
     /// The change log that each read appends to.
     private let log: IDChangeLog
@@ -219,17 +223,20 @@ actor FilesGraphTreeState {
     /// - Parameters:
     ///   - root: The session folder.
     ///   - excludePatterns: The host exclude patterns.
+    ///   - pathGuard: The path guard of the files capability, with the
+    ///     denied paths.
     ///   - log: The change log.
     ///   - folderWatch: How the state watches the session folder: with the
     ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
     init(
-        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog, folderWatch: FilesFolderWatch,
-        batchLogger: Logger?
+        root: URL, excludePatterns: ExcludePatterns, pathGuard: PathGuard, log: IDChangeLog,
+        folderWatch: FilesFolderWatch, batchLogger: Logger?
     ) {
         self.root = root
         self.excludePatterns = excludePatterns
+        self.pathGuard = pathGuard
         self.log = log
         self.batchLogger = batchLogger
         switch folderWatch {
@@ -396,7 +403,8 @@ actor FilesGraphTreeState {
     /// - Returns: The items, by path.
     private func read() async -> [String: FilesGraphItem] {
         let read = await FilesGraphTree.items(
-            under: FilesGraphTreeRoot(root, sessionFolder: root, excluding: excludePatterns))
+            under: FilesGraphTreeRoot(
+                root, sessionFolder: root, excluding: excludePatterns, denying: pathGuard.resolvedDeniedPaths()))
         // The paths come from the disk, so a path that is there two times must
         // not stop the process.
         return Dictionary(read.map { item in (item.path, item) }, uniquingKeysWith: { _, later in later })

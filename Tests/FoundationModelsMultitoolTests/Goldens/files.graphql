@@ -414,6 +414,11 @@ type GlobResult {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The denied paths that hold a matching file, each one time with the reason denied, or null when the search skipped no file.
+  """
+  skipped: GrepSkipped
 }
 
 """One matched line or context line of grep."""
@@ -441,7 +446,7 @@ type GrepSkippedFile {
   file: String!
 
   """
-  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read).
+  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read), denied (the host denies the path to the session).
   """
   reason: String!
 }

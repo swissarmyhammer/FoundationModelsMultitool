@@ -36,7 +36,7 @@ import Logging
 ///   crucially, whole ignored directories such as a `build/` tree — are
 ///   never descended into; otherwise a plain `FileManager` walk is used.
 ///   Each enumeration gives only regular files (see ``isRegularFile(_:)``).
-/// - **Collect-filter-assemble** — ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``
+/// - **Collect-filter-assemble** — ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``
 ///   is the single loop that enumerates, computes the shown paths, skips the
 ///   files that the host ``ExcludePatterns`` exclude, applies a
 ///   caller-supplied acceptance predicate, and builds a caller-supplied
@@ -182,35 +182,50 @@ enum FileWalker {
     ///   - excludePatterns: the host exclude patterns, matched against the
     ///     path relative to `sessionRoot`; they apply whatever
     ///     `respectGitIgnore` says, and they name no file outside `sessionRoot`.
+    ///   - deniedPaths: the denied paths of the session, resolved for this
+    ///     walk: the walk skips each file in one of them.
     ///   - accept: whether to keep a file, given its absolute path and its walk-relative path.
     ///   - build: builds a result from a kept file's absolute path and its
     ///     shown path (see ``FilesGraphTreeRoot/shownPath(of:)``), or `nil` to
     ///     drop it.
-    /// - Returns: the built results, in enumeration order.
+    /// - Returns: the built results, in enumeration order, and the denied
+    ///   paths that held an accepted file.
     static func walkAndFilter<Element>(
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL],
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
+        deniedPaths: FilesDeniedPaths.Resolved,
         accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
         build: (_ absolutePath: String, _ shownPath: String) -> Element?
-    ) async -> [Element] {
+    ) async -> Walked<Element> {
         var results: [Element] = []
-        await walkAndVisit(
+        let denied = await walkAndVisit(
             walkRoot: walkRoot, sessionRoot: sessionRoot, roots: roots, respectGitIgnore: respectGitIgnore,
-            excludePatterns: excludePatterns, accept: accept
+            excludePatterns: excludePatterns, deniedPaths: deniedPaths, accept: accept
         ) { absolute, shownPath in
             if let element = build(absolute, shownPath) { results.append(element) }
         }
-        return results
+        return Walked(found: results, deniedPaths: denied)
+    }
+
+    /// What one walk found: the built results, and the denied paths that it
+    /// skipped.
+    struct Walked<Element> {
+        /// The built results, in enumeration order.
+        let found: [Element]
+
+        /// Each denied path that held a file the walk accepted, one time, in
+        /// the order of the walk (see ``FileWalker/shownDeniedPath(_:sessionRoot:)``).
+        let deniedPaths: [String]
     }
 
     /// Walks the files under a root and gives each file that the predicate
     /// accepts to a visitor, one at a time.
     ///
     /// The rules are those of
-    /// ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``:
+    /// ``walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``:
     /// the same enumeration, the same shown paths, and the same host exclude
     /// patterns. This walk keeps no list of results: the visitor gets each
     /// kept file in enumeration order, and keeps what it needs. Thus a caller
@@ -227,33 +242,64 @@ enum FileWalker {
     ///     honored. It does not turn off `excludePatterns`.
     ///   - excludePatterns: the host exclude patterns, matched against the
     ///     path relative to `sessionRoot`.
+    ///   - deniedPaths: the denied paths of the session, resolved for this
+    ///     walk. The walk skips each file in one of them, after the host
+    ///     patterns: a file that the patterns hide is not named.
     ///   - accept: whether to keep a file, given its absolute path and its walk-relative path.
     ///   - visit: gets a kept file's absolute path and its shown path (see
     ///     ``FilesGraphTreeRoot/shownPath(of:)``).
+    /// - Returns: each denied path that held an accepted file, one time, in
+    ///   the order of the walk (see ``shownDeniedPath(_:sessionRoot:)``).
+    @discardableResult
     static func walkAndVisit(
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL],
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
+        deniedPaths: FilesDeniedPaths.Resolved,
         accept: (_ absolutePath: String, _ walkRelativePath: String) -> Bool,
         visit: (_ absolutePath: String, _ shownPath: String) -> Void
-    ) async {
+    ) async -> [String] {
         let holder = ([sessionRoot] + roots.map(canonicalDirectory)).first { root in
             relativePath(ofAbsolute: walkRoot.path, under: root.path) != nil
         }
         let root = FilesGraphTreeRoot(
-            walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns, heldBy: holder, joinsLetterCase: false)
+            walkRoot, sessionFolder: sessionRoot, excluding: excludePatterns, denying: deniedPaths, heldBy: holder,
+            joinsLetterCase: false)
         let files = await candidateFiles(
             walkRoot: walkRoot, sessionFolder: sessionRoot, respectGitIgnore: respectGitIgnore)
+        var denied: [String] = []
         for file in files {
             let absolute = file.absolutePath
             guard let relativeToWalk = relativePath(ofAbsolute: absolute, under: walkRoot.path) else { continue }
             let fileRoot = root.named(asListed: file.listedWalkRoot)
-            guard accept(absolute, relativeToWalk), !fileRoot.excludes(file: relativeToWalk) else { continue }
+            guard accept(absolute, relativeToWalk), !fileRoot.excludesByPatterns(file: relativeToWalk) else { continue }
+            if let deniedPath = fileRoot.denial(of: relativeToWalk) {
+                let shown = shownDeniedPath(deniedPath, sessionRoot: sessionRoot)
+                if !denied.contains(shown) { denied.append(shown) }
+                continue
+            }
             visit(absolute, fileRoot.shownPath(of: relativeToWalk))
         }
+        return denied
     }
+
+    /// The path of a denied path that a search names: relative to the session
+    /// root for a path in it, else absolute. A search names the denied path,
+    /// and never a file in it.
+    ///
+    /// - Parameters:
+    ///   - deniedPath: the physical path of the denied path.
+    ///   - sessionRoot: the canonical session root.
+    /// - Returns: the path.
+    static func shownDeniedPath(_ deniedPath: String, sessionRoot: URL) -> String {
+        guard let relative = relativePath(ofAbsolute: deniedPath, under: sessionRoot.path) else { return deniedPath }
+        return relative.isEmpty ? sessionRootShownPath : relative
+    }
+
+    /// The path of the session root itself in the answer of a search.
+    private static let sessionRootShownPath = "."
 
     /// The repository-listed files under a directory, or `nil` when no
     /// work folder of a repository holds it.

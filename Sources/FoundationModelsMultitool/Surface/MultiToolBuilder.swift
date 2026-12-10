@@ -131,7 +131,7 @@ extension MultiTool {
     ///     .addTools(myToolArray)
     ///     .addGroup(named: "github", githubTools)  // many Tools under one namespace
     ///     .withCapability(                         // one noun, its own Tools
-    ///         FilesCapability(root: workspaceURL, folderWatch: .watcher(folderWatcher)))
+    ///         FilesCapability(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher)))
     ///     .build()                                 // rendered APISurface; still model-agnostic
     /// ```
     ///

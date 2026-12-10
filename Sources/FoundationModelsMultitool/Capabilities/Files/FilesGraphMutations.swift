@@ -473,16 +473,21 @@ extension FilesGraphResolver {
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and the `NOT_FOUND` of the toolkit when nothing is at
-    ///   the path.
+    ///   guard refuses, ``FilesGraphError/pathDenied(reason:)`` for a denied
+    ///   path and for a folder that holds one, and the `NOT_FOUND` of the
+    ///   toolkit when nothing is at the path.
     private func removableURL(of path: String) throws -> URL {
         switch self.context.pathGuard.validateSymlinkLocation(path) {
         case .success(let link):
             return link
         case .failure(let violation):
-            throw FilesGraphError.pathRefused(reason: violation.correctiveMessage)
+            throw FilesGraphError.refusing(violation)
         case nil:
-            return try existingURL(of: path)
+            let url = try existingURL(of: path)
+            if let violation = self.context.pathGuard.deniedFolderViolation(url) {
+                throw FilesGraphError.refusing(violation)
+            }
+            return url
         }
     }
 

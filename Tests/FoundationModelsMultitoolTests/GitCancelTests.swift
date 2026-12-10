@@ -347,7 +347,7 @@ struct GitCancelTests {
 
         let codes = try await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            let graph = FilesGraph(context: FileContext(root: root), folderWatch: .none)
+            let graph = FilesGraph(context: FileContext(root: root, deniedPaths: .none), folderWatch: .none)
             return try await GraphQLReply.run("{ files { items { path } } }", on: graph).codes
         }.value
 
@@ -380,7 +380,7 @@ struct GitCancelTests {
     @Test("the glob and the grep of the files end with the cancel", arguments: FileSearch.allCases)
     func theGlobAndTheGrepOfTheFilesEndWithTheCancel(_ search: FileSearch) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory))
+        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory), deniedPaths: .none)
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

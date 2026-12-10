@@ -115,7 +115,7 @@ struct GitCapabilityTests {
 
     /// A second `withGit(root:)` is a second claim on the same noun. Its verbs
     /// collide path by path, so `buildRegistry()` reports the first path
-    /// collision, the same as a second `withFiles(root:folderWatch:)` — loudly, and never
+    /// collision, the same as a second `withFiles(root:deniedPaths:folderWatch:)` — loudly, and never
     /// a quiet merge.
     @Test("a second withGit registration makes buildRegistry() throw")
     func aSecondWithGitRegistrationThrows() throws {

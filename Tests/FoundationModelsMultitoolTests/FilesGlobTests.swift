@@ -72,7 +72,7 @@ import Testing
     /// - Parameter root: the session working directory.
     /// - Returns: the verb, over a fresh ``FileContext``.
     private static func makeVerb(root: URL) -> Glob {
-        Glob(context: FileContext(root: root))
+        Glob(context: FileContext(root: root, deniedPaths: .none))
     }
 
     /// Write a file, create each intermediate directory, and set an optional

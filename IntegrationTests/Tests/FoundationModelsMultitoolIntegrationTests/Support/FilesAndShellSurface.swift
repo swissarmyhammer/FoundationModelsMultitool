@@ -86,7 +86,7 @@ func makeFilesAndShellSurface(
 ) throws -> FilesAndShellSurface {
     let root = LiveRouterFixture.makeTempDir()
     let registry = try MultiTool.Builder(mode: .open)
-        .withFiles(root: root, readOnly: false, folderWatch: .testProcessWatcher)
+        .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
         .withShell(storeDirectory: root.appendingPathComponent(filesAndShellStoreDirectoryName, isDirectory: true))
         .addTools(tools)
         .buildRegistry()

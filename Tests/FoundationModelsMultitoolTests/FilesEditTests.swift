@@ -106,7 +106,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let fileURL = root.appendingPathComponent(name, isDirectory: false)
         try data.write(to: fileURL)
-        return (FileContext(root: root, recordsChanges: recordsChanges), fileURL, fileURL.path)
+        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), fileURL, fileURL.path)
     }
 
     // MARK: Single / replacesAll / occurrence
@@ -348,7 +348,7 @@ import Testing
             try? FileManager.default.setAttributes(
                 [.posixPermissions: Self.writableDirectoryMode], ofItemAtPath: lockedDirectory.path)
         }
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.edit(path: fileURL.path, find: ["beta"], replace: ["BETA"], in: context)
         let message = try #require(result.correction)
@@ -369,7 +369,7 @@ import Testing
         #expect(TestSupport.setAppendOnly(root, to: true))
         defer { TestSupport.setAppendOnly(root, to: false) }
 
-        let result = try await Self.edit(path: path, find: ["alpha"], replace: ["ALPHA"], in: FileContext(root: root))
+        let result = try await Self.edit(path: path, find: ["alpha"], replace: ["ALPHA"], in: FileContext(root: root, deniedPaths: .none))
 
         let temporaryFile = try #require(TestSupport.temporaryFileLeftovers(in: root).first)
         #expect(
@@ -559,7 +559,7 @@ import Testing
 
     /// A blank path comes back as a correction.
     @Test func blankPathIsCorrective() async throws {
-        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FilesEditTests"))
+        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FilesEditTests"), deniedPaths: .none)
 
         let result = try await Self.edit(path: "   ", find: ["a"], replace: ["b"], in: context)
         let message = try #require(result.correction)
@@ -572,7 +572,7 @@ import Testing
     @Test func nonExistentFileIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let missing = root.appendingPathComponent("does-not-exist.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.edit(path: missing.path, find: ["a"], replace: ["b"], in: context)
         let message = try #require(result.correction)
@@ -606,7 +606,7 @@ import Testing
         let outsideURL = outside.appendingPathComponent("escape.txt", isDirectory: false)
         let original = Data("outside\n".utf8)
         try original.write(to: outsideURL)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let result = try await Self.edit(path: outsideURL.path, find: ["outside"], replace: ["inside"], in: context)
         let message = try #require(result.correction)
@@ -624,7 +624,7 @@ import Testing
         let url = root.appendingPathComponent("forbidden.txt", isDirectory: false)
         let original = Data("original\n".utf8)
         try original.write(to: url)
-        let context = FileContext(root: root, readOnly: true)
+        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
 
         let result = try await Self.edit(path: url.path, find: ["original"], replace: ["changed"], in: context)
         let message = try #require(result.correction)
@@ -661,7 +661,7 @@ import Testing
     @Test func writeEnvelopeAnchorResolvesInAnEditWithNoInterveningRead() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let url = root.appendingPathComponent("chained.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         // 1. write — capture the write envelope's hashline-tagged content.
         let writeResult = try await Write(context: context)
@@ -687,7 +687,7 @@ import Testing
         // replacement.
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let url = root.appendingPathComponent("span.txt", isDirectory: false)
-        let context = FileContext(root: root)
+        let context = FileContext(root: root, deniedPaths: .none)
 
         let writeResult = try await Write(context: context)
             .call(arguments: WriteArguments(path: url.path, content: "alpha\nbeta\ngamma\n"))

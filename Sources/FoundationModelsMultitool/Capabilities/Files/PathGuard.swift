@@ -35,14 +35,34 @@ import Foundation
 /// type conforms to `Error` only so it can be a `Result` failure — no code
 /// throws it.
 struct PathViolation: Error, Equatable, Sendable, CustomStringConvertible {
+    /// Why the stack rejected the path: the kind decides the code of the
+    /// `files` GraphQL endpoint.
+    enum Kind: Sendable {
+        /// The path is not valid, or it is outside the roots of the session:
+        /// the caller can correct it. The endpoint gives `PATH_REFUSED`.
+        case refused
+
+        /// The host denies the path to the session (``FilesDeniedPaths``): no
+        /// correction of the call gets to it. The endpoint gives
+        /// `PATH_DENIED`.
+        case denied
+    }
+
     /// The corrective message that says why the stack rejected the path.
     let message: String
 
+    /// Why the stack rejected the path.
+    let kind: Kind
+
     /// Creates a violation that carries a corrective message.
     ///
-    /// - Parameter message: the human-readable corrective message.
-    init(_ message: String) {
+    /// - Parameters:
+    ///   - message: the human-readable corrective message.
+    ///   - kind: why the stack rejected the path; ``Kind/refused`` when the
+    ///     caller does not say.
+    init(_ message: String, kind: Kind = .refused) {
         self.message = message
+        self.kind = kind
     }
 
     /// The violation's textual representation, which is its corrective ``message``.
@@ -137,6 +157,13 @@ struct PathGuard: Sendable {
     /// against the workspace boundary.
     let allowSymlinks: Bool
 
+    /// The absolute path of each denied path (``FilesDeniedPaths``), sorted,
+    /// decided one time when the guard is made (see
+    /// ``absoluteDeniedPath(_:root:)``). Thus a later change of the folder of
+    /// the process does not move a denied path. Each call still resolves
+    /// symbolic links on the disk as it is then.
+    let deniedAbsolutePaths: [String]
+
     /// The form of a path in a corrective message.
     enum PathForm: Sendable {
         /// The path as the caller gave it, or the absolute path.
@@ -184,6 +211,10 @@ struct PathGuard: Sendable {
     /// deliberately not blocked (it can be a legitimate filename), and `./`
     /// is allowed (it references the current directory, which is safe).
     private static let blockedPatterns = ["../", "\\..\\", "..\\", "\0", "\\0"]
+
+    /// The description of the refusal of a denied path, before the `: path`
+    /// suffix (``FilesDeniedPaths``).
+    static let deniedDescription = "The host denies this path to the session"
 
     /// The corrective-message prefix reported when a parent directory is missing.
     ///
@@ -254,16 +285,21 @@ struct PathGuard: Sendable {
     ///     this set.
     ///   - allowSymlinks: whether to resolve symlinks (`true`) or reject
     ///     them (`false`, the default).
+    ///   - deniedPaths: the paths that the guard refuses, with each path
+    ///     below them. No default: a caller that denies nothing gives
+    ///     ``FilesDeniedPaths/none``.
     init(
         root: URL,
         workspaceRoot: URL? = nil,
         additionalWorkspaceRoots: Set<URL> = [],
-        allowSymlinks: Bool = false
+        allowSymlinks: Bool = false,
+        deniedPaths: FilesDeniedPaths
     ) {
         self.root = root
         self.workspaceRoot = workspaceRoot
         self.additionalWorkspaceRoots = additionalWorkspaceRoots
         self.allowSymlinks = allowSymlinks
+        deniedAbsolutePaths = deniedPaths.urls.map { url in Self.absoluteDeniedPath(url, root: root) }.sorted()
     }
 
     // MARK: The paths of a message
@@ -329,7 +365,8 @@ struct PathGuard: Sendable {
     /// Validate a path string, and return the resolved absolute URL to operate on.
     ///
     /// Performs, in order: empty check, length check, blocked-pattern check,
-    /// relative resolution against ``root``, symlink rejection (before
+    /// relative resolution against ``root``, the denied-path check
+    /// (``deniedViolation(_:)``), symlink rejection (before
     /// canonicalization unless ``allowSymlinks`` is set), canonicalization
     /// with parent-existence messaging for not-yet-created targets,
     /// control-character rejection, and workspace-boundary enforcement.
@@ -357,6 +394,9 @@ struct PathGuard: Sendable {
         // can exceed the limit once joined to the session root. Mirrors the
         // Rust nested length check in `validate_file_path`.
         if let violation = lengthViolation(resolvedPath) { return .failure(violation) }
+        // Before the symlink rule, so a link to a denied path gives the same
+        // refusal whatever `allowSymlinks` says.
+        if let violation = deniedViolation(resolvedPath) { return .failure(violation) }
         if let violation = symlinkBeforeCanonicalizationViolation(resolvedPath) { return .failure(violation) }
 
         return handleCanonicalizeResult(resolvedPath, absentFolders: absentFolders).flatMap { validatedPath in
@@ -415,7 +455,18 @@ struct PathGuard: Sendable {
     /// - Parameter path: the raw path string (absolute or relative to ``root``).
     /// - Returns: the absolute path, not canonicalized.
     private func absolutePath(of path: String) -> String {
-        path.hasPrefix("/") ? path : Self.join(root.path, path)
+        Self.absolutePath(of: path, root: root)
+    }
+
+    /// The absolute form of a raw path: an absolute path stays as it is, and
+    /// a relative path joins `root`.
+    ///
+    /// - Parameters:
+    ///   - path: the raw path string (absolute or relative to `root`).
+    ///   - root: the session working directory.
+    /// - Returns: the absolute path, not canonicalized.
+    private static func absolutePath(of path: String, root: URL) -> String {
+        path.hasPrefix("/") ? path : join(root.path, path)
     }
 
     /// A `.success` with the canonical path, or the errno-mapped canonicalization violation.
@@ -816,6 +867,121 @@ struct PathGuard: Sendable {
                 PathViolation("Parent directory is not writable: \(shownPath(Self.parentPath(path) ?? path))"))
         }
         return .success(())
+    }
+
+    // MARK: Denied paths
+
+    /// The text after the path in the refusal of a folder that holds a
+    /// denied path.
+    private static let holdsDeniedPathReason = "the folder holds the denied path"
+
+    /// The text after the path in the refusal of a denied path.
+    private static let deniedPathGuidance =
+        "No call of the files capability reads or changes it, by this path or by another path that leads to it."
+
+    /// The denied paths of the session, resolved on the disk as it is now.
+    ///
+    /// Each call resolves them again, so a denied file that the host makes
+    /// after the start of the session is denied too.
+    ///
+    /// - Returns: the resolved denied paths, in path order.
+    func resolvedDeniedPaths() -> FilesDeniedPaths.Resolved {
+        guard !deniedAbsolutePaths.isEmpty else { return .none }
+        let entries = deniedAbsolutePaths.map { deniedPath in
+            let path = Self.trimmingTrailingSlashes(URL(fileURLWithPath: deniedPath).standardizedFileURL.path)
+            let physical = physicalPath(of: path)
+            let location = locationPath(of: path)
+            return FilesDeniedPaths.Resolved.Entry(
+                path: physical, forms: physical == location ? [physical] : [physical, location])
+        }
+        return FilesDeniedPaths.Resolved(entries: entries)
+    }
+
+    /// The refusal of a path that a denied path holds, or `nil` when the
+    /// path is open.
+    ///
+    /// The check reads three forms of the path, and refuses it when one of
+    /// them is in a denied path: its physical path (each symbolic link
+    /// followed, thus a link to a denied path, or to a folder that holds
+    /// one, is refused), its location (the link itself, for a verb that
+    /// removes a link), and its text with each `.` and `..` resolved.
+    ///
+    /// - Parameter path: the absolute path, not canonicalized.
+    /// - Returns: a ``PathViolation/Kind/denied`` violation, or `nil`.
+    func deniedViolation(_ path: String) -> PathViolation? {
+        let denied = resolvedDeniedPaths()
+        guard !denied.isEmpty else { return nil }
+        let forms = [physicalPath(of: path), locationPath(of: path), URL(fileURLWithPath: path).standardizedFileURL.path]
+        guard forms.contains(where: { denied.denial(of: $0) != nil }) else { return nil }
+        return PathViolation(
+            PathCorrective.pathErrorMessage(description: Self.deniedDescription, path: shownPath(path)) + ". "
+                + Self.deniedPathGuidance,
+            kind: .denied)
+    }
+
+    /// The refusal of a folder that holds a denied path, or `nil` when it
+    /// holds none. A removal of the folder would remove the denied path too.
+    ///
+    /// - Parameter url: the folder that a verb removes.
+    /// - Returns: a ``PathViolation/Kind/denied`` violation, or `nil`.
+    func deniedFolderViolation(_ url: URL) -> PathViolation? {
+        let denied = resolvedDeniedPaths()
+        guard !denied.isEmpty, let inside = denied.deniedPath(inside: physicalPath(of: url.path)) else { return nil }
+        return PathViolation(
+            PathCorrective.pathErrorMessage(
+                description: Self.deniedDescription, path: shownPath(url.path),
+                reason: "\(Self.holdsDeniedPathReason) \(shownPath(inside))"),
+            kind: .denied)
+    }
+
+    /// The absolute path of a denied URL. The guard calls it one time for
+    /// each URL, when it is made.
+    ///
+    /// A URL with an explicit base resolves against that base, as Foundation
+    /// resolves it; a result that is still relative (a relative base) is
+    /// relative to `root`. A relative path with no base (`URL(string:)`), or
+    /// with the folder of the process as its base (what
+    /// `URL(fileURLWithPath:)` makes of a relative path), names a path
+    /// relative to `root`, the same as a relative path of a call.
+    ///
+    /// - Parameters:
+    ///   - url: a denied URL that the host gave.
+    ///   - root: the session working directory.
+    /// - Returns: the absolute path, not canonicalized.
+    private static func absoluteDeniedPath(_ url: URL, root: URL) -> String {
+        let processFolder = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let isProcessFolderBase = url.baseURL?.standardizedFileURL.path == processFolder.standardizedFileURL.path
+        return absolutePath(of: isProcessFolderBase ? url.relativePath : url.path, root: root)
+    }
+
+    /// The physical path of a path: each symbolic link followed, and a part
+    /// that does not exist put after the physical path of its deepest folder
+    /// that exists. A path that cannot resolve stays as it is.
+    ///
+    /// - Parameter path: the absolute path.
+    /// - Returns: the physical path.
+    private func physicalPath(of path: String) -> String {
+        (try? resolvedPathToCheck(path).get()) ?? path
+    }
+
+    /// The names of a path component that name a folder and not an entry of
+    /// it: such a path has no location of its own.
+    private static let folderStepNames: Set = [".", ".."]
+
+    /// The location of a path: the physical path of its folder, then its own
+    /// name. For a symbolic link, the location is the link, not its target.
+    /// A path that ends in `.` or `..` names a folder, and its location is
+    /// its physical path.
+    ///
+    /// - Parameter path: the absolute path.
+    /// - Returns: the location.
+    private func locationPath(of path: String) -> String {
+        let trimmed = Self.trimmingTrailingSlashes(path)
+        let name = URL(fileURLWithPath: trimmed).lastPathComponent
+        guard let parent = Self.parentPath(trimmed), !Self.folderStepNames.contains(name) else {
+            return physicalPath(of: trimmed)
+        }
+        return Self.join(physicalPath(of: parent), name)
     }
 
     // MARK: Workspace boundary

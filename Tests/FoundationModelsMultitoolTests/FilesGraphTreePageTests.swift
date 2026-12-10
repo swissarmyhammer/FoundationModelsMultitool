@@ -181,7 +181,7 @@ struct FilesGraphTreePageTests {
     /// - Returns: The path and the kind of each item.
     private static func fullRead(below folder: String, eachLevel: Bool, in setup: Setup) async -> [String] {
         let root = FilesGraphTreeRoot(
-            setup.root, sessionFolder: setup.root, excluding: setup.context.excludePatterns)
+            setup.root, sessionFolder: setup.root, excluding: setup.context.excludePatterns, denying: .none)
         return await FilesGraphTree.items(below: folder, under: root)
             .filter { item in
                 item.path != folder

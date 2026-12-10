@@ -82,7 +82,7 @@ struct FileChangeEventTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = FilesCapability(root: root, recordsChanges: true, folderWatch: .testProcessWatcher)
+        let capability = FilesCapability(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .testProcessWatcher)
         try await withStubRun { run in
             try await body(Ground(run: run, capability: capability, root: root))
         }
