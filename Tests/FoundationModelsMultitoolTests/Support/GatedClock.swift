@@ -9,6 +9,8 @@
 
 import Synchronization
 
+@testable import MultitoolTestSupport
+
 /// A `Clock` whose `sleep(until:tolerance:)` waits until ``open()``, and
 /// then returns at once — for every sleep that waits, and for every later
 /// sleep.

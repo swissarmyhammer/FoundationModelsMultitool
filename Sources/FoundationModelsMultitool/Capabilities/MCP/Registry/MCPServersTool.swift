@@ -187,23 +187,72 @@ struct MCPServersToolContext: Sendable {
     /// Runs the work of an operation, and gives the text of a refusal as
     /// the answer.
     ///
+    /// The work runs in a record of the Keychain writes (``KeychainWrites``).
+    /// A work that fails after a secret value reached the Keychain changed
+    /// that value, and the port cannot remove it. So the text of the
+    /// failure tells which values the Keychain keeps, and does not say that
+    /// nothing changed.
+    ///
     /// - Parameter work: The work.
     /// - Returns: The answer, or the corrective text of a refusal.
     func answer(_ work: () async throws -> String) async -> String {
+        let writes = KeychainWrites()
         do {
-            return try await work()
-        } catch let refusal as MCPServerRegistryError {
+            return try await KeychainWrites.$current.withValue(writes) { try await work() }
+        } catch {
+            return Self.refusalText(of: error, after: writes.all)
+        }
+    }
+
+    /// The corrective text of a work that failed.
+    ///
+    /// - Parameters:
+    ///   - error: The error of the work.
+    ///   - writes: The Keychain writes of the work before the error.
+    /// - Returns: The text.
+    private static func refusalText(of error: any Error, after writes: [KeychainWrite]) -> String {
+        guard let kept = MCPServerRegistryError.keptSecretsText(writes, before: "the failure") else {
+            return refusalText(of: error)
+        }
+        switch error {
+        case MCPServerRegistryError.secretDeclinedAfterWrites:
+            // The text of this refusal tells the writes already.
+            return refusalText(of: error)
+        case is MCPServerRegistryError, is MCPServersToolRefusal, is any CodedError:
+            return refusalText(of: error) + " " + kept
+        default:
+            return failureText(of: error, outcome: "No MCP server was added or changed. \(kept)")
+        }
+    }
+
+    /// The corrective text of a work that failed before a Keychain write.
+    ///
+    /// - Parameter error: The error of the work.
+    /// - Returns: The text.
+    private static func refusalText(of error: any Error) -> String {
+        switch error {
+        case let refusal as MCPServerRegistryError:
             // A host with no Trash gives the shared code of the noun, as the endpoint does.
-            return refusal == .noTrash ? "\(MCPServersRefusal.Kind.unavailable.code): \(refusal)" : refusal.description
-        } catch let refusal as MCPServersToolRefusal {
-            return refusal.text
-        } catch let refusal as any CodedError {
+            refusal == .noTrash ? "\(MCPServersRefusal.Kind.unavailable.code): \(refusal)" : refusal.description
+        case let refusal as MCPServersToolRefusal:
+            refusal.text
+        case let refusal as any CodedError:
             // A refusal of a query, a page or a tag edit: `INVALID_QUERY`, `INVALID_CURSOR`, `INVALID_PAGE_SIZE`
             // or `INVALID_TAGS`. A model reads the correction of the error when it has one, and else its message.
-            return "\(refusal.code): \(refusal.correction ?? refusal.message)"
-        } catch {
-            return "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
+            "\(refusal.code): \(refusal.correction ?? refusal.message)"
+        default:
+            failureText(of: error, outcome: "Nothing changed.")
         }
+    }
+
+    /// The text of a work that failed with an error that is not a refusal.
+    ///
+    /// - Parameters:
+    ///   - error: The error.
+    ///   - outcome: The text that tells what changed.
+    /// - Returns: The text.
+    private static func failureText(of error: any Error, outcome: String) -> String {
+        "The change of the MCP servers failed: \(error.localizedDescription). \(outcome)"
     }
 
     /// Notes a change of a server for the person (D78 (c)) after it is written. The tool has no viewer: each call is
