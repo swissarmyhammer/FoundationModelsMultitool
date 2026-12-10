@@ -14,7 +14,7 @@ extension SessionsToolText {
     /// `filter` argument of `searchSessions`.
     static let searchFilter = """
         Optional. A query in the same syntax that each session must match. It does not rank: its words only test. \
-        is:trashed gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+        `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
         """
 
     /// The text of the `trashed` parameter of `search sessions` and of the

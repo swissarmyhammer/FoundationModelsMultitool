@@ -1129,7 +1129,7 @@ type Query {
     query: String!
 
     """
-    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. is:trashed gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
     """
     filter: String
 
