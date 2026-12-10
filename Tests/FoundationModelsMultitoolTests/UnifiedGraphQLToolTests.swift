@@ -280,6 +280,20 @@ struct UnifiedGraphQLToolTests {
         #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read])
     }
 
+    @Test(
+        "a rule of a person selects a mutation of tools.graphql in a snippet",
+        arguments: [PersonRule(actions: [.read]), PersonRule(actions: [.delete])])
+    func aRuleSelectsASnippetMutation(_ rule: PersonRule) async throws {
+        let runCode = try Self.runCode(of: try registry(innerCallCheck: rule.check))
+        let add = #"mutation { tags { add(input: {name: \"x\"}) { name } } }"#
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(
+                code: "try { await tools.graphql(\"\(add)\"); return \"ran\"; } catch (error) { return String(error); }"))
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
     // MARK: - The generated map
 
     @Test("the description gives the map line of each group, in group order")
