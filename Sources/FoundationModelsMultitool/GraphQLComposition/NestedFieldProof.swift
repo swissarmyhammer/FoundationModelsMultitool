@@ -44,14 +44,12 @@ struct NestedFieldProof: Sendable {
         "Mutation.restoreSession": "id",
         "Mutation.updateMessage": "sessionId",
         "Query.file": "id",
-        "Query.diff": "id",
         "Mutation.updateFile": "id",
         "Mutation.trashFile": "id",
         "Query.mcpServer": "id",
         "Mutation.updateMCPServer": "id",
         "Mutation.trashMCPServer": "id",
         "Query.snapshot": "id",
-        "Query.checkpoint": "id",
     ]
 
     /// The fields whose value is a part of the item that holds them, or that
@@ -136,14 +134,11 @@ struct NestedFieldProof: Sendable {
     /// - Returns: The arguments as a JSON object with the keys sorted. Arguments that are not a JSON object give an
     ///   empty object.
     private static func arguments(_ work: GraphQLFieldWork, keeping kept: String?) -> String {
-        let object =
-            (try? JSONSerialization.jsonObject(with: Data(work.argumentsJSON.utf8))) as? [String: Any] ?? [:]
-        let filtered = object.filter { key, _ in
-            let name = work.operation.renamedParameters[key] ?? key
-            return !identityArguments.contains(name) || name == kept
-        }
-        let data = try? JSONSerialization.data(withJSONObject: filtered, options: [.sortedKeys, .withoutEscapingSlashes])
-        return String(decoding: data ?? Data("{}".utf8), as: UTF8.self)
+        ArgumentsObject.json(
+            ArgumentsObject.object(of: work.argumentsJSON).filter { key, _ in
+                let name = work.operation.renamedParameters[key] ?? key
+                return !identityArguments.contains(name) || name == kept
+            })
     }
 
     /// The walk of the selections of one document.
@@ -324,12 +319,18 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
     /// The proof of the package document of the call.
     let proof: NestedFieldProof
 
-    /// Gives the host check the proven work.
+    /// Gives the host check the proven work, with the arguments in the names of its operations
+    /// (``GraphQLFieldWork/worksByParameterNames``).
     ///
     /// - Parameter work: The work that the gate gives.
-    /// - Returns: The denial of the host check, or `nil`.
+    /// - Returns: The first denial of the host check, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-        await hostCheck.check(proof.provenWork(of: work))
+        for named in proof.provenWork(of: work).worksByParameterNames {
+            if let denial = await hostCheck.check(named) {
+                return denial
+            }
+        }
+        return nil
     }
 
     /// Gives the host check the mutation with no operation, which is a root field.
@@ -338,5 +339,57 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
     /// - Returns: The denial of the host check, or `nil`.
     func checkUnresolved(_ work: GraphQLUnresolvedFieldWork) async -> GraphQLFieldDenial? {
         await hostCheck.checkUnresolved(work)
+    }
+}
+
+extension GraphQLFieldWork {
+    /// The works that a check gets for this work, each with the arguments in the names of its operations.
+    ///
+    /// The gate writes the arguments of a work in the names of its first operation. The first operation of a read of a
+    /// transcript, and of the page of the messages to a session, is `read session`, whose `id` is a session. The `id`
+    /// of `read message` is a message, and its session is `sessionId`. So such a work is two works: the other
+    /// operations with the arguments as they are, and `read message` with the session as `sessionId` and no `id`.
+    var worksByParameterNames: [GraphQLFieldWork] {
+        guard operation.op == ReadSession.opString,
+            let readMessage = operations.first(where: { $0.op == ReadMessage.opString })
+        else {
+            return [self]
+        }
+        var arguments = ArgumentsObject.object(of: argumentsJSON)
+        // A search of one session names it `session`, where its rename did not make it `id`.
+        let session = arguments.removeValue(forKey: "id") ?? arguments["session"]
+        arguments["session"] = nil
+        if let session {
+            arguments["sessionId"] = session
+        }
+        let others = operations.dropFirst().filter { $0.op != ReadMessage.opString }
+        return [
+            GraphQLFieldWork(
+                endpoint: endpoint, field: field, operation: operation, argumentsJSON: argumentsJSON, viewer: viewer,
+                groupPath: groupPath, otherOperations: Array(others)),
+            GraphQLFieldWork(
+                endpoint: endpoint, field: field, operation: readMessage,
+                argumentsJSON: ArgumentsObject.json(arguments), viewer: viewer, groupPath: groupPath),
+        ]
+    }
+}
+
+/// The arguments of a work as a JSON object.
+private enum ArgumentsObject {
+    /// Reads the arguments.
+    ///
+    /// - Parameter json: The JSON text.
+    /// - Returns: The object, or an empty one for a text that is not a JSON object.
+    static func object(of json: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+    }
+
+    /// Writes the arguments as the gate writes them: a JSON object with the keys sorted.
+    ///
+    /// - Parameter object: The object.
+    /// - Returns: The JSON text.
+    static func json(_ object: [String: Any]) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data ?? Data("{}".utf8), as: UTF8.self)
     }
 }

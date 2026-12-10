@@ -118,6 +118,13 @@ struct SessionsGraphSearchTests {
         }
         """
 
+    /// The document that reads the session ids of a search of one session.
+    private static let oneSessionIDsQuery = """
+        query($query: String!, $session: ID!) {
+          searchSessions(query: $query, session: $session) { results { session { id } } }
+        }
+        """
+
     /// The document that names the folder of the tab and a cursor.
     private static let folderQuery = """
         query($query: String!, $folder: String!, $after: String!) {
@@ -266,6 +273,16 @@ struct SessionsGraphSearchTests {
         let reply = try await setup.run(Self.scoreQuery)
 
         #expect(reply.codes == ["GRAPHQL_VALIDATION_FAILED"], "errors: \(reply.messages)")
+    }
+
+    @Test("a search of one session gives only that session, also when the searcher gives another")
+    func aSearchOfOneSessionGivesOnlyThatSession() async throws {
+        let setup = Setup()
+
+        let reply = try await setup.run(
+            Self.oneSessionIDsQuery, variables: ["session": .string(setup.other.id.ulidString)])
+
+        #expect(try Self.resultIDs(of: reply) == [setup.other.id.ulidString])
     }
 
     @Test("searchSessions gives the hit count of each result")
