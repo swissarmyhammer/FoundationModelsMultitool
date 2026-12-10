@@ -966,6 +966,9 @@ An attached MCP server can ask the user a question with
 2. Else the `elicitationHandler` of the host, on a bare session.
 3. Else `cancel`.
 
+The question tells the host that the server asks: its `typedSource` is
+`.mcpServer(<name of the server>)`, and its `source` text is that name.
+
 `userPresence` is a required argument of `MCPServer`, with no default. Each
 host must tell if a person can answer. With `.interactive`, the client
 declares the elicitation capability with `form` and `url`, and questions go to
@@ -1484,14 +1487,20 @@ camelCase of the verb:
 | `choose many` | `await tools.ask.chooseMany({ message, options, min, max })` | the array of the chosen strings |
 | `form` | `await tools.ask.form({ message, requestedSchema, sensitive })` | the object of the fields |
 
-Each operation goes to `ToolContext.elicit`, and each question has the `source`
-`model`. Each answer is `{ action, content, reason }`. `action` is `"accept"`,
+Each operation goes to `ToolContext.elicit`, and each question has the
+`typedSource` `.model` and the `source` text `model`. Each answer is
+`{ action, content, reason }`. `action` is `"accept"`,
 `"decline"` or `"cancel"`. Read `action` first: `content` is `null` unless the
 user accepted. `reason` is the reason of a decline or a cancel, and `null` when
 there is no reason. An accept that is not a valid answer to the form becomes a
 decline with a reason. Arguments that are not a question that the form can hold
 give a corrective text, and no question goes to the user. `form` has no
 `url`: a model has no URL flow to complete.
+
+A wrapped tool asks with `ToolContext.current?.elicit(_:)`. When its request
+has no `typedSource`, the question gets `.tool(<name of that tool>)`, also
+when a snippet of `runCode` made the call. The approval question of the
+`mcpServers` tool has `.tool("mcpServers")`.
 
 A `tools.ask` call in a headless session fails with the hint
 "tools.ask is not available: no user is present in this session".

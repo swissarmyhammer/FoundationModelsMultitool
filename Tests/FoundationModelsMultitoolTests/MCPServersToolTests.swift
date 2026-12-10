@@ -15,7 +15,7 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// Behavioral tests for ``MCPServersTool``.
-@Suite("MCPServersToolTests")
+@Suite("MCPServersToolTests", .ownsTemporaryDirectories)
 struct MCPServersToolTests {
 
     // MARK: - Fixtures
