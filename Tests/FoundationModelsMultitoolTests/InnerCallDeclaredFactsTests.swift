@@ -112,7 +112,7 @@ struct InnerCallDeclaredFactsTests {
         case .capabilities:
             try NounVerbCallFixtures.seed(root)
             let snapshots = SnapshotStore(directory: root.appendingPathComponent("snapshots"))
-            builder = try MultiTool.Builder(mode: .open)
+            builder = MultiTool.Builder(mode: .open)
                 .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
                 .withCapability(SnapshotsCapability(store: snapshots))
                 .withWeb(configuration: WebConfiguration(providers: []))
