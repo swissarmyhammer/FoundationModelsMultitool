@@ -68,10 +68,11 @@ public struct ComposedGraphQLGate: Sendable {
 public protocol GroupFolderCheck: Sendable {
     /// Checks the folder of one `sessionFolder` group of a call.
     ///
-    /// The composer calls the hook before each other check of the call. So the group can be one that the session does
-    /// not have, and the denial of the hook is the whole response: a viewer that cannot see the folder gets no text
+    /// The composer calls the hook before the scope check, the gate and the root of `search`, for each
+    /// `sessionFolder` group that the call selects, and with `search` for each `sessionFolder` search group. So the
+    /// group can be one that the session does not have. The denial of the hook is the whole response, with no text
     /// about the groups or the rules of the session. Give a denial that does not tell that the session exists, for
-    /// example `NOT_FOUND`.
+    /// example `NOT_FOUND`. A call that selects only `server` groups does not ask the hook.
     ///
     /// - Parameters:
     ///   - group: The name of the group, for example `files`.

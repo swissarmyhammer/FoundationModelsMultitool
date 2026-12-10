@@ -218,7 +218,7 @@ struct ComposedGraphQLPrePassTests {
 
     /// What each error of a response says when the response is the denial of ``hiddenFolder`` and nothing else: its
     /// message, then each key of its `extensions`, so a key of a rule shows.
-    private static let hiddenFolderErrors = [[hiddenFolder.message, "code=\(hiddenFolder.code)"]]
+    static let hiddenFolderErrors = [[hiddenFolder.message, "code=\(hiddenFolder.code)"]]
 
     /// Gives the gate of a call of a viewer that cannot see the folder of the session.
     ///
@@ -226,7 +226,7 @@ struct ComposedGraphQLPrePassTests {
     ///   - checks: The checks of the gate. The default has none.
     ///   - sessionGroups: The groups of the session. The default is each group of the schema.
     /// - Returns: The gate.
-    private static func hiddenFolderGate(
+    static func hiddenFolderGate(
         checks: [any GraphQLFieldCheck] = [], sessionGroups: Set<String>? = nil
     ) -> ComposedGraphQLGate {
         ComposedGraphQLGate(

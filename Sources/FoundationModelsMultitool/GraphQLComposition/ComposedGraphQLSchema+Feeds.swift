@@ -105,7 +105,7 @@ extension ComposedGraphQLSchema {
         do {
             let prePass = GroupPrePass(
                 viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
-            delegation = try await prePass.delegations(of: [plan])[feed.responseKey]
+            delegation = try await prePass.delegations(of: [plan], searching: [])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }

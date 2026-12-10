@@ -318,20 +318,22 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
-    @Test("the section of a folder that the viewer cannot see has the denial of the folder, not the denial of a rule")
-    func hiddenFolderSectionHasTheDenialOfTheFolder() async throws {
-        let hidden = ComposedGraphQLPrePassTests.hiddenFolder
-        let gate = ComposedGraphQLGate(
+    @Test(
+        "a search of a session whose folder the viewer cannot see gives the denial of the folder, and nothing else",
+        arguments: [
+            "query: \"fruit\"", "query: \"fruit\", nouns: [\"apple\"]", "query: \"fruit\", nouns: [\"zebra\"]",
+            "query: \"fruit\", nouns: [\"pear\"]", "query: \"is:trashed\"",
+        ])
+    func hiddenFolderRefusesTheSearch(arguments: String) async throws {
+        let gate = ComposedGraphQLPrePassTests.hiddenFolderGate(
             checks: [ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.ruleDenial)],
-            isChildRun: false, sessionGroups: nil,
-            folderCheck: ComposedGraphQLPrePassTests.RecordingFolderCheck(denial: hidden))
+            sessionGroups: ["apples", "zebras"])
         let apples = Self.options(scope: .sessionFolder, fieldMarks: UnifiedSearchGroups.applesMarks)
 
-        let response = try await run(
-            Self.search("query: \"fruit\", nouns: [\"apple\"]"), on: try applesAndZebras(apples: apples), gate: gate)
+        let response = try await run(Self.search(arguments), on: try applesAndZebras(apples: apples), gate: gate)
 
         #expect(
-            Self.sections(of: response).map { section in section["error"]["message"].string } == [hidden.message],
+            response.errorTexts == ComposedGraphQLPrePassTests.hiddenFolderErrors && response.data == nil,
             "response: \(response)")
     }
 
