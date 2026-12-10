@@ -36,7 +36,7 @@ final class GroupRunContext: Sendable {
         /// The warnings, each message after the name of its group.
         var warnings: [ResponseWarning] = []
 
-        /// The notices for the person, each in the group path of its selection.
+        /// The notices for the person, each in the path of its selection (``GroupSelectionPlan/noticePath``).
         var notices: [PersonNotice] = []
 
         /// The other keys of the `extensions` of the packages, by the response key of the group selection, for
@@ -101,7 +101,8 @@ final class GroupRunContext: Sendable {
     ///   - response: The package response.
     ///   - key: The response key of the group in the composed document, for example `mine`.
     ///   - group: The name of the group, for example `notes`.
-    ///   - groupPath: The group path of the selection, for example `mutation.notes`.
+    ///   - groupPath: The path of the notices of the selection (``GroupSelectionPlan/noticePath``), for example
+    ///     `mutation.notes.trash`.
     func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String, groupPath: String) {
         collected.withLock { collected in
             collected[key, default: Collected()].errors += response.errors(under: [key])
@@ -147,6 +148,18 @@ struct GroupSelectionPlan: Sendable {
     /// `mutation.notes.trash`. The gate gives it to each check as `GraphQLFieldWork.groupPath`.
     let fieldPaths: [String: String]
 
+    /// The path of the notices for the person of the selection (D78 (c)): the path of its field, for example
+    /// `mutation.notes.trash`, when the selection has exactly one field of the group (also with two aliases of that
+    /// field), and else the path of the group, for example `mutation.notes`. A response of a package does not tell
+    /// which field noted a notice, so a selection with two fields gives the path of the group.
+    var noticePath: String {
+        let paths = Set(fieldPaths.values)
+        guard paths.count == 1, let fieldPath = paths.first else {
+            return groupPath
+        }
+        return fieldPath
+    }
+
     /// Makes the plan of one group selection: the path of each root field is the path of the group, then the field
     /// of the group.
     ///
@@ -189,8 +202,8 @@ enum GroupDelegation: Sendable {
     /// The selection asks nothing of the package: its data is an empty object.
     case empty
 
-    /// The selection sends its package document to the endpoint of its package. The group path of the selection
-    /// (``GroupSelectionPlan/groupPath``) goes on each notice of the response of a query or a mutation. A feed keeps
+    /// The selection sends its package document to the endpoint of its package. The notice path of the selection
+    /// (``GroupSelectionPlan/noticePath``) goes on each notice of the response of a query or a mutation. A feed keeps
     /// no notice, so it does not read the path.
     case package(PackageDocument, any GraphQLEndpoint, groupPath: String)
 }

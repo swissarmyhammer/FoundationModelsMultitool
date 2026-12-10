@@ -46,3 +46,23 @@ extension KeepingNoticeSink {
         return try await ToolContext.$current.withValue(context) { try await body(sink) }
     }
 }
+
+extension KeepingNoticeSink {
+    /// Runs `body` in the context of one call of the agent of a root session whose mount site has a new sink, after it
+    /// registers that session in `directory`, so that the operations of the `sessions` tool act for it.
+    ///
+    /// - Parameters:
+    ///   - directory: The directory that gets the caller session.
+    ///   - body: The call. It gets the sink of the session and the id of the caller session.
+    /// - Returns: What `body` returned.
+    /// - Throws: When the mount gives no context, and what `body` threw.
+    static func withCaller<Result>(
+        in directory: InMemorySessionDirectory, _ body: (KeepingNoticeSink, ULID) async throws -> Result
+    ) async throws -> Result {
+        try await withSession { sink in
+            let callerID = try #require(ToolContext.current?.sessionID)
+            directory.register(SessionsToolFixtures.summary(id: callerID))
+            return try await body(sink, callerID)
+        }
+    }
+}

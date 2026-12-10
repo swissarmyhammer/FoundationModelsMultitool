@@ -44,7 +44,9 @@ extension ComposedGraphQLSchema {
     /// package has its path under its group, and keeps its `extensions`. The response has the warnings of each
     /// package in `extensions.warnings`, each message after "In the group `<group>`: ". It has the notices of each
     /// package for the person (``PersonNotice``) in `extensions.notice`, in the order of the document, each with the
-    /// group path of its selection, for example `mutation.notes`; the composer posts no notice to the sink of the
+    /// path of its selection (``GroupSelectionPlan/noticePath``): the field path, for example `mutation.notes.trash`,
+    /// for a selection with one field of its group, and else the group path, for example `mutation.notes`; the
+    /// composer posts no notice to the sink of the
     /// host, because the resolver of the package posted it at the change. Each other `extensions` key
     /// of a package is under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
     ///

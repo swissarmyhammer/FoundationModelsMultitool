@@ -9,7 +9,9 @@
 //   message after "In the group `<group>`: ".
 // - `extensions.notice` of the package (D78 (c): a model's change, for the
 //   person) goes into the composed response of a query or a mutation, each
-//   notice with the group path of its selection. The composer posts no notice
+//   notice with the path of its selection: the field path
+//   (`mutation.notes.trash`) for a selection with one field of its group,
+//   and else the group path (`mutation.notes`). The composer posts no notice
 //   to the sink of the host: the resolver of the package posted it one time,
 //   at the change. A feed keeps no notice: a subscription changes no item, and
 //   the subscription of Extras (`API.subscribe`) writes no `extensions.notice`.
@@ -101,9 +103,10 @@ struct PackageResponse: Sendable {
         }
     }
 
-    /// Gives the notices of the response, each in the group path of its selection.
+    /// Gives the notices of the response, each in the path of its selection.
     ///
-    /// - Parameter groupPath: The group path of the selection, for example `mutation.notes`.
+    /// - Parameter groupPath: The path of the selection (``GroupSelectionPlan/noticePath``), for example
+    ///   `mutation.notes.trash` or `mutation.notes`.
     /// - Returns: The notices, in their order.
     func notices(inGroup groupPath: String) -> [PersonNotice] {
         notices.map { notice in notice.inGroup(groupPath) }

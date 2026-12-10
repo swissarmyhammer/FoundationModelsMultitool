@@ -227,9 +227,6 @@ struct MCPServersGraphContext: GraphQLRunContext {
     /// The client of the call, or `nil` for the agent. A change of the agent gives a notice for the person.
     let viewer: GraphQLViewer?
 
-    /// The noun of a server in the text of a notice for the person.
-    static let noticeNoun = "MCP server"
-
     /// Notes a change of a server for the person (D78 (c)) after it is written. A change of a client, the person's
     /// own change, gives no notice.
     ///
@@ -237,8 +234,7 @@ struct MCPServersGraphContext: GraphQLRunContext {
     ///   - entry: The server after the change, or the server that the change deleted.
     ///   - kind: What the change did.
     func noteChange(of entry: MCPServerEntry, as kind: PersonNotice.Kind) {
-        ResolverNotices.noteModelChange(
-            viewer: viewer, PersonNotice(noun: Self.noticeNoun, itemID: entry.name, itemName: entry.name, kind: kind))
+        ResolverNotices.noteModelChange(viewer: viewer, entry.personNotice(as: kind))
     }
 
     /// Runs work, with each refusal of the registry as a coded error.
@@ -465,5 +461,19 @@ struct MCPServersGraphResolver: Sendable {
         context: MCPServersGraphContext, arguments: MCPServersGraphChangesArguments
     ) async -> IDChangeLog.Changes {
         await context.log.changes(after: arguments.after, for: .trusted)
+    }
+}
+
+extension MCPServerEntry {
+    /// The noun of a server in the text of a notice for the person.
+    static let noticeNoun = "MCP server"
+
+    /// The notice for the person (D78 (c)) of a model's change of this server. The `mcpServers` endpoint and the
+    /// `mcpServers` tool give the same notice.
+    ///
+    /// - Parameter kind: What the change did.
+    /// - Returns: The notice, with the name of the server as its id and its name.
+    func personNotice(as kind: PersonNotice.Kind) -> PersonNotice {
+        PersonNotice(noun: Self.noticeNoun, itemID: name, itemName: name, kind: kind)
     }
 }

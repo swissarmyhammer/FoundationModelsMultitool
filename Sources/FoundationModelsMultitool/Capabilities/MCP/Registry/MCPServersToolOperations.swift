@@ -8,6 +8,13 @@
 // Each answer is plain text, and each refusal is a corrective text. A text
 // names an env variable or a header, and never shows its value: a value can
 // be a secret.
+//
+// Each operation that changes a server notes the change for the person after
+// the write (D78 (c), `MCPServersToolContext.noteChange(of:as:)`), with the
+// kind of the mutation of the `mcpServers` endpoint: `.added`, `.changed`,
+// `.turnedOn`, `.turnedOff`, `.movedToTrash`, `.putBack` and
+// `.deletedForGood`. The operations do not run the resolvers of the
+// endpoint, so each change gives one notice.
 
 import Foundation
 import FoundationModels
@@ -329,6 +336,7 @@ extension AddMCPServer {
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
             let references = try await context.registry.requestSecrets(keys, server: id)
             let added = try await context.registry.add(try entry.setting(references: references))
+            context.noteChange(of: added, as: .added)
             return "Added MCP server \(MCPServersToolText.line(added))\n\(MCPServersToolText.nextSession)"
         }
     }
@@ -411,6 +419,7 @@ extension EditMCPServer {
                 let references = try await context.registry.requestSecrets(keys, server: changed.name)
                 return try await context.registry.edit(named: id, with: update, references: references)
             }
+            context.noteChange(of: saved.entry, as: update.noticeKind(givesSecrets: !keys.isEmpty))
             let applies = MCPServersToolText.applies(
                 enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
             return "Changed MCP server \(MCPServersToolText.line(saved.entry))\n\(applies)"
@@ -444,6 +453,7 @@ extension TrashMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let record = try await context.registry.trash(named: id, at: context.registry.now())
+            context.noteChange(of: record.item, as: .movedToTrash)
             return "Moved MCP server \(record.item.name) to the Trash, trashID \(record.trashID). "
                 + "\(RestoreMCPServer.opString) puts it back.\n\(MCPServersToolText.trashApplies(in: context.registry))"
         }
@@ -478,6 +488,7 @@ extension RestoreMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.restore(named: id, trashID: trashID)
+            context.noteChange(of: server, as: .putBack)
             return "Put back MCP server \(MCPServersToolText.line(server))\n"
                 + MCPServersToolText.restoreApplies(enabled: server.enabled, in: context.registry)
         }
@@ -510,7 +521,11 @@ extension EmptyMCPServersTrash {
     ///   corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.emptied(try await context.registry.emptyTrash(ids: ids))
+            let deleted = try await context.registry.emptyTrash(ids: ids)
+            for record in deleted {
+                context.noteChange(of: record.item, as: .deletedForGood)
+            }
+            return MCPServersToolText.emptied(deleted)
         }
     }
 }
@@ -538,6 +553,7 @@ extension EnableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
+            context.noteChange(of: server, as: .turnedOn)
             return "Turned on MCP server \(MCPServersToolText.line(server))\n"
                 + MCPServersToolText.applies(enabled: true, in: context.registry)
         }
@@ -567,6 +583,7 @@ extension DisableMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
+            context.noteChange(of: server, as: .turnedOff)
             return "Turned off MCP server \(MCPServersToolText.line(server))\n"
                 + MCPServersToolText.applies(enabled: false, in: context.registry)
         }
@@ -596,7 +613,9 @@ extension TagMCPServer {
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.tags(of: try await context.registry.tag(tags, named: id))
+            let server = try await context.registry.tag(tags, named: id)
+            context.noteChange(of: server, as: .changed)
+            return MCPServersToolText.tags(of: server)
         }
     }
 }
@@ -624,7 +643,9 @@ extension UntagMCPServer {
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            MCPServersToolText.tags(of: try await context.registry.untag(tags, named: id))
+            let server = try await context.registry.untag(tags, named: id)
+            context.noteChange(of: server, as: .changed)
+            return MCPServersToolText.tags(of: server)
         }
     }
 }

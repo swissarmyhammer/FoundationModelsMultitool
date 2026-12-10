@@ -206,6 +206,16 @@ struct MCPServersToolContext: Sendable {
         }
     }
 
+    /// Notes a change of a server for the person (D78 (c)) after it is written. The tool has no viewer: each call is
+    /// a call of the agent, so each change gives a notice, the same notice as the mutation of the endpoint gives.
+    ///
+    /// - Parameters:
+    ///   - entry: The server after the change, or the server that the change deleted.
+    ///   - kind: What the change did.
+    func noteChange(of entry: MCPServerEntry, as kind: PersonNotice.Kind) {
+        ResolverNotices.noteModelChange(viewer: nil, entry.personNotice(as: kind))
+    }
+
     /// Asks the user to approve a change, and throws when the user declines.
     ///
     /// - Parameter message: The change, in words that the user reads.

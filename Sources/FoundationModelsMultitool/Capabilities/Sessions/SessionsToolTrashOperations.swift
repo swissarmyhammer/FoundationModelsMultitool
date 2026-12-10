@@ -92,7 +92,8 @@ struct EmptyTrash {
 
 extension EmptyTrash {
     /// Deletes the sessions `ids` in the Trash, or each session in the Trash,
-    /// for the caller session.
+    /// for the caller session. The person gets a notice for each deleted
+    /// session (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The count and the ids of the deleted sessions, or a
@@ -103,7 +104,10 @@ extension EmptyTrash {
             if let ids {
                 targets = try await context.sessions.sessionIDs(referencedBy: ids, callerID: callerID, scope: .inTrash)
             }
-            return SessionsToolText.emptied(try await context.emptyTrash(targets, by: .session(callerID)))
+            return SessionsToolText.emptied(
+                try await context.sessions.notingEachDelete {
+                    try await context.emptyTrash(targets, by: .session(callerID))
+                })
         }
     }
 }
