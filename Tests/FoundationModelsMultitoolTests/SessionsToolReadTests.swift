@@ -273,34 +273,41 @@ struct SessionsToolReadTests {
         #expect(try await tool.call(arguments: Fixtures.payload(op)) == expected)
     }
 
+    /// Calls a tool over a directory with one session, which has the title
+    /// ``reviewTitle``.
+    ///
+    /// - Parameter payload: Gives the payload of the call from the id of the
+    ///   session.
+    /// - Returns: The answer of the tool.
+    /// - Throws: What the payload or the tool throws.
+    private static func callWithOneSession(_ payload: (ULID) throws -> GeneratedContent) async throws -> String {
+        let directory = InMemorySessionDirectory()
+        let session = Fixtures.summary(title: reviewTitle)
+        directory.register(session)
+        return try await SessionsTool(directory: directory).call(arguments: try payload(session.id))
+    }
+
     /// The blank texts of an `id`: empty, and only space.
     static let blankIDTexts = ["", "  "]
 
     @Test(
         "an op that shows a session gives the refusal of show for a blank id", arguments: showOps, blankIDTexts)
     func showWithABlankIDGivesTheRefusal(_ op: String, _ blankID: String) async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(title: Self.reviewTitle))
-        let tool = try SessionsTool(directory: directory)
-
-        let output = try await tool.call(arguments: Fixtures.payload(op, [("id", blankID)]))
+        let output = try await Self.callWithOneSession { _ in Fixtures.payload(op, [("id", blankID)]) }
 
         #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
     }
 
-    /// Pins the current null rule of Extras: a null `id` is a given `id`, so the show gets no first page, and the
-    /// decode of the null fails. Extras will give the first page for a null `id`, as for an absent `id`. Then this
-    /// test changes.
-    @Test(
-        "the current null rule of Extras: a null id of a show gives the refusal of a failed decode", arguments: showOps)
-    func showWithANullIDPinsTheCurrentNullRuleOfExtras(_ op: String) async throws {
+    @Test("an op that shows a session gives the list when its id is null", arguments: showOps)
+    func showWithANullIDGivesTheList(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
         directory.register(Fixtures.summary(title: Self.reviewTitle))
         let tool = try SessionsTool(directory: directory)
+        let expected = try await tool.call(arguments: Fixtures.payload("list sessions"))
 
-        let output = try await tool.call(arguments: GeneratedContent(json: #"{"op": "\#(op)", "id": null}"#))
+        let output = try await tool.call(arguments: try GeneratedContent(json: #"{"op": "\#(op)", "id": null}"#))
 
-        #expect(output.contains(OperationError.decodingFailed.description), "output was: \(output)")
+        #expect(output == expected)
     }
 
     /// The blank values of an `id`, as JSON.
@@ -309,13 +316,9 @@ struct SessionsToolReadTests {
     @Test(
         "a blank id does not hide an alias of the id that has a value", arguments: showOps, blankIDs)
     func showWithAnIDGivesTheFacts(_ op: String, _ blankID: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary(title: Self.reviewTitle)
-        directory.register(session)
-        let tool = try SessionsTool(directory: directory)
-        let json = #"{"op": "\#(op)", "id": \#(blankID), "sessionId": "\#(session.id.ulidString)"}"#
-
-        let output = try await tool.call(arguments: GeneratedContent(json: json))
+        let output = try await Self.callWithOneSession { id in
+            try GeneratedContent(json: #"{"op": "\#(op)", "id": \#(blankID), "sessionId": "\#(id.ulidString)"}"#)
+        }
 
         #expect(output.contains("Title: \"\(Self.reviewTitle)\""), "output was: \(output)")
     }
@@ -402,19 +405,19 @@ struct SessionsToolReadTests {
         }
     }
 
-    @Test("show sessions with no id reads each filter of list sessions", arguments: showOps)
-    func showWithNoIDReadsTheFilters(_ op: String) async throws {
+    @Test(
+        "show sessions with no id gives the first page with no filter, and the note of each ignored filter",
+        arguments: showOps)
+    func showWithNoIDIgnoresTheFilters(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
-        let tagged = Fixtures.summary(tags: [Self.reviewTag])
-        let other = Fixtures.summary()
-        directory.register(tagged)
-        directory.register(other)
+        directory.register(Fixtures.summary(tags: [Self.reviewTag]))
+        directory.register(Fixtures.summary())
         let tool = try SessionsTool(directory: directory)
+        let all = try await tool.call(arguments: Fixtures.payload("list sessions"))
 
         let output = try await tool.call(arguments: Fixtures.payload(op, [("tag", Self.reviewTag)]))
 
-        #expect(output.contains(tagged.id.ulidString), "output was: \(output)")
-        #expect(!output.contains(other.id.ulidString), "output was: \(output)")
+        #expect(output == (try Fixtures.answer(all, ignoring: "tag", of: ListSessions.opString)))
     }
 
     // MARK: - read inbox
@@ -518,12 +521,6 @@ struct SessionsToolReadTests {
         /// What `checkSession` gave for the session.
         let checked: String
 
-        /// What `list` gave.
-        let listed: String
-
-        /// What `showSession` gave with no id.
-        let shownList: String
-
         /// The documentation of `showSession`.
         let documentation: String
 
@@ -546,8 +543,6 @@ struct SessionsToolReadTests {
                     return {
                       shown: await tools.sessions.show({ id }),
                       checked: await tools.sessions.checkSession({ id }),
-                      listed: await tools.sessions.list({}),
-                      shownList: await tools.sessions.show({}),
                       documentation: docs("sessions.show"),
                       oldDocumentation: docs("tools.sessions.checkSession"),
                     };
@@ -556,8 +551,29 @@ struct SessionsToolReadTests {
         let report = try RunOutput.decoded(NamesReport.self, from: output)
         #expect(report.shown.contains(Self.reviewTitle), "shown was: \(report.shown)")
         #expect(report.checked == report.shown)
-        #expect(report.shownList == report.listed)
         #expect(report.documentation.contains("function show("), "docs were: \(report.documentation)")
         #expect(report.oldDocumentation == report.documentation)
+    }
+
+    /// The refusal of the code-mode bridge of Extras for a call with no
+    /// required `id`.
+    private static let missingIDInSnippet = #"is missing its required argument "id""#
+
+    /// This test pins the current code-mode rule of Extras. The bridge of a
+    /// snippet refuses a call with no required argument before the tool gets
+    /// the call. Thus `show` with no id gives no first page in a snippet. When
+    /// Extras gives the first page there, this test changes.
+    @Test("the current code-mode rule of Extras: show with no id in a snippet is refused for its missing id")
+    func showWithNoIDInASnippetPinsTheCurrentCodeModeRuleOfExtras() async throws {
+        let directory = InMemorySessionDirectory()
+        directory.register(Fixtures.summary(title: Self.reviewTitle))
+        let tool = try SessionsTool(directory: directory)
+        let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
+
+        let output = try await multiTool.call(
+            arguments: RunCodeArguments(code: "return await tools.sessions.show({}).catch((error) => String(error));"))
+
+        let refusal = try RunOutput.decoded(String.self, from: output)
+        #expect(refusal.contains(Self.missingIDInSnippet), "output was: \(output)")
     }
 }

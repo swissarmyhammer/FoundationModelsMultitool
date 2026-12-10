@@ -49,19 +49,23 @@ struct SessionsSharedParameterTests {
     /// directory has one more session, and each of the two has a share. For `add share` they have
     /// none, because it changes only a session with no share.
     ///
+    /// The call runs as a host runs it (`perform`), so that an operation in
+    /// GraphQL only also runs. A refusal of the host is the answer.
+    ///
     /// - Parameter operation: The operation. The call gives a value to each
-    ///   parameter of `fields` that it has.
+    ///   parameter of the fields that it has, by its name only.
     /// - Returns: The behavior.
     /// - Throws: What the tool throws.
     private static func realBehavior(of operation: OperationDescriptor) async throws -> WithNoID {
-        let fields: [(String, any ConvertibleToGeneratedContent)] = [
-            ("title", "new title"), ("tags", ["new"]), ("message", "go"), ("source", "codex"),
-        ]
         let names = Set(operation.parameters.map(\.name))
         let folder = TestSupport.makeTemporaryDirectory(named: "sessions-shared-parameters")
         let backing = SessionsToolFixtures.directoryWithLauncher()
         let other = SessionsToolFixtures.summary(title: "other", folder: folder)
         backing.register(other)
+        let fields: [(String, any ConvertibleToGeneratedContent)] = [
+            ("title", "new title"), ("tags", ["new"]), ("message", "go"), ("source", "codex"),
+            ("sessionId", other.id.ulidString),
+        ]
         return try await SessionsToolFixtures.asCaller(in: backing, title: "caller", folder: folder) { caller in
             try backing.startUserTurn(of: caller)
             try backing.finishTurn(of: caller, lastSummary: nil)
@@ -80,9 +84,13 @@ struct SessionsSharedParameterTests {
                 directory: ForwardingSessionDirectory(backing: backing, targets: targets), exporter: exporter,
                 sharer: sharer, messageSource: messages)
 
-            let answer = try await tool.call(
-                arguments: SessionsToolFixtures.payload(
-                    operation.opString, fields.filter { names.contains($0.0) }))
+            let payload = SessionsToolFixtures.payload(operation.opString, fields.filter { names.contains($0.0) })
+            let answer: String
+            do {
+                answer = try await tool.perform(payload)
+            } catch {
+                answer = String(describing: error)
+            }
 
             let shared = await sharer.calls.map(\.session) + sharer.reads
             let asked = Set(targets.ids + shared).union(await exporter.requests.map(\.session))
