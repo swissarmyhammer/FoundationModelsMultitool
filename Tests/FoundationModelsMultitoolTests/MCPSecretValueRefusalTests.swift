@@ -532,6 +532,16 @@ struct MCPSecretValueRefusalTests {
     /// - Returns: What the call left behind.
     /// - Throws: An error of the setup or of the door.
     static func outcome(of call: ModelCall) async throws -> Outcome {
+        try await outcome { setup in try await call.door.run(call.change, on: setup) }
+    }
+
+    /// Runs one call on a new setup, in a root session whose mount site has a notice sink, in a telemetry capture
+    /// that looks for the secret value.
+    ///
+    /// - Parameter call: The call, which gives the text of its answer.
+    /// - Returns: What the call left behind.
+    /// - Throws: An error of the setup or of the call.
+    static func outcome(running call: (Setup) async throws -> String) async throws -> Outcome {
         let setup = try Setup()
         var leaks: [String] = []
         let (answer, notices) = try await TelemetryCapture.run(
@@ -539,7 +549,7 @@ struct MCPSecretValueRefusalTests {
         ) { context in
             try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
                 try await KeepingNoticeSink.withSession { sink in
-                    (try await call.door.run(call.change, on: setup), sink.notices)
+                    (try await call(setup), sink.notices)
                 }
             }
         }

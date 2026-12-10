@@ -3,8 +3,12 @@
 // the tool: the user types a secret in the Settings scene, and the agent asks
 // the user with an elicitation").
 //
+// Only a viewer of a device of the user gives a secret value. A call with no
+// viewer (a model) and a call of a viewer with the trust `.external` (a client
+// that is not a device of the user) may not give one.
+//
 // The resolvers of `addMCPServer` and `updateMCPServer` refuse a secret value
-// of a call with no viewer. But a document runs other steps before a
+// of such a call. But a document runs other steps before a
 // resolver: the gate gives the arguments to each field check of the host, the
 // gate refuses a value of a wrong type with an error that shows the value, the
 // engine refuses a variable of a wrong type with an error that shows the whole
@@ -19,7 +23,7 @@
 // variable that the call sets to null or to an empty list; a variable that the
 // call leaves out gives its default, or no value when it has none. A
 // document that does not parse cannot be read, so the check fails closed: such
-// a document of a model is refused when its text names a field of a secret
+// a document of a call that may not give a secret value is refused when its text names a field of a secret
 // value.
 //
 // The doors of each package endpoint and of each composed group run the
@@ -35,18 +39,30 @@ enum ModelSecretValueCheck {
     /// The input fields of this package that take a secret value. Only a person gives them.
     static let fieldNames = MCPServersGraph.secretValueFields
 
-    /// Gives the refusal of a call of a model that gives a secret value, or `nil` when the call can go on.
+    /// Gives the refusal of a call that gives a secret value and may not give one, or `nil` when the call can go on.
     ///
     /// - Parameters:
     ///   - query: The document, as the caller sent it.
     ///   - variables: The values of the variables, as the caller sent them.
     ///   - viewer: The client of the call, or `nil` for a model.
-    /// - Returns: `SECRET_VALUE_REFUSED` for a call with no viewer that gives a field of a secret value; else `nil`.
+    /// - Returns: `SECRET_VALUE_REFUSED` for a call that gives a field of a secret value, when its viewer may not
+    ///   give one (``mayGiveSecretValue(_:)``); else `nil`.
     static func refusal(query: String, variables: [String: Map], viewer: GraphQLViewer?) -> MCPServersRefusal? {
-        guard viewer == nil, givesSecretValue(query: query, variables: variables) else {
+        guard !mayGiveSecretValue(viewer), givesSecretValue(query: query, variables: variables) else {
             return nil
         }
         return .secretValueRefused
+    }
+
+    /// Tells if the client of a call may give a secret value. Only a viewer of a device of the user
+    /// (`GraphQLViewer.Trust.userDevice`) may give one. A call with no viewer (a model) and a viewer with the trust
+    /// `.external` (a client that is not a device of the user) may not. A trust that this check does not know may
+    /// not (fail closed).
+    ///
+    /// - Parameter viewer: The client of the call, or `nil` for a model.
+    /// - Returns: True only for a viewer of a device of the user.
+    static func mayGiveSecretValue(_ viewer: GraphQLViewer?) -> Bool {
+        viewer?.trust == .userDevice
     }
 
     /// Tells if a call gives a field of a secret value with a value: in its variables, or in an input object of its
