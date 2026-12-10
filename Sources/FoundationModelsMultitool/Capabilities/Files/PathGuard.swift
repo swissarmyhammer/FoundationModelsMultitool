@@ -37,7 +37,7 @@ import Foundation
 struct PathViolation: Error, Equatable, Sendable, CustomStringConvertible {
     /// Why the stack rejected the path: the kind decides the code of the
     /// `files` GraphQL endpoint.
-    enum Kind: CaseIterable, Sendable {
+    enum Kind: Sendable {
         /// The path is not valid, or it is outside the roots of the session:
         /// the caller can correct it. The endpoint gives `PATH_REFUSED`.
         case refused
@@ -1390,9 +1390,6 @@ extension PathRefusalCoding {
     /// - Throws: The error of ``refusing(_:)`` for a path that the guard
     ///   refuses.
     static func guardedURL(of path: String, by pathGuard: PathGuard) throws -> URL {
-        guard let url = try guardedURL(of: path, by: pathGuard, refusing: Set(PathViolation.Kind.allCases)) else {
-            preconditionFailure("a guard pass that refuses each kind gives a location or throws")
-        }
-        return url
+        try pathGuard.validatePath(path, absentFolders: .accepted).mapError(refusing).get()
     }
 }
