@@ -47,7 +47,7 @@ struct ToolModeBuilderTests {
         let snapshots = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: directoryName))
         return MultiTool.Builder(mode: .sandboxed, sandboxProbe: sandboxedProcess)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .withGit(root: root)
+            .withGit(root: root, deniedPaths: .none)
             .withEnvironment()
             .withWeb(configuration: .keyless)
             .withCapability(SnapshotsCapability(store: snapshots))

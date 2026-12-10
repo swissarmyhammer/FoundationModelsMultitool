@@ -70,7 +70,7 @@ struct EnvironmentSearchTests {
     private static func makeRegistry(over repository: TemporaryGitRepository) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
             .withEnvironment(context: InjectedEnvironment.context())
-            .withGit(root: repository.workDirectory)
+            .withGit(root: repository.workDirectory, deniedPaths: .none)
             .withFiles(root: repository.workDirectory, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .buildRegistry()
     }

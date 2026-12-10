@@ -69,7 +69,7 @@ struct GraphQLFieldMarksCoverageTests {
                 sessionKey: { _ in nil })
             return (snapshots, snapshots.catalogGroup.fieldMarks)
         case .git:
-            let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+            let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
             return (git, git.catalogGroup.fieldMarks)
         case .environment:
             let environment = EnvironmentGraph()
@@ -119,7 +119,7 @@ struct GraphQLFieldMarksCoverageTests {
     /// - Returns: The catalog group, or `nil` for a group of another form.
     private static func graphGroup(_ group: Group) -> GraphQLCatalogGroup? {
         switch group {
-        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup
+        case .git: GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none).catalogGroup
         case .environment: EnvironmentGraph().catalogGroup
         case .sessions, .mcpServers, .files, .snapshots: nil
         }

@@ -37,7 +37,7 @@ struct GitContextTests {
         let repository = try TemporaryGitRepository()
         let root = try Self.makeSubfolderRoot(in: repository)
 
-        let context = GitContext(root: root)
+        let context = GitContext(root: root, deniedPaths: .none)
 
         let location = try context.repository.get()
         #expect(location.workDirectory.path == resolvedPath(repository.workDirectory.path))
@@ -48,7 +48,7 @@ struct GitContextTests {
     func theWorkFolderItselfIsARootInTheRepository() throws {
         let repository = try TemporaryGitRepository()
 
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let location = try context.repository.get()
         #expect(location.workDirectory.path == resolvedPath(repository.workDirectory.path))
@@ -61,7 +61,7 @@ struct GitContextTests {
     func aRootOutsideAnyRepositoryHoldsTheCorrection() {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let context = GitContext(root: outside)
+        let context = GitContext(root: outside, deniedPaths: .none)
 
         #expect(
             context.repository == .failure(CorrectiveRejection(correctiveMessage: Self.notInRepositoryCorrection)))
@@ -79,7 +79,7 @@ struct GitContextTests {
         let text = try String(contentsOf: config, encoding: .utf8)
         try (text + "[core]\n\tworktree = \(elsewhere.path)\n").write(to: config, atomically: true, encoding: .utf8)
 
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         #expect(
             context.repository == .failure(CorrectiveRejection(correctiveMessage: Self.notInRepositoryCorrection)))
@@ -101,7 +101,7 @@ struct GitContextTests {
                 at: bare.appendingPathComponent(folder, isDirectory: true), withIntermediateDirectories: true)
         }
 
-        let context = GitContext(root: bare)
+        let context = GitContext(root: bare, deniedPaths: .none)
 
         #expect(
             context.repository
@@ -117,7 +117,7 @@ struct GitContextTests {
         try "not a git link\n".write(
             to: root.appendingPathComponent(".git", isDirectory: false), atomically: true, encoding: .utf8)
 
-        let context = GitContext(root: root)
+        let context = GitContext(root: root, deniedPaths: .none)
 
         let correction = try #require(Self.correction(of: context))
         #expect(correction.hasPrefix("the git repository of the root cannot be opened: "), "was: \(correction)")
@@ -131,7 +131,7 @@ struct GitContextTests {
         let repository = try TemporaryGitRepository()
         let root = try Self.makeSubfolderRoot(in: repository)
 
-        let context = GitContext(root: root)
+        let context = GitContext(root: root, deniedPaths: .none)
 
         #expect(context.root == root)
         #expect(context.pathGuard.workspaceRoot == root)
@@ -222,7 +222,7 @@ struct GitContextTests {
         let repository = try TemporaryGitRepository()
         try repository.write("one\n", to: "src/deep/b.txt")
         let root = try Self.makeSubfolderRoot(in: repository)
-        let location = try GitContext(root: root).repository.get()
+        let location = try GitContext(root: root, deniedPaths: .none).repository.get()
         let file = repository.workDirectory.appendingPathComponent("src/deep/b.txt", isDirectory: false)
 
         #expect(location.repositoryPath(ofFile: file) == "src/deep/b.txt")
@@ -235,7 +235,7 @@ struct GitContextTests {
     func aMissingFileInTheWorkFolderBecomesARepositoryPath() throws {
         let repository = try TemporaryGitRepository()
         try repository.write("one\n", to: "src/deep/b.txt")
-        let location = try GitContext(root: repository.workDirectory).repository.get()
+        let location = try GitContext(root: repository.workDirectory, deniedPaths: .none).repository.get()
         let file = repository.workDirectory.appendingPathComponent("src/deep/missing.txt", isDirectory: false)
 
         #expect(location.repositoryPath(ofFile: file) == "src/deep/missing.txt")
@@ -249,7 +249,7 @@ struct GitContextTests {
     func aFileInAnAbsentFolderBecomesARepositoryPath() throws {
         let repository = try TemporaryGitRepository()
         try repository.write("one\n", to: "src/b.txt")
-        let location = try GitContext(root: repository.workDirectory).repository.get()
+        let location = try GitContext(root: repository.workDirectory, deniedPaths: .none).repository.get()
         let file = repository.workDirectory.appendingPathComponent("old/dir/a.txt", isDirectory: false)
 
         #expect(location.repositoryPath(ofFile: file) == "old/dir/a.txt")
@@ -262,7 +262,7 @@ struct GitContextTests {
     func thePartsDotAndDotDotBelowAnAbsentFolderFold() throws {
         let repository = try TemporaryGitRepository()
         try repository.write("one\n", to: "src/b.txt")
-        let location = try GitContext(root: repository.workDirectory).repository.get()
+        let location = try GitContext(root: repository.workDirectory, deniedPaths: .none).repository.get()
         let file = repository.workDirectory.appendingPathComponent("old/./dir/..", isDirectory: false)
 
         #expect(location.repositoryPath(ofFile: file) == "old")
@@ -272,7 +272,7 @@ struct GitContextTests {
     @Test("a file URL outside the work folder has no repository path")
     func aFileURLOutsideTheWorkFolderHasNoRepositoryPath() throws {
         let repository = try TemporaryGitRepository()
-        let location = try GitContext(root: repository.workDirectory).repository.get()
+        let location = try GitContext(root: repository.workDirectory, deniedPaths: .none).repository.get()
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let file = outside.appendingPathComponent("a.txt", isDirectory: false)
         try "one\n".write(to: file, atomically: true, encoding: .utf8)
@@ -319,6 +319,6 @@ struct GitContextTests {
     private static func subfolderLocation() throws -> GitRepositoryLocation {
         let repository = try TemporaryGitRepository()
         let root = try makeSubfolderRoot(in: repository)
-        return try GitContext(root: root).repository.get()
+        return try GitContext(root: root, deniedPaths: .none).repository.get()
     }
 }

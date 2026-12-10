@@ -101,7 +101,7 @@ struct FilesGraphDiffReader {
     ///   read the status or a file of HEAD; `CancellationError` when the
     ///   task of the call is cancelled.
     func diffs() throws -> [FilesGraphDiff] {
-        guard case .success(let location) = GitContext(root: root).repository else {
+        guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return []
         }
         let (status, repository) = try Self.reading("the status of the repository") { () throws(LibGit2Error) in
@@ -125,7 +125,7 @@ struct FilesGraphDiffReader {
     ///   open the repository or read the file in HEAD; `CancellationError`
     ///   when the task of the call is cancelled.
     func diff(ofPath path: String, renamedFrom oldPath: String?) throws -> FilesGraphDiff? {
-        guard case .success(let location) = GitContext(root: root).repository else {
+        guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return nil
         }
         let repository = try Self.reading("the repository") { () throws(LibGit2Error) in

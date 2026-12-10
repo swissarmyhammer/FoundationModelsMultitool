@@ -179,7 +179,10 @@ extension Changes {
         let corrective = { (message: String) in Self.corrective(message, branch: arguments.branch) }
         let result = context.repository.resolve(corrective: corrective) { location in
             context.status().resolve(corrective: corrective) { status in
-                Self.changes(for: arguments, status: status, in: location).resolve(corrective: corrective) { $0 }
+                Self.changes(for: arguments, status: status, in: location) { path in
+                    context.isDenied(repositoryPath: path, in: location)
+                }
+                .resolve(corrective: corrective) { $0 }
             }
         }
         try Task.checkCancellation()
@@ -195,13 +198,17 @@ extension Changes {
     ///   - arguments: The branch and the range.
     ///   - status: The uncommitted files below the root.
     ///   - location: The repository of the root.
+    ///   - isDenied: Tells if a denied path of the host holds a committed
+    ///     file, given by its path relative to the work folder. Such a file is
+    ///     not in the result. The status has no denied file already.
     /// - Returns: The result with its files, or the correction for a
     ///   repository with no commit, an unknown branch, a bad range, or a
     ///   failed read.
     private static func changes(
         for arguments: ChangesArguments,
         status: GitStatus,
-        in location: GitRepositoryLocation
+        in location: GitRepositoryLocation,
+        omitting isDenied: (_ repositoryPath: String) -> Bool
     ) -> Result<ChangesResult, CorrectiveRejection> {
         let repository: LibGit2Repository
         let target: BranchTarget
@@ -220,7 +227,8 @@ extension Changes {
             onBranch: target.branch, parent: target.parent, range: arguments.range, isClean: status.isClean,
             in: repository
         ).map { committed in
-            let committedFiles = committed.paths.compactMap(location.rootRelativePath(fromRepositoryPath:))
+            let committedFiles = committed.paths.filter { !isDenied($0) }
+                .compactMap(location.rootRelativePath(fromRepositoryPath:))
             return ChangesResult(
                 branch: target.branch, parentBranch: target.parent, range: committed.range,
                 files: Set(committedFiles + status.allFiles).sorted(), correction: nil)

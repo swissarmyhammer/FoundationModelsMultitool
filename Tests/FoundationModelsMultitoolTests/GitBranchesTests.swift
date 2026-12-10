@@ -35,7 +35,7 @@ struct GitBranchesTests {
     func theVerbGivesEachBranchTheCurrentBranchAndMain() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.branches == [GitTestHistory.featureBranch, TemporaryGitRepository.defaultBranch])
@@ -50,7 +50,7 @@ struct GitBranchesTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.pointHead(atBranch: GitTestHistory.featureBranch)
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.current == GitTestHistory.featureBranch)
         #expect(result.main == TemporaryGitRepository.defaultBranch)
@@ -63,7 +63,7 @@ struct GitBranchesTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.detachHead()
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.current == nil)
@@ -75,7 +75,7 @@ struct GitBranchesTests {
     func withNoMainBranchMasterIsTheMainBranch() async throws {
         let repository = try Self.makeRepository(withOnlyBranch: Self.masterBranch)
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.branches == [Self.masterBranch])
         #expect(result.current == Self.masterBranch)
@@ -88,7 +88,7 @@ struct GitBranchesTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.createBranch(named: Self.masterBranch)
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.main == TemporaryGitRepository.defaultBranch)
     }
@@ -98,7 +98,7 @@ struct GitBranchesTests {
     func withNeitherMainNorMasterThereIsNoMainBranch() async throws {
         let repository = try Self.makeRepository(withOnlyBranch: Self.developBranch)
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.branches == [Self.developBranch])
@@ -111,7 +111,7 @@ struct GitBranchesTests {
     func aRepositoryWithNoCommitHasNoBranch() async throws {
         let repository = try TemporaryGitRepository()
 
-        let result = try await Self.branches(in: GitContext(root: repository.workDirectory))
+        let result = try await Self.branches(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.branches.isEmpty)
@@ -124,7 +124,7 @@ struct GitBranchesTests {
     func aRootInNoRepositoryIsACorrection() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let result = try await Self.branches(in: GitContext(root: outside))
+        let result = try await Self.branches(in: GitContext(root: outside, deniedPaths: .none))
 
         let correction = try #require(result.correction)
         #expect(correction.contains("not in a git repository"), "correction was: \(correction)")

@@ -100,7 +100,7 @@ struct GitCancelTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
         let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
-            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil)
+            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil) { _ in false }
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -191,7 +191,7 @@ struct GitCancelTests {
     @Test("the print of a patch stops at a cancel")
     func thePrintOfAPatchStopsAtACancel() async throws {
         let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
-            try LibGit2Repository.patchText(of: diff)
+            try LibGit2Repository.patchText(of: diff) { _ in false }
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -419,7 +419,7 @@ struct GitCancelTests {
     func theLoopOfTheAutomaticDiffOverTheFilesStopsAtACancel() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
         let status = try context.status().get()
 
         let changes = await Task {
@@ -459,7 +459,7 @@ struct GitCancelTests {
     func eachGitVerbThrowsTheCancel(_ verb: VerbCall) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

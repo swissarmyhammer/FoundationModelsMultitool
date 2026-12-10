@@ -241,7 +241,7 @@ struct PackageDoorGateTests {
             case .files: try await PackageDoorGateTests.probe(of: .files).endpoint
             case .sessions: try await PackageDoorGateTests.probe(of: .sessions).endpoint
             case .git:
-                GitGraph(root: TestSupport.makeTemporaryDirectory(named: PackageDoorGateTests.testDirectoryName))
+                GitGraph(root: TestSupport.makeTemporaryDirectory(named: PackageDoorGateTests.testDirectoryName), deniedPaths: .none)
             case .environment:
                 EnvironmentGraph()
             }

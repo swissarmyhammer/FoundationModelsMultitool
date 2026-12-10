@@ -158,37 +158,71 @@ extension LibGit2Repository {
     ///   - revision: A ref, as `git_revparse_single` reads it.
     ///   - path: A path relative to the work folder that limits the patch to
     ///     the files below it, or `nil` for each file.
+    ///   - isOmitted: Tells if a path relative to the work folder is left out
+    ///     of the patch: a file whose path, or whose path before a rename, it
+    ///     names has no section. The verbs give the denied paths of the host
+    ///     here.
     /// - Returns: The patch text, or `nil` when no object has that name.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
     ///   that it names does not peel to a commit, or when a tree, the diff, or
     ///   the patch cannot be read; ``LibGit2/cancelled`` when the task of the
     ///   call is cancelled.
-    func commitPatch(forRevision revision: String, limitedTo path: String?) throws(LibGit2Error) -> String? {
+    func commitPatch(
+        forRevision revision: String,
+        limitedTo path: String?,
+        omitting isOmitted: (_ repositoryPath: String) -> Bool
+    ) throws(LibGit2Error) -> String? {
         guard let commit = try commit(forRevision: revision) else { return nil }
         defer { git_commit_free(commit) }
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        return try Self.patchText(of: diff)
+        return try Self.patchText(of: diff, omitting: isOmitted)
     }
 
-    /// The patch of a diff, as `git show` prints it.
+    /// The patch of a diff, as `git show` prints it, with no section of an
+    /// omitted file.
     ///
-    /// The line callback of the print reads the cancel at each line.
-    /// Internal, not private, thus a gate test calls it in a cancelled task
-    /// with a diff that it made before the cancel.
+    /// The print makes one patch for each delta that it keeps
+    /// (`git_patch_from_diff`) and prints it with `git_patch_print`, which
+    /// writes the same lines as `git_diff_print` writes for that delta. The
+    /// loop reads the cancel at each file, and the line callback of the print
+    /// reads it at each line. Internal, not private, thus a gate test calls
+    /// it in a cancelled task with a diff that it made before the cancel.
     ///
-    /// - Parameter diff: The diff. The caller keeps it and frees it.
+    /// - Parameters:
+    ///   - diff: The diff. The caller keeps it and frees it.
+    ///   - isOmitted: Tells if a path relative to the work folder is left out:
+    ///     a delta whose old or new path it names has no section.
     /// - Returns: The text of the patch.
-    /// - Throws: ``LibGit2Error`` when the print fails;
+    /// - Throws: ``LibGit2Error`` when a patch cannot be made or printed;
     ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
-    static func patchText(of diff: OpaquePointer) throws(LibGit2Error) -> String {
+    static func patchText(
+        of diff: OpaquePointer,
+        omitting isOmitted: (_ repositoryPath: String) -> Bool
+    ) throws(LibGit2Error) -> String {
         let patch = PatchBytes()
+        let payload = Unmanaged.passUnretained(patch).toOpaque()
         try withExtendedLifetime(patch) { () throws(LibGit2Error) in
-            try LibGit2.check(
-                git_diff_print(diff, GIT_DIFF_FORMAT_PATCH, appendingLine, Unmanaged.passUnretained(patch).toOpaque()))
+            for index in 0..<git_diff_num_deltas(diff) where !paths(ofDeltaAt: index, in: diff).contains(where: isOmitted) {
+                try LibGit2.checkCancellation()
+                let filePatch = try LibGit2.makeHandle { filePatch in git_patch_from_diff(&filePatch, diff, index) }
+                defer { git_patch_free(filePatch) }
+                try LibGit2.check(git_patch_print(filePatch, appendingLine, payload))
+            }
         }
         return String(decoding: patch.bytes, as: UTF8.self)
+    }
+
+    /// The old and the new path of one delta of a diff.
+    ///
+    /// - Parameters:
+    ///   - index: The index of the delta in the diff.
+    ///   - diff: The diff.
+    /// - Returns: The paths, relative to the work folder.
+    private static func paths(ofDeltaAt index: Int, in diff: OpaquePointer) -> [String] {
+        guard let delta = git_diff_get_delta(diff, index)?.pointee else { return [] }
+        return [delta.old_file.path, delta.new_file.path].compactMap { path in path.map { String(cString: $0) } }
     }
 
     // MARK: - Steps

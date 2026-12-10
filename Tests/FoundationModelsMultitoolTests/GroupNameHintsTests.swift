@@ -87,7 +87,7 @@ struct GroupNameHintsTests {
                     sessionKey: { _ in nil })
                 return (snapshots.catalogGroup, snapshots.nameHints.package)
             case .git:
-                let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+                let git = GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none)
                 return (git.catalogGroup, git.nameHints.package)
             case .environment:
                 let environment = EnvironmentGraph()

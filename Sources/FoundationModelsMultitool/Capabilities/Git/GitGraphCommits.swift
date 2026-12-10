@@ -86,17 +86,21 @@ struct GitGraphCommit: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The path that limits the diff, or none for the session
     ///     folder.
-    /// - Returns: The diff, with the paths of the repository.
+    /// - Returns: The diff, with the paths of the repository. It has no
+    ///   section of a file in a denied path of the host.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder; the errors of
-    ///   ``GitGraphResolver/reading(_:)``.
+    ///   guard refuses or that is not in the work folder;
+    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path; the errors
+    ///   of ``GitGraphResolver/reading(_:)``.
     func diff(context _: GitGraphContext, arguments: GitGraphOptionalPathArguments) throws -> String {
         let location = try resolver.location()
         let limit = try arguments.path.map { path in try repositoryPath(of: path, in: location) }
             ?? location.repositoryPath(fromRootRelativePath: Self.sessionFolderPath)
         let repositoryLimit = limit == Self.sessionFolderPath ? nil : limit
         let patch = try resolver.reading { repository throws(LibGit2Error) in
-            try repository.commitPatch(forRevision: facts.sha, limitedTo: repositoryLimit)
+            try repository.commitPatch(forRevision: facts.sha, limitedTo: repositoryLimit) { path in
+                resolver.git.isDenied(repositoryPath: path, in: location)
+            }
         }
         return patch ?? ""
     }
@@ -139,8 +143,10 @@ struct GitGraphCommit: Sendable {
     ///   - location: The repository of the session folder.
     /// - Returns: The path relative to the work folder.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder.
+    ///   guard refuses or that is not in the work folder;
+    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path.
     private func repositoryPath(of path: String, in location: GitRepositoryLocation) throws -> String {
+        try resolver.checkPath(path)
         switch resolver.git.repositoryPath(of: path, in: location) {
         case .success(let repositoryPath):
             return repositoryPath

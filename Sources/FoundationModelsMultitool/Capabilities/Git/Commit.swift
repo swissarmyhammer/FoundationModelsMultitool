@@ -238,7 +238,8 @@ extension Commit {
     }
 
     /// Reads the commit of a ref, and the files below the root that it
-    /// changes.
+    /// changes. A file whose path, or whose path before a rename, is in a
+    /// denied path of the host is not in the list.
     ///
     /// - Parameter ref: The ref of the commit.
     /// - Returns: The detail and the files, or the correction for a root in no
@@ -249,7 +250,14 @@ extension Commit {
                 repository throws(LibGit2Error) in
                 try repository.commitDetail(forRevision: ref)
             }
-            .map { detail in (detail, detail.files.compactMap { stat in Self.file(of: stat, in: location) }) }
+            .map { detail in
+                let openFiles = detail.files.filter { stat in
+                    ![stat.path, stat.oldPath].compactMap(\.self).contains { path in
+                        context.isDenied(repositoryPath: path, in: location)
+                    }
+                }
+                return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
+            }
         }
     }
 

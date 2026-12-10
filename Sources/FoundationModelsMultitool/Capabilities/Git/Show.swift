@@ -184,7 +184,8 @@ extension Show {
     // MARK: Steps
 
     /// The whole commit of the ref, as `git show <ref>` prints it: the
-    /// header, the message, and the patch of the files below the root.
+    /// header, the message, and the patch of the files below the root. The
+    /// patch has no section of a file in a denied path of the host.
     ///
     /// SWE-bench run bench24-1023b, django__django-14999: the model called
     /// `tools.git.show({ sha })` with no path, and wanted the commit.
@@ -201,7 +202,9 @@ extension Show {
             return GitContext.read(at: ref, in: location, failedDescription: Self.failedShowDescription) {
                 repository throws(LibGit2Error) in
                 guard let detail = try repository.commitDetail(forRevision: ref),
-                    let patch = try repository.commitPatch(forRevision: ref, limitedTo: limit)
+                    let patch = try repository.commitPatch(
+                        forRevision: ref, limitedTo: limit,
+                        omitting: { path in context.isDenied(repositoryPath: path, in: location) })
                 else { return nil }
                 return Self.commitText(of: detail, patch: patch)
             }

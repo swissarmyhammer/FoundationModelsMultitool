@@ -98,10 +98,25 @@ struct GitGraphResolver: Sendable {
     ///
     /// - Parameter path: The path of the call.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses.
+    ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
+    ///   denied path.
     func checkPath(_ path: String) throws {
         if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted) {
-            throw GitGraphError.pathRefused(reason: violation.correctiveMessage)
+            throw GitGraphError.refusing(violation)
+        }
+    }
+
+    /// Sends a path argument through the path guard, and throws only for a
+    /// denied path. Each other refusal stays with the verb, which gives it
+    /// as its correction (`INVALID_GIT_REQUEST`).
+    ///
+    /// - Parameter path: The path of the call.
+    /// - Throws: ``GitGraphError/pathDenied(reason:)`` for a denied path.
+    func checkDenial(of path: String) throws {
+        if case .failure(let violation) = git.pathGuard.validatePath(path, absentFolders: .accepted),
+            violation.kind == .denied
+        {
+            throw GitGraphError.refusing(violation)
         }
     }
 

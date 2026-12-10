@@ -875,9 +875,11 @@ struct PathGuard: Sendable {
     /// denied path.
     private static let holdsDeniedPathReason = "the folder holds the denied path"
 
-    /// The text after the path in the refusal of a denied path.
+    /// The text after the path in the refusal of a denied path. The files
+    /// capability and the git capability each give it, so it names no one
+    /// capability.
     private static let deniedPathGuidance =
-        "No call of the files capability reads or changes it, by this path or by another path that leads to it."
+        "No call of this capability reads or changes it, by this path or by another path that leads to it."
 
     /// The denied paths of the session, resolved on the disk as it is now.
     ///

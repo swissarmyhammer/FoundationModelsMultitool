@@ -147,7 +147,7 @@ struct SharedArgumentAliasTests {
     static let verbGroups = [
         VerbGroup(name: "files") { FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools },
         VerbGroup(name: "shell") { try ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools },
-        VerbGroup(name: "git") { GitCapability(root: $0).tools },
+        VerbGroup(name: "git") { GitCapability(root: $0, deniedPaths: .none).tools },
         VerbGroup(name: SessionsTool.toolName) { _ in
             try codeModeVerbs(of: SessionsTool(directory: InMemorySessionDirectory()))
         },

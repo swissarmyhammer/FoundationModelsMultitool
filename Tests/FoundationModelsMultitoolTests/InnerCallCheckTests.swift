@@ -264,7 +264,7 @@ struct InnerCallCheckTests {
         let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .withGit(root: root)
+            .withGit(root: root, deniedPaths: .none)
             .withEnvironment(context: InjectedEnvironment.context())
             .withCapability(ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
             .withCapability(SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))

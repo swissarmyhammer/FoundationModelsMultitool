@@ -5,7 +5,7 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Coverage for `GitCapability` and for `MultiTool.Builder.withGit(root:)` —
+/// Coverage for `GitCapability` and for `MultiTool.Builder.withGit(root: , deniedPaths: .none)` —
 /// git.md § "Proposed shape" and § "Decisions", item 8.
 ///
 /// Three properties carry this suite, and each one is a sentence of
@@ -13,7 +13,7 @@ import Testing
 ///
 /// 1. The capability owns ONE noun, `git`. Each verb task adds its verb to
 ///    `GitCapability.tools` and to ``verbNames``.
-/// 2. Git is OFF by default: a builder that never calls `withGit(root:)`
+/// 2. Git is OFF by default: a builder that never calls `withGit(root: , deniedPaths: .none)`
 ///    renders no entry under that noun, and a second registration of the noun
 ///    fails loudly at `buildRegistry()`.
 /// 3. The capability acquires no resource that can fail at construction: a
@@ -48,18 +48,18 @@ struct GitCapabilityTests {
     func theCapabilityOwnsTheGitNounAndHoldsItsVerbs() throws {
         let repository = try TemporaryGitRepository()
 
-        let capability = GitCapability(root: repository.workDirectory)
+        let capability = GitCapability(root: repository.workDirectory, deniedPaths: .none)
 
         #expect(capability.noun == Self.gitNoun)
         #expect(capability.tools.map(\.name) == Self.verbNames)
     }
 
-    /// `withGit(root:)` renders each verb under the `git` noun.
+    /// `withGit(root: , deniedPaths: .none)` renders each verb under the `git` noun.
     @Test("withGit renders each verb under the git noun")
     func withGitRendersEachVerbUnderTheGitNoun() throws {
         let repository = try TemporaryGitRepository()
 
-        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory).build()
+        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).build()
 
         #expect(surface.entries.map(\.path) == Self.verbNames.map { Self.gitPathPrefix + $0 })
     }
@@ -73,7 +73,7 @@ struct GitCapabilityTests {
     func eachGitVerbNamesNoToolPathOutsideTheGitNoun() throws {
         let repository = try TemporaryGitRepository()
 
-        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory).build()
+        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).build()
 
         let foreignPathsByVerb = Dictionary(
             uniqueKeysWithValues: surface.entries.map { entry in (entry.path, Self.foreignToolPaths(in: entry.block)) })
@@ -88,7 +88,7 @@ struct GitCapabilityTests {
     func theCapabilityHoldsTheContextOfItsRoot() throws {
         let repository = try TemporaryGitRepository()
 
-        let capability = GitCapability(root: repository.workDirectory)
+        let capability = GitCapability(root: repository.workDirectory, deniedPaths: .none)
 
         #expect(capability.context.root == repository.workDirectory)
         let location = try capability.context.repository.get()
@@ -97,7 +97,7 @@ struct GitCapabilityTests {
 
     // MARK: - The builder short form
 
-    /// `withGit(root:)` claims the whole `tools.git` namespace: a tool that
+    /// `withGit(root: , deniedPaths: .none)` claims the whole `tools.git` namespace: a tool that
     /// another registration puts under the noun fails at `buildRegistry()`.
     @Test("withGit claims the git noun, and a second registration under it makes buildRegistry() throw")
     func withGitClaimsTheGitNoun() throws {
@@ -105,7 +105,7 @@ struct GitCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withGit(root: repository.workDirectory)
+                .withGit(root: repository.workDirectory, deniedPaths: .none)
                 .register(noun: Self.gitNoun, tool: WeatherTool())
                 .buildRegistry()
         } throws: { error in
@@ -113,7 +113,7 @@ struct GitCapabilityTests {
         }
     }
 
-    /// A second `withGit(root:)` is a second claim on the same noun. Its verbs
+    /// A second `withGit(root: , deniedPaths: .none)` is a second claim on the same noun. Its verbs
     /// collide path by path, so `buildRegistry()` reports the first path
     /// collision, the same as a second `withFiles(root:deniedPaths:folderWatch:)` — loudly, and never
     /// a quiet merge.
@@ -123,8 +123,8 @@ struct GitCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withGit(root: repository.workDirectory)
-                .withGit(root: repository.workDirectory)
+                .withGit(root: repository.workDirectory, deniedPaths: .none)
+                .withGit(root: repository.workDirectory, deniedPaths: .none)
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
@@ -153,7 +153,7 @@ struct GitCapabilityTests {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
         let registry = try MultiTool.Builder(mode: .open)
-            .withGit(root: outside)
+            .withGit(root: outside, deniedPaths: .none)
             .addTool(WeatherTool())
             .buildRegistry()
 

@@ -40,7 +40,7 @@ import Testing
 
     /// Runs `code` on a surface with the git capability over `repository`.
     private static func runSnippet(_ code: String, in repository: TemporaryGitRepository) async throws -> String {
-        let registry = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 

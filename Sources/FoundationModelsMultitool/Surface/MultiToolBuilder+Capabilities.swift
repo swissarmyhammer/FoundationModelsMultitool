@@ -176,12 +176,20 @@ extension MultiTool.Builder {
     /// path. Thus the failure is `.duplicateName`, and it names the first
     /// verb.
     ///
-    /// - Parameter root: the session working directory: the boundary every
-    ///   path is confined to, and the base a relative path resolves against.
-    ///   It can be a subfolder of the repository.
+    /// - Parameters:
+    ///   - root: the session working directory: the boundary every path is
+    ///     confined to, and the base a relative path resolves against. It can
+    ///     be a subfolder of the repository.
+    ///   - deniedPaths: the paths whose content no verb gives, with each path
+    ///     below a denied folder, whatever path of a call leads to them
+    ///     (``FilesDeniedPaths``). A path argument in one gets the refusal of
+    ///     the host, each list leaves it out, and each patch leaves out its
+    ///     section; the `git` GraphQL endpoint gives `PATH_DENIED`. The
+    ///     capability has no verb that writes. No default: a host that denies
+    ///     nothing gives `.none`.
     @discardableResult
-    public func withGit(root: URL) -> Self {
-        withCapability(GitCapability(root: root))
+    public func withGit(root: URL, deniedPaths: FilesDeniedPaths) -> Self {
+        withCapability(GitCapability(root: root, deniedPaths: deniedPaths))
     }
 
     /// Queues the environment capability under the noun `environment`,
@@ -191,12 +199,12 @@ extension MultiTool.Builder {
     /// **Environment is OFF by default.** A builder that never calls this
     /// renders no `tools.environment` namespace at all.
     ///
-    /// Like `withGit(root:)`, this method does not throw. The capability
+    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The capability
     /// gets no resource at construction: each verb reads the process at the
     /// time of each call.
     ///
     /// A second call is a second claim on the noun `environment`, and
-    /// `buildRegistry()` fails, the same as for a second `withGit(root:)`:
+    /// `buildRegistry()` fails, the same as for a second `withGit(root:deniedPaths:)`:
     /// the verbs collide path by path first, thus the failure is
     /// `.duplicateName`, and it names the first verb.
     @discardableResult

@@ -1,5 +1,5 @@
-// `FilesDeniedPaths` — the paths that the files capability of a session must
-// refuse, whatever path of a call leads to them.
+// `FilesDeniedPaths` — the paths that the files capability and the git
+// capability of a session must refuse, whatever path of a call leads to them.
 //
 // The source request: ACPAgent keeps the record of the addresses of its
 // Keychain secrets in `secrets/addresses.json` in its local home. A secret
@@ -10,12 +10,18 @@
 // one, and each path below a denied folder, for each verb of the capability,
 // for the `files` GraphQL endpoint, and for its change feed.
 //
+// The git capability takes the same value (card `^n6fen6w`): a repository at
+// the home of the agent (a dotfiles repository) holds the same record. Its
+// path guard refuses the same paths, and its lists and patches leave them
+// out.
+//
 // The value has no default. A host that denies nothing writes `.none`, so
 // each host makes the decision.
 
 import Foundation
 
-/// The paths that the files capability of a session refuses.
+/// The paths that the files capability and the git capability of a session
+/// refuse.
 ///
 /// ```swift
 /// let builder = MultiTool.Builder(mode: .open)
@@ -37,7 +43,7 @@ import Foundation
 /// at each call, so a file that the host makes later is denied too.
 public struct FilesDeniedPaths: Sendable, Equatable {
 
-    /// No denied path: the files capability can use each path in its roots.
+    /// No denied path: the capability can use each path in its roots.
     public static let none = FilesDeniedPaths([])
 
     /// The denied paths, as the host gave them.

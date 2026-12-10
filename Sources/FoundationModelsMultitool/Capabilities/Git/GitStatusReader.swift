@@ -75,6 +75,26 @@ struct GitStatus: Equatable, Sendable {
         staged.isEmpty && unstaged.isEmpty && untracked.isEmpty && renamed.isEmpty
     }
 
+    /// The same status with no file that `isOmitted` names: each list leaves
+    /// the file out, and a rename whose new or old path it names has no old
+    /// path.
+    ///
+    /// The reader calls it with the denied paths of the host, so no verb
+    /// names a denied file (card `^n6fen6w`).
+    ///
+    /// - Parameter isOmitted: Tells if a path, relative to the root, is left
+    ///   out.
+    /// - Returns: The status without those files.
+    func omitting(_ isOmitted: (_ rootRelativePath: String) -> Bool) -> GitStatus {
+        GitStatus(
+            staged: staged.filter { !isOmitted($0) }, unstaged: unstaged.filter { !isOmitted($0) },
+            untracked: untracked.filter { !isOmitted($0) }, renamed: renamed.filter { !isOmitted($0) },
+            oldPathsOfRenamedFiles: oldPathsOfRenamedFiles.filter { newPath, oldPath in
+                !isOmitted(newPath) && !isOmitted(oldPath)
+            },
+            branch: branch)
+    }
+
     /// Each file of the four lists, in path order, one time each.
     ///
     /// A port of `get_uncommitted_changes` of the `changes` operation of the
@@ -92,7 +112,8 @@ extension GitContext {
     /// `: <libgit2 error>` suffix.
     private static let failedStatusDescription = "git status failed"
 
-    /// Reads the uncommitted files below the root.
+    /// Reads the uncommitted files below the root, with no file in a denied
+    /// path of the host.
     ///
     /// - Returns: The status, with each path relative to the root, or the
     ///   correction for a root in no repository and for a status that libgit2
@@ -100,7 +121,7 @@ extension GitContext {
     func status() -> Result<GitStatus, CorrectiveRejection> {
         repository.flatMap { location in
             do {
-                return .success(try Self.readStatus(in: location))
+                return .success(try Self.readStatus(in: location).omitting(isDenied(rootRelativePath:)))
             } catch {
                 return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
             }

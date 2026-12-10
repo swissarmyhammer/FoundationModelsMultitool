@@ -192,8 +192,9 @@ These are the rules of denied paths:
   path with no base (`URL(string:)`), or with the folder of the process as its
   base (`URL(fileURLWithPath:)` of a relative path), names a path relative to
   `root`, the same as a relative path of a call.
-- The denied paths guard the files capability only. `tools.shell`, `runCode`
-  and the git capability do not read them.
+- The denied paths guard the files capability, and the git capability when
+  you give them to `withGit(root:deniedPaths:)` too (see the git rules below).
+  `tools.shell` and `runCode` do not read them.
 
 `FilesCapability(root:excludePatterns:deniedPaths:folderWatch:)` takes the same
 options.
@@ -513,8 +514,8 @@ rendered surface, and each result never show a key value.
 
 ### Git
 
-The git capability is off by default. Call `withGit(root:)` on the builder to
-mount it. The capability adds eight verbs under `tools.git`:
+The git capability is off by default. Call `withGit(root:deniedPaths:)` on the
+builder to mount it. The capability adds eight verbs under `tools.git`:
 
 | Verb | Arguments | Result |
 |---|---|---|
@@ -590,6 +591,36 @@ These are the rules of the capability:
 - The capability links libgit2. It does not need the `git` command on the
   machine.
 
+The `deniedPaths` argument is necessary, and it has no default. It is the same
+`FilesDeniedPaths` value as the `deniedPaths` of `withFiles`, and the same
+path guard resolves it. Give `.none` when the capability can read each path
+of the root. For example, the ACP agent can run in a repository at its home
+(a dotfiles repository) that holds `secrets/addresses.json`:
+
+```swift
+let deniedPaths = FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")])
+let builder = MultiTool.Builder(mode: .open)
+    .withFiles(root: workspaceURL, deniedPaths: deniedPaths, folderWatch: .watcher(folderWatcher))
+    .withGit(root: workspaceURL, deniedPaths: deniedPaths)
+```
+
+These are the rules of denied paths in the git capability:
+
+- No verb writes the work folder or the index, so no verb has a write to
+  refuse. A denied file stays as it is on the disk and in the index.
+- A path argument in a denied path gets the refusal of the guard as its
+  `correction`, with no content: the `path` of `blame`, `show` and `log`, and
+  each side of the file mode of `diff`, with a ref or without one. The
+  correction starts with "The host denies this path to the session".
+- A list leaves out each file in a denied path: the lists of `status`, the
+  `files` of `commit` (and their `total`), the `files` of `changes`, and the
+  files of the automatic mode of `diff`. A rename whose old path is denied
+  has no `oldFilePath`.
+- `show` of a whole commit gives no section of a denied file in its patch.
+- The guard resolves symbolic links, `.` parts and the letter case, the same
+  as for the files capability. A path next to a denied path, and the folder
+  that holds a denied file, stay open: `log` of that folder gives its commits.
+
 `tools.git.diff` compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
 two files (`left` and `right`, each a path or `path@ref`), or no argument,
@@ -608,7 +639,7 @@ change too, with the `entityType` `lines` and a name such as `lines 12-14`.
 On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
 HEAD itself, with no parent branch, and needs no `branch` argument.
 
-`GitGraph(root:)` is the `git` GraphQL endpoint: the same repository as a
+`GitGraph(root:deniedPaths:)` is the `git` GraphQL endpoint: the same repository as a
 graph, with the session-folder scope. The git capability does not give it in
 `graphQLEndpoints`. It gives it only as the group `git` of the one GraphQL
 namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
@@ -628,9 +659,13 @@ and a field for each root query field. The schema is in
 - Each list gives pages with `first` and `after`. The endpoint only reads: it
   has no mutation. It has no `changes` subscription, because the git
   capability has no watch source of the repository.
-- A path outside the session folder gives `PATH_REFUSED`, a folder in no
-  repository gives `GIT_FAILED`, and a correction of a verb gives
-  `INVALID_GIT_REQUEST`.
+- A path outside the session folder gives `PATH_REFUSED`, a denied path gives
+  `PATH_DENIED` (the code of the `files` endpoint), a folder in no repository
+  gives `GIT_FAILED`, and a correction of a verb gives `INVALID_GIT_REQUEST`.
+- The lists and the diffs of the endpoint follow the rules of denied paths of
+  the verbs: no denied file in `status`, in the `files` of a commit or in
+  `changes`, and no section of a denied file in the `diff` of a commit, also
+  when its `path` is a folder that holds a denied file.
 
 ### Environment
 

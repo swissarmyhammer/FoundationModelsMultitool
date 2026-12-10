@@ -111,7 +111,7 @@ struct SandboxedRegistryNoProcessTests {
             mode: .sandboxed, sandboxProbe: sandboxedProcess, spawnObserver: { spawns.increment() }
         )
         .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-        .withGit(root: root)
+        .withGit(root: root, deniedPaths: .none)
         .withEnvironment(context: InjectedEnvironment.context())
         .withWeb(
             configuration: stub.inPageDirectory(WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
