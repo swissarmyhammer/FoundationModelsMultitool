@@ -24,6 +24,22 @@ enum PythonSnippet {
     /// The start of the line the Python program prints its value on.
     private static let valueMark = "__MULTITOOL_PYTHON_VALUE__"
 
+    /// The variable that turns the crash backtracer of the Swift runtime on
+    /// or off (`docs/Backtracing.rst` of the Swift project).
+    ///
+    /// python3 on macOS loads the Swift runtime through its system
+    /// frameworks. It has no `get-task-allow` entitlement, thus the runtime
+    /// calls it privileged. When the caller set `enable=yes`, the runtime
+    /// writes "backtrace-on-crash is not supported for privileged
+    /// executables." to standard error, which the program merges into its
+    /// output. The backtracer cannot run in python3 in any case, thus the
+    /// command states ``backtraceOff`` and the value of the caller does not
+    /// reach python3.
+    private static let backtraceVariable = "SWIFT_BACKTRACE"
+
+    /// The value of ``backtraceVariable`` that turns the backtracer off.
+    private static let backtraceOff = "enable=no"
+
     /// A line only Python has: an import, a definition, or a block header
     /// that ends with `:`.
     private static let pythonLine = try? NSRegularExpression(
@@ -90,7 +106,8 @@ enum PythonSnippet {
 
     /// The JavaScript snippet that runs the Python `code` with
     /// `tools.shell.execute`, in the working directory of the shell (the
-    /// session root), with the `.venv` of the clone when it has one.
+    /// session root), with the `.venv` of the clone when it has one, and with
+    /// the backtracer of the Swift runtime off (see ``backtraceVariable``).
     ///
     /// Its value is the value the Python returned; each other line the
     /// Python printed goes to the console. When the Python fails, its value
@@ -106,10 +123,15 @@ enum PythonSnippet {
         let command =
             "P=python3; if [ -x .venv/bin/python ]; then P=.venv/bin/python; fi; "
             + "printf '%s' '\(encoded)' | base64 --decode | \"$P\" - 2>&1"
-        let commandLiteral = String(
-            decoding: (try? JSONSerialization.data(withJSONObject: [command])) ?? Data("[\"\"]".utf8), as: UTF8.self)
+        let environment = String(
+            decoding: (try? JSONSerialization.data(withJSONObject: [backtraceVariable: backtraceOff])) ?? Data(),
+            as: UTF8.self)
+        let arguments =
+            (try? JSONSerialization.data(withJSONObject: [command, environment])) ?? Data("[\"\", \"\"]".utf8)
+        let argumentsLiteral = String(decoding: arguments, as: UTF8.self)
         return """
-            const r = await tools.shell.execute({ command: \(commandLiteral)[0] });
+            const a = \(argumentsLiteral);
+            const r = await tools.shell.execute({ command: a[0], environment: a[1] });
             if (r.pending) { return r; }
             if (!r.output) { return r; }
             const lines = r.output.map((l) => String(l).replace(/^\\d+: /, ""));

@@ -60,6 +60,18 @@ import Testing
         #expect(table["./directory/"]?["abspath+basename"] == "directory", "output was: \(output)")
     }
 
+    /// The python3 of a snippet loads the Swift runtime. When the caller sets
+    /// `SWIFT_BACKTRACE=enable=yes`, that runtime calls python3 privileged and
+    /// writes a warning into the output. Thus the python3 of a snippet gets a
+    /// stated value, and never the value of the caller.
+    @Test("the python3 of a snippet has the stated backtrace setting, whatever the caller set")
+    func thePythonOfASnippetHasTheStatedBacktraceSetting() async throws {
+        let output = try await Self.run("import os\nreturn os.environ.get('SWIFT_BACKTRACE')")
+        let (value, _) = Self.split(output)
+
+        #expect(try RunOutput.decoded(String?.self, from: value) == "enable=no", "output was: \(output)")
+    }
+
     @Test("a Python snippet that raises gives its traceback, with the note")
     func aFailingPythonSnippetGivesItsTraceback() async throws {
         let output = try await Self.run("import os\nraise ValueError('boom')\n")
