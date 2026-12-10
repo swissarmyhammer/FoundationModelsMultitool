@@ -318,6 +318,25 @@ struct ComposedUnifiedSearchTests {
             "response: \(response)")
     }
 
+    @Test(
+        "a search of a session whose folder the viewer cannot see gives the denial of the folder, and nothing else",
+        arguments: [
+            "query: \"fruit\"", "query: \"fruit\", nouns: [\"apple\"]", "query: \"fruit\", nouns: [\"zebra\"]",
+            "query: \"fruit\", nouns: [\"pear\"]", "query: \"is:trashed\"",
+        ])
+    func hiddenFolderRefusesTheSearch(arguments: String) async throws {
+        let gate = ComposedGraphQLPrePassTests.hiddenFolderGate(
+            checks: [ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.ruleDenial)],
+            sessionGroups: ["apples", "zebras"])
+        let apples = Self.options(scope: .sessionFolder, fieldMarks: UnifiedSearchGroups.applesMarks)
+
+        let response = try await run(Self.search(arguments), on: try applesAndZebras(apples: apples), gate: gate)
+
+        #expect(
+            response.errorTexts == ComposedGraphQLPrePassTests.hiddenFolderErrors && response.data == nil,
+            "response: \(response)")
+    }
+
     @Test("a group that the gate denies does not fail the call")
     func deniedGroupDoesNotFailTheCall() async throws {
         let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)

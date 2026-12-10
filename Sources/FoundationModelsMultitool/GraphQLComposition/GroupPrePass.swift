@@ -3,9 +3,15 @@
 //
 // It reads the plan of each group selection, in the order of the document,
 // and gives the first denial of three steps, in this order:
-// 1. the scope of each selection (`UNKNOWN_GROUP`, `SESSION_REQUIRED`);
-// 2. `GraphQLGate.check` on each package document;
-// 3. the folder hook of the host for each `sessionFolder` group.
+// 1. the folder hook of the host for each `sessionFolder` group, also for
+//    each such group that the root field `search` can search;
+// 2. the scope of each selection (`UNKNOWN_GROUP`, `SESSION_REQUIRED`);
+// 3. `GraphQLGate.check` on each package document: the caller, then the
+//    rules.
+// The folder comes first, because each later denial, and each answer of the
+// root of `search`, tells about the session: the groups that it has, and the
+// rules that it has. The hook is for `sessionFolder` groups only: a call that
+// selects only `server` groups does not ask it.
 // Only a call with no denial gets the delegations that the run sends, so a
 // denial in any group means that no group runs.
 
@@ -34,12 +40,23 @@ struct GroupPrePass {
     /// The pre-pass calls the endpoint resolver of a group one time for each selection that has a package
     /// document, and the run sends the document to that same endpoint.
     ///
-    /// - Parameter plans: The plan of each group selection, in the order of the document.
+    /// - Parameters:
+    ///   - plans: The plan of each group selection, in the order of the document.
+    ///   - searchGroups: The groups that the root field `search` of the call can search: each search group of the
+    ///     schema when the document selects `search`, else none. The folder hook runs for each `sessionFolder` one,
+    ///     also for one that the call does not search, so the choice tells nothing of the session.
     /// - Returns: The delegation of each selection, by the response key of its group.
-    /// - Throws: The first denial: a ``ComposedGraphQLRefusal`` of the scope of a group, a ``GraphQLFieldDenial`` of
-    ///   the gate of a package document, or a ``GraphQLFieldDenial`` of the folder hook; `INTERNAL` for a group with no
-    ///   package schema in ``gateSchemas``.
-    func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
+    /// - Throws: The first denial: a ``GraphQLFieldDenial`` of the folder hook, a ``ComposedGraphQLRefusal`` of the
+    ///   scope of a group, or a ``GraphQLFieldDenial`` of the gate of a package document; `INTERNAL` for a group with
+    ///   no package schema in ``gateSchemas``.
+    func delegations(
+        of plans: [GroupSelectionPlan], searching searchGroups: [UnifiedSearchGroup]
+    ) async throws -> [String: GroupDelegation] {
+        let selected = plans.map(\.group).filter { group in group.scope == .sessionFolder }.map(\.name)
+        let searched = searchGroups.filter { group in group.scope == .sessionFolder }.map(\.name)
+        if let denial = await folderDenial(of: selected + searched) {
+            throw denial
+        }
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
@@ -50,16 +67,13 @@ struct GroupPrePass {
                 throw denial
             }
         }
-        if let denial = await folderDenial(of: plans) {
-            throw denial
-        }
         return Dictionary(delegations.map { plan, delegation in (plan.responseKey, delegation) }) { first, _ in first }
     }
 
     /// Gives the error of a denial of the pre-pass for the response, with the code of the denial in
     /// `extensions.code`.
     ///
-    /// - Parameter denial: The denial that ``delegations(of:)`` throws.
+    /// - Parameter denial: The denial that ``delegations(of:searching:)`` throws.
     /// - Returns: The error.
     static func responseError(of denial: any CodedError) -> GraphQLError {
         GraphQLError(message: denial.message, originalError: denial).codedAsResultError()
@@ -163,17 +177,16 @@ struct GroupPrePass {
         return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof) }
     }
 
-    /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the
-    /// document.
+    /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in their order.
     ///
-    /// - Parameter plans: The plan of each group selection, in the order of the document.
+    /// - Parameter folderGroups: The names of the `sessionFolder` groups of the call: the selected groups in the order
+    ///   of the document, then the groups that `search` can search. A name can occur more than one time.
     /// - Returns: The first denial, or `nil` when no hook denies, when the gate has no hook, or when the call has no
-    ///   session (then the call has no `sessionFolder` group, because the scope check refuses it).
-    private func folderDenial(of plans: [GroupSelectionPlan]) async -> GraphQLFieldDenial? {
+    ///   session (then the scope check refuses each `sessionFolder` group that the call selects or searches).
+    private func folderDenial(of folderGroups: [String]) async -> GraphQLFieldDenial? {
         guard let folderCheck = gate.folderCheck, let session else {
             return nil
         }
-        let folderGroups = plans.filter { plan in plan.group.scope == .sessionFolder }.map(\.group.name)
         for (index, group) in folderGroups.enumerated() where !folderGroups[..<index].contains(group) {
             if let denial = await folderCheck.checkFolder(group: group, session: session, viewer: viewer) {
                 return denial

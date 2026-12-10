@@ -3,13 +3,13 @@
 // Multitool, sections 4 and 5).
 //
 // The composer runs a pre-pass before any group runs, all or nothing:
-// 1. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
+// 1. the folder hook of the host for each `sessionFolder` group;
+// 2. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
 //    session does not have, and `SESSION_REQUIRED` for a `sessionFolder`
 //    group with no session;
-// 2. `GraphQLGate.check` on each package document, with the viewer, the
+// 3. `GraphQLGate.check` on each package document, with the viewer, the
 //    checks and the child-run flag of the call, and the group path of each
-//    root field of the document;
-// 3. the folder hook of the host for each `sessionFolder` group.
+//    root field of the document.
 // Only when no step denies does any group run.
 
 import FoundationModelsExtras
@@ -67,6 +67,12 @@ public struct ComposedGraphQLGate: Sendable {
 /// example that the viewer can see the folder of the session.
 public protocol GroupFolderCheck: Sendable {
     /// Checks the folder of one `sessionFolder` group of a call.
+    ///
+    /// The composer calls the hook before the scope check, the gate and the root of `search`, for each
+    /// `sessionFolder` group that the call selects, and with `search` for each `sessionFolder` search group. So the
+    /// group can be one that the session does not have. The denial of the hook is the whole response, with no text
+    /// about the groups or the rules of the session. Give a denial that does not tell that the session exists, for
+    /// example `NOT_FOUND`. A call that selects only `server` groups does not ask the hook.
     ///
     /// - Parameters:
     ///   - group: The name of the group, for example `files`.
