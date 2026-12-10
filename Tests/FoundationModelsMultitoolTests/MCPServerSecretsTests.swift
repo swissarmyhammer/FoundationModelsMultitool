@@ -16,40 +16,10 @@ struct MCPServerSecretsTests {
     // MARK: - Fixtures
 
     /// A secret value that no stored text may hold.
-    private static let token = "s3cr3t-t0ken-value"
+    private static let token = MCPSecretFixtures.token
 
-    /// The Keychain port of a test: it records each stored value, and
-    /// answers each request with a fixed answer.
-    final class RecordingSecrets: MCPServerSecrets {
-        /// The value of each stored Keychain item, by its name.
-        let stored = Mutex<[String: String]>([:])
-
-        /// True when the user gives each requested secret.
-        let userGives: Bool
-
-        /// Makes a port.
-        ///
-        /// - Parameter userGives: True when the user gives each requested
-        ///   secret.
-        init(userGives: Bool = true) {
-            self.userGives = userGives
-        }
-
-        /// Records the value and gives the reference of the name scheme.
-        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
-            stored.withLock { $0[key.keychainItemName(server: server)] = value }
-            return key.keychainReference(server: server)
-        }
-
-        /// Gives the reference of the name scheme, or `nil` for a decline.
-        func request(server: String, key: MCPSecretKey) async throws -> String? {
-            guard userGives else {
-                return nil
-            }
-            stored.withLock { $0[key.keychainItemName(server: server)] = MCPServerSecretsTests.token }
-            return key.keychainReference(server: server)
-        }
-    }
+    /// The Keychain port of a test, from the shared fixtures.
+    typealias RecordingSecrets = MCPSecretFixtures.RecordingSecrets
 
     /// An http server with no header.
     private static let remote = MCPServerEntry(
@@ -161,5 +131,28 @@ struct MCPServerSecretsTests {
         await #expect(throws: MCPServerRegistryError.secretDeclined(server: "remote", key: .header("Authorization"))) {
             try await registry.requestSecrets([.header("Authorization")], server: "remote")
         }
+    }
+
+    @Test("requestSecrets that the user declines after one given secret is secretDeclinedAfterWrites with that key")
+    func requestSecretsDeclinedAfterAGivenSecret() async throws {
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(),
+            secrets: MCPSecretFixtures.OneAnswerSecrets(keeping: RecordingSecrets()))
+
+        await #expect(throws: MCPServerRegistryError.secretDeclinedAfterWrites(
+            server: "remote", key: .header("X-Second"), written: [.header("Authorization")])
+        ) {
+            try await registry.requestSecrets([.header("Authorization"), .header("X-Second")], server: "remote")
+        }
+    }
+
+    @Test("the text of a decline after two given secrets names the two keys with and, before the decline")
+    func theTextOfADeclineAfterTwoGivenSecrets() {
+        let error = MCPServerRegistryError.secretDeclinedAfterWrites(
+            server: "remote", key: .header("X-Third"), written: [.header("Authorization"), .header("X-Second")])
+
+        #expect(error.description.contains(
+            "The user gave the header Authorization and the header X-Second of MCP server \"remote\" before "
+                + "the decline"))
     }
 }
