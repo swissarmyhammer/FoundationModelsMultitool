@@ -4,8 +4,10 @@
 // `extensions.notice` and one post to the sink of the host. A person's own
 // change gives none, and a write that fails gives none. The composer keeps
 // the notices of each package response in the composed response, with the
-// group path of the selection, and a `tools.graphql` call in a snippet posts
-// each notice to the sink one time.
+// path of the selection: the field path (`mutation.notes.trash`) for a
+// selection with one field of its group, and else the group path
+// (`mutation.notes`). A `tools.graphql` call in a snippet posts each notice
+// to the sink one time.
 
 import Foundation
 import FoundationModels
@@ -83,6 +85,17 @@ struct PersonNoticeTests {
     private static let trashTwoNotes =
         "mutation { first: notes { trash(input: {id: \"\(firstNote.id)\"}) { id } } "
         + "second: notes { trash(input: {id: \"\(secondNote.id)\"}) { id } } }"
+
+    /// The mutation that moves the notes `n1` and `n2` to the Trash, in one selection of the group `notes` with the
+    /// field `trash` two times.
+    private static let trashTwoAliases =
+        "mutation { notes { first: trash(input: {id: \"\(firstNote.id)\"}) { id } "
+        + "second: trash(input: {id: \"\(secondNote.id)\"}) { id } } }"
+
+    /// The mutation that adds a note and moves the note `n1` to the Trash, in one selection of the group `notes` with
+    /// two fields.
+    private static let addAndTrashNote =
+        "mutation { notes { add(input: {title: \"Three\"}) { id } trash(input: {id: \"\(firstNote.id)\"}) { id } } }"
 
     /// The snippet that runs ``trashNote`` through `tools.graphql`, and gives the value that it got.
     private static let trashNoteSnippet = "return await tools.graphql('\(trashNote)');"
@@ -554,11 +567,31 @@ struct PersonNoticeTests {
 
     // MARK: - The composer and tools.graphql
 
-    @Test("a composed call gives extensions.notice with the group path of the selection")
-    func aComposedCallGivesTheNoticeWithTheGroupPath() async throws {
+    @Test("a composed selection with one field of its group gives each notice the field path")
+    func aOneFieldSelectionGivesTheFieldPath() async throws {
         let tool = try Self.mounted(UnifiedGraphQLTool.self, of: try registry())
 
         let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: Self.trashNote)) }
+
+        #expect(
+            try PersonNotice.notices(inResponse: json)
+                == [Self.trashNotice(of: Self.firstNote).inGroup("mutation.notes.trash")])
+    }
+
+    @Test("a composed selection with one field of its group two times, with two aliases, gives the field path")
+    func aOneFieldSelectionWithTwoAliasesGivesTheFieldPath() async throws {
+        let tool = try Self.mounted(UnifiedGraphQLTool.self, of: try registry())
+
+        let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: Self.trashTwoAliases)) }
+
+        #expect(try PersonNotice.notices(inResponse: json).map(\.groupPath) == ["mutation.notes.trash", "mutation.notes.trash"])
+    }
+
+    @Test("a composed selection with two fields of its group gives each notice the group path")
+    func aTwoFieldSelectionGivesTheGroupPath() async throws {
+        let tool = try Self.mounted(UnifiedGraphQLTool.self, of: try registry())
+
+        let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: Self.addAndTrashNote)) }
 
         #expect(
             try PersonNotice.notices(inResponse: json)

@@ -191,11 +191,11 @@ enum ComposedGraphQLResolvers {
                 detail: "The gate pre-pass did not check the selection \(key) of the group \(group.name).")
         case .empty?:
             return Map.dictionary([:])
-        case .package(let document, let endpoint, let groupPath)?:
+        case .package(let document, let endpoint, let noticePath)?:
             let json = try await endpoint.execute(
                 query: document.text, variables: document.variables, operationName: nil, viewer: run.viewer)
             let response = try PackageResponse(json: json)
-            run.collect(response, underGroupKey: key, ofGroup: group.name, groupPath: groupPath)
+            run.collect(response, underGroupKey: key, ofGroup: group.name, noticePath: noticePath)
             guard let data = response.data else {
                 throw GroupDataMissing(group: group.name, responseKey: key)
             }

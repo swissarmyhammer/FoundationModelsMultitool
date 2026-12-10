@@ -217,7 +217,8 @@ extension SessionsToolContext {
     }
 
     /// Changes the session `id`, or the caller session, for the caller session,
-    /// and answers the text of each change.
+    /// and answers the text of each change. The person gets a notice of the
+    /// change (D78 (c)), with the kind of ``SessionChanges/noticeKind``.
     ///
     /// - Parameters:
     ///   - id: The session reference, or `nil` for the caller session.
@@ -233,7 +234,9 @@ extension SessionsToolContext {
         await answer(asCallerOf: opString) { callerID in
             let changes = changes(.session(callerID))
             let target = try await sessionID(referencedBy: id, defaultingTo: callerID, scope: changes.scope)
-            return SessionsToolText.changed(try await change(session: target, with: changes), by: changes)
+            let changed = try await change(session: target, with: changes)
+            sessions.noteChange(of: changed, as: changes.noticeKind)
+            return SessionsToolText.changed(changed, by: changes)
         }
     }
 }

@@ -44,7 +44,8 @@ struct ForkSession {
 
 extension ForkSession {
     /// Forks the caller session at this call, or the session `id` at its last
-    /// completed turn.
+    /// completed turn. The person gets a notice that the agent added the
+    /// fork (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The id, the short id and the name of the fork, and the
@@ -57,6 +58,7 @@ extension ForkSession {
             let source = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let cut: SessionForkCut = id == nil ? .callingToolCall : .lastCompletedTurn
             let fork = try await context.fork(session: source, at: cut, firstPrompt: message, by: .session(callerID))
+            context.sessions.noteChange(of: fork, as: .added)
             return SessionsToolText.forked(fork)
         }
     }
