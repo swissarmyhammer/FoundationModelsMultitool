@@ -19,7 +19,7 @@ struct SessionsToolContext: Sendable {
 
     /// The searcher of the transcripts of the sessions, or `nil` when the
     /// host gave none: `search sessions` then gives a corrective (D207 (g)).
-    let searcher: (any SessionTranscriptSearcher)?
+    let searcher: (any SessionQuerySearcher)?
 
     /// The sharer of the sessions, or `nil` when the host gave none: the
     /// share operations then give a corrective (D208 (k)).
@@ -55,7 +55,7 @@ struct SessionsToolContext: Sendable {
     ///     message through this context, and give none.
     init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil
     ) {

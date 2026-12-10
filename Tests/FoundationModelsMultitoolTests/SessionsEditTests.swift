@@ -233,18 +233,18 @@ struct SessionsEditTests {
         #expect(answer.session == expected.session)
     }
 
-    /// The payloads that have the search parameter `includeArchived`, with and
+    /// The payloads that have the search parameter `includeTrashed`, with and
     /// with no op.
-    static let includeArchivedPayloads = [
-        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": "\#(newTitle)", "includeArchived": true}"#,
-        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "includeArchived": true}"#,
-        #"{"id": "\#(targetID.ulidString)", "includeArchived": true}"#,
+    static let includeTrashedPayloads = [
+        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "title": "\#(newTitle)", "includeTrashed": true}"#,
+        #"{"op": "edit session", "id": "\#(targetID.ulidString)", "includeTrashed": true}"#,
+        #"{"id": "\#(targetID.ulidString)", "includeTrashed": true}"#,
     ]
 
     @Test(
-        "includeArchived, the name of a search parameter, never moves a session to the Trash",
-        arguments: includeArchivedPayloads)
-    func includeArchivedTrashesNothing(_ json: String) async throws {
+        "includeTrashed, the name of a search parameter, never moves a session to the Trash",
+        arguments: includeTrashedPayloads)
+    func includeTrashedTrashesNothing(_ json: String) async throws {
         let called = try await Self.session { directory in
             try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
         }
@@ -253,9 +253,9 @@ struct SessionsEditTests {
     }
 
     @Test(
-        "includeArchived never moves a session to the Trash in the endpoint",
-        arguments: ["includeArchived: true", "title: \"new title\", includeArchived: true"])
-    func includeArchivedTrashesNothingInTheEndpoint(_ input: String) async throws {
+        "includeTrashed never moves a session to the Trash in the endpoint",
+        arguments: ["includeTrashed: true", "title: \"new title\", includeTrashed: true"])
+    func includeTrashedTrashesNothingInTheEndpoint(_ input: String) async throws {
         let called = try await Self.session { directory in
             try await Self.mutate("updateSession(input: {id: $id, \(input)})", on: directory)
         }

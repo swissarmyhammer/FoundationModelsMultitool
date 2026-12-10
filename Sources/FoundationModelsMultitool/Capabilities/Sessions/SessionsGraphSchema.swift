@@ -31,7 +31,7 @@ struct SessionsGraphContext: GraphQLRunContext {
 
     /// The searcher of the transcripts that the host gave the endpoint, or
     /// `nil` when no host gave one. `Query.searchSessions` reads it.
-    let searcher: (any SessionTranscriptSearcher)?
+    let searcher: (any SessionQuerySearcher)?
 
     /// The sharer that the endpoint keeps, or `nil` when no host gave one.
     /// `Session.share` and the share mutations read it.

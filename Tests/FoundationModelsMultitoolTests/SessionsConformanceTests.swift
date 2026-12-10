@@ -20,23 +20,8 @@ struct SessionsConformanceTests {
             group: group, tool: tool, noun: SessionNames.session, columns: SessionsGraph.catalogColumns,
             hostMakesKey: true)
 
-        #expect(problems.filter { !Self.groupSearchProblems.contains($0) } == [])
-        withKnownIssue("searchSessions has the old search arguments: card ^tkp74wr Part B") {
-            #expect(problems.filter(Self.groupSearchProblems.contains) == [])
-        }
+        #expect(problems == [])
     }
-
-    /// The problems of the group check on the standard field `search` that
-    /// stay until `searchSessions` takes the standard arguments and gives the
-    /// standard page (^tkp74wr Part B, which waits for ACPAgent). An optional
-    /// `filter` and a field `items` are additive, but the search files do not
-    /// change before that card. The default 10 of `first` in place of 20 is a
-    /// break. Only these exact texts are known.
-    private static let groupSearchProblems: Set = [
-        "The field search of the group sessions (Query.searchSessions) has no argument filter.",
-        "The argument first of Query.searchSessions is not Int = 10.",
-        "The field items of SessionSearchConnection is not a non-null list of non-null items.",
-    ]
 
     /// `read inbox` is a name that the catalog contract does not have (rule
     /// 5: a message is a noun, and there is no `read inbox`). It stays: it is

@@ -64,7 +64,9 @@ extension SessionsGraph {
     ///   final message, its recap, the title and the text of a message of the
     ///   transcript, and the text and the matched words of a hit of
     ///   `searchSessions`, `read session`. The `ranges` of a hit are places in
-    ///   the snippet, not text, so they run no read.
+    ///   the snippet, not text, so they run no read. The `matchedKeys` of a hit
+    ///   are the names of metadata keys, not text of the transcript, so they
+    ///   run no read.
     /// - The text of a message to a session, from `inbox`, `message` and
     ///   `updateMessage`: the GraphQL-only, read-only `read message`, because
     ///   a read of the text marks no message read, and `read session`, so that

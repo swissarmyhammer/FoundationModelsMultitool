@@ -258,10 +258,6 @@ struct SessionsToolTextLineTests {
 
     /// The correctives that repeat a text of the call.
     static let callAnswers = [
-        Answer("a date token") { SessionsToolText.wrongSearchDate($0) },
-        Answer("a kind token") { SessionsToolText.unknownSearchKind($0) },
-        Answer("a state token") { SessionsToolText.unknownSearchState($0) },
-        Answer("a token with no value") { SessionsToolText.searchTokenWithNoValue($0) },
         Answer("a session reference") { SessionsToolText.notASessionID($0) },
         Answer("a reference of a session in the Trash") { SessionsToolText.notATrashedSession($0) },
         Answer("a full session id") { SessionsToolText.notAFullSessionID($0, parameter: "parent") },
