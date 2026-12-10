@@ -116,13 +116,38 @@ struct SessionContentMarksTests {
         "{ externalSessions { sessions { lastPrompt } } }",
         "{ externalSessions { sessions { displayText } } }",
         #"{ searchSessions(query: "a") { externalSessions { session { firstPrompt } } } }"#,
+        // A search matches the prompts, so a match with no text tells what a prompt says.
+        #"{ searchSessions(query: "a") { externalSessions { field session { sourceId } } } }"#,
+        // The title that an import found can be the first prompt.
+        #"{ session(id: "s") { importedFrom { sourceTitle } } }"#,
         "subscription { externalSessionChanges { changed { lastPrompt } } }",
         #"subscription { externalSessionUpdates(source: "codex", id: "x") { entries { payload } } }"#,
     ].map { document in ContentCase(opString: readExternalSession, document: document) }
 
+    /// Each field that gives content of a transcript that can hold a message:
+    /// it runs `read message` too, because the content decides, not the field
+    /// that gives it.
+    static let transcriptMessageCases = [
+        #"{ session(id: "s") { messages { total } } }"#,
+        #"{ session(id: "s") { messages { messages { title } } } }"#,
+        #"{ session(id: "s") { messages { messages { text } } } }"#,
+        #"{ session(id: "s") { export } }"#,
+        #"{ searchSessions(query: "a") { items { hits { snippet } } } }"#,
+        #"{ searchSessions(query: "a") { items { hits { terms } } } }"#,
+        #"{ searchSessions(query: "a") { rows { snippet } } }"#,
+    ].map { document in ContentCase(opString: readMessage, document: document) }
+
+    /// The mutations that give the link of a share: they run `show share`
+    /// too, also when `addShare` gives the link of a share that exists in its
+    /// error.
+    static let shareLinkCases = [
+        #"mutation { addShare(input: { id: "s" }) { __typename } }"#,
+        #"mutation { updateShare(input: { id: "s" }) { url } }"#,
+    ].map { document in ContentCase(opString: ShowShare.opString, document: document) }
+
     @Test(
         "each field that gives content runs its read, through each root field",
-        arguments: transcriptCases + inboxCases + externalCases)
+        arguments: transcriptCases + inboxCases + externalCases + shareLinkCases + transcriptMessageCases)
     func eachContentFieldIsARead(_ contentCase: ContentCase) async throws {
         try FileContentMarksTests.requireValid(contentCase.document, on: Self.sessions)
         let code = await Self.denialCode(of: contentCase.document, denying: contentCase.opString)

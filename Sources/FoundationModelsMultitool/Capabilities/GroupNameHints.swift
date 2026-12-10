@@ -16,8 +16,11 @@
 //    verb: the bare word (`delete` → `trash`) and the word with the noun
 //    (`deleteSession` → `trash`); then the tool names of a field name it
 //    (`makeDirectory` → `addFolder`, `patch` → `patchFiles`);
-// 3. a read field with no operation, for example `commit` of `git`, gives
-//    the long names of the catalog read of its noun (`getCommit` → `commit`).
+// 3. a read field that is not the field of an operation, for example
+//    `commit` of `git`, gives the long names of the catalog read of its noun
+//    (`getCommit` → `commit`). Such a field has no operation, or only reads
+//    under the name of one (`GraphQLFieldMark.isOperationField` is false), so
+//    that operation does not name it.
 // A wrong name that is a real name, or that an earlier step gave, gets no
 // hint. The hints depend only on the static SDL, marks and tables of an
 // endpoint, so an endpoint makes them one time and keeps them.
@@ -159,11 +162,11 @@ private struct HintField {
     /// The root field of the endpoint of the package, for example `trashSession`.
     let packageField: String
 
-    /// The verb of the operation of the mark of the field, or `nil` for a field with no operation.
+    /// The verb of the operation whose field this is, or `nil` for a field that is not the field of an operation.
     let verb: String?
 
-    /// The noun of the operation of the mark of the field, in words, for example `mcp server`, or `nil` for a field
-    /// with no operation.
+    /// The noun of the operation whose field this is, in words, for example `mcp server`, or `nil` for a field that
+    /// is not the field of an operation.
     let noun: String?
 
     /// `true` when the field is a standard field of a group with a verb (``standardNames``).
@@ -205,8 +208,9 @@ private struct HintField {
             guard let packageField = standard[name] ?? extra[name] else {
                 return nil
             }
-            let words = group.fieldMarks["\(rootName).\(packageField)"]?.operation?.op
-                .split(separator: " ", maxSplits: 1).map(String.init)
+            let mark = group.fieldMarks["\(rootName).\(packageField)"]
+            let operation = mark?.isOperationField == true ? mark?.operation : nil
+            let words = operation?.op.split(separator: " ", maxSplits: 1).map(String.init)
             return HintField(
                 name: name, packageField: packageField, verb: words?.first, noun: words?.dropFirst().first,
                 isStandard: standardNames.contains(name), isQuery: isQuery,
@@ -224,7 +228,7 @@ private struct HintField {
     }
 
     /// Tells if the field is a field of the noun of a table: the noun of its operation is a noun of the table, or the
-    /// field is a standard field with no operation and the table is the table of the group.
+    /// field is a standard field that is not the field of an operation and the table is the table of the group.
     ///
     /// - Parameters:
     ///   - table: The table.
@@ -266,7 +270,8 @@ private struct HintNaming {
 
     /// Gives the wrong names of the fields of one root type, each with its field, in the order of the steps: first the
     /// long name of the operation of each field, then the verbs of the tables and the tool names of each field, then
-    /// the long names of each read field with no operation. A word that two steps give keeps the field of the first.
+    /// the long names of each read field that is not the field of an operation. A word that two steps give keeps the
+    /// field of the first.
     ///
     /// - Parameter fields: The fields, in order.
     /// - Returns: The words, each with its field, in order.
@@ -361,8 +366,8 @@ private struct HintNaming {
         verb != verb.lowercased()
     }
 
-    /// Gives the long names of a read field of the query type with no operation, for example `commit` of `git`: the
-    /// catalog read of its name as a noun, `show` for one item and `list` for a list, with each synonym of the verb,
+    /// Gives the long names of a read field of the query type that is not the field of an operation, for example
+    /// `commit` of `git`: the catalog read of its name as a noun, `show` for one item and `list` for a list, with each synonym of the verb,
     /// for example `getCommit` and `showCommit`.
     ///
     /// - Parameter field: The field.
