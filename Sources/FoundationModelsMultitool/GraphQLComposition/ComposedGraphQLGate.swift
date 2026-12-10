@@ -3,7 +3,7 @@
 // Multitool, sections 4 and 5).
 //
 // The composer runs a pre-pass before any group runs, all or nothing:
-// 1. the folder hook of the host for each `sessionFolder` group;
+// 1. the folder hook of the host, for every call that has a session;
 // 2. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
 //    session does not have, and `SESSION_REQUIRED` for a `sessionFolder`
 //    group with no session;
@@ -32,7 +32,8 @@ public struct ComposedGraphQLGate: Sendable {
     /// tools that the agent selection of the session keeps, and its own groups.
     public var sessionGroups: Set<String>?
 
-    /// The hook of the host that checks the folder of each `sessionFolder` group of the call, or `nil` for no hook.
+    /// The hook of the host that checks that the viewer can see the folder of the session of the call, or `nil` for
+    /// no hook. It runs for every call that has a session.
     public var folderCheck: (any GroupFolderCheck)?
 
     /// Makes a gate.
@@ -53,15 +54,16 @@ public struct ComposedGraphQLGate: Sendable {
     }
 }
 
-/// The hook of a host that checks the folder of a `sessionFolder` group before any group of a call runs, for
-/// example that the viewer can see the folder of the session.
+/// The hook of a host that checks that the viewer of a call can see the folder of the session of the call, before
+/// any rule of that session is read.
 public protocol GroupFolderCheck: Sendable {
-    /// Checks the folder of one `sessionFolder` group of a call.
+    /// Checks the folder of the session of a call, for one group of the call.
     ///
-    /// The composer calls the hook before the scope check and the gate, for each `sessionFolder` group that the call
-    /// selects. So the group can be one that the session does not have. The denial of the hook is the whole response,
-    /// with no text about the groups or the rules of the session. Give a denial that does not tell that the session
-    /// exists, for example `NOT_FOUND`. A call that selects only `server` groups does not ask the hook.
+    /// The composer calls the hook for every call that has a session, before the scope check and the gate. It calls it
+    /// one time for each group that the call selects, whatever the scope of the group, and one time for the endpoint
+    /// `sah` when the call selects no group. So the group can be one that the session does not have. The denial of the
+    /// hook is the whole response, with no text about the groups or the rules of the session. Give a denial that does
+    /// not tell that the session exists, for example `NOT_FOUND`.
     ///
     /// - Parameters:
     ///   - group: The name of the group, for example `files`.

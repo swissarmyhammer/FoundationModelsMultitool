@@ -3,14 +3,15 @@
 //
 // It reads the plan of each group selection, in the order of the document,
 // and gives the first denial of three steps, in this order:
-// 1. the folder hook of the host for each `sessionFolder` group;
+// 1. the folder hook of the host, for every call that has a session: for each
+//    group that the call selects;
 // 2. the scope of each selection (`UNKNOWN_GROUP`, `SESSION_REQUIRED`);
 // 3. `GraphQLGate.check` on each package document: the caller, then the
 //    rules.
 // The folder comes first, because each later denial tells about the session:
-// the groups that it has, and the rules that it has. The hook is for
-// `sessionFolder` groups only: a call that selects only `server` groups does
-// not ask it.
+// the groups that it has, and the rules that it has. So the hook also runs
+// for a call that selects only `server` groups, or no group: no rule of a
+// session is read before it.
 // Only a call with no denial gets the delegations that the run sends, so a
 // denial in any group means that no group runs.
 
@@ -41,7 +42,7 @@ struct GroupPrePass {
     /// - Throws: The first denial: a ``GraphQLFieldDenial`` of the folder hook, a ``ComposedGraphQLRefusal`` of the
     ///   scope of a group, or a ``GraphQLFieldDenial`` of the gate of a package document.
     func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
-        if let denial = await folderDenial(of: plans) {
+        if let denial = await folderDenial(of: plans.map(\.group.name)) {
             throw denial
         }
         try plans.forEach(checkScope(of:))
@@ -128,18 +129,20 @@ struct GroupPrePass {
         return gate.checks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof) }
     }
 
-    /// Runs the folder hook of the host one time for each `sessionFolder` group of the call, in the order of the
-    /// document.
+    /// Runs the folder hook of the host for a call that has a session, one time for each group of the call, in their
+    /// order. A call that selects no group, for example a call of `__typename` only, asks it one time for the
+    /// endpoint (``ComposedGraphQLEndpoint/oneEndpointName``), so no call with a session goes past it.
     ///
-    /// - Parameter plans: The plan of each group selection, in the order of the document.
+    /// - Parameter groups: The names of the groups of the call: the selected groups in the order of the document.
+    ///   A name can occur more than one time.
     /// - Returns: The first denial, or `nil` when no hook denies, when the gate has no hook, or when the call has no
     ///   session (then the scope check refuses each `sessionFolder` group of the call).
-    private func folderDenial(of plans: [GroupSelectionPlan]) async -> GraphQLFieldDenial? {
+    private func folderDenial(of groups: [String]) async -> GraphQLFieldDenial? {
         guard let folderCheck = gate.folderCheck, let session else {
             return nil
         }
-        let folderGroups = plans.filter { plan in plan.group.scope == .sessionFolder }.map(\.group.name)
-        for (index, group) in folderGroups.enumerated() where !folderGroups[..<index].contains(group) {
+        let asked = groups.isEmpty ? [ComposedGraphQLEndpoint.oneEndpointName] : groups
+        for (index, group) in asked.enumerated() where !asked[..<index].contains(group) {
             if let denial = await folderCheck.checkFolder(group: group, session: session, viewer: viewer) {
                 return denial
             }

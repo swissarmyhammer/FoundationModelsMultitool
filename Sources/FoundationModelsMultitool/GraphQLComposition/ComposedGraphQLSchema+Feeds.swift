@@ -28,7 +28,7 @@ extension ComposedGraphQLSchema {
     /// `extensions.groups.<response key>.<key>`. Each response has the warnings of the name rewrite, then the
     /// warnings of the package, each message after "In the group `<group>`: ", in `extensions.warnings`.
     ///
-    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a `sessionFolder` group,
+    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a call with a session,
     /// then checks the scope of the group of the feed, then runs `GraphQLGate.check` on the package document with the
     /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
     /// with the error, and no package feed starts.
