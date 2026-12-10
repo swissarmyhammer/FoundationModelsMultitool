@@ -36,6 +36,9 @@ final class GroupRunContext: Sendable {
         /// The warnings, each message after the name of its group.
         var warnings: [ResponseWarning] = []
 
+        /// The notices for the person, each in the group path of its selection.
+        var notices: [PersonNotice] = []
+
         /// The other keys of the `extensions` of the packages, by the response key of the group selection, for
         /// `extensions.groups.<response key>.<key>`.
         var extensions: [(responseKey: String, keys: [String: Map])] = []
@@ -91,17 +94,19 @@ final class GroupRunContext: Sendable {
         return keys.compactMap { key in table[key] }
     }
 
-    /// Keeps the errors, the warnings and the other `extensions` keys of one package response, under the response key
-    /// of its group.
+    /// Keeps the errors, the warnings, the notices and the other `extensions` keys of one package response, under the
+    /// response key of its group.
     ///
     /// - Parameters:
     ///   - response: The package response.
     ///   - key: The response key of the group in the composed document, for example `mine`.
     ///   - group: The name of the group, for example `notes`.
-    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String) {
+    ///   - groupPath: The group path of the selection, for example `mutation.notes`.
+    func collect(_ response: PackageResponse, underGroupKey key: String, ofGroup group: String, groupPath: String) {
         collected.withLock { collected in
             collected[key, default: Collected()].errors += response.errors(under: [key])
             collected[key, default: Collected()].warnings += response.warnings(inGroup: group)
+            collected[key, default: Collected()].notices += response.notices(inGroup: groupPath)
             collected[key, default: Collected()].extensions.append((key, response.extensions))
         }
     }
@@ -110,13 +115,13 @@ final class GroupRunContext: Sendable {
     ///
     /// - Parameter keys: The response keys of the composed data, in the order of the document. A group whose key is
     ///   not there, for example because the data is `null`, comes after them, in the order of the keys.
-    /// - Returns: The errors, the warnings and the other `extensions` keys of each group, in that order.
+    /// - Returns: The errors, the warnings, the notices and the other `extensions` keys of each group, in that order.
     func collected(inOrderOf keys: [String]) -> Collected {
         let table = collected.withLock { collected in collected }
         let order = keys.filter { key in table[key] != nil } + table.keys.filter { key in !keys.contains(key) }.sorted()
         let groups = order.compactMap { key in table[key] }
         return Collected(
-            errors: groups.flatMap(\.errors), warnings: groups.flatMap(\.warnings),
+            errors: groups.flatMap(\.errors), warnings: groups.flatMap(\.warnings), notices: groups.flatMap(\.notices),
             extensions: groups.flatMap(\.extensions))
     }
 }
@@ -151,12 +156,22 @@ struct GroupSelectionPlan: Sendable {
     ///   - operation: The operation of the composed document.
     ///   - document: The package document, or `nil` when the selection asks nothing of the package.
     init(responseKey: String, group: GraphQLCatalogGroup, operation: OperationType, document: PackageDocument?) {
-        let groupPath = operation.rawValue + "." + group.name
+        let groupPath = Self.groupPath(of: group, in: operation)
         self.responseKey = responseKey
         self.group = group
         self.groupPath = groupPath
         self.document = document
         fieldPaths = document?.groupFields.mapValues { field in groupPath + "." + field } ?? [:]
+    }
+
+    /// Gives the path of a group selection: the operation, then the group.
+    ///
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - operation: The operation of the composed document.
+    /// - Returns: The path, for example `mutation.notes`.
+    static func groupPath(of group: GraphQLCatalogGroup, in operation: OperationType) -> String {
+        operation.rawValue + "." + group.name
     }
 
     /// Makes the plan of one feed: a feed is a root field of `Subscription`, so its one root field has the path

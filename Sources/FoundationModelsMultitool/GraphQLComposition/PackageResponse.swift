@@ -7,6 +7,10 @@
 // - `extensions.code` and each other extension of an error stay.
 // - `extensions.warnings` of the package go into the composed response, each
 //   message after "In the group `<group>`: ".
+// - `extensions.notice` of the package (D78 (c): a model's change, for the
+//   person) goes into the composed response, each notice with the group path
+//   of its selection. The composer posts no notice to the sink of the host:
+//   the resolver of the package posted it one time, at the change.
 // - Each other key of the `extensions` of the package goes under
 //   `extensions.groups.<response key>.<key>` of the composed response, with
 //   the response key of the group selection or of the feed, so that two
@@ -34,6 +38,9 @@ struct PackageResponse: Sendable {
         /// The `warnings` of the `extensions` of a response.
         static let warnings = "warnings"
 
+        /// The `notice` of the `extensions` of a response.
+        static let notice = "notice"
+
         /// The `message` of an error or of a warning.
         static let message = "message"
 
@@ -56,13 +63,17 @@ struct PackageResponse: Sendable {
     /// The warnings of the response.
     let warnings: [ResponseWarning]
 
-    /// The other keys of the `extensions` of the response, for example `txn`, with no `warnings`.
+    /// The notices of the response for the person, in their order.
+    let notices: [PersonNotice]
+
+    /// The other keys of the `extensions` of the response, for example `txn`, with no `warnings` and no `notice`.
     let extensions: [String: Map]
 
     /// Reads the JSON text of a package response.
     ///
     /// - Parameter json: The JSON text.
-    /// - Throws: An error of the JSON decoder when the text is not a JSON object.
+    /// - Throws: An error of the JSON decoder when the text is not a JSON object, or when its `extensions.notice` is
+    ///   not a list of notices.
     init(json: String) throws {
         let response = try JSONDecoder().decode(Map.self, from: Data(json.utf8))
         let extensions = response[Key.extensions]
@@ -71,8 +82,9 @@ struct PackageResponse: Sendable {
         warnings = (extensions[Key.warnings].array ?? []).map { warning in
             ResponseWarning(message: warning[Key.message].string ?? "", code: warning[Key.code].string)
         }
+        notices = try PersonNotice.notices(inResponse: json)
         self.extensions = Dictionary(
-            (extensions.dictionary ?? [:]).filter { key, _ in key != Key.warnings }
+            (extensions.dictionary ?? [:]).filter { key, _ in key != Key.warnings && key != Key.notice }
                 .map { key, value in (key, value) }
         ) { first, _ in first }
     }
@@ -85,6 +97,14 @@ struct PackageResponse: Sendable {
         warnings.map { warning in
             ResponseWarning(message: "In the group `\(group)`: " + warning.message, code: warning.code)
         }
+    }
+
+    /// Gives the notices of the response, each in the group path of its selection.
+    ///
+    /// - Parameter groupPath: The group path of the selection, for example `mutation.notes`.
+    /// - Returns: The notices, in their order.
+    func notices(inGroup groupPath: String) -> [PersonNotice] {
+        notices.map { notice in notice.inGroup(groupPath) }
     }
 
     /// Gives the `extensions` of a composed response for the other keys of some group selections:

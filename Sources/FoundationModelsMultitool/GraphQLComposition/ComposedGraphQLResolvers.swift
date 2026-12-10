@@ -144,7 +144,9 @@ enum ComposedGraphQLResolvers {
                     try plan(of: group, underKey: key, packageRootTypeName: packageRootTypeName, run: run, info: info))
                 return nil
             case .delegating(let delegations):
-                return try await delegate(delegations[key], of: group, underKey: key, run: run)
+                return try await delegate(
+                    delegations[key], of: group, underKey: key, run: run,
+                    groupPath: GroupSelectionPlan.groupPath(of: group, in: info.operation.operation))
             }
         }
     }
@@ -179,11 +181,13 @@ enum ComposedGraphQLResolvers {
     ///   - group: The group.
     ///   - key: The response key of the group in the composed document.
     ///   - run: The context of the run.
+    ///   - groupPath: The group path of the selection, for example `mutation.notes`, for its notices.
     /// - Returns: The `data` of the package, or an empty object for a selection that asks nothing of the package.
     /// - Throws: `INTERNAL` for a selection that the pre-pass did not check, a fault of the package endpoint, or
     ///   ``GroupDataMissing`` when the package gives no `data`.
     private static func delegate(
-        _ delegation: GroupDelegation?, of group: GraphQLCatalogGroup, underKey key: String, run: GroupRunContext
+        _ delegation: GroupDelegation?, of group: GraphQLCatalogGroup, underKey key: String, run: GroupRunContext,
+        groupPath: String
     ) async throws -> Map {
         switch delegation {
         case nil:
@@ -195,7 +199,7 @@ enum ComposedGraphQLResolvers {
             let json = try await endpoint.execute(
                 query: document.text, variables: document.variables, operationName: nil, viewer: run.viewer)
             let response = try PackageResponse(json: json)
-            run.collect(response, underGroupKey: key, ofGroup: group.name)
+            run.collect(response, underGroupKey: key, ofGroup: group.name, groupPath: groupPath)
             guard let data = response.data else {
                 throw GroupDataMissing(group: group.name, responseKey: key)
             }

@@ -406,6 +406,18 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The tags to remove.
     let removeTags: [String]?
 
+    /// What this input does to the server, for the notice for the person: an input with only `enabled` turns the
+    /// server on or off, and each other input changes it. This is the rule of the marks of `update`.
+    var noticeKind: PersonNotice.Kind {
+        let changesOnlyTheSwitch =
+            newName == nil && command == nil && args == nil && env == nil && url == nil && headers == nil
+            && headerSecrets == nil && envSecrets == nil && addTags == nil && removeTags == nil
+        guard changesOnlyTheSwitch, let enabled else {
+            return .changed
+        }
+        return enabled ? .turnedOn : .turnedOff
+    }
+
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(

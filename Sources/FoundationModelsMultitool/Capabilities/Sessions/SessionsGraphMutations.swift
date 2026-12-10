@@ -219,6 +219,23 @@ enum SessionsGraphText {
 // MARK: - Who acts
 
 extension SessionsGraphContext {
+    /// The noun of a session in the text of a notice for the person.
+    static let noticeNoun = "session"
+
+    /// Notes a change of a session for the person (D78 (c)) after it is written. A change of a client, the person's
+    /// own change, gives no notice.
+    ///
+    /// - Parameters:
+    ///   - summary: The session after the change, or the session that the change deleted.
+    ///   - kind: What the change did.
+    func noteChange(of summary: SessionSummary, _ kind: PersonNotice.Kind) {
+        ResolverNotices.noteModelChange(
+            viewer: sessions.viewer,
+            PersonNotice(
+                noun: Self.noticeNoun, itemID: summary.id.ulidString, itemName: SessionsToolText.name(of: summary),
+                kind: kind))
+    }
+
     /// The work of the tool ops, over the directory of the call.
     var actions: SessionsToolContext {
         SessionsToolContext(directory: sessions.directory)
@@ -369,6 +386,20 @@ extension SessionsGraphContext {
     }
 }
 
+// MARK: - Notices
+
+extension SessionChanges {
+    /// What these changes do to the session, for the notice for the person: a trash moves it to the Trash, a restore
+    /// puts it back, and each other change changes it.
+    var noticeKind: PersonNotice.Kind {
+        switch trash?.trashed {
+        case true?: .movedToTrash
+        case false?: .putBack
+        case nil: .changed
+        }
+    }
+}
+
 // MARK: - Resolvers
 
 extension SessionsGraphResolver {
@@ -421,7 +452,9 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await coding {
             let starter = try context.actor(of: mutation)
-            return SessionsGraphSession(try await context.actions.start(with: arguments, by: starter))
+            let started = try await context.actions.start(with: arguments, by: starter)
+            context.noteChange(of: started, .added)
+            return SessionsGraphSession(started)
         }
     }
 
@@ -494,9 +527,10 @@ extension SessionsGraphResolver {
         try await Self.coding {
             let forker = try context.actor(of: .fork)
             let source = try await context.existingSummary(try await context.referencedSession(arguments.input.id)).id
-            return SessionsGraphSession(
-                try await context.actions.fork(
-                    session: source, at: .lastCompletedTurn, firstPrompt: arguments.input.message, by: forker))
+            let fork = try await context.actions.fork(
+                session: source, at: .lastCompletedTurn, firstPrompt: arguments.input.message, by: forker)
+            context.noteChange(of: fork, .added)
+            return SessionsGraphSession(fork)
         }
     }
 
@@ -604,7 +638,9 @@ extension SessionsGraphResolver {
             let changes = try changes()
             let target = try await context.referencedSession(id, scope: changes.scope)
             try await context.requireExisting(target)
-            return SessionsGraphSession(try await context.actions.change(session: target, with: changes))
+            let changed = try await context.actions.change(session: target, with: changes)
+            context.noteChange(of: changed, changes.noticeKind)
+            return SessionsGraphSession(changed)
         }
     }
 

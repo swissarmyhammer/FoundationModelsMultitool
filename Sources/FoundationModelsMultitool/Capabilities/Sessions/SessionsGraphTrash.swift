@@ -109,7 +109,13 @@ extension SessionsGraphResolver {
             if let ids = arguments.input.ids {
                 targets = try await context.referencedSessions(ids, scope: .inTrash)
             }
-            return SessionsGraphEmptyTrashPayload(try await context.actions.emptyTrash(targets, by: mover))
+            // Read before the delete: a deleted session has no summary, and its notice names it.
+            let trashed = try await context.sessions.sessions(matching: SessionsReferenceScope.inTrash.query)
+            let deleted = try await context.actions.emptyTrash(targets, by: mover)
+            for summary in trashed where deleted.contains(summary.id) {
+                context.noteChange(of: summary, .deletedForGood)
+            }
+            return SessionsGraphEmptyTrashPayload(deleted)
         }
     }
 }
