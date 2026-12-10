@@ -127,7 +127,8 @@ struct LostCallTests {
         try await server.connect(via: respawning, backoffPolicy: .default)
         let sink = RecordingEventSink()
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext { context in
+            // No folder: the tools of this test have no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 let engine = MCPCallProbe.mountedRunToCompletion(
                     MCPCallProbeTool(
                         server: server, toolName: ScriptedServer.echoToolName,
@@ -198,7 +199,8 @@ struct LostCallTests {
         let server = MCPTestSupport.makeServer(name: Self.serverName)
         try await server.connect(via: wire, backoffPolicy: .default)
         try await MCPTestSupport.withConnection(of: server) {
-            try await withOuterRunContext { context in
+            // No folder: the tools of this test have no root folder.
+            try await withOuterRunContext(workingDirectory: nil) { context in
                 // The wait for the arrival also ends when the call ends.
                 let callTask = try await EventRace.watch(
                     {

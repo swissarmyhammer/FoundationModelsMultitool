@@ -48,7 +48,8 @@ struct RunCodeFailureOutcomeTests {
     /// - Returns: The terminal event of the run.
     /// - Throws: When the mount, the call or the wait fails.
     private static func terminal(running snippet: String) async throws -> OperationEvent {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let registry = try MultiTool.Builder(mode: .open).buildRegistry()
             let runCode = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
             let mounted = try #require(

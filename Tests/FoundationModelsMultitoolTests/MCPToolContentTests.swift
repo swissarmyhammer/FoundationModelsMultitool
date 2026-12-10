@@ -73,7 +73,8 @@ struct MCPToolContentTests {
             serving: [Self.imageTool], name: Self.serverName)
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: Self.imageToolName, on: server)
-            try await withStubRun { run in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { run in
                 let sink = RecordingEventSink()
                 let output = try await run.context.mount(tool, as: .synchronous, postingTo: sink)
                     .call(arguments: GeneratedContent(properties: [:]))
@@ -94,7 +95,8 @@ struct MCPToolContentTests {
             serving: [ScriptedServer.echoTool()], name: Self.serverName)
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
-            try await withStubRun { run in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { run in
                 let sink = RecordingEventSink()
                 _ = try await run.context.mount(tool, as: .synchronous, postingTo: sink)
                     .call(arguments: GeneratedContent(properties: [ScriptedServer.echoTextArgument: "hi"]))
@@ -125,7 +127,8 @@ struct MCPToolContentTests {
         try await MCPTestSupport.withConnection(of: server) {
             let registry = try await MultiTool.Builder(mode: .open).withMCP(servers: [server]).buildRegistry()
             let multiTool = MultiTool(registry: registry)
-            try await withStubRun { run in
+            // No folder: an MCP call has no root folder.
+            try await withStubRun(workingDirectory: nil) { run in
                 let sink = RecordingEventSink()
                 _ = try await run.context.mount(multiTool, as: .synchronous, postingTo: sink)
                     .call(

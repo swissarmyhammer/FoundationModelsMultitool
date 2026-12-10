@@ -344,7 +344,7 @@ access. The host checks the token before a call gets to an endpoint.
 - **Escape hatch**, when the hard argument guarantee matters for one tool:
   mount that tool on the session alongside the vended ones. The shipped main
   loop is already `FoundationModels`'s own native tool-calling — the
-  `RoutedSession` that `profile.standard.makeSession(tools:)` vends runs it
+  `RoutedSession` that `profile.standard.makeSession(workingDirectory:tools:)` vends runs it
   over the Router-resolved model — and every tool mounted on the session gets
   schema-constrained argument generation as a basic property of native
   tool-calling itself. So a tool not meant for JS-snippet composition is

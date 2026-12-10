@@ -50,7 +50,7 @@ let scenarioDiscoveryPriming: DiscoveryPriming? = nil
 /// profile, using the session-driven design — no `MultiToolAgent`, no
 /// `TurnFormat`, no hand-rolled parse of answers. Mounts what the registry vends
 /// on a `RoutedSession` the resolved `.standard` slot vends
-/// (`makeSession(tools:discoveryPriming:)`) — the exact wiring a Router host
+/// (`makeSession(workingDirectory:tools:discoveryPriming:)`) — the exact wiring a Router host
 /// makes, never a reimplementation of it — with
 /// `searchToolsTool` backed by the resolved `.flash` slot, mirroring the
 /// "librarian on flash" split, and lets the session's own tool-calling loop
@@ -172,7 +172,9 @@ func runNativeIntegrationScenario(
         // mounted on a Router", and pre-discovery seeding is a Router session
         // option, so a bare session cannot carry it: these scenarios ran
         // unprimed for as long as they bypassed Router.
+        // No folder: the tools of a native scenario have no root folder.
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: nil,
             tools: surface.tools,
             discoveryPriming: scenarioDiscoveryPriming,
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
@@ -924,7 +926,9 @@ func runInBandCollectionCanaryScenario(
         let firstAnswerEnded = ScenarioGate()
         // No instructions, for the same reason as every other runner here:
         // mounting the tools is the whole product surface.
+        // No folder: the tools of the canary have no root folder.
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: nil,
             tools: try makeScenarioSurface(over: makeTools(log, firstAnswerEnded), on: fixture, direct: true).tools,
             discoveryPriming: scenarioDiscoveryPriming,
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
@@ -1123,7 +1127,9 @@ func runNestedGenerationProbe(name: String, prompt: String) async throws {
         //
         // No instructions either, matching every other runner in this file: the
         // tool's own description is the whole surface a host gives a model.
+        // No folder: the one tool of the probe has no root folder.
         let session = slot.makeSession(
+            workingDirectory: nil,
             tools: [IntegrationNestedGenerationTool(slot: slot, log: log, outcomes: outcomes)],
             inlineSettleGrace: FormerDefaults.inlineSettleGrace,
             correctiveRetryCap: FormerDefaults.operationToolRetryCap,

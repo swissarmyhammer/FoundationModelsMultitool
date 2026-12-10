@@ -25,7 +25,7 @@ enum SessionMount {
     /// - Parameters:
     ///   - tool: The tool to mount.
     ///   - context: The session context the engine mounts on. Take one from
-    ///     ``makeStubRun(in:)``.
+    ///     ``makeStubRun(workingDirectory:in:runClock:)``.
     /// - Returns: The mounted, model-facing tool.
     static func synchronous(
         _ tool: any Tool, on context: ToolContext

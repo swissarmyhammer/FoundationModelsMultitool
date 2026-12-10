@@ -136,7 +136,10 @@ struct WebToolReadTests {
         let fixture = try Self.fixture(body: String(repeating: "a", count: 1_000))
         let tokens = 900
 
-        let cut = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) { try await fixture.readWeb() }
+        // No folder: the web tools have no root folder.
+        let cut = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
+            try await fixture.readWeb()
+        }
         let cursor = try #require(cut.nextCursor)
         let rest = try await fixture.readWeb(Self.fields(cursor: cursor))
 

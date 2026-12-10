@@ -11,7 +11,7 @@ import Testing
 ///
 /// **The mount.** `MultiTool.Builder(mode: .open).withGit(root: , deniedPaths: .none)` over the work folder of
 /// ``GitScenarioHistory``, vended through `makeSessionTools(of:on:)` and
-/// mounted by `runGatedAnswerScenario(named:prompt:tools:reading:)` on the
+/// mounted by `runGatedAnswerScenario(named:prompt:workingDirectory:tools:reading:)` on the
 /// `RoutedSession` that the resolved `.standard` slot vends. This is the
 /// wiring that a Router host makes, the same as `WebResearchScenarioTests`.
 /// The session gets no instructions: the tool descriptions are the whole
@@ -88,6 +88,8 @@ struct GitScenarioTests {
         try await runGatedAnswerScenario(
             named: Self.scenarioName,
             prompt: Self.prompt,
+            // The folder of the session is the work folder of the repository: the root of the git tools.
+            workingDirectory: repository.workDirectory,
             tools: { try makeSessionTools(of: registry, on: $0) },
             reading: { answer, elapsed in
                 GatedAnswerReading(

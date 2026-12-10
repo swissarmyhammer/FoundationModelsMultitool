@@ -187,7 +187,7 @@ extension MultiTool {
         /// drives exactly this contract —
         /// `IntegrationTests/Tests/FoundationModelsMultitoolIntegrationTests/
         /// Support/ScenarioRunner.swift` builds every scenario session as
-        /// `profile.standard.makeSession(tools:discoveryPriming:)` with no
+        /// `profile.standard.makeSession(workingDirectory:tools:discoveryPriming:)` with no
         /// instructions, then drains `streamEvents`.
         ///
         /// The order here is deliberately not `affordances`'s. That property

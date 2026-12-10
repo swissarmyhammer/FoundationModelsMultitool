@@ -67,8 +67,9 @@ struct InnerCallWitnessOpTests {
 
     @Test("a witness sees each inner tools.* call of a runCode snippet as its bare verb and its \"<verb> <group>\" op")
     func aWitnessSeesEachInnerCallAsItsVerbAndOp() async throws {
-        let session = WitnessedSession()
-        let terminal = try await session.run(Self.snippet(), over: try makeRegistry())
+        let root = try makeSeededRoot()
+        let session = WitnessedSession(workingDirectory: root)
+        let terminal = try await session.run(Self.snippet(), over: try makeRegistry(root: root))
 
         #expect(terminal.kind == .completed, "the run ended with: \(terminal.detail)")
         let calls = session.witness.calls
@@ -85,8 +86,9 @@ struct InnerCallWitnessOpTests {
 
     @Test("a witness over an inner call of an operation tool sees the operation that the call resolves to")
     func aWitnessSeesTheResolvedOperationOfAnInnerCall() async throws {
-        let session = WitnessedSession()
-        let files = try FilesTool(root: try makeSeededRoot(), deniedPaths: .none)
+        let root = try makeSeededRoot()
+        let session = WitnessedSession(workingDirectory: root)
+        let files = try FilesTool(root: root, deniedPaths: .none)
         let edit = GeneratedContent(
             properties: [
                 "op": Self.shortEditOp, "path": Seed.seededFileName, "find": Seed.findText,
@@ -102,8 +104,9 @@ struct InnerCallWitnessOpTests {
         "a witness over a tools.<noun>.<verb> call of a runCode snippet sees the declared operation of the verb",
         arguments: NounVerbCallFixtures.calls)
     func aWitnessSeesTheOperationOfAVerbCall(_ call: NounVerbCall) async throws {
-        let session = WitnessedSession()
-        let registry = try NounVerbCallFixtures.makeBuilder().buildRegistry()
+        let root = TestSupport.makeTemporaryDirectory(named: NounVerbCallFixtures.directoryName)
+        let session = WitnessedSession(workingDirectory: root)
+        let registry = try NounVerbCallFixtures.makeBuilder(root: root).buildRegistry()
         try #require(registry.tools[call.path] is OperationVerbTool, "paths: \(registry.tools.keys.sorted())")
 
         let terminal = try await session.run(call.snippet, over: registry)
@@ -130,15 +133,15 @@ struct InnerCallWitnessOpTests {
         """
     }
 
-    /// Builds a registry that holds the files capability over a temporary root
-    /// with one seeded file, and the stub code-reading verb under its group.
+    /// Builds a registry that holds the files capability over `root`, and the
+    /// stub code-reading verb under its group.
     ///
+    /// - Parameter root: The seeded root of the files capability.
     /// - Returns: The rendered catalog paired with the live verbs.
-    /// - Throws: What `makeDirectory(prefix:)`, the seed write or
-    ///   `buildRegistry()` throws.
-    private func makeRegistry() throws -> MultiTool.Registry {
+    /// - Throws: What `buildRegistry()` throws.
+    private func makeRegistry(root: URL) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: try makeSeededRoot(), deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }
@@ -209,10 +212,13 @@ private struct WitnessedSession {
     let site: MountSite
 
     /// Makes the session, with ``witness`` on its site.
-    init() {
+    ///
+    /// - Parameter workingDirectory: The working directory of the session: the root folder of its tools.
+    init(workingDirectory: URL) {
         site = MountSite(
             sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
-            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), callWitness: witness)
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
+            callWitness: witness)
     }
 
     /// Mounts a `MultiTool` over `registry` on ``site``, calls it once with

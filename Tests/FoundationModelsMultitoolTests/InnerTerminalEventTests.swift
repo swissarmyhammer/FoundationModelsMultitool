@@ -81,7 +81,8 @@ struct InnerTerminalEventTests {
     /// - Parameter snippet: The snippet to run.
     /// - Returns: The terminal events on the sink and on the run plane.
     private static func run(snippet: String) async throws -> RecordedRun {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let sink = RecordingEventSink()
             let registry = try MultiTool.Builder(mode: .open).addTool(FailingTool()).buildRegistry()
             // A settle period of 0 sends the run to the background at once, so that

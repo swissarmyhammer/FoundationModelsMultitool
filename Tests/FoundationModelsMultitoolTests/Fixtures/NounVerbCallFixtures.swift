@@ -58,7 +58,7 @@ enum NounVerbCallFixtures {
     static let replacementText = "TWO"
 
     /// One call of each noun tool. Each case builds a new registry over a new
-    /// folder (``makeBuilder()``), so a call of one case does not reach another
+    /// folder (``makeBuilder(root:)``), so a call of one case does not reach another
     /// case. The edit changes the seeded file, and the shell command runs a
     /// program that does nothing. The web has no provider, the message has no
     /// target, and the user refuses the new MCP server.
@@ -77,13 +77,15 @@ enum NounVerbCallFixtures {
     ]
 
     /// A builder that holds the five noun tools, each through
-    /// `withOperationTool(noun:tool:)` under the name of the tool, over a new
-    /// temporary folder with ``seededFileName`` in it.
+    /// `withOperationTool(noun:tool:)` under the name of the tool, over `root`,
+    /// which it seeds with ``seededFileName``.
     ///
+    /// - Parameter root: The root folder of the files and the shell. The default is a new temporary folder.
     /// - Returns: The builder.
     /// - Throws: What the seed write or a tool throws.
-    static func makeBuilder() throws -> MultiTool.Builder {
-        let root = TestSupport.makeTemporaryDirectory(named: directoryName)
+    static func makeBuilder(
+        root: URL = TestSupport.makeTemporaryDirectory(named: directoryName)
+    ) throws -> MultiTool.Builder {
         try seed(root)
         let shellStore = try ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
         let tools: [any OperationDescribing] = [

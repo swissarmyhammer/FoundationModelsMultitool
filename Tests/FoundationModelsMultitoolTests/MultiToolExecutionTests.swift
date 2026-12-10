@@ -491,7 +491,9 @@ struct MultiToolExecutionTests {
         let gate = ReleaseGate()
         let prompts = MailProbePrompts()
         let pending = OSAllocatedUnfairLock<PendingRunEnvelope?>(initialState: nil)
+        // No folder: the runCode of this test has no root folder.
         let session = try await makeMailProbeSession(
+            workingDirectory: nil,
             mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
             prompts: prompts
         ) { index, runCode in
@@ -554,12 +556,15 @@ struct MultiToolExecutionTests {
         let prompts = MailProbePrompts()
         let refused = OSAllocatedUnfairLock<String?>(initialState: nil)
         let token = OSAllocatedUnfairLock<String?>(initialState: nil)
-        try await withStubRun(runClock: ManualRunClock()) { collectorRun in
+        // No folder: the runCode of this test has no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: ManualRunClock()) { collectorRun in
             let collectorMount = try #require(
                 collectorRun.context.mount(
                     Self.gatedRunCode(gate: gate, inlineSettleGrace: Self.collectorGrace), as: .synchronous)
                     as? any Tool<RunCodeArguments, String>)
+            // No folder: the runCode of this test has no root folder.
             let session = try await makeMailProbeSession(
+                workingDirectory: nil,
                 mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
                 prompts: prompts
             ) { index, runCode in

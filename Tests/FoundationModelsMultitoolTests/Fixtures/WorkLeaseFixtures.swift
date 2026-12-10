@@ -116,6 +116,8 @@ struct LeasedSession: Sendable {
     /// Makes a session with a new registry.
     ///
     /// - Parameters:
+    ///   - workingDirectory: The working directory of the session: the root
+    ///     folder of its tools, or `nil` when the tools have no folder.
     ///   - runClock: The run clock of the run plane. The default is the real
     ///     time.
     ///   - inlineSettleGrace: The settle period of each background call that
@@ -124,6 +126,7 @@ struct LeasedSession: Sendable {
     ///   - holdingProgress: The gate that holds each `progress` post, or
     ///     `nil` for no hold.
     init(
+        workingDirectory: URL?,
         runClock: any RunClock = ContinuousRunClock(),
         inlineSettleGrace: TimeInterval = 0,
         holdingProgress: TestGate? = nil
@@ -138,7 +141,7 @@ struct LeasedSession: Sendable {
                 sessionID: sessionID, runPlane: runPlane, sink: sink, tool: Self.probeTool, op: Self.probeTool,
                 completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
                 inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink()))
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory))
     }
 
     /// Makes a session from its parts.
@@ -171,14 +174,17 @@ struct LeasedSession: Sendable {
     /// comes from a real call that the child site mounts, thus its
     /// `parentSessionID` is the id of this session.
     ///
+    /// - Parameter workingDirectory: The working directory of the child
+    ///   session: its own folder, or `nil` when the child has no folder.
     /// - Returns: The child session.
     /// - Throws: When the mounted call read no context.
-    func makeChild() async throws -> LeasedSession {
+    func makeChild(workingDirectory: URL?) async throws -> LeasedSession {
         let childID = ULID()
         let registry = WorkRegistry(sessionID: childID)
         let runPlane = RunPlane(userPresence: .interactive, workRegistry: registry)
         let sink = LeaseRecordingSink(registry: registry)
-        let site = context.childSite(sessionID: childID, runPlane: runPlane, sink: sink)
+        let site = context.childSite(
+            sessionID: childID, runPlane: runPlane, sink: sink, workingDirectory: workingDirectory)
         let box = CapturedContextBox()
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: ContextCaptureTool(box: box), site: site, configuration: .synchronous)

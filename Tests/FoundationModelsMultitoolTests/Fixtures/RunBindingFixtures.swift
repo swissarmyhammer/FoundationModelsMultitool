@@ -230,6 +230,9 @@ final class AmbientRecordingTool: Tool, Sendable {
 /// still run after the test.
 ///
 /// - Parameters:
+///   - workingDirectory: the working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///   - runClock: the run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
 ///   - body: the work that uses the outer run's ambient context.
@@ -237,7 +240,7 @@ final class AmbientRecordingTool: Tool, Sendable {
 /// - Throws: whatever standing up the stub session throws, or what `body`
 ///   threw.
 func withOuterRunContext<Result>(
-    runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
+    workingDirectory: URL?, runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
 ) async throws -> Result {
-    try await withStubRun(runClock: runClock) { run in try await body(run.context) }
+    try await withStubRun(workingDirectory: workingDirectory, runClock: runClock) { run in try await body(run.context) }
 }

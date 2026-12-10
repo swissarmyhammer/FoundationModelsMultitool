@@ -16,5 +16,6 @@ func asRootModel<Result>(viewer: GraphQLViewer? = nil, _ body: () async throws -
     guard viewer == nil, ToolContext.current == nil else {
         return try await body()
     }
-    return try await ToolContext.$current.withValue(LeasedSession().context) { try await body() }
+    // No folder: a call of the agent here is a GraphQL call, which has no root folder.
+    return try await ToolContext.$current.withValue(LeasedSession(workingDirectory: nil).context) { try await body() }
 }

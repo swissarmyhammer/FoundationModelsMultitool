@@ -76,6 +76,8 @@ struct WebResearchScenarioTests {
         try await runGatedAnswerScenario(
             named: webResearchScenarioName,
             prompt: webResearchPrompt,
+            // No folder: the web tools have no root folder.
+            workingDirectory: nil,
             tools: { try makeSessionTools(of: registry, on: $0) },
             reading: { answer, elapsed in
                 GatedAnswerReading(
