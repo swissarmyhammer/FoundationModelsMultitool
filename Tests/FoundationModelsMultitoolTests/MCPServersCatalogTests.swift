@@ -193,7 +193,7 @@ struct MCPServersCatalogTests {
             storage = InMemoryMCPServerStorage(entries)
             self.connections = connections
             registry = MCPServerRegistry(
-                storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: connections)
+                storage: storage, secrets: MCPSecretFixtures.RecordingSecrets(), connections: connections)
             tool = try MCPServersTool(registry: registry) { _ in true }
             graph = MCPServersGraph.endpoint(of: registry)
         }

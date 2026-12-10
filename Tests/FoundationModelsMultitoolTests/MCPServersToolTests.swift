@@ -147,7 +147,7 @@ struct MCPServersToolTests {
         let storage: InMemoryMCPServerStorage
 
         /// The Keychain port that keeps each given value.
-        let secrets: MCPServerSecretsTests.RecordingSecrets
+        let secrets: MCPSecretFixtures.RecordingSecrets
 
         /// The registry.
         let registry: MCPServerRegistry
@@ -171,7 +171,7 @@ struct MCPServersToolTests {
             _ entries: [MCPServerEntry] = [MCPServersToolTests.github], userApproves: Bool = true,
             secretAnswers: SecretAnswers = .givesEach, connections: any MCPServerConnections = NoMCPServerConnections()
         ) throws {
-            secrets = MCPServerSecretsTests.RecordingSecrets(userGives: secretAnswers != .givesNone)
+            secrets = MCPSecretFixtures.RecordingSecrets(userGives: secretAnswers != .givesNone)
             storage = InMemoryMCPServerStorage(entries)
             registry = MCPServerRegistry(
                 storage: storage, secrets: Self.port(keeping: secrets, for: secretAnswers), connections: connections)
@@ -190,7 +190,7 @@ struct MCPServersToolTests {
         /// - Returns: `kept`, or a port over `kept` that gives only the first
         ///   secret.
         private static func port(
-            keeping kept: MCPServerSecretsTests.RecordingSecrets, for answers: SecretAnswers
+            keeping kept: MCPSecretFixtures.RecordingSecrets, for answers: SecretAnswers
         ) -> any MCPServerSecrets {
             switch answers {
             case .givesEach, .givesNone: kept

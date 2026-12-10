@@ -18,9 +18,6 @@ struct MCPServerSecretsTests {
     /// A secret value that no stored text may hold.
     private static let token = MCPSecretFixtures.token
 
-    /// The Keychain port of a test, from the shared fixtures.
-    typealias RecordingSecrets = MCPSecretFixtures.RecordingSecrets
-
     /// An http server with no header.
     private static let remote = MCPServerEntry(
         name: "remote", transport: .http(url: "https://example.com/mcp", headers: [:]))
@@ -48,7 +45,7 @@ struct MCPServerSecretsTests {
     @Test("add with a header secret stores the value in the port, and only the reference in the storage and event")
     func addStoresTheSecretInThePort() async throws {
         let storage = InMemoryMCPServerStorage()
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: storage, secrets: secrets)
         var events = registry.changes().makeAsyncIterator()
 
@@ -65,7 +62,7 @@ struct MCPServerSecretsTests {
     @Test("update with an env secret keeps the other env values and stores only the reference")
     func updateStoresTheSecretInThePort() async throws {
         let storage = InMemoryMCPServerStorage([Self.local])
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: storage, secrets: secrets)
 
         let updated = try await registry.update(
@@ -79,7 +76,7 @@ struct MCPServerSecretsTests {
 
     @Test("a refused add stores no secret")
     func aRefusedAddStoresNoSecret() async throws {
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage([Self.remote]), secrets: secrets)
 
         await #expect(throws: MCPServerRegistryError.duplicateName("remote")) {
@@ -90,7 +87,7 @@ struct MCPServerSecretsTests {
 
     @Test("a header secret for a stdio server is conflictingTransport, and stores nothing")
     func aSecretOfTheOtherTransport() async throws {
-        let secrets = RecordingSecrets()
+        let secrets = MCPSecretFixtures.RecordingSecrets()
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage(), secrets: secrets)
 
         await #expect(throws: MCPServerRegistryError.conflictingTransport(server: "local")) {
@@ -116,7 +113,8 @@ struct MCPServerSecretsTests {
 
     @Test("requestSecrets gives a reference for each key that the user gives")
     func requestSecretsGivesReferences() async throws {
-        let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage(), secrets: RecordingSecrets())
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(), secrets: MCPSecretFixtures.RecordingSecrets())
 
         let references = try await registry.requestSecrets([.header("Authorization")], server: "remote")
 
@@ -126,7 +124,7 @@ struct MCPServerSecretsTests {
     @Test("requestSecrets of a declined key is secretDeclined")
     func requestSecretsOfADeclinedKey() async throws {
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage(), secrets: RecordingSecrets(userGives: false))
+            storage: InMemoryMCPServerStorage(), secrets: MCPSecretFixtures.RecordingSecrets(userGives: false))
 
         await #expect(throws: MCPServerRegistryError.secretDeclined(server: "remote", key: .header("Authorization"))) {
             try await registry.requestSecrets([.header("Authorization")], server: "remote")
@@ -137,7 +135,7 @@ struct MCPServerSecretsTests {
     func requestSecretsDeclinedAfterAGivenSecret() async throws {
         let registry = MCPServerRegistry(
             storage: InMemoryMCPServerStorage(),
-            secrets: MCPSecretFixtures.OneAnswerSecrets(keeping: RecordingSecrets()))
+            secrets: MCPSecretFixtures.OneAnswerSecrets(keeping: MCPSecretFixtures.RecordingSecrets()))
 
         await #expect(throws: MCPServerRegistryError.secretDeclinedAfterWrites(
             server: "remote", key: .header("X-Second"), written: [.header("Authorization")])

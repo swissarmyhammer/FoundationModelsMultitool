@@ -106,8 +106,8 @@ struct MCPServerEditReconnectTests {
     /// A Keychain with the old secret of the http server.
     ///
     /// - Returns: The Keychain.
-    private static func keychainWithTheOldSecret() -> MCPServerSecretsTests.RecordingSecrets {
-        let keychain = MCPServerSecretsTests.RecordingSecrets()
+    private static func keychainWithTheOldSecret() -> MCPSecretFixtures.RecordingSecrets {
+        let keychain = MCPSecretFixtures.RecordingSecrets()
         keychain.stored.withLock { $0[secretKey.keychainItemName(server: serverName)] = oldSecret }
         return keychain
     }
@@ -127,7 +127,7 @@ struct MCPServerEditReconnectTests {
     ///   - keychain: The Keychain of the case.
     /// - Returns: The value of each header that has one.
     private static func values(
-        of headers: [String: String], in keychain: MCPServerSecretsTests.RecordingSecrets
+        of headers: [String: String], in keychain: MCPSecretFixtures.RecordingSecrets
     ) -> [String: String] {
         headers.compactMapValues { value in
             guard MCPSecretKey.isReference(value) else {
@@ -527,7 +527,7 @@ struct MCPServerEditReconnectTests {
     /// - Returns: The tool.
     /// - Throws: An error of the tool.
     private static func toolGivingOneSecret(over storage: some MCPServerStorage) throws -> MCPServersTool {
-        let secrets = MCPSecretFixtures.OneAnswerSecrets(keeping: MCPServerSecretsTests.RecordingSecrets())
+        let secrets = MCPSecretFixtures.OneAnswerSecrets(keeping: MCPSecretFixtures.RecordingSecrets())
         return try MCPServersTool(registry: MCPServerRegistry(storage: storage, secrets: secrets)) { _ in true }
     }
 
@@ -690,7 +690,7 @@ struct MCPServerEditReconnectTests {
         ///     storage with `entry`. The default is `nil`.
         /// - Throws: What the connect throws.
         init(
-            entry: MCPServerEntry, keychain: MCPServerSecretsTests.RecordingSecrets,
+            entry: MCPServerEntry, keychain: MCPSecretFixtures.RecordingSecrets,
             transports: @escaping MCPSessionConnections.TransportFactoryMaker, makesTransports: Bool = true,
             hooks: MCPSessionConnections.ReconnectTaskHooks = MCPSessionConnections.ReconnectTaskHooks(),
             connectingVia first: TransportFactory? = nil, storage: (any MCPServerStorage)? = nil
@@ -841,7 +841,7 @@ struct MCPServerEditReconnectTests {
     func theConnectionRunsTheNewProgram(whileOff: Bool) async throws {
         let programs = Programs()
         let ground = try await Ground(
-            entry: try Self.oldStdioEntry(), keychain: MCPServerSecretsTests.RecordingSecrets(),
+            entry: try Self.oldStdioEntry(), keychain: MCPSecretFixtures.RecordingSecrets(),
             transports: { programs.factory(of: $0) })
         let newTransport = MCPServerEntry.Transport.stdio(
             command: try TestServerLocator.executableURL().path, args: Self.newArgs, env: [:])
@@ -1105,7 +1105,7 @@ struct MCPServerEditReconnectTests {
     func aChangeOfTheURLGivesTheNewEntry() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: MCPSecretFixtures.RecordingSecrets(),
             connections: port)
 
         let saved = try await registry.update(
@@ -1118,7 +1118,7 @@ struct MCPServerEditReconnectTests {
     func anAddWithASecretGivesNoEdit() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+            storage: InMemoryMCPServerStorage([]), secrets: MCPSecretFixtures.RecordingSecrets(), connections: port)
 
         let added = try await registry.add(Self.oldHTTPEntry, secrets: [Self.secretKey: Self.newSecret])
         try #require(added == Self.oldHTTPEntry)
@@ -1190,7 +1190,7 @@ struct MCPServerEditReconnectTests {
         let port = HeldEditConnections()
         let storage = SwitchableStorage([Self.oldHTTPEntry])
         let registry = MCPServerRegistry(
-            storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+            storage: storage, secrets: MCPSecretFixtures.RecordingSecrets(), connections: port)
         try await ensuring({ port.release.open() }) {
             storage.savesFail.withLock { $0 = true }
             let failing = Task {
@@ -1217,7 +1217,7 @@ struct MCPServerEditReconnectTests {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
             storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]),
-            secrets: MCPServerSecretsTests.RecordingSecrets(userGives: false), connections: port)
+            secrets: MCPSecretFixtures.RecordingSecrets(userGives: false), connections: port)
         let tool = try MCPServersTool(registry: registry) { _ in true }
 
         let answer = try await tool.call(
@@ -1264,7 +1264,7 @@ struct MCPServerEditReconnectTests {
         let port = MCPServersCatalogTests.RecordingConnections()
         let storage = SwitchableStorage([Self.oldHTTPEntry])
         let registry = MCPServerRegistry(
-            storage: storage, secrets: MCPServerSecretsTests.RecordingSecrets(), connections: port)
+            storage: storage, secrets: MCPSecretFixtures.RecordingSecrets(), connections: port)
         storage.savesFail.withLock { $0 = true }
 
         await #expect(throws: SwitchableStorage.SaveFailed.self) {
@@ -1278,7 +1278,7 @@ struct MCPServerEditReconnectTests {
     func aDeclinedQuestionTellsThePort() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage([]), secrets: MCPServerSecretsTests.RecordingSecrets(userGives: false),
+            storage: InMemoryMCPServerStorage([]), secrets: MCPSecretFixtures.RecordingSecrets(userGives: false),
             connections: port)
 
         await #expect(throws: MCPServerRegistryError.self) {
@@ -1307,7 +1307,7 @@ struct MCPServerEditReconnectTests {
     func aFailedAddAfterAStoreTellsThePort() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
-            storage: MCPSecretFixtures.FailingSaveStorage(), secrets: MCPServerSecretsTests.RecordingSecrets(),
+            storage: MCPSecretFixtures.FailingSaveStorage(), secrets: MCPSecretFixtures.RecordingSecrets(),
             connections: port)
 
         await #expect(throws: MCPSecretFixtures.FailingSaveStorage.SaveFailed.self) {
@@ -1332,7 +1332,7 @@ struct MCPServerEditReconnectTests {
     func aNewSecretValueGivesAnEdit() async throws {
         let port = MCPServersCatalogTests.RecordingConnections()
         let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+            storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), secrets: MCPSecretFixtures.RecordingSecrets(),
             connections: port)
 
         let saved = try await registry.update(
