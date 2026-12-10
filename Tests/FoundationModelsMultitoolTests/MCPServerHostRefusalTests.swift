@@ -264,7 +264,8 @@ struct MCPServerHostRefusalTests {
             }
         }
 
-        /// Runs a change through this door on a registry.
+        /// Runs a change of a person (a viewer) through this door on a registry: only a person gives a secret
+        /// value (`MCPSecretValueRefusalTests`).
         ///
         /// - Parameters:
         ///   - change: The change.
@@ -275,11 +276,11 @@ struct MCPServerHostRefusalTests {
             let endpoint = MCPServersGraph.endpoint(of: registry)
             switch self {
             case .endpoint:
-                return try await GraphQLReply.run(change.endpointDocument, on: endpoint)
+                return try await GraphQLReply.run(change.endpointDocument, viewer: .testClient, on: endpoint)
             case .composed:
                 let composed = try ComposedGraphQLEndpoint(
                     groups: [endpoint.catalogGroup], gate: .rootRunWithNoHostRule)
-                return try await GraphQLReply.run(change.composedDocument, on: composed)
+                return try await GraphQLReply.run(change.composedDocument, viewer: .testClient, on: composed)
             }
         }
     }

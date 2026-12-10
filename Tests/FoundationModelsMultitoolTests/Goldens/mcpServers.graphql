@@ -326,12 +326,12 @@ input AddMCPServerInput {
   headers: [MCPServerSettingInput!]
 
   """
-  HTTP: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
+  HTTP: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. Only a person gives them: a call of a model gets SECRET_VALUE_REFUSED.
   """
   headerSecrets: [MCPServerSettingInput!]
 
   """
-  STDIO: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
+  STDIO: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. Only a person gives them: a call of a model gets SECRET_VALUE_REFUSED.
   """
   envSecrets: [MCPServerSettingInput!]
 
@@ -368,12 +368,12 @@ input UpdateMCPServerInput {
   headers: [MCPServerSettingInput!]
 
   """
-  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
+  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. Only a person gives them: a call of a model gets SECRET_VALUE_REFUSED.
   """
   headerSecrets: [MCPServerSettingInput!]
 
   """
-  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
+  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. Only a person gives them: a call of a model gets SECRET_VALUE_REFUSED.
   """
   envSecrets: [MCPServerSettingInput!]
 
