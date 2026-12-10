@@ -444,7 +444,7 @@ struct SessionQueryRequestTests {
         #expect(try await Self.request(of: Self.word) { $0.filter = filter }.filter == nil)
     }
 
-    @Test("a filter that does not parse gives INVALID_QUERY", arguments: ["(", "budget ||", "after:2026-13-01"])
+    @Test("a filter that does not parse gives INVALID_QUERY", arguments: ["(", "|| budget", "after:2026-13-01"])
     func aWrongFilterIsRefused(filter: String) async throws {
         #expect(try await Self.refusal(of: Self.word) { $0.filter = filter }.kind == .invalidQuery)
     }
@@ -688,8 +688,8 @@ struct SessionQueryRequestTests {
     @Test(
         "each other problem of a query gives INVALID_QUERY with the message and the place of the registry",
         arguments: [
-            ("budget ||", SearchQueryError.Problem.missingTerm), ("(budget", .unclosedGroup),
-            ("budget )", .unmatchedClose), ("after:", .missingValue), ("after:2026-13-01", .wrongDate),
+            ("|| budget", SearchQueryError.Problem.missingTerm), ("budget )", .unmatchedClose),
+            ("after: budget", .missingValue), ("after:2026-13-01", .wrongDate),
             ("updated:2026-12-02..2026-12-01", .reversedRange),
         ])
     func aWrongQueryIsAnInvalidQuery(text: String, problem: SearchQueryError.Problem) async throws {

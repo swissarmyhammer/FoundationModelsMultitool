@@ -67,7 +67,8 @@ struct SessionsGraphPageTests {
     /// The key of ``unknownKeyFilter``.
     private static let unknownKey = "colour"
 
-    /// A filter that does not parse: a group with no end.
+    /// A filter that does not parse: a `(` alone. The end rule removes it, and
+    /// then the query has no term (QUERY.md of the registry, "The errors").
     private static let badFilter = "("
 
     /// The `sessions` query with a filter, with the trash time of each
