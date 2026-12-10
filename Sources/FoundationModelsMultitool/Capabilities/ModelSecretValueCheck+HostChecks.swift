@@ -13,8 +13,9 @@
 //   endpoint or over the composed endpoint), a verb of such a tool, or a
 //   decorator of one.
 // - The composed endpoint refuses a model before its field checks. A call of a
-//   device of the user can give a secret value, so its field checks get the
-//   arguments with each secret value removed (`SecretFreeArgumentsCheck`).
+//   device of the user can give a secret value, so the field checks of a group
+//   that can take one get the arguments with each secret value removed
+//   (`SecretFreeArgumentsCheck`).
 //
 // A limit: a `GraphQLTool` of Extras that a host gives to a model itself, and a
 // `GraphQLGate.check` that a host runs itself, call the field checks of the
@@ -41,14 +42,19 @@ extension ModelSecretValueCheck {
     ///   - arguments: The arguments that the tool runs with.
     /// - Returns: `SECRET_VALUE_REFUSED`, or `nil`.
     static func refusal(ofSnippetCall tool: any Tool, arguments: GeneratedContent) -> MCPServersRefusal? {
-        let doors = decoratorLevels(of: tool).filter(canTakeSecretValue)
-        guard !doors.isEmpty else {
-            return nil
+        let gives = decoratorLevels(of: tool).contains { level in
+            canTakeSecretValue(level) && givesSecretValue(arguments, to: level)
         }
-        let gives =
-            givesSecretValue(toolArguments: arguments)
-            || doors.contains { door in givesSecretValue(graphQLArguments: arguments, to: door) }
         return gives ? .secretValueRefused : nil
+    }
+
+    /// Tells if an endpoint can take a secret value: its schema names a field of one.
+    ///
+    /// - Parameter endpoint: The endpoint.
+    /// - Returns: True when it can take one.
+    static func takesSecretValue(_ endpoint: any GraphQLEndpoint) -> Bool {
+        let schema = endpoint.schema
+        return fieldNames.contains { field in schema.contains(field) }
     }
 
     /// A tool and each tool beneath it, down its `ToolDecorator` chain.
@@ -60,22 +66,16 @@ extension ModelSecretValueCheck {
         return [tool] + (beneath.map { wrapped in decoratorLevels(of: wrapped) } ?? [])
     }
 
-    /// Tells if a tool can take a secret value: the `graphql` tool, a tool with an endpoint whose schema names a
-    /// field of a secret value, or a verb of such a tool.
+    /// Tells if a tool can take a secret value: the `graphql` tool, a tool with an endpoint that can take one, or a
+    /// verb of such a tool.
     ///
     /// - Parameter tool: The tool.
     /// - Returns: True when it can take one.
     private static func canTakeSecretValue(_ tool: any Tool) -> Bool {
         if let verb = tool as? OperationVerbTool {
-            return decoratorLevels(of: verb.parent).contains(where: canTakeSecretValue)
+            return decoratorLevels(of: verb.parent).contains { level in canTakeSecretValue(level) }
         }
-        if tool is UnifiedGraphQLTool {
-            return true
-        }
-        return endpoints(of: tool).contains { endpoint in
-            let schema = endpoint.schema
-            return fieldNames.contains { field in schema.contains(field) }
-        }
+        return tool is UnifiedGraphQLTool || endpoints(of: tool).contains { endpoint in takesSecretValue(endpoint) }
     }
 
     /// The endpoints that a tool runs a document on.
@@ -89,35 +89,79 @@ extension ModelSecretValueCheck {
         return (tool as? any GraphQLEndpointTool)?.graphQLEndpoints ?? []
     }
 
-    /// Tells if a tool reads its arguments as one GraphQL document with its variables.
+    /// Tells if a tool is the `mcpServers` tool, a verb of it, or a verb of a decorator of it. A text of its
+    /// arguments is not a GraphQL document, for example the words of a search.
     ///
     /// - Parameter tool: The tool.
-    /// - Returns: True when its arguments are `GraphQLArguments`.
-    private static func takesGraphQLArguments<T: Tool>(_ tool: T) -> Bool {
-        T.Arguments.self == GraphQLArguments.self
+    /// - Returns: True for the `mcpServers` tool.
+    private static func isMCPServersTool(_ tool: any Tool) -> Bool {
+        if let verb = tool as? OperationVerbTool {
+            return decoratorLevels(of: verb.parent).contains { level in level is MCPServersTool }
+        }
+        return tool is MCPServersTool
     }
 
-    /// Tells if the document and the variables of a call give a secret value to a GraphQL tool: in the document as
-    /// the model wrote it, in the document after the name rewrite of an endpoint of the tool, or in a `variables`
-    /// text that is not JSON and names a field of a secret value.
+    /// Tells if the arguments of a call give a secret value to a tool that can take one.
+    ///
+    /// The `mcpServers` tool reads keys and JSON texts. Each other such tool can read a text of its arguments as a
+    /// GraphQL document, whatever the type of its arguments, so each text is read as a document too. Its `variables`
+    /// are read as the endpoint reads them: a text in a variable is a text, also when it holds JSON.
     ///
     /// - Parameters:
     ///   - content: The arguments of the call.
     ///   - tool: The tool.
-    /// - Returns: True when they give one. False for a tool whose arguments are not a GraphQL document.
-    private static func givesSecretValue(graphQLArguments content: GeneratedContent, to tool: any Tool) -> Bool {
-        guard takesGraphQLArguments(tool), let arguments = try? GraphQLArguments(content) else {
-            return false
+    /// - Returns: True when they give one.
+    private static func givesSecretValue(_ content: GeneratedContent, to tool: any Tool) -> Bool {
+        guard !isMCPServersTool(tool), case .structure(var properties, let keys) = content.kind else {
+            return givesSecretValue(toolArguments: content)
         }
-        if arguments.variablesError != nil,
-            let text = try? content.value(String.self, forProperty: variablesKey), names(text)
-        {
-            return true
+        let arguments = try? GraphQLArguments(content)
+        if let arguments {
+            if arguments.variablesError != nil, case .string(let text)? = properties[variablesKey]?.kind, names(text) {
+                return true
+            }
+            properties[variablesKey] = nil
         }
-        if refusal(query: arguments.query, variables: arguments.variables, viewer: nil) != nil {
-            return true
+        let others = GeneratedContent(
+            kind: .structure(properties: properties, orderedKeys: keys.filter { key in properties[key] != nil }))
+        return givesSecretValue(toolArguments: others)
+            || documentTexts(in: others).contains { document in
+                givesSecretValue(
+                    document: GraphQLArguments(
+                        query: document, variables: arguments?.variables ?? [:],
+                        operationName: arguments?.operationName),
+                    to: tool)
+            }
+    }
+
+    /// Each text of a value, at any depth, that does not hold a JSON object or list: a text that can be a GraphQL
+    /// document.
+    ///
+    /// - Parameter content: The value.
+    /// - Returns: The texts.
+    private static func documentTexts(in content: GeneratedContent) -> [String] {
+        switch content.kind {
+        case .structure(let properties, _):
+            properties.values.flatMap { value in documentTexts(in: value) }
+        case .array(let items):
+            items.flatMap { item in documentTexts(in: item) }
+        case .string(let text):
+            jsonContainer(in: text) == nil ? [text] : []
+        default:
+            []
         }
-        return endpoints(of: tool).contains { endpoint in givesSecretValue(arguments, after: endpoint) }
+    }
+
+    /// Tells if a document with its variables gives a secret value to a tool: as the model wrote it, or after the
+    /// name rewrite of an endpoint of the tool.
+    ///
+    /// - Parameters:
+    ///   - document: The document and its variables.
+    ///   - tool: The tool.
+    /// - Returns: True when they give one.
+    private static func givesSecretValue(document: GraphQLArguments, to tool: any Tool) -> Bool {
+        refusal(query: document.query, variables: document.variables, viewer: nil) != nil
+            || endpoints(of: tool).contains { endpoint in givesSecretValue(document, after: endpoint) }
     }
 
     /// Tells if a document gives a secret value after the name rewrite of an endpoint, which reads another name as

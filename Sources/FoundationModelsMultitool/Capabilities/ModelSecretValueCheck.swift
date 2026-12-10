@@ -19,13 +19,14 @@
 // The check reads each input object of the parsed document: in an argument of
 // a field, in an argument of a directive, in a default of a variable and in a
 // fragment. It also reads the variables at each depth. A field of a secret
-// value gives a value when it is not null, not an empty list, and not a
-// variable that the call sets to null or to an empty list; a variable that the
-// call leaves out gives its default, or no value when it has none. A
-// document that does not parse, or that has a definition of a type, cannot be
+// value gives a value when it is not null and not an empty list. A variable in
+// such a field gives one when the call sets it to a value, or when its default
+// holds one: the caller wrote the default, also when the call sets the
+// variable to null and the engine does not use it. A document that does not
+// parse, or that has a definition of a type, cannot be
 // read, so the check fails closed: such a document of a call that may not
 // give a secret value is refused when its text names a field of a secret
-// value.
+// value, with any separators between its words (`header-secrets`).
 //
 // The name of a field of a secret value is read in each spelling that the name
 // rewrite of a GraphQL door reads as the same name (`NameMatcher` of Extras):
@@ -93,7 +94,7 @@ enum ModelSecretValueCheck {
     ///
     /// - Parameter text: The text.
     /// - Returns: The value.
-    private static func jsonContainer(in text: String) -> GeneratedContent? {
+    static func jsonContainer(in text: String) -> GeneratedContent? {
         guard let content = try? GeneratedContent(json: text) else {
             return nil
         }
@@ -237,13 +238,17 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// Tells if a document names a field of a secret value as a GraphQL name, in any spelling
-    /// (``isSecretFieldName(_:)``). The check reads a document that does not parse in this way.
+    /// Tells if a text names a field of a secret value, in any spelling (``isSecretFieldName(_:)``): as one GraphQL
+    /// name, or as two words with any separators between them (`header-secrets`, `env secrets`), which the name
+    /// matcher reads as one name. The check reads a text that it cannot parse in this way.
     ///
-    /// - Parameter query: The document.
-    /// - Returns: True when the document names such a field.
-    static func names(_ query: String) -> Bool {
-        query.split { character in !isNameCharacter(character) }.contains { word in isSecretFieldName(String(word)) }
+    /// - Parameter text: The text.
+    /// - Returns: True when the text names such a field.
+    static func names(_ text: String) -> Bool {
+        let graphQLNames = text.split { character in !isNameCharacter(character) }.map(String.init)
+        let words = text.split { character in !(character.isLetter || character.isNumber) }
+        let wordPairs = zip(words, words.dropFirst()).map { first, second in "\(first) \(second)" }
+        return (graphQLNames + wordPairs).contains { name in isSecretFieldName(name) }
     }
 
     /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
@@ -411,19 +416,16 @@ private struct DocumentScan {
         SecretFieldWalk.values(in: document).contains { value in isGiven(value) }
     }
 
-    /// Tells if the value of a field of a secret value gives a value: it is not null, not an empty list, and not a
-    /// variable that the call sets to null or to an empty list. A variable that the call leaves out gives its
-    /// defaults, and gives no value when it has no default.
+    /// Tells if the value of a field of a secret value gives a value: it is not null and not an empty list. A
+    /// variable gives one when the call sets it to a value, or when one of its defaults gives one.
     ///
     /// - Parameter value: The value of the field.
     /// - Returns: True when it gives a value.
     private func isGiven(_ value: any GraphQL.Value) -> Bool {
         if let variable = value as? GraphQL.Variable {
             let name = variable.name.value
-            guard let given = variables[name], !given.isUndefined else {
-                return defaults[name, default: []].contains { value in isGiven(value) }
-            }
-            return ModelSecretValueCheck.isGiven(given)
+            return variables[name].map(ModelSecretValueCheck.isGiven) == true
+                || defaults[name, default: []].contains { value in isGiven(value) }
         }
         return SecretFieldWalk.isGivenLiteral(value)
     }

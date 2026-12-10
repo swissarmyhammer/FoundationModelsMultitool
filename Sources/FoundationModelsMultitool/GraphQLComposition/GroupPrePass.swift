@@ -113,27 +113,31 @@ struct GroupPrePass {
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
-            viewer: viewer, checks: checks(of: document, in: plan, reads: reads),
+            viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)
     }
 
     /// Gives the checks of the call for one package document: each check of the gate, behind the proof of the ids
     /// of the document. A group with no package schema proves no id, and gets no second question, so a read of its
-    /// files is refused. Each check gets the arguments with no secret value (``SecretFreeArgumentsCheck``), also in
-    /// the second question: a call of a device of the user can give one.
+    /// files is refused. For a group whose endpoint can take a secret value, each check gets the arguments with no
+    /// secret value (``SecretFreeArgumentsCheck``), also in the second question: a call of a device of the user can
+    /// give one.
     ///
     /// - Parameters:
     ///   - document: The package document.
+    ///   - endpoint: The endpoint of the package.
     ///   - plan: The plan of the group selection.
     ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The checks.
     private func checks(
-        of document: PackageDocument, in plan: GroupSelectionPlan, reads: ReadQuestions?
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
+        reads: ReadQuestions?
     ) -> [any GraphQLFieldCheck] {
-        let hostChecks: [any GraphQLFieldCheck] = gate.checks.map { check in
-            SecretFreeArgumentsCheck(hostCheck: check)
-        }
+        let hostChecks: [any GraphQLFieldCheck] =
+            ModelSecretValueCheck.takesSecretValue(endpoint)
+            ? gate.checks.map { check in SecretFreeArgumentsCheck(hostCheck: check) }
+            : gate.checks
         guard let reads, let packageSchema = packageSchemas[plan.group.name] else {
             return hostChecks
         }

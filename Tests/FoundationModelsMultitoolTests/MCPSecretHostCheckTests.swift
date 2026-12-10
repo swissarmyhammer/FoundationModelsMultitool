@@ -109,6 +109,59 @@ struct MCPSecretHostCheckTests {
         }
     }
 
+    /// A GraphQL tool of a host over the composed endpoint, which reads its arguments itself: they are not
+    /// `GraphQLArguments`.
+    struct OwnArgumentsTool: GraphQLEndpointTool {
+        /// The endpoint of the tool.
+        let endpoint: ComposedGraphQLEndpoint
+
+        let name = MCPSecretHostCheckTests.extrasToolName
+
+        let description = "The MCP servers."
+
+        var parameters: GenerationSchema { GraphQLArguments.generationSchema }
+
+        var graphQLEndpoints: [any GraphQLEndpoint] { [endpoint] }
+
+        func call(arguments: GeneratedContent) async throws -> String {
+            "ran"
+        }
+    }
+
+    /// An endpoint with no secret value, whose one mutation has an argument with a name near `envSecrets`.
+    struct VaultEndpoint: GraphQLEndpoint {
+        /// The SDL of the endpoint.
+        static let sdl = """
+            type Query {
+              vaults: [String!]!
+            }
+
+            type Mutation {
+              addVault(envSecret: String): String
+            }
+            """
+
+        let name = "vaults"
+
+        let version = "1"
+
+        let scope = GraphQLEndpointScope.server
+
+        var schema: String { Self.sdl }
+
+        func execute(
+            query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        ) async throws -> String {
+            "{\"data\":{}}"
+        }
+
+        func subscribe(
+            query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+        ) async throws -> AsyncThrowingStream<String, Error> {
+            AsyncThrowingStream { $0.finish() }
+        }
+    }
+
     /// The name of the `GraphQLTool` of Extras that a host adds.
     static let extrasToolName = "servers"
 
@@ -192,6 +245,54 @@ struct MCPSecretHostCheckTests {
             checkedBy: check
         ) { builder in
             builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    /// Calls of `tools.graphql` that give a secret value in a form that the engine does not use: a default of a
+    /// variable that the call sets to `null` or to an empty list, a document that does not parse with another
+    /// spelling of the field, and a `variables` text that is not JSON.
+    static let unusedForms: [String] = {
+        let token = MCPSecretValueRefusalTests.token
+        let defaulted = "`mutation($h: [MCPServerSettingInput!] = [{name: \"Authorization\", value: \"\(token)\"}]) "
+            + "{ mcpServers { add(input: {id: \"remote\", url: \"https://example.com/mcp\", headerSecrets: $h}) "
+            + "{ id } } }`"
+        let unparsed = ["header-secrets", "header secrets", "env.secrets", "header - secrts"].map { spelling in
+            "tools.graphql(`mutation { mcpServers { add(input: {id: \"remote\", \(spelling): "
+                + "[{name: \"Authorization\", value: \"\(token)\"}]}) { id } } }`)"
+        }
+        return [
+            "tools.graphql(\(defaulted), {h: null})",
+            "tools.graphql(\(defaulted), {h: []})",
+            "tools.graphql(`{ __typename }`, \"{'input': {'header-secrets': '\(token)'}}\")",
+        ] + unparsed
+    }()
+
+    @Test("no check of the host receives a secret value in a form that the engine does not use", arguments: unusedForms)
+    func graphQLUnusedForms(_ call: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(call, checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    @Test(
+        "no check of the host receives a secret value of a GraphQL tool of a host with its own arguments",
+        arguments: [MCPSecretValueRefusalTests.Change.addHeader, .unparsedAddHeader])
+    func aToolWithItsOwnArguments(_ change: MCPSecretValueRefusalTests.Change) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let tool = OwnArgumentsTool(endpoint: try setup.composed())
+
+        let answer = try await Self.run(
+            "tools.\(Self.extrasToolName)({query: \(try Self.literal(change.composedDocument))})", checkedBy: check
+        ) { builder in
+            builder.addTool(tool)
         }
 
         try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
@@ -326,6 +427,27 @@ struct MCPSecretHostCheckTests {
         #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
     }
 
+    @Test("a field check of a group with no secret value gets each argument of a device of the user")
+    func aGroupWithNoSecretValueKeepsItsArguments() async throws {
+        let endpoint = VaultEndpoint()
+        let group = GraphQLCatalogGroup(
+            name: endpoint.name, scope: .server, sdl: VaultEndpoint.sdl,
+            standardFields: GraphQLCatalogGroup.Fields(
+                query: [GraphQLCatalogGroup.Standard.list: "vaults"],
+                mutation: [GraphQLCatalogGroup.Standard.add: "addVault"]),
+            feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: endpoint.name),
+            endpoint: { _ in endpoint })
+        let check = RecordingHostCheck()
+        let composed = try ComposedGraphQLEndpoint(groups: [group])
+            .with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
+
+        let answer = try await composed.execute(
+            query: "mutation { vaults { add(envSecret: \"the-vault-name\") } }", variables: [:], operationName: nil,
+            viewer: Refusal.userDeviceViewer)
+
+        #expect(check.seen.contains { $0.contains("the-vault-name") }, "\(check.seen), answer: \(answer)")
+    }
+
     // MARK: - A call with no secret value
 
     @Test("each check of the host still gets a call of tools.graphql with no secret value")
@@ -341,6 +463,22 @@ struct MCPSecretHostCheckTests {
 
         #expect(!answer.contains(Refusal.refusalCode), "answer: \(answer)")
         #expect(check.seen.contains { $0.contains("plain-mcp") }, "the check received: \(check.seen)")
+    }
+
+    @Test("a call of tools.graphql with a variable text that holds JSON with the word headerSecrets is not refused")
+    func aVariableThatQuotesTheNameIsNotRefused() async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(
+            "tools.graphql({query: `{ __typename }`, variables: {body: `{\"headerSecrets\": \"see docs\"}`}})",
+            checkedBy: check
+        ) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        #expect(!answer.contains(Refusal.refusalCode), "answer: \(answer)")
+        #expect(!check.seen.isEmpty, "answer: \(answer)")
     }
 
     @Test("a search of a decorated mcpServers tool for the word headerSecrets is not refused")
