@@ -105,13 +105,7 @@ struct GitGraphResolver: Sendable {
     ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
     ///   denied path, each when `kinds` holds its kind.
     func checkPath(_ path: String, refusing kinds: Set<PathViolation.Kind> = [.refused, .denied]) throws {
-        do {
-            _ = try guardedURL(of: path)
-        } catch GitGraphError.pathRefused where !kinds.contains(.refused) {
-            return
-        } catch GitGraphError.pathDenied where !kinds.contains(.denied) {
-            return
-        }
+        _ = try GitGraphError.guardedURL(of: path, by: git.pathGuard, refusing: kinds)
     }
 
     /// Sends a path argument through the path guard, and gives its location.

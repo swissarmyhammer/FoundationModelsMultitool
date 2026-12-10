@@ -89,11 +89,12 @@ struct GitContext: Sendable {
     /// - Parameter base: The folder that the paths are relative to: ``root``
     ///   for a path of a result, or the work folder of the repository for a
     ///   path that libgit2 gives.
-    /// - Returns: The check. It gives `true` when a denied path is the file
-    ///   or one of its folders.
-    func deniedPathCheck(below base: URL) -> (_ relativePath: String) -> Bool {
+    /// - Returns: The check, or `nil` when the host denies no path: then a
+    ///   verb does no work for the denied paths. The check gives `true` when
+    ///   a denied path is the file or one of its folders.
+    func deniedPathCheck(below base: URL) -> ((_ relativePath: String) -> Bool)? {
         let denied = pathGuard.resolvedDeniedPaths()
-        guard !denied.isEmpty else { return { _ in false } }
+        guard !denied.isEmpty else { return nil }
         return { [pathGuard] relativePath in
             pathGuard.isDenied(base.appendingPathComponent(relativePath, isDirectory: false).path, by: denied)
         }

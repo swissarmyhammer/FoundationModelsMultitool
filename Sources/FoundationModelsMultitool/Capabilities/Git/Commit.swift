@@ -254,10 +254,9 @@ extension Commit {
                 // The check reads the paths of the repository, before the root
                 // rule: a rename from a denied path outside the root is a new
                 // file for the root, and it holds the content of that path.
-                let isDenied = context.deniedPathCheck(below: location.workDirectory)
-                let openFiles = detail.files.filter { stat in
-                    ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied)
-                }
+                let openFiles = context.deniedPathCheck(below: location.workDirectory).map { isDenied in
+                    detail.files.filter { stat in ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied) }
+                } ?? detail.files
                 return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
             }
         }

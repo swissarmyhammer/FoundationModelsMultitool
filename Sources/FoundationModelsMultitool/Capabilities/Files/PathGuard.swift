@@ -37,7 +37,7 @@ import Foundation
 struct PathViolation: Error, Equatable, Sendable, CustomStringConvertible {
     /// Why the stack rejected the path: the kind decides the code of the
     /// `files` GraphQL endpoint.
-    enum Kind: Sendable {
+    enum Kind: CaseIterable, Sendable {
         /// The path is not valid, or it is outside the roots of the session:
         /// the caller can correct it. The endpoint gives `PATH_REFUSED`.
         case refused
@@ -1362,15 +1362,37 @@ extension PathRefusalCoding {
     /// - Parameters:
     ///   - path: The path of the call.
     ///   - pathGuard: The path guard of the capability.
+    ///   - kinds: The kinds of refusal that throw.
+    /// - Returns: The absolute location, or `nil` for a refusal of a kind
+    ///   that `kinds` does not hold.
+    /// - Throws: The error of ``refusing(_:)`` for a refusal of a kind in
+    ///   `kinds`.
+    static func guardedURL(
+        of path: String, by pathGuard: PathGuard, refusing kinds: Set<PathViolation.Kind>
+    ) throws -> URL? {
+        switch pathGuard.validatePath(path, absentFolders: .accepted) {
+        case .success(let url):
+            return url
+        case .failure(let violation) where kinds.contains(violation.kind):
+            throw refusing(violation)
+        case .failure:
+            return nil
+        }
+    }
+
+    /// Sends a path argument of an endpoint through a path guard, and throws
+    /// for each refusal.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the call.
+    ///   - pathGuard: The path guard of the capability.
     /// - Returns: The absolute location.
     /// - Throws: The error of ``refusing(_:)`` for a path that the guard
     ///   refuses.
     static func guardedURL(of path: String, by pathGuard: PathGuard) throws -> URL {
-        switch pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url):
-            return url
-        case .failure(let violation):
-            throw refusing(violation)
+        guard let url = try guardedURL(of: path, by: pathGuard, refusing: Set(PathViolation.Kind.allCases)) else {
+            preconditionFailure("a guard pass that refuses each kind gives a location or throws")
         }
+        return url
     }
 }

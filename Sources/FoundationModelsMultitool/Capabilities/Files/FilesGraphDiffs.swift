@@ -108,7 +108,7 @@ struct FilesGraphDiffReader {
             // The resolver of `Query.diffs` leaves out each diff of a denied
             // path itself, with the path guard of the files capability.
             (
-                try GitContext.readStatus(in: location, omitting: { _ in false }),
+                try GitContext.readStatus(in: location, omitting: nil),
                 try LibGit2Repository(discoveringFrom: location.workDirectory)
             )
         }

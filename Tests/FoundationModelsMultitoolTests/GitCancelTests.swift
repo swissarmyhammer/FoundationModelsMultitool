@@ -100,7 +100,7 @@ struct GitCancelTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
         let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
-            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil) { _ in false }
+            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil, omitting: nil)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -191,7 +191,7 @@ struct GitCancelTests {
     @Test("the print of a patch stops at a cancel")
     func thePrintOfAPatchStopsAtACancel() async throws {
         let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
-            try LibGit2Repository.patchText(of: diff) { _ in false }
+            try LibGit2Repository.patchText(of: diff, omitting: nil)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)

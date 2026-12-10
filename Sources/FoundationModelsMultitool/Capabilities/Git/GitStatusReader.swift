@@ -122,7 +122,7 @@ extension GitContext {
     /// - Parameters:
     ///   - location: The repository of the root.
     ///   - isOmitted: Tells if a path relative to the work folder is left
-    ///     out: each list leaves out the file at that path, and each staged
+    ///     out, or `nil` to keep each path: each list leaves out the file at that path, and each staged
     ///     rename from or to that path (``LibGit2Status/omitting(_:)``). The
     ///     verbs give the denied paths of the host (card `^n6fen6w`).
     /// - Returns: The status, with each path relative to the root.
@@ -130,10 +130,11 @@ extension GitContext {
     ///   text can have a path of the disk.
     static func readStatus(
         in location: GitRepositoryLocation,
-        omitting isOmitted: (_ repositoryPath: String) -> Bool
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
     ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-        let status = try repository.status().omitting(isOmitted)
+        let read = try repository.status()
+        let status = isOmitted.map(read.omitting) ?? read
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }

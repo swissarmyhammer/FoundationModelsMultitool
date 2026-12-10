@@ -615,11 +615,15 @@ These are the rules of denied paths in the git capability:
 - A list leaves out each file in a denied path: the lists of `status`, the
   `files` of `commit` (and their `total`), the `files` of `changes`, and the
   files of the automatic mode of `diff`.
-- `status`, the `files` of `commit` and the automatic mode of `diff` also
-  leave out a rename from or to a denied path, the same as `Query.diffs` of
-  the `files` endpoint: the file at the new path holds the content of the old
-  path. This holds when the denied path is outside the root too (a
-  repository at the home, with the root in a subfolder of it). `changes`
+- `status` and the automatic mode of `diff` also leave out a staged rename
+  from or to a denied path, and the `files` of `commit` leave out a committed
+  one, the same as `Query.diffs` of the `files` endpoint: the file at the new
+  path holds the content of the old path. This holds when the denied path is
+  outside the root too (a repository at the home, with the root in a
+  subfolder of it). git finds no rename in a move that is not staged: such a
+  move is a removal of the denied path, which no list names, and a new file
+  at the open path, which the lists name with its content, the same as the
+  `files` endpoint does. `changes`
   gives only the new path of each changed file, with no rename and no
   content.
 - `show` of a whole commit gives no section of a denied file in its patch,

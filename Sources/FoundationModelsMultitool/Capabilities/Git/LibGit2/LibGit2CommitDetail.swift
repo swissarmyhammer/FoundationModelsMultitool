@@ -159,9 +159,9 @@ extension LibGit2Repository {
     ///   - path: A path relative to the work folder that limits the patch to
     ///     the files below it, or `nil` for each file.
     ///   - isOmitted: Tells if a path relative to the work folder is left out
-    ///     of the patch: a file whose path, or whose path before a rename, it
-    ///     names has no section. The verbs give the denied paths of the host
-    ///     here. With a `path`, the renames come from the diff of the whole
+    ///     of the patch, or `nil` to keep each file: a file whose path, or
+    ///     whose path before a rename, it names has no section. The verbs
+    ///     give the denied paths of the host here. With a `path`, the renames come from the diff of the whole
     ///     commit, because the limit to `path` hides a rename from a path
     ///     outside it: such a file is new for the limited diff, and it holds
     ///     the content of the omitted path.
@@ -173,14 +173,14 @@ extension LibGit2Repository {
     func commitPatch(
         forRevision revision: String,
         limitedTo path: String?,
-        omitting isOmitted: (_ repositoryPath: String) -> Bool
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
     ) throws(LibGit2Error) -> String? {
         guard let commit = try commit(forRevision: revision) else { return nil }
         defer { git_commit_free(commit) }
         let diff = try firstParentDiff(of: commit, limitedTo: path)
         defer { git_diff_free(diff) }
         try Self.findRenames(in: diff)
-        guard path != nil else { return try Self.patchText(of: diff, omitting: isOmitted) }
+        guard let isOmitted, path != nil else { return try Self.patchText(of: diff, omitting: isOmitted) }
         let renamedFromOmitted = try newPathsOfRenames(of: commit, omitting: isOmitted)
         return try Self.patchText(of: diff) { path in isOmitted(path) || renamedFromOmitted.contains(path) }
     }
@@ -221,19 +221,24 @@ extension LibGit2Repository {
     ///
     /// - Parameters:
     ///   - diff: The diff. The caller keeps it and frees it.
-    ///   - isOmitted: Tells if a path relative to the work folder is left out:
-    ///     a delta whose old or new path it names has no section.
+    ///   - isOmitted: Tells if a path relative to the work folder is left out,
+    ///     or `nil` to keep each delta: a delta whose old or new path it
+    ///     names has no section.
     /// - Returns: The text of the patch.
     /// - Throws: ``LibGit2Error`` when a patch cannot be made or printed;
     ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     static func patchText(
         of diff: OpaquePointer,
-        omitting isOmitted: (_ repositoryPath: String) -> Bool
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?
     ) throws(LibGit2Error) -> String {
         let patch = PatchBytes()
         let payload = Unmanaged.passUnretained(patch).toOpaque()
+        let isKept = { (index: Int) in
+            guard let isOmitted else { return true }
+            return !paths(ofDeltaAt: index, in: diff).contains(where: isOmitted)
+        }
         try withExtendedLifetime(patch) { () throws(LibGit2Error) in
-            for index in 0..<git_diff_num_deltas(diff) where !paths(ofDeltaAt: index, in: diff).contains(where: isOmitted) {
+            for index in 0..<git_diff_num_deltas(diff) where isKept(index) {
                 var filePatch: OpaquePointer?
                 try LibGit2.check(git_patch_from_diff(&filePatch, diff, index))
                 guard let filePatch else { continue }
