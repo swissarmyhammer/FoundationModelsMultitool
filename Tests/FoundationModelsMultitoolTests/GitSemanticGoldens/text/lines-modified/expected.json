@@ -11,9 +11,9 @@
     {
       "changeType": "modified",
       "entityType": "chunk",
-      "entityName": "lines 4-5",
+      "entityName": "Beta one.",
       "filePath": "inline.txt",
-      "entityId": "inline.txt::chunk::lines 4-5",
+      "entityId": "inline.txt::chunk::Beta one.",
       "beforeContent": "Beta one.\nBeta two.",
       "afterContent": "Beta one.\nBeta second."
     }

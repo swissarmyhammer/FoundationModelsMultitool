@@ -27,8 +27,10 @@ import Testing
 /// (`inline.<ext>`) and found the same changes.
 ///
 /// The `text` cases are not Rust output. Their expected JSON comes from the
-/// paragraph rule of ``FallbackParserPlugin`` and the matcher: a new chunk
-/// starts at each non-blank line that follows a blank line.
+/// paragraph rule of ``FallbackParserPlugin`` and the matcher: a chunk is a
+/// run of non-blank lines, and its first line is its name. Thus a new
+/// paragraph is one `added` change, and the paragraph before it gives no
+/// change.
 ///
 /// A change in the `<script>` block of a `.vue` file modifies the block
 /// entity too. Thus the Vue script case adds a function: the block is the one

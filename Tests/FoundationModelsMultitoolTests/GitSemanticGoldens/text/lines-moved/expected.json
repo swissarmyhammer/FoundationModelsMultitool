@@ -11,20 +11,20 @@
     {
       "changeType": "moved",
       "entityType": "chunk",
-      "entityName": "lines 1-3",
+      "entityName": "Alpha one.",
       "filePath": "inline.txt",
       "oldFilePath": "old/inline.txt",
-      "entityId": "inline.txt::chunk::lines 1-3",
-      "beforeContent": "Alpha one.\nAlpha two.\n",
-      "afterContent": "Alpha one.\nAlpha two.\n"
+      "entityId": "inline.txt::chunk::Alpha one.",
+      "beforeContent": "Alpha one.\nAlpha two.",
+      "afterContent": "Alpha one.\nAlpha two."
     },
     {
       "changeType": "moved",
       "entityType": "chunk",
-      "entityName": "lines 4-5",
+      "entityName": "Beta one.",
       "filePath": "inline.txt",
       "oldFilePath": "old/inline.txt",
-      "entityId": "inline.txt::chunk::lines 4-5",
+      "entityId": "inline.txt::chunk::Beta one.",
       "beforeContent": "Beta one.\nBeta two.",
       "afterContent": "Beta one.\nBeta two."
     }

@@ -72,7 +72,8 @@ extension SemanticEntity {
         "\(filePath)::\(parentID ?? entityType)::\(name)"
     }
 
-    /// The name of an entity that is a span of lines: `lines <first>-<last>`,
+    /// The name of a span of lines: `lines <first>-<last>`. ``UncoveredLines``
+    /// names each change of lines that no entity holds with it. The form is
     /// the form of a chunk name in `parser/plugins/fallback.rs`.
     ///
     /// - Parameters:

@@ -6,6 +6,7 @@ import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the swift-metrics metrics of the library target.
 ///

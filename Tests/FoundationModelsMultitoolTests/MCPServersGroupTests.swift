@@ -39,7 +39,7 @@ struct MCPServersGroupTests {
             let entry = MCPServerEntry(
                 name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), enabled: true)
             registry = MCPServerRegistry(
-                storage: InMemoryMCPServerStorage([entry]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+                storage: InMemoryMCPServerStorage([entry]), secrets: MCPSecretFixtures.RecordingSecrets(),
                 connections: MCPServersCatalogTests.RecordingConnections())
             tool = try MCPServersTool(registry: registry) { _ in true }
             group = try #require(tool.graphQLGroups.first)

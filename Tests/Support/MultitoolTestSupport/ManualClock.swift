@@ -2,6 +2,10 @@
 //
 // A behavioral port of
 // `../FoundationModelsMCP/Tests/FoundationModelsMCPTests/Support/ManualClock.swift`.
+//
+// It stands in the `MultitoolTestSupport` product, thus the unit test target
+// and the `ShellExitProbe` executable read the same clock. The file does not
+// import `Testing`, as `RunOutput` does not.
 
 import Synchronization
 
