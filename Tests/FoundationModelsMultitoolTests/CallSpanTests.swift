@@ -164,7 +164,8 @@ struct CallSpanTests {
         let code = #"return "x".repeat(900) + "y".repeat(100);"#
         try await TelemetryCapture.run(forbidding: ["xxxx"]) { context in
             let text = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
-                try await withModelTextBudget(.units(300)) {
+                // No folder: the tool of this snippet has no root folder.
+                try await withModelTextBudget(.units(300), workingDirectory: nil) {
                     try await multiTool.call(arguments: RunCodeArguments(code: code))
                 }
             }

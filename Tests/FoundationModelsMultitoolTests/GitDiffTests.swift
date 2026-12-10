@@ -332,7 +332,8 @@ struct GitDiffTests {
             const change = diff.changes[0];
             return [change.afterContent.trim() === right.trim(), change.isContentCapped];
             """
-        let output = try await withModelTextBudget(.units(Self.budgetTokens)) {
+        // The folder of the session is the git root.
+        let output = try await withModelTextBudget(.units(Self.budgetTokens), workingDirectory: root) {
             try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
         }
 
@@ -346,7 +347,8 @@ struct GitDiffTests {
     func theContentsOfADirectCallFitInTheBudget() async throws {
         let (left, right) = Self.longVersions()
 
-        let result = try await withModelTextBudget(.units(Self.budgetTokens)) {
+        // No folder: the diff of two texts is outside any repository.
+        let result = try await withModelTextBudget(.units(Self.budgetTokens), workingDirectory: nil) {
             try await Self.inlineDiff(left: left, right: right, language: "rust")
         }
 
@@ -387,7 +389,8 @@ struct GitDiffTests {
         let whole = try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
         let tokens = ModelTextBudget.countWithoutEscapes(whole.generatedContent.jsonString) - 1
 
-        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) {
+        // No folder: the diff of two texts is outside any repository.
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
             try await Self.inlineDiff(left: version(1), right: version(2), language: "rust")
         }
 

@@ -140,7 +140,8 @@ struct IntegrationNestedGenerationTool: Tool {
         // The nested session is a Router session. It is closed on each path,
         // thus it keeps no hold of the profile after this call.
         // It has no tool, so no corrective retry cap; it states the settle
-        // period that the tests ran on, and has no person to notify. It has no folder, as no tool reads one.
+        // period that the tests ran on, and has no person to notify.
+        // It has no folder: it has no tool, thus no root folder exists.
         let nested = slot.makeSession(
             workingDirectory: nil, inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
             personNoticeSink: DroppingPersonNoticeSink())

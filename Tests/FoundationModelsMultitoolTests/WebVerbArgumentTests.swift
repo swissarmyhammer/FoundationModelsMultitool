@@ -319,7 +319,10 @@ extension WebVerbArgumentTests {
             WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain; charset=utf-8", body: body)
         ])
 
-        let result = try await withModelTextBudget(.units(tokens)) { try await fixture.fetch(offset: start) }
+        // No folder: the web tools have no root folder.
+        let result = try await withModelTextBudget(.units(tokens), workingDirectory: nil) {
+            try await fixture.fetch(offset: start)
+        }
 
         let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
         let nextOffset = try #require(result.nextOffset)
@@ -340,7 +343,10 @@ extension WebVerbArgumentTests {
         ])
         let tokens = 900
 
-        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) { try await fixture.fetch() }
+        // No folder: the web tools have no root folder.
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
+            try await fixture.fetch()
+        }
 
         let nextOffset = try #require(result.nextOffset)
         let page = try #require(result.page)

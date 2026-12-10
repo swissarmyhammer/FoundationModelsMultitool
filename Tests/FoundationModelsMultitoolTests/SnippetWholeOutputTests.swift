@@ -109,7 +109,8 @@ struct SnippetWholeOutputTests {
     func aDirectCallFitsInTheBudget() async throws {
         let (verb, _, _) = try Self.makeVerb()
 
-        let cut = try await withModelTextBudget(.units(1_000)) {
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        let cut = try await withModelTextBudget(.units(1_000), workingDirectory: nil) {
             try await verb.call(arguments: ExecuteArguments(command: Self.longLine))
         }
         let whole = try await verb.call(arguments: ExecuteArguments(command: Self.longLine))

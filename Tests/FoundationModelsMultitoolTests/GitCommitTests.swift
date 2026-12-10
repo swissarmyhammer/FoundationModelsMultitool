@@ -270,7 +270,8 @@ struct GitCommitTests {
         let twoFiles = try await Self.commit(in: context, limit: 2)
         let room = twoFiles.generatedContent.jsonString.utf16.count
 
-        let result = try await withModelTextBudget(.units(room)) {
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.units(room), workingDirectory: repository.workDirectory) {
             try await Self.commit(in: context, limit: fileCount)
         }
 
@@ -300,7 +301,8 @@ struct GitCommitTests {
         let longMessage = String(repeating: "word ", count: Self.longTextWords)
         try repository.commit(message: longMessage)
 
-        let result = try await withModelTextBudget(.units(Self.smallRoom)) {
+        // The folder of the session is the git root.
+        let result = try await withModelTextBudget(.units(Self.smallRoom), workingDirectory: repository.workDirectory) {
             try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
         }
 

@@ -442,7 +442,8 @@ struct SessionsToolSearchTests {
         let call = Fixtures.payload(Self.searchOp, [("query", Self.queryText)])
         let whole = try await tool.call(arguments: call)
 
-        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2)) {
+        // No folder: the sessions tool has no root folder.
+        let answer = try await withModelTextBudget(.units(whole.utf16.count / 2), workingDirectory: nil) {
             try await tool.call(arguments: call)
         }
 

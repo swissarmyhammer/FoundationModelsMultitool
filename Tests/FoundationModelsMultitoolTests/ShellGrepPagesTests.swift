@@ -100,7 +100,10 @@ struct ShellGrepPagesTests {
         let twoMatches = try await Self.grep(in: state, limit: 2)
         let room = twoMatches.generatedContent.jsonString.utf16.count
 
-        let result = try await withModelTextBudget(.units(room)) { try await Self.grep(in: state, limit: 3) }
+        // No folder: the grep of a stored output has no root folder.
+        let result = try await withModelTextBudget(.units(room), workingDirectory: nil) {
+            try await Self.grep(in: state, limit: 3)
+        }
 
         #expect(result.matches.map(\.lineNumber) == [1, 2])
         #expect(result.nextCursor == twoMatches.nextCursor)
@@ -114,7 +117,10 @@ struct ShellGrepPagesTests {
         let longLine = Self.match + String(repeating: " word", count: Self.longLineWords)
         _ = try await record([longLine], in: state)
 
-        let result = try await withModelTextBudget(.units(Self.smallRoom)) { try await Self.grep(in: state) }
+        // No folder: the grep of a stored output has no root folder.
+        let result = try await withModelTextBudget(.units(Self.smallRoom), workingDirectory: nil) {
+            try await Self.grep(in: state)
+        }
 
         let text = try #require(result.matches.first?.text)
         #expect(shownPart(of: text) != nil, "text was: \(text)")

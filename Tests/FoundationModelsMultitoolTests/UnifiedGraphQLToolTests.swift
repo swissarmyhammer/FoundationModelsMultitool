@@ -127,7 +127,8 @@ struct UnifiedGraphQLToolTests {
     @Test("a field that a child run cannot select gives CHILD_RUN in a child session")
     func parentOnlyFieldInAChildSessionGivesChildRun() async throws {
         let tool = try Self.graphQLTool(of: try registry())
-        let child = try await LeasedSession().makeChild()
+        // No folder: the GraphQL calls of these sessions have no root folder.
+        let child = try await LeasedSession(workingDirectory: nil).makeChild(workingDirectory: nil)
 
         let json = try await ToolContext.$current.withValue(child.context) {
             try await tool.call(arguments: GraphQLArguments(query: #"mutation { notes { add(input: {title: "a"}) { id } } }"#))
@@ -148,7 +149,8 @@ struct UnifiedGraphQLToolTests {
     @Test("the endpoint resolver of each group gets the session of the tool context")
     func endpointResolverGetsTheSessionOfTheToolContext() async throws {
         let tool = try Self.graphQLTool(of: try registry())
-        let session = LeasedSession()
+        // No folder: the GraphQL calls of this session have no root folder.
+        let session = LeasedSession(workingDirectory: nil)
 
         _ = try await ToolContext.$current.withValue(session.context) {
             try await tool.call(arguments: GraphQLArguments(query: "{ notes { cursor } }"))

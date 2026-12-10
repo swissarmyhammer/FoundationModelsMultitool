@@ -29,7 +29,8 @@ struct RunCodeBudgetTests {
 
     /// Runs one snippet under a budget.
     private static func run(_ code: String, on runCode: MultiTool, in tokens: Int?) async throws -> String {
-        try await withModelTextBudget(tokens.map { .units($0) }) {
+        // No folder: the tool of these snippets has no root folder.
+        try await withModelTextBudget(tokens.map { .units($0) }, workingDirectory: nil) {
             try await runCode.call(arguments: RunCodeArguments(code: code))
         }
     }
@@ -95,7 +96,8 @@ struct RunCodeBudgetTests {
             + String(repeating: "c", count: 9000)
 
         #expect(try await Self.run(code, on: runCode, in: nil) == expected)
-        let notKnown = try await withModelTextBudget(.units(nil)) {
+        // No folder: the tool of these snippets has no root folder.
+        let notKnown = try await withModelTextBudget(.units(nil), workingDirectory: nil) {
             try await runCode.call(arguments: RunCodeArguments(code: code))
         }
         #expect(notKnown == expected)
@@ -280,8 +282,9 @@ struct RunCodeBudgetTests {
         let runCode = try Self.makeRunCode(configuration: MultiToolConfiguration(inlineSettleGrace: 0))
 
         for (code, isFailure) in [(#"return "x".repeat(5000);"#, false), (#"throw new Error("x".repeat(5000));"#, true)] {
+            // No folder: the tool of these snippets has no root folder.
             let mail = try await settledMail(
-                of: runCode, calledWith: RunCodeArguments(code: code), budget: .units(700))
+                of: runCode, calledWith: RunCodeArguments(code: code), budget: .units(700), workingDirectory: nil)
 
             #expect(shownPart(of: mail.detail)?.contains("xxx") == true, "the mail was: \(mail.detail)")
             #expect(mail.detail.utf16.count <= 700)

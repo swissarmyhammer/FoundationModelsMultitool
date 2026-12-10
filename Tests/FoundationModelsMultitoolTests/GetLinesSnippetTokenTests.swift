@@ -24,7 +24,8 @@ import Testing
             .withShell(storeDirectory: root.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
         let getLines = try #require(registry.tools["shell.getLines"] as? GetLines)
-        let session = LeasedSession()
+        // The folder of the session is the default folder of the shell.
+        let session = LeasedSession(workingDirectory: root)
         _ = try await ToolContext.$current.withValue(session.context) {
             try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
         }

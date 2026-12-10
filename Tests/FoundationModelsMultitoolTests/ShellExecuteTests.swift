@@ -869,9 +869,10 @@ struct ShellExecuteTests {
         let command =
             "for i in $(seq \(Self.overlongLineCount)); do printf '%0\(Self.overlongLineLength)d\\n' 0; done"
 
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
         let terminal = try await settledMail(
             of: ShellExecuteVerb.makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
-            budget: .units(Self.budgetTokens))
+            budget: .units(Self.budgetTokens), workingDirectory: nil)
 
         let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
         #expect(shown.contains(terminal.correlationID))
