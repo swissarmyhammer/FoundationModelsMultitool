@@ -639,6 +639,10 @@ public struct MultiTool: GraphQLEndpointTool {
         // and its `docs()` does not declare one (see
         // `MultiTool+SandboxGlobals.swift`).
         let asksUser = Self.asksUser(binding)
+        // The check of the host for the sandbox globals (card ^cw9cwjp). The
+        // logger is read here, in the task of the `runCode` call.
+        let logger = MultitoolTelemetry.Scope.current.logger
+        let globalGate = bundle.registry.innerCallCheck.map { SandboxGlobalGate(check: $0, logger: logger) }
         // A snippet that only stands by while other background work of the
         // session is still going is the model's way of waiting: answer it
         // with what still runs and a request for a status, not with a value
@@ -646,13 +650,17 @@ public struct MultiTool: GraphQLEndpointTool {
         // `standbyAnswer(for:)`).
         if let binding, Self.isStandbySnippet(arguments.code) {
             let open = await Self.otherBackgroundCalls(in: binding.context)
-            if !open.isEmpty { return SnippetAnswer(.text(Self.standbyAnswer(for: open))) }
+            // The answer lists the open runs, as `status()` does, thus it
+            // passes the same check. A denied list runs the snippet.
+            if !open.isEmpty, try await globalGate?.allows(.status) ?? true {
+                return SnippetAnswer(.text(Self.standbyAnswer(for: open)))
+            }
         }
         // One notice chain per invocation, for the same reason: `notify()`
         // and `progress()` post through the captured context, never an
         // inherited one. `nil` when this run has no session — both globals
         // are then silent no-ops.
-        let notices = binding.map { SandboxNoticeOutbox(context: $0.context) }
+        let notices = binding.map { SandboxNoticeOutbox(context: $0.context, gate: globalGate) }
         // One ledger per invocation, for the same reason as the notice chain
         // above: it records what *this* run's `tools.*` calls returned, and
         // `call(arguments:)` reads it back once the snippet has finished (see
@@ -689,15 +697,19 @@ public struct MultiTool: GraphQLEndpointTool {
         let records = InnerCallRecords(
             ledger: ledger, toolErrors: toolErrors, lostRuns: lostRuns, inFlight: inFlight, pendingCalls: pendingCalls,
             outputLosses: outputLosses, snippetEnd: snippetEnd)
+        // `fullText()` gives its text at once, thus the check runs now, for
+        // each id that the code states.
+        let fullTextVerdicts = try await globalGate?.fullTextVerdicts(of: fullTexts.ids(statedIn: arguments.code))
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry, asksUser: asksUser)
                 + Self.makeNoticeHostFunctions(outbox: notices)
-                + Self.makeFullTextHostFunctions(reading: fullTexts)
+                + Self.makeFullTextHostFunctions(reading: fullTexts, allowedBy: fullTextVerdicts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
                 + Self.makeBackgroundRunHostFunctions(
-                    binding: binding, asksUser: asksUser, reportingTo: outputLosses, over: bundle.shellStores),
+                    binding: binding, asksUser: asksUser, reportingTo: outputLosses, over: bundle.shellStores,
+                    gate: globalGate),
             using: interpreter,
             cancelling: inFlight
         )
@@ -709,7 +721,10 @@ public struct MultiTool: GraphQLEndpointTool {
         await notices?.flush()
         // A later snippet can read the answer of this run with `status(token)`.
         if let token = binding?.context.completionToken { outputLosses.keep(asRun: token) }
-        let outputLossNotice = await outputLosses.notice()
+        // What the result tells besides its value: the missing output, and
+        // each notice that the check of the host refused.
+        let told = [await outputLosses.notice(), notices?.refusalNotice].compactMap { $0 }
+        let closingNotice = told.isEmpty ? nil : told.joined(separator: "\n\n")
         // A lost inner call makes the outcome of this whole run unknowable,
         // whatever the snippet returned or threw, so it is thrown ahead of
         // the rendering — the engine settles this run as `.lost`.
@@ -722,7 +737,7 @@ public struct MultiTool: GraphQLEndpointTool {
                 .result(
                     result,
                     notice: runNotice(
-                        from: ledger, telling: outputLossNotice, naming: pendingCalls, for: result.returnValue)))
+                        from: ledger, telling: closingNotice, naming: pendingCalls, for: result.returnValue)))
         case .failure(let wrappedError as InterpreterError):
             // The line counts the lines of the model's own snippet.
             let interpreterError = InterpreterError(
@@ -782,7 +797,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // not await, and the run waited for that call to end. The notice
             // comes last, after the repair directive, so the model repairs the
             // snippet and does not run that call again.
-            let closing = [repair, outputLossNotice, pendingCalls.notice]
+            let closing = [repair, closingNotice, pendingCalls.notice]
                 .compactMap { $0 }.joined(separator: "\n\n")
             // The errors the tool calls returned come before the hint: they
             // are most often the cause of the JS error (planner24
@@ -801,18 +816,18 @@ public struct MultiTool: GraphQLEndpointTool {
     ///
     /// - Parameters:
     ///   - ledger: the record of what the `tools.*` calls of this run returned.
-    ///   - outputLossNotice: the notice about the missing output of the commands,
-    ///     or `nil`.
+    ///   - closingNotice: the notice about the missing output of the commands
+    ///     and about each notice that the check of the host refused, or `nil`.
     ///   - pendingCalls: the record of the calls that ended after the snippet
     ///     code ended.
     ///   - returnValue: the value the snippet returned.
     /// - Returns: the notices that apply, one blank line between each two, or
     ///   `nil` when none applies.
     private func runNotice(
-        from ledger: ToolReturnLedger, telling outputLossNotice: String?, naming pendingCalls: PendingInnerCalls,
+        from ledger: ToolReturnLedger, telling closingNotice: String?, naming pendingCalls: PendingInnerCalls,
         for returnValue: InterpreterValue
     ) -> String? {
-        let notices = [ledger.notice(forReturnValue: returnValue), outputLossNotice, pendingCalls.notice].compactMap { $0 }
+        let notices = [ledger.notice(forReturnValue: returnValue), closingNotice, pendingCalls.notice].compactMap { $0 }
         return notices.isEmpty ? nil : notices.joined(separator: "\n\n")
     }
 

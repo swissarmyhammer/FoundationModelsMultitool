@@ -29,6 +29,9 @@ import FoundationModelsExtras
 // each sandbox. A run with no session keeps `elicit()`: it rejects with
 // ``SandboxGlobalError/noSession``, as the other promise globals do.
 //
+// Each of them passes the check of the host, as a `tools.*` call does (see
+// `SandboxGlobalGate`).
+//
 // The one-rule contract (eventplan.md § "Async JavaScript") decides which
 // mechanism each uses: "each call that goes into Swift effects returns a
 // promise… these calls are synchronous: `help()` and `docs()`… and
@@ -421,13 +424,23 @@ extension MultiTool {
     /// value is kept as its JSON text, thus a snippet can also use
     /// `JSON.parse(fullText(id))`.
     ///
-    /// - Parameter store: The store of the session (see ``FullTextStore``).
+    /// - Parameters:
+    ///   - store: The store of the session (see ``FullTextStore``).
+    ///   - verdicts: The answer of the check of the host for each id that the
+    ///     code of the snippet states, or `nil` for no check (see
+    ///     ``SandboxGlobalGate/fullTextVerdicts(of:)``).
     /// - Returns: one host function, named ``fullTextGlobalName``.
-    static func makeFullTextHostFunctions(reading store: FullTextStore) -> [HostFunction] {
+    static func makeFullTextHostFunctions(
+        reading store: FullTextStore, allowedBy verdicts: [String: Result<Void, InnerCallDenied>]?
+    ) -> [HostFunction] {
         [
             HostFunction(name: fullTextGlobalName) { arguments in
                 guard case .string(let id)? = arguments.first else { throw SandboxGlobalError.malformedFullTextID }
                 guard let text = store.text(withID: id) else { throw SandboxGlobalError.fullTextGone(id: id) }
+                if let verdicts {
+                    guard let verdict = verdicts[id] else { throw SandboxGlobalError.fullTextIDNotStated(id: id) }
+                    try verdict.get()
+                }
                 return .string(text)
             },
         ]
@@ -484,29 +497,37 @@ extension MultiTool {
     ///     report of an ended run is a text, thus the record gets the commands of
     ///     that run by its token.
     ///   - shellStores: the stores of the shell verbs of this run.
+    ///   - gate: the check of the host before each call, or `nil` for no check.
     /// - Returns: the async host functions named `"status"` and `"cancel"`,
     ///   and the host function of each elicitation global (see
     ///   ``elicitationGlobals``) when `asksUser` is `true`.
     static func makeBackgroundRunHostFunctions(
-        binding: RunBinding?, asksUser: Bool, reportingTo outputLosses: OutputLossRecord, over shellStores: [ShellState]
+        binding: RunBinding?, asksUser: Bool, reportingTo outputLosses: OutputLossRecord, over shellStores: [ShellState],
+        gate: SandboxGlobalGate?
     ) -> [AsyncHostFunction] {
         let recordReport: @Sendable (InterpreterValue?) async -> Void = { token in
             guard case .string(let token)? = token else { return }
             await outputLosses.addReport(ofRun: token, from: shellStores)
         }
+        let pass: @Sendable (SandboxGlobal, InterpreterValue?) async throws -> Void = { global, token in
+            let arguments = token.flatMap { $0 == .null ? nil : ["completionToken": $0] } ?? [:]
+            try await gate?.pass(global, arguments: arguments)
+        }
         let runFunctions = [
-            AsyncHostFunction(name: "status") { arguments in
+            AsyncHostFunction(name: SandboxGlobal.status.rawValue) { arguments in
+                try await pass(.status, arguments.first)
                 let status = try await reportStatus(of: arguments.first, binding: binding)
                 await recordReport(arguments.first)
                 return status
             },
-            AsyncHostFunction(name: "cancel") { arguments in
+            AsyncHostFunction(name: SandboxGlobal.cancel.rawValue) { arguments in
+                try await pass(.cancel, arguments.first)
                 let cancellation = try await requestCancellation(of: arguments.first, binding: binding)
                 await recordReport(arguments.first)
                 return cancellation
             },
         ]
-        return runFunctions + (asksUser ? makeElicitationHostFunctions(binding: binding) : [])
+        return runFunctions + (asksUser ? makeElicitationHostFunctions(binding: binding, gate: gate) : [])
     }
 
     /// The captured session context the run globals and the elicitation
@@ -798,6 +819,10 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
     /// The session does not have the full text of this id.
     case fullTextGone(id: String)
 
+    /// The host checks each read of a full text before the snippet runs, and
+    /// the code of the snippet does not state this id.
+    case fullTextIDNotStated(id: String)
+
     /// A human-readable description of the failure, satisfying
     /// `CustomStringConvertible`.
     ///
@@ -826,6 +851,9 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
             return usage
         case .undecodableElicitationRequest(let reason, let usage):
             return "\(reason). \(usage)"
+        case .fullTextIDNotStated(let id):
+            return "the code of this snippet does not state the id \"\(id)\". "
+                + "Write the id in the call as one string literal: \(MultiTool.fullTextGlobalName)(\"\(id)\")."
         }
     }
 }

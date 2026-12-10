@@ -235,16 +235,24 @@ struct ElicitationGlobal: Sendable {
 
     /// Builds the host function of the global for one `runCode` invocation.
     ///
-    /// The one path of each elicitation global: the session context, then
-    /// the question, then `ToolContext.elicit`, then the rendered answer. An
-    /// argument error throws before the request goes to the user.
+    /// The one path of each elicitation global: the check of the host, then
+    /// the session context, then the question, then `ToolContext.elicit`,
+    /// then the rendered answer. An argument error throws before the request
+    /// goes to the user. A question reaches the person, and its answer shows
+    /// what the person gives, thus the call has the facts `read` and `send`
+    /// (``SandboxGlobalGate/questionFacts``).
     ///
-    /// - Parameter binding: the captured session binding of the invocation,
-    ///   or `nil` when it has none — then the call rejects with
-    ///   ``SandboxGlobalError/noSession``.
+    /// - Parameters:
+    ///   - binding: the captured session binding of the invocation, or `nil`
+    ///     when it has none — then the call rejects with
+    ///     ``SandboxGlobalError/noSession``.
+    ///   - gate: the check of the host before the question, or `nil` for no
+    ///     check.
     /// - Returns: the async host function, named ``name``.
-    func makeHostFunction(binding: RunBinding?) -> AsyncHostFunction {
+    func makeHostFunction(binding: RunBinding?, gate: SandboxGlobalGate?) -> AsyncHostFunction {
         AsyncHostFunction(name: name) { [self] arguments in
+            try await gate?.pass(
+                named: name, facts: SandboxGlobalGate.questionFacts, arguments: ["arguments": .array(arguments)])
             let context = try MultiTool.sessionContext(from: binding)
             let asked = try question(for: arguments)
             return asked.renderAnswer(try await context.elicit(asked.request))
@@ -361,11 +369,16 @@ extension MultiTool {
     /// Builds the host function of each elicitation global for one `runCode`
     /// invocation.
     ///
-    /// - Parameter binding: the captured session binding of the invocation.
+    /// - Parameters:
+    ///   - binding: the captured session binding of the invocation.
+    ///   - gate: the check of the host before each question, or `nil` for no
+    ///     check.
     /// - Returns: one async host function for each row of
     ///   ``elicitationGlobals``.
-    static func makeElicitationHostFunctions(binding: RunBinding?) -> [AsyncHostFunction] {
-        elicitationGlobals.map { $0.makeHostFunction(binding: binding) }
+    static func makeElicitationHostFunctions(
+        binding: RunBinding?, gate: SandboxGlobalGate?
+    ) -> [AsyncHostFunction] {
+        elicitationGlobals.map { $0.makeHostFunction(binding: binding, gate: gate) }
     }
 
     // MARK: - elicit()

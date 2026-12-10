@@ -264,12 +264,14 @@ struct UnifiedGraphQLToolTests {
         #expect(seen.withLock { $0.map(\.path) } == [MultiTool.graphQLPath])
     }
 
-    @Test("a call of tools.graphql with only queries has the fact read")
+    /// The query field of the list has no mark in the test group, so nothing
+    /// says that it does not use the network.
+    @Test("a call of tools.graphql with only queries of a field with no mark has the facts read and network")
     func snippetCallOfAQueryReads() throws {
         let tool = try Self.graphQLTool(of: try registry())
         let arguments = try JSONSerialization.data(withJSONObject: ["query": Self.listQuery])
 
-        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read])
+        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read, .network])
     }
 
     @Test(
