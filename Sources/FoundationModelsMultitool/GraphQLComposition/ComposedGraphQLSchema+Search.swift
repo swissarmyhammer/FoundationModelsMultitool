@@ -11,7 +11,9 @@
 //   Each one is ONE call on this composed schema, with the viewer, the
 //   session and the gate of the call. So each section gets the door check of
 //   a secret value, the folder hook, the scope check and the gate as any call
-//   does, and a denial of one group goes in the error of its section. After a
+//   does. A denial of the scope check or of the gate for one group goes in the
+//   error of its section; a denial of the folder hook already refused the
+//   whole call before the root. After a
 //   close of the schema, each section gets ENDPOINT_CLOSED, as each group
 //   selection of the call does.
 // - The sections come in the order of the names of the groups, then the

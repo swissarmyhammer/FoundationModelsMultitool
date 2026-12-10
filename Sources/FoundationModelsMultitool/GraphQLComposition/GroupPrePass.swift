@@ -182,7 +182,7 @@ struct GroupPrePass {
     /// - Parameter folderGroups: The names of the `sessionFolder` groups of the call: the selected groups in the order
     ///   of the document, then the groups that `search` can search. A name can occur more than one time.
     /// - Returns: The first denial, or `nil` when no hook denies, when the gate has no hook, or when the call has no
-    ///   session (then the scope check refuses each selected `sessionFolder` group, and `search` searches none).
+    ///   session (then the scope check refuses each `sessionFolder` group that the call selects or searches).
     private func folderDenial(of folderGroups: [String]) async -> GraphQLFieldDenial? {
         guard let folderCheck = gate.folderCheck, let session else {
             return nil
