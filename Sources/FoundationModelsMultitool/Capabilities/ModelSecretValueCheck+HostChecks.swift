@@ -15,23 +15,20 @@
 // - The composed endpoint refuses a model before its field checks. A call of a
 //   device of the user can give a secret value, so the field checks of a group
 //   that can take one get the arguments with each secret value removed
-//   (`SecretFreeArgumentsCheck`).
+//   (`SecretFreeArgumentsCheck`), by the full redaction of
+//   `SecretArgumentPaths`: also a secret value that a text of an argument
+//   holds.
 //
 // A limit: a `GraphQLTool` of Extras that a host gives to a model itself, and a
 // `GraphQLGate.check` that a host runs itself, call the field checks of the
 // host with no code of this package between them. Extras has no step of an
 // endpoint before the checks of the gate.
 
-import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
 
 extension ModelSecretValueCheck {
-    /// The text that takes the place of a secret value in the arguments that a field check gets: the mark of the
-    /// public redaction (``SecretArgumentPaths/mark``).
-    static let removedValueMark = SecretArgumentPaths.mark
-
     /// The key of the values of the variables in the arguments of a GraphQL tool.
     private static let variablesKey = "variables"
 
@@ -182,48 +179,6 @@ extension ModelSecretValueCheck {
             return true
         }
     }
-
-    /// Gives the arguments of a field, as JSON text, with ``removedValueMark`` in the place of each secret value.
-    ///
-    /// - Parameter argumentsJSON: The arguments as a JSON object.
-    /// - Returns: The same text when it holds no secret value. An empty object for a text that is not JSON (fail
-    ///   closed).
-    static func removingSecretValues(from argumentsJSON: String) -> String {
-        guard let arguments = try? JSONDecoder().decode(Map.self, from: Data(argumentsJSON.utf8)) else {
-            return "{}"
-        }
-        let removed = removingSecretValues(of: arguments)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        guard removed != arguments else {
-            return argumentsJSON
-        }
-        guard let data = try? encoder.encode(removed) else {
-            return "{}"
-        }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    /// Gives a value with ``removedValueMark`` in the place of the value of each field of a secret value, at any
-    /// depth.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: The value with no secret value.
-    private static func removingSecretValues(of value: Map) -> Map {
-        switch value {
-        case .dictionary(var fields):
-            for (name, field) in fields {
-                fields[name] =
-                    isSecretFieldName(name) && isGiven(field)
-                    ? .string(removedValueMark) : removingSecretValues(of: field)
-            }
-            return .dictionary(fields)
-        case .array(let items):
-            return .array(items.map { item in removingSecretValues(of: item) })
-        case .undefined, .null, .bool, .number, .string:
-            return value
-        }
-    }
 }
 
 /// A check of the gate that gets the arguments of each field with no secret value.
@@ -239,7 +194,7 @@ struct SecretFreeArgumentsCheck: GraphQLFieldCheck {
         await hostCheck.check(
             GraphQLFieldWork(
                 endpoint: work.endpoint, field: work.field, operation: work.operation,
-                argumentsJSON: ModelSecretValueCheck.removingSecretValues(from: work.argumentsJSON),
+                argumentsJSON: SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON),
                 viewer: work.viewer, groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst())))
     }
 
@@ -251,7 +206,7 @@ struct SecretFreeArgumentsCheck: GraphQLFieldCheck {
         await hostCheck.checkUnresolved(
             GraphQLUnresolvedFieldWork(
                 endpoint: work.endpoint, field: work.field,
-                argumentsJSON: ModelSecretValueCheck.removingSecretValues(from: work.argumentsJSON),
+                argumentsJSON: SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON),
                 viewer: work.viewer, groupPath: work.groupPath))
     }
 }

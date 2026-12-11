@@ -287,7 +287,9 @@ struct MCPSecretHostCheckTests {
         let defaulted = "`mutation($h: [MCPServerSettingInput!] = [{name: \"Authorization\", value: \"\(token)\"}]) "
             + "{ mcpServers { add(input: {id: \"remote\", url: \"https://example.com/mcp\", headerSecrets: $h}) "
             + "{ id } } }`"
-        let unparsed = ["header-secrets", "header secrets", "env.secrets", "header - secrts"].map { spelling in
+        let unparsed = [
+            "header_secrets", "HeaderSecrets", "header-secrets", "header secrets", "env.secrets", "header - secrts",
+        ].map { spelling in
             "tools.graphql(`mutation { mcpServers { add(input: {id: \"remote\", \(spelling): "
                 + "[{name: \"Authorization\", value: \"\(token)\"}]}) { id } } }`)"
         }
@@ -453,6 +455,30 @@ struct MCPSecretHostCheckTests {
 
         #expect(setup.secrets.stored.withLock { $0.values.contains(Refusal.token) }, "answer: \(answer)")
         #expect(!check.seen.isEmpty)
+        #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
+    }
+
+    /// Texts of an argument that is not a field of a secret value, each of which holds the secret value: JSON, and a
+    /// text that cannot be read.
+    static let argumentTextsWithASecret: [String] = [
+        "{\"envSecrets\": \"\(MCPSecretValueRefusalTests.token)\"}",
+        "envSecrets=\(MCPSecretValueRefusalTests.token)",
+    ]
+
+    @Test(
+        "a field check gets no secret value that a text of an argument of a device of the user holds",
+        arguments: argumentTextsWithASecret)
+    func aSecretInATextOfAnArgumentIsRemoved(_ text: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let endpoint = try setup.composed().with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
+        let document = "mutation { mcpServers { add(input: {id: \"plain\", command: \"/usr/local/bin/plain-mcp\", "
+            + "args: [\(try Self.literal(text))]}) { id } } }"
+
+        let answer = try await endpoint.execute(
+            query: document, variables: [:], operationName: nil, viewer: Refusal.userDeviceViewer)
+
+        #expect(!check.seen.isEmpty, "answer: \(answer)")
         #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
     }
 

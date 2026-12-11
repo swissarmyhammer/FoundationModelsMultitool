@@ -172,6 +172,16 @@ public enum SecretArgumentPaths {
         let redaction = SecretValueRedaction(scanning: [value])
         return SecretRedaction(value: redaction.redact(value), hidesText: redaction.hidesText(of: value))
     }
+
+    /// Removes each secret value of a JSON text, as ``redaction(of:)`` does: the arguments of a field that the check
+    /// of a host gets (`GraphQLFieldWork.argumentsJSON`). A text with no secret value stays as it is.
+    ///
+    /// - Parameter text: The JSON text.
+    /// - Returns: The text with ``mark`` in the place of each secret value. It is the mark alone when the redaction
+    ///   cannot find the secret value in the text (fail closed).
+    static func redaction(ofJSONText text: String) -> String {
+        SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+    }
 }
 
 /// The redaction of the secret values of one call: the names to redact, and the fail-closed state.
