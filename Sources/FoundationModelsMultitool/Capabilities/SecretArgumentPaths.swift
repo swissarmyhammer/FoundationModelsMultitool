@@ -20,7 +20,11 @@
 // text `mark`:
 // - in a document: each literal value of such a field, in an argument of a
 //   field or of a directive, in a fragment and in a default of a variable;
-// - each variable that such a field names, in the variables and in the
+// - in a document: each literal value of an argument with the name of such a
+//   field, with no input object (`addMCPServer(headerSecrets: ...)`). No schema
+//   has such an argument, so the engine refuses the call, but the caller wrote
+//   the value;
+// - each variable that such a field or such an argument names, in the variables and in the
 //   default of the variable in the document;
 // - in a JSON object, at each depth: the value of a key with the name of such
 //   a field or of such a variable, and each text that holds a document or a
@@ -53,9 +57,24 @@
 // of the arguments with the name of such a field gets the mark: no built-in
 // verb has such a parameter, so the verb does not read it.
 //
-// A limit: the redaction reads text, not code. A `runCode` snippet that builds
-// the name of a field of a secret value (for example `"header" + "Secrets"`)
-// does not name the field, so its code stays. The inner call check of a host
+// A text that cannot be read names a field of a secret value as the doors read
+// it (`ModelSecretValueCheck.names`): in any spelling, as one name or as two
+// words, at any place of the text (`["header_secrets"]:`,
+// `Object.fromEntries([["header_secrets", ...]])`), also with escapes and as
+// joined string literals (`SecretNameReadings`). So each text that a door
+// refuses for its name is hidden. One thing is not read: a bare shell variable
+// reference of the whole name in another spelling than the exact one
+// (`echo $ENV_SECRET`), after which no value, member or index can come: only
+// the end of the text or of the line, another reference, or an operator of the
+// shell. It gives no value.
+//
+// A limit: the redaction reads text, it does not run code. A `runCode` snippet
+// that makes the name of a field of a secret value when it runs (a join of a
+// list, `String.fromCharCode`, a part of the name in a variable) does not name
+// the field, so its code stays. Some rare forms of a program are not read
+// either: a call of a dotted name (`header.secrets("...")`), a reference in
+// parentheses before an operator that gives it a value, and a comment that a
+// line separator of Unicode ends. The inner call check of a host
 // (`InnerCall.argumentsJSON`) gets the arguments of each call of the snippet
 // with each secret value removed: a host reads those.
 
@@ -173,12 +192,19 @@ public enum SecretArgumentPaths {
     /// Such a call is a call of a model, which can give no secret value, and the check does not know how the tool
     /// reads its arguments. So each mark counts as a mark that hides a text.
     ///
+    /// A check always gets a JSON object: when the redaction hides the whole text, the result is
+    /// ``hiddenArgumentsJSON``.
+    ///
     /// - Parameter text: The JSON text.
     /// - Returns: The text with ``mark`` in the place of each secret value, and whether it has a new mark.
     static func redaction(ofJSONText text: String) -> (text: String, hidesText: Bool) {
         let redacted = SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
-        return (redacted, redacted != text)
+        return (redacted == mark ? hiddenArgumentsJSON : redacted, redacted != text)
     }
+
+    /// The arguments that a check gets when the redaction hides all of them: a JSON object, as a check expects, with
+    /// one key whose value is ``mark``. It keeps no key of the arguments, because a key can hold a text too.
+    private static let hiddenArgumentsJSON = SecretValueRedaction.jsonText(.dictionary(["arguments": .string(mark)]))
 
     /// Marks the secret keys of the arguments of a built-in verb, as JSON text: the value of each key of the object
     /// with the name of a field of a secret value, in any spelling. No built-in verb has such a parameter, so no
@@ -237,9 +263,9 @@ struct SecretValueRedaction {
                 texts += Self.texts(of: json)
             } else if let document = Self.executableDocument(text) {
                 keys.formUnion(
-                    SecretFieldWalk.values(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
+                    Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
             } else {
-                failsClosed = failsClosed || ModelSecretValueCheck.names(text)
+                failsClosed = failsClosed || Self.names(text)
                 unread = unread || Self.looksLikeAContainer(text)
             }
         }
@@ -373,7 +399,7 @@ struct SecretValueRedaction {
             return redacted == json ? text : Self.jsonText(redacted)
         }
         guard let document = Self.executableDocument(text) else {
-            return ModelSecretValueCheck.names(text) ? SecretArgumentPaths.mark : text
+            return Self.names(text) ? SecretArgumentPaths.mark : text
         }
         guard let ranges = ranges(in: document) else {
             return SecretArgumentPaths.mark
@@ -381,7 +407,7 @@ struct SecretValueRedaction {
         return Self.replacing(ranges, in: text)
     }
 
-    /// The UTF-8 ranges of each secret literal of a document: each value of a field of a secret value that gives a
+    /// The UTF-8 ranges of each secret literal of a document: each secret value (``secretValues(in:)``) that gives a
     /// value, and each default of a variable of ``keys`` that gives a value. A range in another range is left out.
     ///
     /// - Parameter document: The document.
@@ -393,13 +419,22 @@ struct SecretValueRedaction {
             .filter { definition in keys.contains(definition.variable.name.value) }
             .compactMap(\.defaultValue)
         var ranges: [Range<Int>] = []
-        for value in (SecretFieldWalk.values(in: document) + defaults) where SecretFieldWalk.isGivenLiteral(value) {
+        for value in (Self.secretValues(in: document) + defaults) where SecretFieldWalk.isGivenLiteral(value) {
             guard let range = Self.range(of: value) else {
                 return nil
             }
             ranges.append(range)
         }
         return Self.outermost(ranges)
+    }
+
+    /// Each secret value of a document: the value of each field of a secret value, and of each argument with the
+    /// name of such a field.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The values.
+    private static func secretValues(in document: Document) -> [any GraphQL.Value] {
+        SecretFieldWalk.values(in: document) + SecretFieldWalk.secretArgumentValues(in: document)
     }
 
     /// The ranges that are in no other range, in the order of the text. The ranges of the values of a document do
@@ -456,6 +491,47 @@ struct SecretValueRedaction {
             bytes.replaceSubrange(range, with: markLiteral)
         }
         return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// A bare shell variable reference (`$name` or `${name}`), which takes no value. After it, with one quote or not,
+    /// comes only:
+    /// - the end of the text, a `;`, or another reference;
+    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) that no `=`, `:`, `.` or `[` follows, so `||=` and
+    ///   `($name)["A"]` are not bare;
+    /// - the end of the line, when the next line does not start with an operator, a `.` or a `[`.
+    ///
+    /// The pattern is made at each use, because a `Regex` is not `Sendable`.
+    private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
+        #/
+        \$ (?: \{ ([A-Za-z0-9_]+) \} | ([A-Za-z0-9_]+) )
+        (?= ["']?
+            (?: \s*$                                            # The end of the text.
+              | \s+\$                                           # Another reference.
+              | ;
+              | \h* [|&<>)]+ (?! [|&<>)] | \s*[=:.\[] )         # An operator of the shell.
+              | \h* \R (?! \s*[=:.\[?|&+\-*/] )                 # The end of the line.
+            )
+        )
+        /#
+    }
+
+    /// Tells if a text that cannot be read names a field of a secret value: as the doors read such a text
+    /// (``ModelSecretValueCheck/names(_:)``), so each text that a door refuses for its name is hidden. One thing is
+    /// not read: a bare reference (``bareShellReference``) of a whole name of such a field in another spelling than
+    /// the exact one (`echo $ENV_SECRET`). Each other `$` word stays: it can be a part of a name of two words
+    /// (`$header.secrets = ...`).
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: True when the text names such a field.
+    private static func names(_ text: String) -> Bool {
+        let withoutReferences = text.replacing(bareShellReference) { match in
+            let (written, braced, plain) = match.output
+            let name = String(braced ?? plain ?? "")
+            let isReference =
+                ModelSecretValueCheck.isSecretFieldName(name) && !SecretArgumentPaths.inputFieldNames.contains(name)
+            return isReference ? " " : String(written)
+        }
+        return ModelSecretValueCheck.names(withoutReferences)
     }
 
     /// The executable document that a text holds: a document that parses and has only operations and fragments, as
@@ -522,12 +598,15 @@ struct SecretValueRedaction {
         return variables
     }
 
-    /// The JSON text of a value.
+    /// The JSON text of a value, in the form of the arguments of a call: the keys in order, and each `/` as it is, so
+    /// that a rule of a host finds a path in it.
     ///
     /// - Parameter value: The value.
     /// - Returns: The text, or the mark when the value does not encode.
     static func jsonText(_ value: Map) -> String {
-        (try? JSONEncoder().encode(value)).map { data in String(decoding: data, as: UTF8.self) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { data in String(decoding: data, as: UTF8.self) }
             ?? SecretArgumentPaths.mark
     }
 }
