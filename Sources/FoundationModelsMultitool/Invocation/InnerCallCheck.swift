@@ -215,7 +215,7 @@ struct InnerCallGate: Sendable {
         // The check gets the files that the call touches, before the call runs (``TouchedPaths``).
         let touching: String
         do {
-            let paths = try InnerCallPaths.paths(of: tool, operation: operation, argumentsJSON: argumentsJSON)
+            let paths = try await InnerCallPaths.paths(of: tool, operation: operation, argumentsJSON: argumentsJSON)
             touching = ArgumentsObject.json(checked, reading: paths)
         } catch {
             throw InnerCallDenied(code: UnreadablePaths.code, message: error.message)
@@ -308,12 +308,6 @@ struct InnerCallGate: Sendable {
 /// The files that a call of a binding of a snippet touches (``TouchedPaths``): of a verb of a file tool, and of a
 /// document of the `graphql` tool over a file group.
 enum InnerCallPaths {
-    /// The argument of the `graphql` tool that holds the document.
-    private static let queryKey = "query"
-
-    /// The argument of the `graphql` tool that holds the values of the variables.
-    private static let variablesKey = "variables"
-
     /// The files of one call.
     ///
     /// - Parameters:
@@ -321,10 +315,11 @@ enum InnerCallPaths {
     ///   - operation: The operation of the call, or `nil`.
     ///   - argumentsJSON: The arguments of the call as JSON.
     /// - Returns: The absolute paths, or none for a call of no file tool.
-    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read.
+    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read, and for a document whose arguments the engine
+    ///   cannot give.
     static func paths(
         of tool: any Tool, operation: OperationDescriptor?, argumentsJSON: String
-    ) throws(UnreadablePaths) -> [String] {
+    ) async throws(UnreadablePaths) -> [String] {
         let arguments = ArgumentsObject.object(of: argumentsJSON)
         if let files = tool as? any FileTouching {
             return try TouchedPaths.paths(
@@ -336,15 +331,17 @@ enum InnerCallPaths {
                 ofArguments: arguments, removing: operation?.opString == TrashFile.opString,
                 using: files.touchedPathGuard)
         }
-        guard let unified = tool as? UnifiedGraphQLTool, let document = arguments[queryKey] as? String else {
+        // The arguments as the tool decodes them: variables that are not an object get the answer of the tool.
+        guard let unified = tool as? UnifiedGraphQLTool,
+            let content = try? GeneratedContent(json: argumentsJSON),
+            let call = try? GraphQLArguments(content), call.variablesError == nil,
+            let schema = unified.composedSchema
+        else {
             return []
         }
-        let variables = arguments[variablesKey]
-        return try TouchedPaths.paths(
-            ofDocument: document,
-            variables: variables as? [String: Any]
-                ?? (variables as? String).map(ArgumentsObject.object(of:)) ?? [:],
-            groups: unified.fileGuards)
+        return try await TouchedPaths.paths(
+            ofDocument: call.query, variables: call.variables, operationName: call.operationName, schema: schema,
+            rules: unified.composedEndpoint?.nameRules ?? .standard, groups: unified.fileGuards)
     }
 
     /// The guard of each group that touches files, by the name of the group.

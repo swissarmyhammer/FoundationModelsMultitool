@@ -15,6 +15,7 @@
 
 import FoundationModels
 import FoundationModelsExtras
+import GraphQL
 
 /// The model tool `graphql`: one GraphQL document goes in, and one `{data, errors}` response comes out.
 ///
@@ -58,6 +59,12 @@ public struct UnifiedGraphQLTool: Tool {
     /// (``GraphQLQueryFacts``), or `nil` when the registry has no group or its groups do not compose one schema.
     var composedEndpoint: ComposedGraphQLEndpoint? {
         try? holder.current.graphQL.endpoint.get()
+    }
+
+    /// The composed schema of the current registry, which a document of a call of a snippet runs against, or `nil`
+    /// when the registry has no group or its groups do not compose one schema.
+    var composedSchema: GraphQLSchema? {
+        try? holder.current.graphQL.endpoint.get().composed.schema
     }
 
     /// Makes the tool over a holder.

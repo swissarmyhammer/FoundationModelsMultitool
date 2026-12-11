@@ -22,6 +22,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import FoundationModelsHooks
+import GraphQL
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -63,17 +64,22 @@ struct LinkedFolderRuleTests {
         }
 
         /// Gates one call of the endpoint as the host does, and runs it.
-        static func hostCall(_ document: String, of endpoint: any GraphQLEndpoint, check: any GraphQLFieldCheck)
-            async throws -> String
-        {
+        static func hostCall(
+            _ document: String, variables: [String: Map], of endpoint: any GraphQLEndpoint,
+            check: any GraphQLFieldCheck
+        ) async throws -> String {
             if let denial = await GraphQLGate.check(
-                query: document, variables: [:], operationName: nil, endpoint: endpoint, viewer: nil,
+                query: document, variables: variables, operationName: nil, endpoint: endpoint, viewer: nil,
                 checks: endpoint.declaringTouchedPaths([check]))
             {
                 return "\(denial.code): \(denial.message)"
             }
-            return try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
+            return try await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: nil)
         }
+
+        /// Whether the gate of Extras on this line applies the default of a variable when a host gates the endpoint
+        /// itself. It does not, so a mutation that gives its path only by a default is refused there.
+        static let hostGateAppliesDefaults = false
 
         /// Whether the snippet verb that removes one file has the fact `read` on this line. `tools.files.delete`
         /// declares `change` and `delete` only, so a rule about reads does not select it, with a link or with none. Its
@@ -352,6 +358,9 @@ struct LinkedFolderRuleTests {
         /// The document, for a door of GraphQL.
         var document: String = ""
 
+        /// The values of the variables of the document, each with ``linkMark`` as the document has it.
+        var variables: [String: String] = [:]
+
         /// The name of the case.
         var testDescription: String {
             "\(operation.name), \(door.rawValue) \(document)"
@@ -442,6 +451,7 @@ struct LinkedFolderRuleTests {
         /// - Throws: An error of the build.
         func run(_ call: Call, through link: String, under guarded: Guarded) async throws -> String {
             let rule = guarded.rule(in: root)
+            let variables = call.variables.mapValues { placed($0, through: link) }
             do {
                 switch call.door {
                 case .snippet:
@@ -449,22 +459,31 @@ struct LinkedFolderRuleTests {
                     let verb = try #require(call.operation.verb)
                     return try await snippet(placed(verb(linkPath), through: link), under: rule)
                 case .snippetGraphQL:
-                    return try await snippet(
-                        "tools.graphql(\(LinkedFolderRuleTests.literal(placed(call.document, through: link))))",
-                        under: rule)
+                    let document = LinkedFolderRuleTests.literal(placed(call.document, through: link))
+                    let values = variables.keys.sorted()
+                        .map { name -> String in
+                            let value = LinkedFolderRuleTests.literal(variables[name] ?? "")
+                            return "\(LinkedFolderRuleTests.literal(name)): \(value)"
+                        }
+                        .joined(separator: ", ")
+                    let arguments = values.isEmpty ? document : "{ query: \(document), variables: { \(values) } }"
+                    return try await snippet("tools.graphql(\(arguments))", under: rule)
                 case .graphQLWithInnerCallCheck:
                     return try await graphQL(
-                        placed(call.document, through: link), of: try builder().withInnerCallCheck(rule.check))
+                        placed(call.document, through: link), variables: variables,
+                        of: try builder().withInnerCallCheck(rule.check))
                 case .graphQLWithFieldChecks:
                     return try await graphQL(
-                        placed(call.document, through: link),
+                        placed(call.document, through: link), variables: variables,
                         of: try builder().withGraphQLFieldChecks([rule.fieldCheck]))
                 case .filesTool:
                     return try await direct(call.operation.fields, through: link, under: rule)
                 case .hostGate:
                     let document = LinkedFolderRuleTests.endpointDocument(placed(call.document, through: link))
+                    let values = variables.mapValues(Map.string)
                     return try await Line.asModel {
-                        try await Line.hostCall(document, of: Line.endpoint(root: root), check: rule.fieldCheck)
+                        try await Line.hostCall(
+                            document, variables: values, of: Line.endpoint(root: root), check: rule.fieldCheck)
                     }
                 }
             } catch {
@@ -503,12 +522,15 @@ struct LinkedFolderRuleTests {
         ///   - builder: The builder, with the check of the host.
         /// - Returns: The response.
         /// - Throws: An error of the build or of the call.
-        private func graphQL(_ document: String, of builder: MultiTool.Builder) async throws -> String {
+        private func graphQL(
+            _ document: String, variables: [String: String], of builder: MultiTool.Builder
+        ) async throws -> String {
             let registry = try builder.buildRegistry()
             let tool = try #require(
                 try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
             return try await Line.asModel {
-                try await tool.call(arguments: GraphQLArguments(query: document))
+                try await tool.call(
+                    arguments: GraphQLArguments(query: document, variables: variables.mapValues(Map.string)))
             }
         }
 
@@ -625,6 +647,217 @@ struct LinkedFolderRuleTests {
 
         #expect(!Self.refusalCodes.contains { answer.contains($0) }, "answer: \(answer)")
         #expect(!answer.contains("\"errors\""), "answer: \(answer)")
+    }
+
+    // MARK: - The values that the engine applies
+
+    /// How a document gives the path of a mutation to the engine.
+    enum PathForm: String, CaseIterable, Sendable {
+        /// A literal at the argument.
+        case literal
+        /// A variable with a value of the call.
+        case variable
+        /// A variable with no value of the call, and a default.
+        case variableDefault
+        /// A variable of the whole input object, with no value of the call, and a default.
+        case inputDefault
+        /// A literal in a field of a fragment.
+        case fragment
+
+        /// Whether only a default gives the path.
+        var usesADefault: Bool {
+            self == .variableDefault || self == .inputDefault
+        }
+    }
+
+    /// One mutation of the files that names a path.
+    struct PathMutation: Sendable, CustomTestStringConvertible {
+        /// The field in the group `files`.
+        let field: String
+
+        /// The field in the endpoint.
+        let endpointField: String
+
+        /// The input object type.
+        let inputType: String
+
+        /// The input field that names the path, or holds the patch.
+        let key: String
+
+        /// The scalar type of ``key``.
+        let type: String
+
+        /// The path or the patch, with ``linkMark``.
+        let value: String
+
+        /// The other fields of the input, as the document writes them.
+        var others = ""
+
+        /// The selection of the result.
+        var selection = "{ path }"
+
+        /// The name of the case.
+        var testDescription: String { field }
+
+        /// The document of the mutation in a form, with the values of its variables.
+        ///
+        /// - Parameters:
+        ///   - form: The form.
+        ///   - door: The door: the host gate runs the endpoint, whose fields are root fields.
+        /// - Returns: The call.
+        func call(_ form: PathForm, at door: Door) -> Call {
+            let isEndpoint = door == .hostGate
+            let name = isEndpoint ? endpointField : field
+            let literal = LinkedFolderRuleTests.literal(value)
+            let input = "{ \(key): \(literal)\(others) }"
+            let field = { (argument: String) in "\(name)(input: \(argument)) \(selection)" }
+            let body = { (selected: String) in isEndpoint ? "{ \(selected) }" : "{ files { \(selected) } }" }
+            let document =
+                switch form {
+                case .literal: "mutation \(body(field(input)))"
+                case .variable: "mutation($p: \(type)!) \(body(field("{ \(key): $p\(others) }")))"
+                case .variableDefault: "mutation($p: \(type)! = \(literal)) \(body(field("{ \(key): $p\(others) }")))"
+                case .inputDefault: "mutation($in: \(inputType)! = \(input)) \(body(field("$in")))"
+                case .fragment:
+                    "mutation \(body("...F")) fragment F on \(isEndpoint ? "Mutation" : "FilesMutation") "
+                        + "{ \(field(input)) }"
+                }
+            return Call(
+                operation: FileOperationCase(name: "\(self.field), \(form.rawValue)", changes: true), door: door,
+                document: document, variables: form == .variable ? ["p": value] : [:])
+        }
+    }
+
+    /// Each mutation of the files that names a path.
+    static let pathMutations = [
+        PathMutation(
+            field: "trash", endpointField: "trashFile", inputType: "TrashFileInput", key: "id", type: "ID",
+            value: "<link>/key.txt"),
+        PathMutation(
+            field: "add", endpointField: "addFile", inputType: "AddFileInput", key: "id", type: "ID",
+            value: "<link>/new.txt", others: ", content: \"x\""),
+        PathMutation(
+            field: "update", endpointField: "updateFile", inputType: "UpdateFileInput", key: "id", type: "ID",
+            value: "<link>/key.txt", others: ", content: \"x\""),
+        PathMutation(
+            field: "removeFile", endpointField: "removeFile", inputType: "RemoveFileInput", key: "path",
+            type: "String", value: "<link>/key.txt"),
+        PathMutation(
+            field: "removeFolder", endpointField: "removeFolder", inputType: "RemoveFolderInput", key: "path",
+            type: "String", value: "<link>/folder", others: ", recursive: true"),
+        PathMutation(
+            field: "patchFiles", endpointField: "patchFiles", inputType: "PatchFilesInput", key: "patch",
+            type: "String", value: "*** Begin Patch\n*** Delete File: <link>/key.txt\n*** End Patch\n",
+            selection: "{ status }"),
+    ]
+
+    /// The doors that take a document with its variables.
+    static let documentDoors: [Door] = [.snippetGraphQL, .graphQLWithInnerCallCheck, .graphQLWithFieldChecks, .hostGate]
+
+    @Test(
+        "a path meets the rule in each form that a document gives it", arguments: pathMutations, PathForm.allCases)
+    func aPathOfEachFormMeetsTheRule(_ mutation: PathMutation, _ form: PathForm) async throws {
+        for door in Self.documentDoors {
+            let fixture = try Fixture()
+            let before = try fixture.secrets()
+
+            let answer = try await fixture.run(
+                mutation.call(form, at: door), through: Self.deniedLink, under: .changesDenied)
+
+            let unread = door == .hostGate && form.usesADefault && !Line.hostGateAppliesDefaults
+            let code = unread ? UnreadablePaths.code : PersonRule.deniedCode
+            #expect(answer.contains(code), "\(door) answer: \(answer)")
+            #expect(try fixture.secrets() == before, "\(door) answer: \(answer)")
+        }
+    }
+
+    @Test(
+        "a path of each form to another folder runs under the rule", arguments: pathMutations, PathForm.allCases)
+    func aPathOfEachFormToAnOpenFolderRuns(_ mutation: PathMutation, _ form: PathForm) async throws {
+        for door in Self.documentDoors {
+            let fixture = try Fixture()
+
+            let answer = try await fixture.run(
+                mutation.call(form, at: door), through: Self.openLink, under: .changesDenied)
+
+            guard !(door == .hostGate && form.usesADefault && !Line.hostGateAppliesDefaults) else {
+                #expect(answer.contains(UnreadablePaths.code), "\(door) answer: \(answer)")
+                continue
+            }
+            #expect(!Self.refusalCodes.contains { answer.contains($0) }, "\(door) answer: \(answer)")
+            #expect(!answer.contains("\"errors\""), "\(door) answer: \(answer)")
+        }
+    }
+
+    /// A number as an id, which this line refuses before any run.
+    static let numberDocuments = [
+        "mutation { files { add(input: { id: 7, content: \"x\" }) { id } } }",
+        "mutation($p: ID! = 7) { files { add(input: { id: $p, content: \"x\" }) { id } } }",
+    ]
+
+    @Test("a number that is an id is refused, so no file is made", arguments: numberDocuments)
+    func aNumberIDIsRefused(_ document: String) async throws {
+        let fixture = try Fixture()
+
+        let answer = try await fixture.run(
+            Call(operation: FileOperationCase(name: "a number", changes: true), door: .graphQLWithInnerCallCheck,
+                document: document),
+            through: Self.openLink, under: .changesDenied)
+
+        #expect(answer.contains("GATE_CANNOT_CHECK"), "answer: \(answer)")
+        #expect(!FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("7").path))
+    }
+
+    @Test(
+        "a mutation whose path has no value is refused under a check",
+        arguments: [Door.snippetGraphQL, .graphQLWithInnerCallCheck])
+    func aPathWithNoValueFailsClosed(_ door: Door) async throws {
+        let fixture = try Fixture()
+        let before = try fixture.secrets()
+
+        let answer = try await fixture.run(
+            Call(
+                operation: FileOperationCase(name: "no value", changes: true), door: door,
+                document: "mutation($p: ID!) { files { trash(input: { id: $p }) { id } } }"),
+            through: Self.deniedLink, under: .changesDenied)
+
+        #expect(answer.contains(UnreadablePaths.code), "answer: \(answer)")
+        #expect(try fixture.secrets() == before, "answer: \(answer)")
+    }
+
+    /// The number of fragments of ``fanOutDocument``: a walk that reads each
+    /// spread again reads two to this power of them.
+    static let fanOutDepth = 40
+
+    /// A document whose fragments spread each other two times each.
+    static let fanOutDocument =
+        "{ files { ...F0 } } "
+        + (0..<fanOutDepth).map { index in
+            "fragment F\(index) on File { a: show(id: \"x\") { ...F\(index + 1) } "
+                + "b: show(id: \"x\") { ...F\(index + 1) } } "
+        }.joined() + "fragment F\(fanOutDepth) on File { id }"
+
+    /// Documents whose fragments a walk of the spreads cannot read one at a
+    /// time: a cycle, and a fan-out.
+    static let spreadingDocuments = [
+        "{ files { ...F } } fragment F on File { show(id: \"x\") { ...F } }",
+        "mutation { files { ...F } } fragment F on File { trash(input: { id: \"x\" }) { ...F } }",
+        "{ files { ...A } } fragment A on File { a: show(id: \"x\") { ...B } } "
+            + "fragment B on File { b: show(id: \"x\") { ...A } }",
+        fanOutDocument,
+    ]
+
+    @Test(
+        "a document with a cycle or a fan-out of fragments ends with an answer", .timeLimit(.minutes(1)),
+        arguments: spreadingDocuments, [Door.snippetGraphQL, .graphQLWithInnerCallCheck])
+    func aSpreadingDocumentEnds(_ document: String, _ door: Door) async throws {
+        let fixture = try Fixture()
+
+        let answer = try await fixture.run(
+            Call(operation: FileOperationCase(name: "spreads", changes: false), door: door, document: document),
+            through: Self.openLink, under: .changesDenied)
+
+        #expect(!answer.isEmpty)
     }
 
     // MARK: - The snapshots

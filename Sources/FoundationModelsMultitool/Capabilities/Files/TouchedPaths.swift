@@ -81,6 +81,11 @@ enum TouchedPaths {
     /// their path names.
     private static let removingFields: Set = ["trash", "trashFile", "removeFile", "removeFolder"]
 
+    /// The mutations of the group `files`, each of which names a path or holds a patch.
+    private static let pathMutationFields: Set = [
+        "add", "update", "removeFile", "trash", "patchFiles", "addFolder", "removeFolder",
+    ]
+
     /// The paths of some arguments: each value of an argument that names a
     /// path or a patch, at each depth.
     ///
@@ -112,42 +117,139 @@ enum TouchedPaths {
     }
 
     /// The paths of a document: the paths of the arguments of each field below
-    /// a root field that a file group has.
+    /// a root field that touches files.
+    ///
+    /// The fields and their arguments are those of
+    /// `GraphQLRootFields.select` of FoundationModelsExtras, which applies the
+    /// name rewrite of the endpoint and the values of the variables, and which
+    /// walks the fragments. That function applies no default of a variable, so
+    /// each default of the document is put into the values first
+    /// (``withDefaults(_:of:operationName:)``), as the run applies it.
+    ///
+    /// The document gets the checks of the run first: the limits of the
+    /// package, the name rewrite and the validation of the engine. A document
+    /// that one of them refuses gives no path: it does not run, and the door
+    /// gives its refusal. A fragment cycle is such a document.
     ///
     /// - Parameters:
-    ///   - document: The document. A document that does not parse, or is over
-    ///     a limit, gives no path: it does not run.
+    ///   - document: The document.
     ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - schema: The composed schema that the document runs against.
+    ///   - rules: The rules of the name rewrite of the schema.
     ///   - groups: The guard of each root field that touches files, by the
     ///     name of the field.
     /// - Returns: The absolute paths, or none.
-    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read.
+    /// - Throws: ``UnreadablePaths`` for a document whose arguments cannot be
+    ///   determined, so that no check can see its files, and for a patch that
+    ///   cannot be read.
     static func paths(
-        ofDocument document: String, variables: [String: Any], groups: [String: PathGuard]
-    ) throws(UnreadablePaths) -> [String] {
-        guard !groups.isEmpty, let parsed = try? GraphQLDocumentLimits.parse(document) else {
+        ofDocument document: String, variables: [String: Map], operationName: String?, schema: GraphQLSchema,
+        rules: GraphQLNameRules, groups: [String: PathGuard]
+    ) async throws(UnreadablePaths) -> [String] {
+        let values = withDefaults(variables, of: document, operationName: operationName)
+        guard !groups.isEmpty,
+            isRunnable(document, variables: values, operationName: operationName, schema: schema, rules: rules)
+        else {
             return []
         }
-        let fragments = Dictionary(
-            parsed.definitions.compactMap { $0 as? FragmentDefinition }.map { ($0.name.value, $0.selectionSet) },
-            uniquingKeysWith: { first, _ in first })
+        let roots: [GraphQLRootField]
+        do {
+            roots = try GraphQLRootFields.select(
+                query: document, variables: values, operationName: operationName, schema: schema, rules: rules)
+        } catch {
+            throw UnreadablePaths(reason: "The arguments of the document cannot be determined: \(error)")
+        }
         var found: [String] = []
-        for operation in parsed.definitions.compactMap({ $0 as? OperationDefinition }) {
-            for root in fields(of: operation.selectionSet, fragments: fragments) {
-                guard let pathGuard = groups[root.name.value], let selections = root.selectionSet else {
-                    continue
+        for root in roots {
+            guard let pathGuard = groups[root.name] else {
+                continue
+            }
+            for field in root.nestedFields {
+                let name = String(field.coordinate.split(separator: ".").last ?? "")
+                let named = try paths(
+                    ofArguments: try decoded(field.arguments), removing: removingFields.contains(name),
+                    using: pathGuard)
+                // This `select` gives no error for a variable with no value, so a mutation with no path is the one
+                // whose path cannot be determined.
+                if named.isEmpty, field.coordinate.hasPrefix("FilesMutation."), pathMutationFields.contains(name) {
+                    throw UnreadablePaths(reason: "Give each path of \(name) as a value of the call.")
                 }
-                for field in allFields(below: selections, fragments: fragments) {
-                    let arguments = Dictionary(
-                        field.arguments.map { ($0.name.value, json(of: $0.value, variables: variables)) },
-                        uniquingKeysWith: { first, _ in first })
-                    found += try paths(
-                        ofArguments: arguments, removing: removingFields.contains(field.name.value),
-                        using: pathGuard)
-                }
+                found += named
             }
         }
         return found.isEmpty ? [] : ReadReach.pathsOfQuestion(found)
+    }
+
+    /// The values of the variables of a document with each default of a
+    /// variable that the call gives no value for, as the run of the document
+    /// takes them.
+    ///
+    /// - Parameters:
+    ///   - variables: The values of the call.
+    ///   - document: The document. One that does not parse gives no default.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    /// - Returns: The values.
+    static func withDefaults(
+        _ variables: [String: Map], of document: String, operationName: String?
+    ) -> [String: Map] {
+        guard let parsed = try? GraphQLDocumentLimits.parse(document) else {
+            return variables
+        }
+        let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
+        let selected = operationName.map { name in operations.filter { $0.name?.value == name } } ?? operations
+        let defaults = selected.flatMap(\.variableDefinitions).compactMap { definition -> (String, Map)? in
+            guard let literal = definition.defaultValue,
+                let value = try? valueFromASTUntyped(valueAST: literal, variables: [:])
+            else {
+                return nil
+            }
+            return (definition.variable.name.value, value)
+        }
+        return variables.merging(defaults) { given, _ in given }
+    }
+
+    /// Tells if a document passes the checks that come before its run: the
+    /// limits of the package, the name rewrite and the validation of the
+    /// engine.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - variables: The values of its variables.
+    ///   - operationName: The operation to run, or `nil`.
+    ///   - schema: The schema.
+    ///   - rules: The rules of the name rewrite.
+    /// - Returns: `true` when the engine can run the document.
+    private static func isRunnable(
+        _ document: String, variables: [String: Map], operationName: String?, schema: GraphQLSchema,
+        rules: GraphQLNameRules
+    ) -> Bool {
+        guard
+            GraphQLDocumentLimits.refusal(
+                query: document, variables: variables, operationName: operationName, rules: rules,
+                schema: { schema }) == nil,
+            let rewritten = try? GraphQLDocumentLimits.rewrittenQuery(
+                by: DocumentRewriter(for: schema, rules: rules), from: document, variables: variables,
+                operationName: operationName),
+            rewritten.ties.isEmpty,
+            let parsed = try? GraphQLDocumentLimits.parse(trusted: rewritten.text)
+        else {
+            return false
+        }
+        return validate(schema: schema, ast: parsed).isEmpty
+    }
+
+    /// The arguments of a field as decoded JSON values.
+    ///
+    /// - Parameter arguments: The arguments.
+    /// - Returns: The values.
+    /// - Throws: ``UnreadablePaths`` for a value with no JSON form.
+    private static func decoded(_ arguments: [String: Map]) throws(UnreadablePaths) -> Any {
+        do {
+            return try JSONSerialization.jsonObject(with: JSONEncoder().encode(arguments))
+        } catch {
+            throw UnreadablePaths(reason: "An argument of the document has no JSON form.")
+        }
     }
 
     /// The places of one path of a call.
@@ -269,6 +371,11 @@ struct TouchedPathsCheck: GraphQLFieldCheck {
     /// The guard of the files of the group.
     let pathGuard: PathGuard
 
+    /// The mutations of the endpoint `files`, each of which names a path or holds a patch.
+    private static let pathMutations: Set = [
+        "addFile", "updateFile", "removeFile", "trashFile", "patchFiles", "addFolder", "removeFolder",
+    ]
+
     /// Gives the host check the work with its files, and refuses a work whose files cannot be read.
     ///
     /// - Parameter work: The work that the gate gives.
@@ -278,6 +385,13 @@ struct TouchedPathsCheck: GraphQLFieldCheck {
         do {
             let paths = try TouchedPaths.paths(
                 ofArguments: ArgumentsObject.object(of: work.argumentsJSON), removing: removing, using: pathGuard)
+            // A mutation of the files names a path. The gate of FoundationModelsExtras on this line applies no default
+            // of a variable, so a host that gates the endpoint itself can give a mutation with no path here.
+            guard !paths.isEmpty || !Self.pathMutations.contains(work.field) || work.endpoint != FilesGraph.endpointName
+            else {
+                let unreadable = UnreadablePaths(reason: "Give each path of \(work.field) as a value of the call.")
+                return GraphQLFieldDenial(code: UnreadablePaths.code, message: unreadable.message)
+            }
             return await hostCheck.check(paths.isEmpty ? work : work.reading(paths))
         } catch {
             return GraphQLFieldDenial(code: UnreadablePaths.code, message: error.message)

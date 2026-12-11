@@ -149,8 +149,10 @@ struct GroupPrePass {
             return GraphQLFieldDenial(
                 code: refusal.code, message: "\(refusal.message) \(refusal.correction ?? "")")
         }
+        // The gate applies no default of a variable, which the run applies: the checks get the values with them.
+        let values = TouchedPaths.withDefaults(document.variables, of: document.text, operationName: nil)
         return await GraphQLGate.check(
-            query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,
+            query: document.text, variables: values, operationName: nil, endpoint: gatedBy,
             viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)

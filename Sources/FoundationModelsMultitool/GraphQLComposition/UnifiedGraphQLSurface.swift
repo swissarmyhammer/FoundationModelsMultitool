@@ -103,7 +103,11 @@ extension MultiTool {
                 return try await run()
             }
             return try await Self.asking(
-                innerCallCheck, about: query, variables: variables, guards: fileGuards, during: run)
+                innerCallCheck,
+                about: DirectDocument(
+                    query: query, variables: variables, operationName: operationName,
+                    schema: composed.composed.schema, rules: composed.nameRules, guards: fileGuards),
+                during: run)
         }
 
         /// Runs a direct call of the model tool, and asks the inner-call check about its files: before the call
@@ -112,16 +116,15 @@ extension MultiTool {
         ///
         /// - Parameters:
         ///   - check: The inner-call check of the host.
-        ///   - query: The document of the call.
-        ///   - variables: The values of the variables of the document.
-        ///   - guards: The guard of each group that touches files.
+        ///   - document: The document of the call.
         ///   - run: The call.
         /// - Returns: The response of the call, or the response with the refusal of its reads.
         /// - Throws: An error that is not a GraphQL error.
         private static func asking(
-            _ check: @escaping InnerCallCheck, about query: String, variables: [String: Map],
-            guards: [String: PathGuard], during run: @Sendable () async throws -> String
+            _ check: @escaping InnerCallCheck, about document: DirectDocument,
+            during run: @Sendable () async throws -> String
         ) async throws -> String {
+            let query = document.query
             let name = MultiTool.graphQLPath
             let gate = InnerCallGate(
                 check: check, callName: InnerCallName(path: name, tool: name, op: name, identifierField: nil),
@@ -132,8 +135,7 @@ extension MultiTool {
             let questions = ReadQuestions()
             let paths: [String]
             do {
-                paths = try TouchedPaths.paths(
-                    ofDocument: query, variables: Self.json(of: variables), groups: guards)
+                paths = try await document.paths()
             } catch {
                 return try GraphQLFieldDenial(code: UnreadablePaths.code, message: error.message).responseJSON()
             }
@@ -154,15 +156,39 @@ extension MultiTool {
                 return try refusal.responseJSON()
             }
         }
+    }
+}
 
-        /// The values of the variables as decoded JSON values.
-        ///
-        /// - Parameter variables: The values.
-        /// - Returns: The decoded values.
-        private static func json(of variables: [String: Map]) -> [String: Any] {
-            (try? JSONEncoder().encode(variables)).flatMap { data in
-                try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            } ?? [:]
+/// The document of a direct call of the model tool, with what the files that it names depend on.
+private struct DirectDocument {
+    /// The document.
+    let query: String
+
+    /// The values of the variables.
+    let variables: [String: Map]
+
+    /// The operation to run, or `nil`.
+    let operationName: String?
+
+    /// The schema that the document runs against, or `nil` when the groups compose none.
+    let schema: GraphQLSchema?
+
+    /// The rules of the name rewrite of the schema.
+    let rules: GraphQLNameRules
+
+    /// The guard of each group that touches files, by the name of the group.
+    let guards: [String: PathGuard]
+
+    /// The files that the document names (``TouchedPaths``).
+    ///
+    /// - Returns: The absolute paths.
+    /// - Throws: ``UnreadablePaths``.
+    func paths() async throws(UnreadablePaths) -> [String] {
+        guard let schema else {
+            return []
         }
+        return try await TouchedPaths.paths(
+            ofDocument: query, variables: variables, operationName: operationName, schema: schema, rules: rules,
+            groups: guards)
     }
 }
