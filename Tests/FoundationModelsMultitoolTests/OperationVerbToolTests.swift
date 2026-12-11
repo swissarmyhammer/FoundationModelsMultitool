@@ -265,6 +265,33 @@ struct OperationVerbToolTests {
         #expect(error?.kind == .conflictingParameter)
     }
 
+    /// A descriptor with two parameters, where an alias of `body` is the name
+    /// of the other one, `title`.
+    private static var addPageDescriptor: OperationDescriptor {
+        OperationDescriptor(
+            verb: "add", noun: "page", opString: "add page",
+            description: "Adds a page.",
+            parameters: [
+                OperationParameterDescriptor(
+                    name: "body", type: .string, required: false, description: "the body.",
+                    aliases: ["title"], allowedValues: nil),
+                OperationParameterDescriptor(
+                    name: "title", type: .string, required: false, description: "the title.",
+                    aliases: [], allowedValues: nil),
+            ])
+    }
+
+    @Test("an alias that is the name of another parameter is not an alias in code mode")
+    func theNameOfAnotherParameterIsNoAlias() throws {
+        let verb = try OperationVerbTool(parent: NotesOperationTool(), descriptor: Self.addPageDescriptor)
+        // A key that is no parameter makes the invoker read the spellings.
+        let content = GeneratedContent(properties: ["title": "a title", "other": "x"])
+
+        let renamed = try ToolInvoker.renamingArguments(content, for: verb)
+
+        #expect(renamed.jsonString == content.jsonString)
+    }
+
     @Test("kanban24 14997: an .object parameter takes an object or JSON text, and both reach the parent as sent")
     func anObjectParameterTakesAnObjectOrText() async throws {
         let parent = NotesOperationTool()
