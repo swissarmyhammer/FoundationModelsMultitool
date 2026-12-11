@@ -682,6 +682,27 @@ contract, and the two read one table of names (`MCPServerNames`):
   or `env`, or an empty or left-out secret input. The tool takes
   `env` as a list of `NAME=value` texts, because the operation macro takes no list
   of objects; the endpoint takes a list of `{name value}`.
+- A host that records the arguments of a call, for example in a hook, a
+  transcript or telemetry, reads the paths of a secret value from
+  `SecretArgumentPaths.paths`, and removes their values with
+  `SecretArgumentPaths.redact(_:)`. The list and the check have one source, so
+  the host applies the rule of this package and keeps no copy of it. The paths
+  name the mutations of the `mcpServers` endpoint; the fields `add` and
+  `update` of the composed group `mcpServers` take the same input objects, and
+  `redact` finds a field of a secret value by its name at any depth, so it
+  covers both. `redact` cannot read a snippet that builds the name of a field
+  of a secret value in its code (for example `"header" + "Secrets"`).
+- `redact` hides the place of each secret value. When it cannot find the place
+  in a text that names a field of a secret value (a snippet, a document that
+  does not parse), it replaces the whole text with the mark. A host whose rules
+  read the arguments uses `SecretArgumentPaths.redaction(of:)`, which gives the
+  redacted `value` and `hidesText`, so the host need not compare texts.
+  `hidesText` is false only when each mark is at secret settings (`{name,
+  value}` objects) under a key named exactly `headerSecrets` or `envSecrets`.
+  When it is true and a rule needs the text, the host refuses the call with a
+  code of its own (fail closed). A host whose own field check
+  (`GraphQLGate.check`) records the arguments of a field calls
+  `redaction(of: .string(work.argumentsJSON))` first.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because

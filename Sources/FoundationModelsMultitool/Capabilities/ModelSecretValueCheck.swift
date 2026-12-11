@@ -54,8 +54,9 @@ import GraphQL
 /// The check of a secret value from a call that may not give one (a model, or an `.external` viewer), on the raw
 /// document and variables of a GraphQL call, and on the arguments of the `mcpServers` tool.
 enum ModelSecretValueCheck {
-    /// The input fields of this package that take a secret value. Only a person gives them.
-    static let fieldNames = MCPServersGraph.secretValueFields
+    /// The input fields of this package that take a secret value. Only a person gives them. The names come from the
+    /// public list of the paths (``SecretArgumentPaths/inputFieldNames``), so the check and the list are the same.
+    static let fieldNames = SecretArgumentPaths.inputFieldNames
 
     /// The fields of a secret value, as the names that ``isSecretFieldName(_:)`` matches.
     private static let fieldCandidates = fieldNames.sorted().map { field in CanonicalName(name: field, aliases: []) }
@@ -213,7 +214,7 @@ enum ModelSecretValueCheck {
     ///
     /// - Parameter value: The value.
     /// - Returns: The value first, then the values in it, depth first.
-    private static func nestedValues(of value: Map) -> [Map] {
+    static func nestedValues(of value: Map) -> [Map] {
         let children: [Map] =
             switch value {
             case .array(let items): items
@@ -255,14 +256,14 @@ enum ModelSecretValueCheck {
     ///
     /// - Parameter character: The character.
     /// - Returns: True when it is one.
-    private static func isNameCharacter(_ character: Character) -> Bool {
+    static func isNameCharacter(_ character: Character) -> Bool {
         character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
     }
 }
 
 /// The walk of a parsed document that finds the value of each field of a secret value: in an argument of a field,
 /// in an argument of a directive, in a default of a variable and in a fragment, at any depth of an input object or a
-/// list. The check reads this walk (``DocumentScan``).
+/// list. The check (``DocumentScan``) and the redaction (``SecretValueRedaction``) read the same walk.
 enum SecretFieldWalk {
     /// The value of each field of a secret value of a document, in the order of the document. A value in a field of
     /// a secret value that is in the value of another such field is in the list too.
@@ -351,6 +352,14 @@ enum SecretFieldWalk {
             .flatMap(\.fields)
             .filter { field in ModelSecretValueCheck.isSecretFieldName(field.name.value) }
             .map(\.value)
+    }
+
+    /// The names of the variables of a value of a document, at any depth.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: The names, in the order of the document.
+    static func variableNames(of value: any GraphQL.Value) -> [String] {
+        nestedValues(of: value).compactMap { nested in (nested as? GraphQL.Variable)?.name.value }
     }
 
     /// A value of a document and each value in it, at any depth: the items of a list and the fields of an object.

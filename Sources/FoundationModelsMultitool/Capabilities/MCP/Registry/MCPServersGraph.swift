@@ -41,6 +41,19 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// (``ModelSecretValueCheck``).
     static let secretValueFields: Set = [headerSecretsField, envSecretsField]
 
+    /// The mutation that adds a server. Its input takes the fields of a secret value.
+    static let addServerMutation = "addMCPServer"
+
+    /// The mutation that changes a server. Its input takes the fields of a secret value.
+    static let updateServerMutation = "updateMCPServer"
+
+    /// The argument of ``addServerMutation`` and ``updateServerMutation`` that holds the input object.
+    static let mutationInputArgument = "input"
+
+    /// The mutations whose input takes the fields of a secret value (``secretValueFields``). The paths of
+    /// ``SecretArgumentPaths`` come from these names.
+    static let secretValueMutations = [addServerMutation, updateServerMutation]
+
     /// The scope: the host has one list of MCP servers.
     public let scope = GraphQLEndpointScope.server
 

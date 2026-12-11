@@ -28,8 +28,9 @@ import FoundationModelsExtras
 import GraphQL
 
 extension ModelSecretValueCheck {
-    /// The text that takes the place of a secret value in the arguments that a field check gets.
-    static let removedValueMark = "[secret value removed]"
+    /// The text that takes the place of a secret value in the arguments that a field check gets: the mark of the
+    /// public redaction (``SecretArgumentPaths/mark``).
+    static let removedValueMark = SecretArgumentPaths.mark
 
     /// The key of the values of the variables in the arguments of a GraphQL tool.
     private static let variablesKey = "variables"
