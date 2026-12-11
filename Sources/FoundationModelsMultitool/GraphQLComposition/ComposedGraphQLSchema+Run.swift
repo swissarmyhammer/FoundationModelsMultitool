@@ -149,22 +149,23 @@ extension ComposedGraphQLSchema {
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
-        let searches: [String: UnifiedSearchOutcome]
-        do {
-            searches = try await searchOutcomes(
-                of: searchRequests,
-                in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
-        } catch {
-            return try refusal([GroupPrePass.responseError(of: error)])
-        }
-        let run = GroupRunContext(
-            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
-            searches: searches)
+        let run: GroupRunContext
         let engineResult: GraphQLResult
         do {
-            engineResult = try await self.engineResult(of: request, in: run)
+            // The searches of the root and the resolvers of the groups can answer about sessions that no argument
+            // names, so they ask the checks of the gate about each one.
+            (run, engineResult) = try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
+                let searches = try await searchOutcomes(
+                    of: searchRequests, in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
+                let run = GroupRunContext(
+                    viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
+                    searches: searches)
+                return (run, try await self.engineResult(of: request, in: run))
+            }
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()])
+        } catch let searchRefusal as UnifiedSearchRefusal {
+            return try refusal([GroupPrePass.responseError(of: searchRefusal)])
         }
         let collected = run.collected(inOrderOf: engineResult.data?.dictionary.map { data in Array(data.keys) } ?? [])
         let result = coded(

@@ -10,8 +10,9 @@
 //
 // Each door of a call binds the questions of its checks around the work of the
 // call: a direct call of the `sessions` tool, a call inside a snippet, and a
-// call of the composed GraphQL endpoint. A call of a host with no check has no
-// question, so it shows each session that its viewer can see.
+// run of the composed GraphQL schema, also through the composed endpoint. A
+// call of a host with no check has no question, so it shows each session that
+// its viewer can see.
 
 import Foundation
 import FoundationModelsExtras

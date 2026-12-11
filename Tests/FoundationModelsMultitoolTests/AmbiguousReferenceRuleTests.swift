@@ -88,6 +88,7 @@ struct AmbiguousReferenceRuleTests {
         #"mutation { sessions { update(input: { id: "@heliotrope-plan", title: "New plan" }) { id } } }"#,
         #"mutation { sessions { trash(input: { id: "@heliotrope-plan" }) { id } } }"#,
         #"{ sessions { search(query: "@heliotrope-plan") { total } } }"#,
+        #"{ search(query: "@heliotrope-plan") { sections { error { code message } } } }"#,
     ]
 
     /// Calls the model tool `graphql` over the sessions.
@@ -184,6 +185,23 @@ struct AmbiguousReferenceRuleTests {
                 to: document, checkedBy: { $0.withGraphQLFieldChecks([rule.fieldCheck]) }, in: world)
 
             #expect(json.contains(Self.title), "response: \(json)")
+        }
+    }
+
+    @Test("a host that runs the composed schema with its gate gets the ids and the count only", arguments: documents)
+    func theComposedSchemaHidesTheTitles(_ document: String) async throws {
+        try await Self.inWorld { world in
+            let schema = try ComposedGraphQLSchema(
+                groups: [SessionsGraph.endpoint(of: world.directory).catalogGroup])
+            let gate = ComposedGraphQLGate(
+                checks: [Self.showRule.fieldCheck], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+
+            let json = try await asRootModel {
+                try await schema.execute(query: document, viewer: nil, session: nil, gate: gate)
+            }
+
+            #expect(json.contains("AMBIGUOUS_REFERENCE"), "response: \(json)")
+            Self.expectOnlyIDs(json, of: world)
         }
     }
 
