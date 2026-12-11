@@ -240,14 +240,15 @@ import Testing
     }
 
     /// A production change that fails this test: the model door throws the
-    /// failure of the renames, where one name is an alias of two parameters.
-    @Test("a name that is an alias of two parameters on a model's call answers with the invalid arguments code")
-    func ambiguousAliasOnAModelCallAnswersWithTheInvalidArgumentsCode() async throws {
-        let content = try ArgumentMarshaler.marshalArguments(.object(["dir": .string("src")]))
+    /// conflict of two names of one parameter, or gives it another code.
+    @Test("two names of one parameter with different values on a model's call answer with the conflict code")
+    func conflictOnAModelCallAnswersWithItsCode() async throws {
+        let content = try ArgumentMarshaler.marshalArguments(
+            .object(["path": .string("a.txt"), "file": .string("b.txt")]))
 
         let answer = try await ToolInvoker.answer(TwoFolderTool(), content: content)
 
-        #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.invalidArgumentsCode)
+        #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.conflictingParameterCode)
     }
 
     /// A production change that fails this test: the model door throws the

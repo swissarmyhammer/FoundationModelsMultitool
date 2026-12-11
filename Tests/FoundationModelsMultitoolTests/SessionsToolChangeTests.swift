@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import Operations
 import Testing
 import ULID
 
@@ -162,6 +163,58 @@ struct SessionsToolChangeTests {
         #expect(session.workingDirectory.path == Self.namedFolder.path)
         #expect(session.title == Self.title)
         #expect(output.hasPrefix("Started session \(session.id.ulidString)"), "output was: \(output)")
+    }
+
+    @Test("a folder with no value does not hide cwd", arguments: addOps, SessionsEditTests.blankValues)
+    func aBlankFolderDoesNotHideTheOldName(_ op: String, _ folder: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": "\(Self.namedFolder.path)", "folder": \(folder)}
+            """
+
+        let started = try await Fixtures.asCaller(in: directory) { callerID in
+            _ = try await tool.run(GeneratedContent(json: json))
+            return try await Self.sessions(startedBy: callerID, in: directory)
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path])
+    }
+
+    @Test("a cwd and a different folder give the conflict, and start nothing", arguments: addOps)
+    func twoFoldersStartNothing(_ op: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": "\(Self.namedFolder.path)",
+             "folder": "/work/wrong"}
+            """
+
+        let conflict = ParameterConflict(parameter: "folder", keys: ["cwd", "folder"])
+        let started = try await Fixtures.asCaller(in: directory) { callerID in
+            await #expect(throws: OperationError.conflictingParameter(conflict)) {
+                try await tool.perform(GeneratedContent(json: json))
+            }
+            return try await Self.sessions(startedBy: callerID, in: directory)
+        }
+
+        #expect(started.isEmpty)
+    }
+
+    @Test("a cwd with no value does not hide folder", arguments: addOps, ["null", #""""#])
+    func aBlankOldNameDoesNotHideTheFolder(_ op: String, _ cwd: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": \(cwd), "folder": "\(Self.namedFolder.path)"}
+            """
+
+        let started = try await Fixtures.asCaller(in: directory) { callerID in
+            _ = try await tool.run(GeneratedContent(json: json))
+            return try await Self.sessions(startedBy: callerID, in: directory)
+        }
+
+        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path])
     }
 
     @Test("add session reads an agent id written as @agent with space around it")

@@ -12,7 +12,8 @@ import ULID
 
 /// Tests for ``SessionsPayloadReader`` through the calls of the tool. The tests
 /// of `show sessions` and of the old folder name of `add session` are in the
-/// suites of those operations.
+/// suites of those operations. The table of the spellings of each parameter is
+/// in `ParameterSpellingTableTests`.
 @Suite("SessionsPayloadReaderTests", .ownsTemporaryDirectories)
 struct SessionsPayloadReaderTests {
     private typealias Fixtures = SessionsToolFixtures
@@ -38,70 +39,16 @@ struct SessionsPayloadReaderTests {
         return (answer, try await Fixtures.summary(of: targetID, in: directory).title)
     }
 
-    // MARK: - Each parameter of each operation
+    @Test(
+        "a key with no value does not hide an alias with a value in a call with no op",
+        arguments: SessionsEditTests.blankValues)
+    func aBlankKeyHidesNoAliasWithNoOp(_ blank: String) async throws {
+        let changed = try await Self.call(
+            """
+            {"id": \(blank), "sessionId": "\(Self.targetID.ulidString)", "title": \(blank), "name": "\(Self.newTitle)"}
+            """)
 
-    /// One parameter of one operation, with each name that a call can write.
-    struct ParameterCase: Sendable, CustomTestStringConvertible {
-        /// The op string of the operation.
-        let opString: String
-
-        /// The name of the parameter.
-        let parameter: String
-
-        /// The other names of the parameter.
-        let aliases: [String]
-
-        /// The name of the case in the test report.
-        var testDescription: String { "\(opString): \(parameter)" }
-
-        /// Another spelling of a name that the resolver reads as the name.
-        ///
-        /// - Parameter name: The name.
-        /// - Returns: The name in upper case, with a separator at its end.
-        static func respelled(_ name: String) -> String {
-            name.uppercased() + "_"
-        }
-    }
-
-    /// Each parameter of each operation of the tool, from its descriptors.
-    static let parameterCases: [ParameterCase] = {
-        let tool = try? SessionsTool(directory: InMemorySessionDirectory())
-        return (tool?.modelOperationDescriptors ?? []).flatMap { operation in
-            operation.parameters.map { parameter in
-                ParameterCase(opString: operation.opString, parameter: parameter.name, aliases: parameter.aliases)
-            }
-        }
-    }()
-
-    @Test("the table of the parameters has each operation that has a parameter")
-    func theTableHasEachOperation() {
-        let expected = SessionsTool.operations.filter { $0.exposure.includesTool && !$0.parameters.isEmpty }
-            .map(\.opString)
-
-        #expect(Set(Self.parameterCases.map(\.opString)) == Set(expected))
-    }
-
-    @Test("a blank name hides no other name of the same parameter that has a value", arguments: parameterCases)
-    func aBlankNameHidesNoValue(_ parameterCase: ParameterCase) throws {
-        let reader = SessionsPayloadReader(
-            tool: try SessionsTool(directory: InMemorySessionDirectory()).operationTool)
-        let names = [parameterCase.parameter] + parameterCase.aliases
-        let spellings = names + names.map(ParameterCase.respelled)
-        let pairs = spellings.flatMap { blank in spellings.filter { $0 != blank }.map { (blank, $0) } }
-        for (blankKey, givenKey) in pairs {
-            for blank in [GeneratedContent(kind: .null), GeneratedContent(" ")] {
-                let fields = [
-                    "op": GeneratedContent(parameterCase.opString), blankKey: blank,
-                    givenKey: GeneratedContent("given"),
-                ]
-                let read = OperationResolver.unwrappingArguments(
-                    reader.payload(of: GeneratedContent(
-                        kind: .structure(properties: fields, orderedKeys: fields.keys.sorted()))))
-
-                let value = try? read.value(String.self, forProperty: parameterCase.parameter)
-                #expect(value == "given", "blank: \(blankKey), given: \(givenKey)")
-            }
-        }
+        #expect(changed.title == Self.newTitle, "answer: \(changed.answer)")
     }
 
     /// The blank values of an op, as JSON.
@@ -183,17 +130,51 @@ struct SessionsPayloadReaderTests {
         #expect(withBlank.answer == given.answer)
     }
 
-    @Test("an empty list is a value: it hides another spelling of the tags")
+    @Test("a list with a null filter and another spelling of it reads the spelling with a value")
+    func aNullHidesNoOtherSpelling() async throws {
+        let directory = InMemorySessionDirectory()
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
+        let tool = try SessionsTool(directory: directory)
+
+        let answer = try await tool.perform(
+            GeneratedContent(json: #"{"op": "list sessions", "filter": null, "Filter": "is:trashed"}"#))
+
+        #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
+    }
+
+    @Test("an empty list is a value: with another list of the tags, it gives the conflict")
     func anEmptyListIsAValue() async throws {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(Fixtures.summary(id: Self.targetID, tags: []))
 
         let json = #"{"op": "tag session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
-        let answer = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).run(GeneratedContent(json: json))
+        let conflict = ParameterConflict(parameter: "tags", keys: ["Tags", "tags"])
+        try await Fixtures.asCaller(in: directory) { _ in
+            await #expect(throws: OperationError.conflictingParameter(conflict)) {
+                try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
+            }
         }
 
-        #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [], "answer: \(answer)")
+        #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [])
+    }
+
+    @Test("two different titles give the conflict, and change nothing")
+    func twoTitlesChangeNothing() async throws {
+        let json = #"{"op": "edit session", "id": "\#(Self.targetID.ulidString)", "title": "a", "name": "b"}"#
+
+        let directory = Fixtures.directoryWithLauncher()
+        directory.register(Fixtures.summary(id: Self.targetID, title: "build fix"))
+
+        let conflict = ParameterConflict(parameter: "title", keys: ["name", "title"])
+        try await Fixtures.asCaller(in: directory) { _ in
+            await #expect(throws: OperationError.conflictingParameter(conflict)) {
+                try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
+            }
+        }
+
+        #expect(try await Fixtures.summary(of: Self.targetID, in: directory).title == "build fix")
     }
 
     @Test("a blank key of a call with no op is read as its other spelling with a value, not lost")

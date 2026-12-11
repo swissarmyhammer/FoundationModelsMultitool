@@ -23,6 +23,12 @@ public struct ToolInvokerRefusal: CodedError, Equatable {
     /// for the same failure.
     public static let missingRequiredCode = OperationError.missingRequired([]).code
 
+    /// The code of two names of one parameter with different values: the
+    /// code of `OperationError.conflictingParameter` of Extras, which the
+    /// resolver gives for the same failure.
+    public static let conflictingParameterCode =
+        OperationError.conflictingParameter(ParameterConflict(parameter: "", keys: [])).code
+
     /// The code of an argument whose type is not the type of its schema.
     public static let typeMismatchCode = "TYPE_MISMATCH"
 
@@ -55,6 +61,7 @@ public struct ToolInvokerRefusal: CodedError, Equatable {
         case .missingRequiredField: Self.missingRequiredCode
         case .typeMismatch: Self.typeMismatchCode
         case .guideViolation: Self.guideViolationCode
+        case .conflictingParameter: Self.conflictingParameterCode
         case .invalidArguments: Self.invalidArgumentsCode
         }
     }

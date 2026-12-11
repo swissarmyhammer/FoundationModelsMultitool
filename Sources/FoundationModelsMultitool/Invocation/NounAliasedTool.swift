@@ -7,12 +7,12 @@ import FoundationModelsExtras
 /// A tool whose arguments take the aliases of the parameters of the alias
 /// table of its noun.
 ///
-/// ``ToolInvoker`` renames each argument that the schema does not have with
-/// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`
-/// of Extras: the declared aliases of the tool, then the `parameters` of the
-/// table, then the `operationParameters` of the verb of the tool. A tool with
-/// no table takes no alias, only another case or separator of a name of its
-/// schema.
+/// ``ToolInvoker`` reads each spelling of a parameter with
+/// `ParameterReader.read(_:for:)` of Extras. The aliases come from
+/// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`:
+/// the declared aliases of the tool, then the `parameters` of the table, then
+/// the `operationParameters` of the verb of the tool. A tool with no table
+/// takes no alias, only another case or separator of a name of its schema.
 ///
 /// For example, `file` is the `path` of a verb of `tools.files`, and `cwd`
 /// is the `workingDirectory` of `tools.shell.run`.
@@ -35,11 +35,18 @@ protocol NounAliasedTool: Tool {
     ///   in any case or separator, or by an alias of one parameter.
     /// - Returns: The parameters.
     func parametersWithNoAlias(besides names: Set<String>) -> Set<String>
+
+    /// The parameters whose empty text is a value, for example the content of
+    /// an empty file. For them, only null is no value. The default has none.
+    var parametersThatAcceptEmptyText: Set<String> { get }
 }
 
 extension NounAliasedTool {
     /// No alias of the tool alone.
     var declaredArgumentAliases: [String: [String]] { [:] }
+
+    /// An empty text is no value of any parameter.
+    var parametersThatAcceptEmptyText: Set<String> { [] }
 
     /// Each parameter takes its aliases in each call.
     ///

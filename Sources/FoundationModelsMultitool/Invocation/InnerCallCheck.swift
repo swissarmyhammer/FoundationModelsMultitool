@@ -30,6 +30,13 @@ import GraphQL
 import Logging
 
 /// One call inside a `runCode` snippet, before it runs.
+///
+/// A call that gives the content of other reads comes to the check one more
+/// time for each of them, with the operation of that read: a call of
+/// `tools.sessions.read` comes as `read session`, and then as `read message`.
+/// A direct call of a `sessions` tool with a check
+/// (`SessionsTool.checkingContentReads(with:)`) gives the check only those
+/// other reads, because the host checks the call itself.
 public struct InnerCall: Sendable, Equatable {
     /// The path of the call in the snippet, for example `shell.run` or
     /// `files.trash`. The call of a sandbox global has the name of the global,
@@ -188,8 +195,9 @@ struct InnerCallGate: Sendable {
     /// The logger of the run.
     let logger: Logging.Logger
 
-    /// Asks the check about one call. The call runs only when the check
-    /// allows it and the run is not cancelled.
+    /// Asks the check about one call, and about each other read of the
+    /// content that it gives (``ContentReadingTool``). The call runs only when
+    /// the check allows each one and the run is not cancelled.
     ///
     /// - Parameters:
     ///   - tool: The tool of the call, for its facts and its operation.
@@ -208,6 +216,36 @@ struct InnerCallGate: Sendable {
             ? (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), hidesText: false)
             : SecretArgumentPaths.redaction(ofJSONText: argumentsJSON)
         try await pass(facts: facts, operation: operation, redacted: redaction)
+        if let operation {
+            try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON)
+        }
+    }
+
+    /// Asks the check about each other read of the content that a call gives:
+    /// for each one, the same call with the operation of that read
+    /// (``ContentReadingTool``). Thus a rule on a read stops each call that
+    /// gives its content, also a call of another operation.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool of the call.
+    ///   - operation: The operation of the call.
+    ///   - argumentsJSON: The arguments of the call as JSON, with the names of
+    ///     the parameters of `operation`.
+    /// - Throws: ``InnerCallDenied`` for the first denied read, and
+    ///   `CancellationError` when the run was cancelled during a check.
+    func passContentReads(of tool: any Tool, operation: OperationDescriptor, argumentsJSON: String) async throws {
+        guard let reader = ContentReads.tool(in: tool) else {
+            return
+        }
+        for read in reader.contentReads(of: operation, argumentsJSON: argumentsJSON) {
+            let name = InnerCallName(
+                path: callName.path, tool: callName.tool, op: read.operation.opString,
+                identifierField: callName.identifierField)
+            try await InnerCallGate(check: check, callName: name, logger: logger)
+                .pass(
+                    facts: InnerCallFacts.facts(of: read.operation), operation: read.operation,
+                    redacted: SecretArgumentPaths.redaction(ofJSONText: read.argumentsJSON))
+        }
     }
 
     /// Asks the check about one call with known facts. The call runs only when

@@ -675,6 +675,7 @@ public struct MultiTool: Tool {
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry)
+                + [Self.makeReadArgumentsHostFunction(for: bundle.registry)]
                 + Self.makeNoticeHostFunctions(outbox: notices)
                 + Self.makeFullTextHostFunctions(reading: fullTexts, allowedBy: fullTextVerdicts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
@@ -1489,7 +1490,7 @@ public struct MultiTool: Tool {
                     metadata: toolName.merging(MultitoolTelemetry.durationMetadata(since: start)) { $1 })
                 return value
             } catch let denied as InnerCallDenied {
-                // The gate wrote the one record of a denial; a denial is not a failure of the tool.
+                // A denial is not a failure of the tool. The gate wrote the one record of its denial.
                 throw denied
             } catch {
                 logInvocationFailure(tool: tool, error: error, to: logger)
@@ -1608,10 +1609,13 @@ public struct MultiTool: Tool {
                     of: ArgumentMarshaler.notAnObjectExample,
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
-        let beforeCall = gate.map { gate in
-            { @Sendable (content: GeneratedContent) in
-                try await gate.pass(tool, arguments: content, argumentsJSON: content.jsonString)
+        let beforeCall = { @Sendable (content: GeneratedContent) in
+            // A GraphQL tool of a host gives its arguments to its own field checks, so a secret value is refused
+            // before the tool runs, also in a registry with no check of the calls.
+            if let refusal = ModelSecretValueCheck.refusal(ofSnippetCall: tool, argumentsJSON: content.jsonString) {
+                throw InnerCallDenied(code: refusal.code, message: refusal.correction ?? refusal.message)
             }
+            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString)
         }
         let invoke: @Sendable () async throws -> (value: InterpreterValue, notes: [String]) = {
             let (output, notes) = try await ToolInvoker.invokeNoting(

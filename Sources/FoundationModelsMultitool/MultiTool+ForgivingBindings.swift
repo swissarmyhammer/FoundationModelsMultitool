@@ -102,7 +102,10 @@
 //    newText }]`, or one `old_string`, `new_string` pair) and no `patch`
 //    text runs with them as `find` and `replace` (dotask24
 //    django__django-13447 seq 738: `Tool "patch" is missing its required
-//    argument "patch"`).
+//    argument "patch"`). These shapes and the questions about a path read the
+//    spellings of a parameter with the reader of a call
+//    (``MultiTool/makeReadArgumentsHostFunction(for:)``), so two names with
+//    different values give the same conflict.
 //    A name that nothing answers is still `undefined`, thus the
 //    snippet fails the way it did before and `UnknownToolHint` answers it.
 //
@@ -181,13 +184,51 @@ extension MultiTool {
         return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
     }
 
-    /// The JS array, as source, of the names of a path that `files.exists`,
-    /// `files.isFile`, `files.isDirectory` and `files.stat` take: `path`, then
-    /// the names of the table of the noun `file` in its order
-    /// (``FileNames/pathAliases`` first). These verbs take the first name that
-    /// the call gives, as ``ToolInvoker`` does (D86).
-    private static var pathKeySource: String {
-        jsonSource(of: [FileNames.key] + (FileNames.file.parameters[FileNames.key] ?? []), fallback: "[]")
+    /// The flat global that reads the spellings of the arguments of one verb
+    /// for the forgiving bindings. The preamble keeps it in a local constant
+    /// and deletes the global, so the global surface of the sandbox does not
+    /// change (`HardeningTests` enumerates that set).
+    private static let readArgumentsHostName = "__readArguments"
+
+    /// The field of the answer of ``readArgumentsHostName`` that holds the
+    /// read arguments.
+    private static let argumentsField = "arguments"
+
+    /// The field of the answer of ``readArgumentsHostName`` that holds the
+    /// text of a conflict.
+    private static let conflictField = "conflict"
+
+    /// The host function of ``readArgumentsHostName``: `(path, object)` reads
+    /// the object with the names of the parameters of the verb at `path`, as
+    /// `ToolInvoker.renamingArguments(_:for:)` reads them for a call. So the
+    /// questions about a path and the edit shapes of the preamble read the
+    /// spellings with the one rule of a call. It runs no tool, thus no check
+    /// of the host sees it.
+    ///
+    /// The answer is an object: the read arguments under ``argumentsField``
+    /// (the object unchanged for a path with no verb), or the text of two names
+    /// of one parameter with different values under ``conflictField``. The
+    /// preamble throws that text, with no name of this global in it.
+    ///
+    /// - Parameter registry: The registry of the verbs of the run.
+    /// - Returns: The host function.
+    static func makeReadArgumentsHostFunction(for registry: Registry) -> HostFunction {
+        HostFunction(name: readArgumentsHostName) { arguments in
+            guard arguments.count > 1, case .string(let path) = arguments[0] else {
+                return .null
+            }
+            guard let tool = registry.tools[path] else {
+                return .object([argumentsField: arguments[1]])
+            }
+            do {
+                let read = try ToolInvoker.renamingArguments(
+                    ArgumentMarshaler.marshalArguments(arguments[1]), for: tool)
+                let value = try JSONDecoder().decode(InterpreterValue.self, from: Data(read.jsonString.utf8))
+                return .object([argumentsField: value])
+            } catch let conflict as ToolInvokerError {
+                return .object([conflictField: .string(conflict.message)])
+            }
+        }
     }
 
     /// The verbs a made-up name that holds their name, or a synonym of it,
@@ -320,23 +361,27 @@ extension MultiTool {
             if (tools[g] && typeof tools[g][verb] === "function") { const kind = shapes[path]; \
             const fn = tools[g][verb]; \
             tools[g][verb] = kind === "shell" ? function (...args) { return shaped(fn, (v) => asShell(v, args))(...args); } : shaped(fn, kind === "text" ? asText : (v) => asArray(typeof v === "string" ? fromText(v, kind) : v, kind)); } } \
+            const readHost = globalThis.\(readArgumentsHostName); delete globalThis.\(readArgumentsHostName); \
+            const readArguments = (path, a) => { const r = readHost(path, a); \
+            if (r.\(conflictField) !== undefined) { throw new Error(r.\(conflictField)); } return r.\(argumentsField); }; \
             const oldNames = \(fileParameterSource(of: FileNames.findParameter)); \
             const newNames = \(fileParameterSource(of: FileNames.replaceParameter)); \
-            const pick = (e, names) => { const k = Object.keys(e).find((x) => names.includes(norm(x))); return k === undefined ? undefined : e[k]; }; \
-            const editShape = (a) => { if (!a || typeof a !== "object" || Array.isArray(a)) { return undefined; } \
-            const listKey = ["edits", "changes", "replacements"].find((n) => Array.isArray(a[n])); \
-            const list = listKey ? a[listKey] : [a]; const find = []; const replace = []; \
-            for (const e of list) { if (!e || typeof e !== "object") { return undefined; } const o = pick(e, oldNames); const n = pick(e, newNames); \
-            if (typeof o !== "string" || typeof n !== "string") { return undefined; } find.push(o); replace.push(n); } \
+            const isArguments = (a) => Boolean(a) && typeof a === "object" && !Array.isArray(a); \
+            const pairOf = (e) => { if (!isArguments(e)) { return undefined; } const r = readArguments("files.edit", e); \
+            return typeof r.find === "string" && typeof r.replace === "string" ? r : undefined; }; \
+            const editListKey = (a) => ["edits", "changes", "replacements"].find((n) => Array.isArray(a[n])); \
+            const editShape = (a) => { const listKey = isArguments(a) ? editListKey(a) : undefined; if (!listKey) { return undefined; } \
+            const find = []; const replace = []; \
+            for (const e of a[listKey]) { const pair = pairOf(e); if (!pair) { return undefined; } find.push(pair.find); replace.push(pair.replace); } \
             const rest = {}; for (const k of Object.keys(a)) { if (k !== listKey && !oldNames.includes(norm(k)) && !newNames.includes(norm(k))) { rest[k] = a[k]; } } \
             return { ...rest, find, replace }; }; \
             if (tools.files && typeof tools.files.edit === "function") { \
             const edit = tools.files.edit; \
-            tools.files.edit = function (a, ...rest) { const e = a && typeof a === "object" && !Array.isArray(a.find) && typeof a.patch !== "string" ? editShape(a) : undefined; return edit(e || a, ...rest); }; } \
+            tools.files.edit = function (a, ...rest) { const e = isArguments(a) && !Array.isArray(a.find) && typeof a.patch !== "string" && typeof a.diff !== "string" ? editShape(a) : undefined; return edit(e || a, ...rest); }; } \
             if (tools.files && typeof tools.files.search === "function") { \
             const search = tools.files.search; \
             const asSearch = (key) => function (a, ...rest) { if (typeof a === "string") { return search({ [key]: a }, ...rest); } \
-            if (key === "glob" && a && typeof a === "object" && !Array.isArray(a) && a.glob === undefined && typeof a.pattern === "string") { \
+            if (key === "glob" && isArguments(a) && a.glob === undefined && typeof a.pattern === "string") { \
             const { pattern, ...others } = a; return search({ ...others, glob: pattern }, ...rest); } \
             return search(a, ...rest); }; \
             for (const [name, key] of [["glob", "glob"], ["grep", "pattern"]]) { \
@@ -353,9 +398,8 @@ extension MultiTool {
             const shellExecute = () => (isGroup(base.shell) && Reflect.has(base.shell, "run") && typeof base.shell.run === "function" ? base.shell.run : undefined); \
             const docsOf = (name) => (n) => globalThis.docs(n === undefined ? name : n); \
             const statNames = { exists: "exists", fileexists: "exists", pathexists: "exists", isfile: "isFile", isdir: "isDirectory", isdirectory: "isDirectory", isfolder: "isDirectory", stat: "stat", lstat: "stat" }; \
-            const pathKeys = \(pathKeySource); \
             const statVerb = (files, kind) => async function (a) { \
-            const p = typeof a === "string" ? a : a && typeof a === "object" ? pathKeys.map((n) => a[n]).find((x) => typeof x === "string") : undefined; \
+            const p = typeof a === "string" ? a : isArguments(a) ? readArguments("files.list", a).path : undefined; \
             if (typeof p !== "string") { throw new TypeError(`tools.files.${kind} needs a path: tools.files.${kind}({ path: "..." })`); } \
             const clean = p.replace(/\\/+$/, ""); const cut = clean.lastIndexOf("/"); \
             const dir = cut < 0 ? "." : clean.slice(0, cut) || "/"; const name = cut < 0 ? clean : clean.slice(cut + 1); \

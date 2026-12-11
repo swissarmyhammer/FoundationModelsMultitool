@@ -139,39 +139,58 @@ struct FilesAliasTests {
 
     // MARK: - Two names in one call
 
-    /// One call that gives an old name and a new alias of the table, with a
-    /// text of the answer. Before the table, the call used the old name and
-    /// ignored the new one.
+    /// One call that gives two names of one parameter with different values,
+    /// with the sentence of the conflict that names the parameter and the two
+    /// names.
     static let twoNameCalls = [
-        (#"read({ file: "a.txt", id: "7" })"#, "hello"),
-        (#"read({ filename: "a.txt", fileId: "7", fileID: "8" })"#, "hello"),
-        (#"list({ dir: "sub", id: "7" })"#, "inner.txt"),
-        (#"glob({ pattern: "*", folder: "sub", fileId: "7" })"#, "inner.txt"),
-        (#"grep({ pattern: "hello", file: "a.txt", id: "sub" })"#, "a.txt"),
-        (#"exists({ file: "a.txt", id: "7" })"#, "true"),
-        (#"exists({ file: "a.txt", filePath: "7" })"#, "true"),
-        (#"isFile({ filename: "a.txt", fileId: "7" })"#, "true"),
-        (#"isDirectory({ dir: "sub", id: "7" })"#, "true"),
-        (#"stat({ folder: "sub", fileID: "7" })"#, #""path":"sub""#),
+        (#"read({ file: "a.txt", id: "7" })"#, "path two times, as file and id"),
+        (#"read({ filename: "a.txt", fileId: "7", fileID: "8" })"#, "path 3 times, as fileID, fileId and filename"),
+        (#"list({ dir: "sub", id: "7" })"#, "path two times, as dir and id"),
+        (#"glob({ pattern: "*", folder: "sub", fileId: "7" })"#, "path two times, as fileId and folder"),
+        (#"grep({ pattern: "hello", file: "a.txt", id: "sub" })"#, "path two times, as file and id"),
+        (#"exists({ file: "a.txt", id: "7" })"#, "path two times, as file and id"),
+        (#"exists({ file: "a.txt", filePath: "7" })"#, "path two times, as file and filePath"),
+        (#"isFile({ filename: "a.txt", fileId: "7" })"#, "path two times, as fileId and filename"),
+        (#"isDirectory({ dir: "sub", id: "7" })"#, "path two times, as dir and id"),
+        (#"stat({ folder: "sub", fileID: "7" })"#, "path two times, as fileID and folder"),
     ]
 
-    @Test("a new alias does not win against an old name, and does not block it", arguments: twoNameCalls)
-    func anOldNameWins(call: String, answer: String) async throws {
+    @Test("two names with different values give the conflict, which names the two", arguments: twoNameCalls)
+    func twoNamesGiveTheConflict(call: String, conflict: String) async throws {
         let setup = try Self.setupWithFile()
         try setup.write("sub/inner.txt", text: "inner\n")
 
         let output = try await Self.run("return JSON.stringify(await tools.files.\(call));", in: setup)
 
-        #expect(output.replacingOccurrences(of: "\\", with: "").contains(answer), "output: \(output)")
+        #expect(output.contains("The call gives the parameter \(conflict)"), "output: \(output)")
     }
 
-    /// One write that gives an old name and a new alias, with the text of
-    /// `a.txt` after it.
+    /// One write that gives two names of one parameter with different
+    /// values, with the sentence of the conflict.
     static let twoNameWrites = [
-        (#"write({ file: "a.txt", id: "7", content: "new\n" })"#, "new\n"),
-        (#"write({ path: "a.txt", content: "new\n", text: "other" })"#, "new\n"),
-        (#"edit({ file: "a.txt", id: "7", find: ["hello"], replace: ["bye"] })"#, "bye\n"),
+        (#"write({ file: "a.txt", id: "7", content: "new\n" })"#, "path two times, as file and id"),
+        (#"write({ path: "a.txt", content: "new\n", text: "other" })"#, "content two times, as content and text"),
+        (#"edit({ file: "a.txt", id: "7", find: ["hello"], replace: ["bye"] })"#, "path two times, as file and id"),
+        (#"edit({ path: "a.txt", find: "hello", oldText: "x", replace: "bye" })"#, "find two times, as find and oldText"),
+        (
+            #"edit({ path: "a.txt", edits: [{ oldText: "hello", old_string: "x", newText: "bye" }] })"#,
+            "find two times, as oldText and old_string"
+        ),
+        (
+            #"patch({ path: "a.txt", old_string: "hello", new_string: "bye", newText: "x" })"#,
+            "replace two times, as newText and new_string"
+        ),
     ]
+
+    @Test("a write with two different values of one parameter changes nothing", arguments: twoNameWrites)
+    func aConflictWritesNothing(call: String, conflict: String) async throws {
+        let setup = try Self.setupWithFile()
+
+        let output = try await Self.run("return await tools.files.\(call);", in: setup)
+
+        #expect(output.contains("The call gives the parameter \(conflict)"), "output: \(output)")
+        #expect(setup.text(of: "a.txt") == Self.text)
+    }
 
     /// The edit of `tools.files` takes `content` too, and `text` is a name of
     /// `content`: an edit that gives `find` and `text` gives the two forms of
@@ -191,8 +210,18 @@ struct FilesAliasTests {
         #expect(setup.text(of: "a.txt") == "hello\n", "output: \(output)")
     }
 
-    @Test("a write with an old name and a new alias uses the old name", arguments: twoNameWrites)
-    func anOldNameWinsInAWrite(call: String, text: String) async throws {
+    /// One write that gives a parameter a value in one name only, or the same
+    /// value in two names, with the text of `a.txt` after it.
+    static let oneValueWrites = [
+        (#"edit({ path: "a.txt", find: "", oldText: "hello", replace: "bye" })"#, "bye\n"),
+        (#"edit({ path: "", file: "a.txt", edits: [{ find: " ", oldText: "hello", newText: "bye" }] })"#, "bye\n"),
+        (#"patch({ path: "a.txt", find: null, old_string: "hello", new_string: "bye" })"#, "bye\n"),
+        (#"write({ path: "a.txt", file: "a.txt", content: "new\n", text: null })"#, "new\n"),
+        (#"write({ path: null, file: "a.txt", content: "" })"#, ""),
+    ]
+
+    @Test("a write with one value of each parameter runs", arguments: oneValueWrites)
+    func oneValueRuns(call: String, text: String) async throws {
         let setup = try Self.setupWithFile()
 
         let output = try await Self.run("return await tools.files.\(call);", in: setup)
@@ -251,8 +280,8 @@ struct FilesAliasTests {
     }
 
     @Test(
-        "the questions about a path take its alias id, and take the file before the folder",
-        arguments: [#"{ id: "a.txt" }"#, #"{ dir: "absent", file: "a.txt" }"#])
+        "the questions about a path take its alias id, and read past a name with no value",
+        arguments: [#"{ id: "a.txt" }"#, #"{ dir: "", file: "a.txt" }"#, #"{ path: null, id: "a.txt" }"#])
     func existsTakesTheAliases(_ arguments: String) async throws {
         let output = try await Self.run(
             "return String(await tools.files.exists(\(arguments)));", in: try Self.setupWithFile())

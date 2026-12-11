@@ -376,13 +376,6 @@ extension GraphQLFieldWork {
         else {
             return [self]
         }
-        var arguments = ArgumentsObject.object(of: argumentsJSON)
-        // A search of one session names it `session`, where its rename did not make it `id`.
-        let session = arguments.removeValue(forKey: "id") ?? arguments["session"]
-        arguments["session"] = nil
-        if let session {
-            arguments["sessionId"] = session
-        }
         let others = operations.dropFirst().filter { $0.op != ReadMessage.opString }
         return [
             GraphQLFieldWork(
@@ -390,7 +383,8 @@ extension GraphQLFieldWork {
                 groupPath: groupPath, otherOperations: Array(others)),
             GraphQLFieldWork(
                 endpoint: endpoint, field: field, operation: readMessage,
-                argumentsJSON: ArgumentsObject.json(arguments), viewer: viewer, groupPath: groupPath),
+                argumentsJSON: ReadMessage.argumentsJSON(ofSessionRead: argumentsJSON), viewer: viewer,
+                groupPath: groupPath),
         ]
     }
 }

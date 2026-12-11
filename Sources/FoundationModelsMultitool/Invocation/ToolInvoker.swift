@@ -37,6 +37,12 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
         /// error").
         case guideViolation
 
+        /// Two or more names of the call give one parameter different
+        /// values (`ParameterReader.read(_:for:)` of Extras). The `field` is
+        /// the parameter. The message names the parameter and the names, and
+        /// no value.
+        case conflictingParameter
+
         /// `T.Arguments(content)` itself threw, for a reason this
         /// invoker's own checks above didn't already catch — most notably
         /// a nested property's own shape, since those checks only inspect
@@ -128,7 +134,8 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 ///    scalar constraints against already-marshaled values, a much narrower
 ///    job scoped to the arguments' own top level.
 ///
-/// Before both layers, one normalization step runs
+/// Before both layers, the spellings of each parameter are read
+/// (`renamingArguments`). Then one normalization step runs
 /// (`wrappingStringsInStringArrays`): a string value for a top-level
 /// array-of-strings property becomes an array that holds that one string.
 /// Both layers then read the same normalized content. No other kind of value
@@ -306,9 +313,9 @@ public enum ToolInvoker {
     ///   - tool: The tool that the call goes to.
     /// - Returns: The normalized arguments, and one note for each argument
     ///   value that was read as another value.
-    /// - Throws: `ToolInvokerError` when the schema does not decode, when a
-    ///   name of the call is an alias of two or more parameters, or when
-    ///   layer 1 refuses the arguments.
+    /// - Throws: `ToolInvokerError` when the schema does not decode, when two
+    ///   names of the call give one parameter different values, or when layer
+    ///   1 refuses the arguments.
     private static func validated<T: Tool>(
         _ content: GeneratedContent, for tool: T
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
@@ -652,28 +659,32 @@ public enum ToolInvoker {
         return (GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: orderedKeys)), notes)
     }
 
-    /// `content` with each argument that the schema of `tool` does not have
-    /// renamed to the parameter that it means ("Postel's rule": be liberal in
-    /// what you accept).
+    /// `content` with one argument for each parameter that the call gives,
+    /// under the name of the parameter ("Postel's rule": be liberal in what
+    /// you accept).
     ///
-    /// A name stands for a parameter that the call does not give when the
-    /// name is that parameter in another letter case or with `_` or `-`
-    /// (`file_path` for `filePath`), or an alias of the parameter in the
-    /// alias table of the noun of the tool (``NounAliasedTool``), as
-    /// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`
-    /// of Extras gives it. When two names of a call stand for one parameter,
-    /// the name in another case wins, then the alias that comes first in the
-    /// table: `{ file: "a.txt", id: "7" }` is the file `a.txt`. The other name
-    /// stays as the call gave it.
+    /// A name of a call spells a parameter when the name is that parameter in
+    /// another letter case or with `_` or `-` (`file_path` for `filePath`),
+    /// or an alias of the parameter in the alias table of the noun of the tool
+    /// (``ArgumentSpellings``). `ParameterReader.read(_:for:)` of Extras reads
+    /// the spellings, the one rule of each tool:
+    ///
+    /// - A name with no value (null, or a text of only space) never hides
+    ///   another name of the same parameter that has a value. Where an empty
+    ///   text has a meaning, only null is no value
+    ///   (``NounAliasedTool/parametersThatAcceptEmptyText``).
+    /// - Two names with the same value are accepted. Two names with different
+    ///   values give the conflict: `{ file: "a.txt", id: "7" }` reads no file.
+    ///
+    /// Each argument that spells no parameter stays as the call gave it.
     ///
     /// - Parameters:
     ///   - content: The marshaled call arguments.
     ///   - tool: The tool that the call goes to.
     /// - Returns: The arguments with the names of the schema.
     /// - Throws: `ToolInvokerError` when the schema of `tool` does not
-    ///   decode, or when a name of the call is an alias of two or more
-    ///   parameters that the call does not give: the error names each of
-    ///   them, so that the caller gives one.
+    ///   decode, or when two names of the call give one parameter different
+    ///   values.
     static func renamingArguments(_ content: GeneratedContent, for tool: any Tool) throws -> GeneratedContent {
         try renamingArguments(
             content, against: decodeArgumentsSchema(tool.parameters, toolName: tool.name), for: tool)
@@ -682,51 +693,55 @@ public enum ToolInvoker {
     /// ``renamingArguments(_:for:)`` with the schema of the tool decoded
     /// already, so that a call decodes it one time.
     ///
-    /// The names of the call that stand for one parameter each claim it
-    /// first: the same name in another case or separator, and an alias of
-    /// one parameter. A name that is an alias of two or more parameters then
-    /// stands for the one of them that no name of the call claims; with two
-    /// or more such parameters, the call stops with the corrective.
-    ///
     /// - Parameters:
     ///   - content: The marshaled call arguments.
     ///   - schema: The decoded schema of `tool`.
     ///   - tool: The tool that the call goes to.
     /// - Returns: The arguments with the names of the schema.
-    /// - Throws: `ToolInvokerError` for a name that is an alias of two or
-    ///   more parameters that no name of the call claims.
+    /// - Throws: `ToolInvokerError` when two names of the call give one
+    ///   parameter different values.
     private static func renamingArguments(
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
         guard let properties = schema.properties,
-            case .structure(var contentProperties, let orderedKeys) = content.kind
+            case .structure(let fields, let orderedKeys) = content.kind,
+            !Set(fields.keys).isSubset(of: properties.keys)
         else { return content }
-        let unknown = Set(contentProperties.keys).subtracting(properties.keys)
-        guard !unknown.isEmpty else { return content }
-        let aliases = ArgumentAliases(
-            tool: tool, parameters: properties.keys.sorted(), keys: Set(contentProperties.keys))
-        var absent = Set(properties.keys).subtracting(contentProperties.keys)
-        var claims: [String: [ArgumentAliases.Claim]] = [:]
-        var ambiguous: [String] = []
-        for key in unknown.sorted() {
-            guard let claim = aliases.claim(of: key, among: absent) else {
-                ambiguous.append(key)
-                continue
+        let spellings = ArgumentSpellings.of(tool, parameters: properties.keys.sorted(), keys: Set(fields.keys))
+        do throws(ParameterConflict) {
+            let reading = try ParameterReader.read(fields, for: spellings)
+            return object(of: reading, from: fields, orderedKeys: orderedKeys, for: spellings)
+        } catch {
+            throw ToolInvokerError(
+                kind: .conflictingParameter, field: error.parameter,
+                message: OperationError.conflictingParameter(error).description)
+        }
+    }
+
+    /// The object of a reading, with each parameter at the place of the first
+    /// name of the call that spells it.
+    ///
+    /// - Parameters:
+    ///   - reading: The reading of the fields.
+    ///   - fields: The fields of the call.
+    ///   - orderedKeys: The names of the call, in their order.
+    ///   - spellings: The spellings that the reading used.
+    /// - Returns: The object.
+    private static func object(
+        of reading: ParameterReading, from fields: [String: GeneratedContent], orderedKeys: [String],
+        for spellings: [ParameterSpellings]
+    ) -> GeneratedContent {
+        let names = orderedKeys.compactMap { key in
+            fields[key].map { value in
+                // One field alone cannot conflict, thus the read of it gives the parameter that it spells.
+                (try? ParameterReader.read([key: value], for: spellings))?.parameters.keys.first ?? key
             }
-            claims[claim.parameter, default: []].append(claim)
         }
-        absent.subtract(claims.keys)
-        for key in ambiguous {
-            guard let claim = try aliases.ambiguousClaim(of: key, among: absent) else { continue }
-            claims[claim.parameter, default: []].append(claim)
-        }
-        var keys = orderedKeys
-        for (parameter, parameterClaims) in claims {
-            guard let winner = parameterClaims.min(by: { ($0.rank, $0.key) < ($1.rank, $1.key) }) else { continue }
-            contentProperties[parameter] = contentProperties.removeValue(forKey: winner.key)
-            keys = keys.map { $0 == winner.key ? parameter : $0 }
-        }
-        return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
+        var seen: Set<String> = []
+        return GeneratedContent(
+            kind: .structure(
+                properties: reading.merged,
+                orderedKeys: names.filter { seen.insert($0).inserted }))
     }
 
     /// The argument that a single string stands for when no one string

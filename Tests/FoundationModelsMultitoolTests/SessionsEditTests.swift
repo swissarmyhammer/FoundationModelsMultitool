@@ -345,6 +345,9 @@ struct SessionsEditTests {
         #expect(tags == [expected, expected])
     }
 
+    /// The blank values of a key, as JSON.
+    static let blankValues = ["null", #""""#, #"" ""#]
+
     // MARK: - Refusals
 
     @Test("an edit with no field to change gives INVALID_SESSION")
