@@ -261,9 +261,13 @@ enum ElicitationLimits {
     /// - Parameter json: the JSON text of the form, or `nil` for a form with
     ///   no field, which is a free answer.
     /// - Returns: the form.
-    /// - Throws: when the text is not one JSON object of the subset.
+    /// - Throws: when the text is not one JSON object of the subset, or no reader may read it (``JSONTextCheck``).
     static func requestedSchema(_ json: String?) throws(ElicitationArgumentError) -> ElicitationRequestedSchema {
         guard let json else { return ElicitationRequestedSchema(properties: [:]) }
+        if let refusal = JSONTextCheck.refusal(ofJSONText: json) {
+            throw ElicitationArgumentError(
+                reason: "\(AskQuestionSetting.requestedSchema.rawValue): \(refusal.message)")
+        }
         do {
             return try JSONDecoder().decode(ElicitationRequestedSchema.self, from: Data(json.utf8))
         } catch {
