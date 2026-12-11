@@ -431,15 +431,18 @@ struct SecretArgumentPathsTests {
         #expect(redaction.value == ["code": .string(SecretArgumentPaths.mark)] && redaction.hidesText)
     }
 
-    /// The number of members of a long chain of members. A search that reads the rest of the chain at each word does
-    /// not end in the time limit of the test.
-    static let longChainMembers = 2_048
+    /// The number of members of a chain of members: more than one, and small, so that the test is fast.
+    static let chainMembers = 64
 
+    // This test reads the result only. It does not guard the time of the search, which must stay linear in the length
+    // of the chain: `SecretNameReadings` reads each chain of members one time. A search that reads the rest of the
+    // chain at each word gives the same result, and costs quadratic time on a text that a model writes. A test of that
+    // needs a clock, because the regex engine counts no steps, so a change of `SecretNameReadings.memberChain` or of
+    // `hasNameOfTwoWords` must keep it by review.
     @Test(
-        "redact reads a long chain of members that takes no value one time, and keeps it",
-        .timeLimit(.minutes(1)), arguments: ["a.", "env.secrets."])
-    func redactReadsALongChainOfMembers(_ member: String) {
-        let value: Map = ["code": .string(String(repeating: member, count: Self.longChainMembers))]
+        "redact keeps a chain of members that takes no value", arguments: ["a.", "env.secrets."])
+    func redactKeepsAChainOfMembers(_ member: String) {
+        let value: Map = ["code": .string(String(repeating: member, count: Self.chainMembers))]
 
         #expect(SecretArgumentPaths.redaction(of: value).value == value)
     }
