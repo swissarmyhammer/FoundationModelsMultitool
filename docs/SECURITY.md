@@ -395,7 +395,9 @@ An edit by content answers a question about the text of its file: a find
 applies, or it does not, or it has two matches. Each answer is one fact about
 the text, so many answers are the text. So before such an edit, the verb asks
 each check of the host about `read file`, with the absolute path of the file, as
-the caller wrote it and as it resolves, in `readPaths`. On a denial the call is
+the caller wrote it and as it resolves, in `readPaths`. A path with nothing at
+its end resolves too: from the deepest folder that is there, and through a
+link that goes to nothing. On a denial the call is
 refused with the code `FILE_EDIT_NEEDS_READ` before the verb looks at the file.
 The refusal is the same text for each file and each find, also for a file that
 is not there, is not text or is empty. Nothing changes. This holds for
