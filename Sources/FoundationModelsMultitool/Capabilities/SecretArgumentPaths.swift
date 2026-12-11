@@ -40,8 +40,10 @@
 // names. The same occurs when a document names a variable in a field of a
 // secret value, and a text that looks like JSON is neither JSON nor a
 // document. It occurs too for a JSON text that is too deep to read, or that
-// gives one key of an object two times (`JSONTextCheck`):
-// a decoder keeps one of the two values, and the text holds both.
+// gives one key of an object two times (`JSONTextCheck`): a decoder keeps one
+// of the two values, and the text holds both. And it occurs for a text with a
+// zero byte, which a decoder reads as UTF-16 or UTF-32
+// (`ModelSecretValueCheck.names`).
 //
 // A rule of a host cannot read what the mark replaced. A mark at secret
 // settings under a key with the exact name of a field of a secret value hides

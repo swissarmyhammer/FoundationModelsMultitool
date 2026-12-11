@@ -82,7 +82,8 @@ public enum JSONTextCheck {
     ///   - levels: The most levels.
     /// - Returns: The refusal, or `nil`.
     static func refusal(ofJSONText text: String, levels: Int) -> JSONTextRefusal? {
-        guard !text.utf8.contains(0), GraphQLDocumentLimits.isWithin(json: text, levels: levels) else {
+        // The scan of the depth refuses a zero byte too.
+        guard GraphQLDocumentLimits.isWithin(json: text, levels: levels) else {
             return .overLimit
         }
         return repeatsAKey(text) ? .duplicateKey : nil
