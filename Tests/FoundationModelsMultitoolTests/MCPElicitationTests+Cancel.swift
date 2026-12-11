@@ -20,6 +20,11 @@ extension MCPElicitationTests {
     /// The `SendReportingTransport` that a loopback makes from its server
     /// transport. The loopback makes it in its start, thus a step of the tool
     /// that runs after the connect reads it here.
+    ///
+    /// The slot is necessary: the loopback makes the double in a synchronous
+    /// closure of its start, after the test made the tool that reads it. Here
+    /// `nil` means that the loopback did not start, and the one reader of
+    /// ``transport`` requires a value.
     private final class SendReporterSlot: Sendable {
         /// The double, or `nil` before the loopback made it.
         private let storage = Mutex<SendReportingTransport?>(nil)

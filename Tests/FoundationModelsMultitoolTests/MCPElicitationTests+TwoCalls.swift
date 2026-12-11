@@ -76,7 +76,7 @@ extension MCPElicitationTests {
         )
     }
 
-    /// The log messages that a ``RecordingLogHandler`` got, in order.
+    /// The messages of the log records that ``logger`` got, in order.
     final class RecordedLogMessages: Sendable {
         /// The messages.
         private let storage = Mutex<[String]>([])
@@ -86,43 +86,11 @@ extension MCPElicitationTests {
             storage.withLock { $0 }
         }
 
-        /// Adds `message`.
-        ///
-        /// - Parameter message: The message of one record.
-        func append(_ message: String) {
-            storage.withLock { $0.append(message) }
-        }
-
-        /// A logger that records each message here.
+        /// A logger that records each message here, at each level.
         var logger: Logger {
-            Logger(label: "mcp-elicitation-test.recorded") { _ in RecordingLogHandler(recorded: self) }
-        }
-    }
-
-    /// A `LogHandler` that records the message of each record, at each level.
-    private struct RecordingLogHandler: LogHandler {
-        /// Where the messages go.
-        let recorded: RecordedLogMessages
-
-        /// The metadata of the handler. The handler does not read it.
-        var metadata: Logger.Metadata = [:]
-
-        /// The lowest level the handler gets: each level.
-        var logLevel: Logger.Level = .trace
-
-        /// Reads or writes one value of ``metadata``.
-        ///
-        /// - Parameter key: The key of the value.
-        subscript(metadataKey key: String) -> Logger.Metadata.Value? {
-            get { metadata[key] }
-            set { metadata[key] = newValue }
-        }
-
-        /// Records the message of `event`.
-        ///
-        /// - Parameter event: The record.
-        func log(event: LogEvent) {
-            recorded.append(event.message.description)
+            RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.recorded") { [self] message in
+                storage.withLock { $0.append(message) }
+            }
         }
     }
 
