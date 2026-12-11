@@ -179,19 +179,12 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        if let limit = GraphQLDocumentLimits.refusal(
-            query: query, variables: variables, operationName: operationName, on: self)
+        if let refusal = try refusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer)
         {
-            return try limit.responseJSON()
+            return try refusal.responseJSON()
         }
-        let api = try api()
-        if let secretRefusal = try ModelSecretValueCheck.refusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,
-            rules: nameRules)
-        {
-            return try secretRefusal.responseJSON()
-        }
-        return try await api.respond(
+        return try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
@@ -212,21 +205,41 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        if let limit = GraphQLDocumentLimits.refusal(
-            query: query, variables: variables, operationName: operationName, on: self)
+        if let refusal = try refusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer)
         {
-            return .single(try limit.responseJSON())
+            return .single(try refusal.responseJSON())
         }
-        let api = try api()
-        if let secretRefusal = try ModelSecretValueCheck.refusal(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,
-            rules: nameRules)
-        {
-            return .single(try secretRefusal.responseJSON())
-        }
-        return try await api.subscribe(
+        return try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
+    }
+
+    /// The refusal of a call before it runs: a document over a limit, or a secret value that the caller may not
+    /// give. A call that the gate cannot judge gets the refusal of its secret value first.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables.
+    ///   - operationName: The operation to run.
+    ///   - viewer: The client of the call, or `nil` for the agent.
+    /// - Returns: The refusal, or `nil` when the call can run.
+    /// - Throws: The error of the schema build, or of the check of a secret value.
+    private func refusal(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
+    ) throws -> (any CodedError)? {
+        let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, on: self)
+        if let limit, !limit.isOfTheGate {
+            return limit
+        }
+        if let secretRefusal = try ModelSecretValueCheck.refusal(
+            query: query, variables: variables, operationName: operationName, viewer: viewer,
+            schema: api().schema.schema, rules: nameRules)
+        {
+            return secretRefusal
+        }
+        return limit
     }
 
     /// The context of one call.

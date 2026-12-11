@@ -325,6 +325,13 @@ public enum ToolInvoker {
             against: schema, except: resolved)
         try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
         if let limit = GraphQLDocumentLimits.refusal(ofCall: tool, arguments: normalized) {
+            // The call is a call of a model: a secret value of it is refused first.
+            if limit.isOfTheGate,
+                let secretRefusal = ModelSecretValueCheck.refusal(ofSnippetCall: tool, arguments: normalized)
+            {
+                throw InnerCallDenied(
+                    code: secretRefusal.code, message: secretRefusal.correction ?? secretRefusal.message)
+            }
             throw limit
         }
         return (normalized, notes)

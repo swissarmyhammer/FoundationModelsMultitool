@@ -488,6 +488,12 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// Why the document does not run.
     let limit: Limit
 
+    /// True for a document in each limit that the gate cannot judge. Each reader of this package can read it, so the
+    /// check of a secret value still runs on it, and its refusal comes first.
+    var isOfTheGate: Bool {
+        limit == .gateCannotCheck
+    }
+
     /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, the code of a duplicate key
     /// (``JSONTextRefusal/duplicateKey``), `GRAPHQL_VALIDATION_FAILED`, or ``cannotCheckCode``.
     var code: String {
