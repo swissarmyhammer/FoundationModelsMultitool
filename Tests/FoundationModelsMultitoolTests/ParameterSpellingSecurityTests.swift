@@ -136,6 +136,9 @@ struct ParameterSpellingSecurityTests {
 
     /// `prompt` is an alias of the `message` that `fork session` declares
     /// (card ^vmvcvjt). A rule of the host about the message must find it.
+    /// `abc` is no session id, so the check gets it as `sessionReference`, not
+    /// as the `id` of a session (card ^rcafsch). The first question is the one
+    /// about the fork: the check denies it, so it gets no other.
     @Test("the check of the host reads the message of a fork that the call gives as prompt")
     func theCheckReadsTheNameOfAParameterOfAnOperation() async throws {
         let builder = MultiTool.Builder(mode: .open)
@@ -148,7 +151,8 @@ struct ParameterSpellingSecurityTests {
 
         let questions = try Self.fields(of: seen)
         #expect(
-            questions.map { $0 as? [String: String] } == [["id": "abc", "message": "remove the build"]],
+            questions.map { $0 as? [String: String] }
+                == [["sessionReference": "abc", "message": "remove the build"]],
             "seen: \(seen), output: \(output)")
     }
 
