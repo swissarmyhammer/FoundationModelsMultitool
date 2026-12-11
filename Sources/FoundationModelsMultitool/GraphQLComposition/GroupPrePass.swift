@@ -146,7 +146,8 @@ struct GroupPrePass {
         if let refusal = GraphQLDocumentLimits.refusal(
             query: document.text, variables: document.variables, operationName: nil, on: gatedBy)
         {
-            return GraphQLFieldDenial(code: refusal.code, message: refusal.message)
+            return GraphQLFieldDenial(
+                code: refusal.code, message: "\(refusal.message) \(refusal.correction ?? "")")
         }
         return await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,

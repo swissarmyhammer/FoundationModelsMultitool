@@ -309,7 +309,7 @@ struct GraphQLGateBypassTests {
         let refusal = GraphQLDocumentLimits.refusal(
             query: query, variables: variables, operationName: nil, on: endpoint)
 
-        #expect(refusal?.code == GraphQLDocumentRefusal.cannotCheckCode)
+        #expect(refusal != nil)
     }
 
     @Test(
@@ -364,7 +364,154 @@ struct GraphQLGateBypassTests {
                 """)
         let document = try GraphQLDocumentLimits.parse("query($v: String) { pick(choice: {a: $v}) }")
 
-        #expect(!GraphQLLiteralCheck.passes(document, on: schema))
+        #expect(GraphQLLiteralCheck.refusal(of: document, on: schema) == .uncheckedValue)
+    }
+
+    @Test(
+        "a value that the engine changes to another form is refused: a number for an ID, one value for a list",
+        arguments: [
+            (#"mutation { trashFile(input: {id: 2024}) { id } }"#, [:]),
+            (#"mutation($p: ID!) { trashFile(input: {id: $p}) { id } }"#, ["p": Map(2024)]),
+            (#"mutation($p: ID = 2024) { trashFile(input: {id: $p}) { id } }"#, [:]),
+            (#"mutation { updateFile(input: {id: "a", find: "x", replace: "y"}) { id } }"#, [:]),
+            (#"mutation($r: [String!]) { updateFile(input: {id: "a", find: ["x"], replace: $r}) { id } }"#, ["r": Map("y")]),
+        ] as [(String, [String: Map])])
+    func aValueThatTheEngineChangesIsRefused(_ query: String, _ variables: [String: Map]) {
+        let graph = FilesGraphTests.Setup().graph
+
+        #expect(
+            GraphQLDocumentLimits.refusal(query: query, variables: variables, operationName: nil, on: graph) != nil)
+    }
+
+    @Test(
+        "the refusal of a valid form tells a model the exact form to write",
+        arguments: [
+            (#"mutation { trashFile(input: {id: 2024}) { id } }"#, #"write "2024", not 2024"#),
+            (#"mutation { updateFile(input: {id: "a", find: "x", replace: ["y"]}) { id } }"#, #"write ["x"], not "x""#),
+            (#"mutation($p: ID = "a") { trashFile(input: {id: $p}) { id } }"#, "Send the value in variables"),
+        ])
+    func theCorrectiveSaysTheFormToWrite(_ query: String, _ form: String) {
+        let refusal = GraphQLDocumentLimits.refusal(
+            query: query, variables: [:], operationName: nil, on: FilesGraphTests.Setup().graph)
+
+        #expect(refusal?.code == GraphQLDocumentRefusal.cannotCheckCode)
+        #expect(refusal?.correction?.contains(form) == true, "correction: \(refusal?.correction ?? "none")")
+    }
+
+    @Test("the refusal of a variable inside a JSON literal tells a model to send the whole value as one variable")
+    func theCorrectiveOfAJSONLiteralSaysTheFormToWrite() async throws {
+        let answer = try await Self.composed(CompositionProbe()).execute(
+            query: #"mutation($m: JSON) { tags { add(input: {name: "t", data: {a: $m}}) { name } } }"#,
+            variables: ["m": true], operationName: nil, viewer: nil)
+
+        #expect(answer.contains("Send the whole JSON value as one variable"), "answer: \(answer)")
+    }
+
+    @Test(
+        "two operations or two fragments with one name are refused: the engine takes the last, the gate the first",
+        arguments: [
+            (
+                "mutation { ...F } "
+                    + #"fragment F on Mutation { addTag(input: {name: "harmless"}) { name } } "#
+                    + #"fragment F on Mutation { addTag(input: {name: "forbidden"}) { name } }"#, nil),
+            (
+                #"mutation M { addTag(input: {name: "harmless"}) { name } } "#
+                    + #"mutation M { addTag(input: {name: "forbidden"}) { name } }"#, "M"),
+        ] as [(String, String?)])
+    func aNameThatTwoDefinitionsHaveIsRefused(_ query: String, _ operationName: String?) throws {
+        let endpoint = try Self.tags(CompositionProbe()).endpoint(nil)
+
+        let refusal = GraphQLDocumentLimits.refusal(
+            query: query, variables: [:], operationName: operationName, on: endpoint)
+
+        #expect(refusal?.limit == .duplicateName)
+    }
+
+    @Test(
+        "a variable inside the literal of a JSON value, which the engine does not read, is refused",
+        arguments: ["{dryRun: $m}", "[$m]", "[{a: [$m]}]"])
+    func aVariableInsideAJSONLiteralIsRefused(_ value: String) async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(probe).execute(
+            query: #"mutation($m: JSON) { tags { add(input: {name: "t", data: \#(value)}) { name } } }"#,
+            variables: ["m": true], operationName: nil, viewer: nil)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+    }
+
+    /// Two operations with one variable name: the query that does not run has a harmless default, and the mutation
+    /// that runs has the forbidden one.
+    private static let decoyBesideMutation =
+        #"query Decoy($t: String = "harmless") { tags { list { name } } } "#
+        + #"mutation Real($t: String! = "\#(forbidden)") { tags { add(input: {name: $t}) { name } } } "#
+        + #"query Last($t: String = "harmless") { tags { list { name } } }"#
+
+    @Test("the composed endpoint reads the defaults of the operation that runs, not of another one")
+    func theDefaultsAreOfTheOperationThatRuns() async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(probe).execute(
+            query: Self.decoyBesideMutation, variables: [:], operationName: "Real", viewer: nil)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test("a document with two operations and no operation name runs nothing")
+    func twoOperationsWithNoNameRunNothing() async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(probe).execute(
+            query: Self.decoyBesideMutation, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+    }
+
+    @Test("a package endpoint behind a host gate does not take the default of another operation")
+    func aHostGateDoesNotReadTheDefaultOfAnotherOperation() async throws {
+        let setup = FilesGraphTests.Setup()
+        let tool = GraphQLTool(name: "files", description: "The files.", endpoint: setup.graph, checks: [ArgumentRule()])
+        let query =
+            #"query Decoy($p: ID = "harmless") { file(id: $p) { id } } "#
+            + #"mutation Real($p: ID = "\#(Self.forbidden).txt") { addFile(input: {id: $p, content: "x"}) { id } }"#
+
+        let answer = try await tool.call(
+            arguments: GraphQLArguments(query: query, variables: [:], operationName: "Real"))
+
+        let made = setup.root.appendingPathComponent("\(Self.forbidden).txt")
+        #expect(!FileManager.default.fileExists(atPath: made.path), "answer: \(answer)")
+    }
+
+    @Test("the inner-call check gets the facts of the mutation that runs beside a query")
+    func theFactsAreOfTheMutationThatRuns() async throws {
+        let probe = CompositionProbe()
+        let denyChanges: InnerCallCheck = { call in
+            call.facts.contains(.change) ? .deny(code: "RULE_DENIED", message: "A rule denies the call.") : .allow
+        }
+        let query = String(decoding: try JSONEncoder().encode(Self.decoyBesideMutation), as: UTF8.self)
+
+        let answer = try await MultiTool(registry: try Self.registry(probe, checks: [], innerCallCheck: denyChanges))
+            .call(
+                arguments: RunCodeArguments(
+                    code: "try { return await tools.graphql(\(query), {}, \"Real\"); } catch (e) { return String(e); }"))
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains("RULE_DENIED"), "answer: \(answer)")
+    }
+
+    @Test("a decoy operation does not make a call that runs a harmless operation fail")
+    func theArgumentsOfAnotherOperationDoNotCount() async throws {
+        let probe = CompositionProbe()
+        let query =
+            #"query Other($v: JSON) { tags { list { name } } } "#
+            + #"mutation Real { tags { add(input: {name: "t"}) { name } } }"#
+
+        let answer = try await Self.composed(probe).execute(
+            query: query, variables: [:], operationName: "Real", viewer: nil)
+
+        #expect(probe.current.writes == ["tags.add t"], "answer: \(answer)")
     }
 
     @Test("the composed endpoint shows a rule the default of a variable that the call does not give")

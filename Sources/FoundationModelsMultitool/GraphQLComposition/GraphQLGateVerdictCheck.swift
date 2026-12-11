@@ -20,9 +20,9 @@
 // composed endpoint asks the gate with the values that its engine read, with
 // each default.
 //
-// The check reads each field of the document one time. It does not follow a
-// fragment spread, so a document whose fragments spread each other many times
-// costs no more.
+// The check reads the operation that runs, as the engine picks it, and each
+// fragment that it spreads one time, so a document whose fragments spread each
+// other many times costs no more.
 //
 // A document that no engine runs (it does not parse, it has a tie of names, or
 // it does not validate) passes here, so that the engine gives its own error.
@@ -69,27 +69,53 @@ enum GraphQLGateVerdictCheck {
         } catch {
             return .gateCannotCheck
         }
-        guard rewritten.ties.isEmpty, validate(schema: schema, ast: document).isEmpty else {
+        guard rewritten.ties.isEmpty else {
             return nil
         }
-        guard GraphQLLiteralCheck.passes(document, on: schema) else {
-            return .uncheckedValue
+        // The engine takes the LAST of two operations or two fragments with one name, and the gate the first.
+        guard hasUniqueNames(document) else {
+            return .duplicateName
+        }
+        // A document with an error of the validation does not run, and neither does a call that names no operation
+        // of the document: the engine gives its own error.
+        guard validate(schema: schema, ast: document).isEmpty,
+            let operation = operation(of: document, named: operationName)
+        else {
+            return nil
+        }
+        if let limit = GraphQLLiteralCheck.refusal(of: document, on: schema) {
+            return limit
         }
         let given = rewritten.variables
-        guard let used = try? withDefaults(given, of: document, named: operationName) else {
+        guard let used = try? withDefaults(given, of: operation) else {
             return .gateCannotCheck
         }
-        if hostAsksTheGate, givesNumberForBoolean(given, of: document, in: schema) {
-            return .gateCannotCheck
+        if hostAsksTheGate, let limit = changedForm(of: given, in: operation, on: schema) {
+            return limit
         }
-        let canRead = arguments(of: document).allSatisfy { argument in
+        for argument in arguments(of: operation, in: document) {
             guard let read = try? valueFromASTUntyped(valueAST: argument.value, variables: used), encodes(read) else {
-                return false
+                return .gateCannotCheck
             }
-            return !hostAsksTheGate
-                || (try? valueFromASTUntyped(valueAST: argument.value, variables: given)) == read
+            if hostAsksTheGate, (try? valueFromASTUntyped(valueAST: argument.value, variables: given)) != read {
+                return .defaultNotSent
+            }
         }
-        return canRead ? nil : .gateCannotCheck
+        return nil
+    }
+
+    /// Gives the operation of a document that runs: the one with the name, or the only one.
+    ///
+    /// - Parameters:
+    ///   - document: The document, whose operations have distinct names.
+    ///   - operationName: The name, or `nil`.
+    /// - Returns: The operation, or `nil` when the engine runs none.
+    static func operation(of document: Document, named operationName: String?) -> OperationDefinition? {
+        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
+        guard let operationName else {
+            return operations.count == 1 ? operations.first : nil
+        }
+        return operations.last { operation in operation.name?.value == operationName }
     }
 
     /// Gives the values of the variables of a call, with the default of each variable that the call does not give: the
@@ -97,14 +123,13 @@ enum GraphQLGateVerdictCheck {
     ///
     /// - Parameters:
     ///   - variables: The values of the variables.
-    ///   - document: The document.
-    ///   - operationName: The operation to run, or `nil` when the document has one operation.
+    ///   - operation: The operation that runs.
     /// - Returns: The values with the defaults.
     /// - Throws: The error of a default that cannot be read.
     static func withDefaults(
-        _ variables: [String: Map], of document: Document, named operationName: String?
+        _ variables: [String: Map], of operation: OperationDefinition
     ) throws -> [String: Map] {
-        try definitions(of: document, named: operationName).reduce(into: variables) { values, definition in
+        try operation.variableDefinitions.reduce(into: variables) { values, definition in
             let name = definition.variable.name.value
             if (values[name] ?? .undefined) == .undefined, let written = definition.defaultValue {
                 values[name] = try valueFromASTUntyped(valueAST: written)
@@ -112,49 +137,70 @@ enum GraphQLGateVerdictCheck {
         }
     }
 
-    /// The definitions of the variables of the operations of a document with a name, or of each operation for `nil`.
-    private static func definitions(of document: Document, named operationName: String?) -> [VariableDefinition] {
-        document.definitions.compactMap { definition in definition as? OperationDefinition }
-            .filter { operation in operationName == nil || operation.name?.value == operationName }
-            .flatMap(\.variableDefinitions)
-    }
-
-    /// Tells if the variables give a number where the type has a `Boolean`: the engine reads it as a truth value, and
-    /// the gate reads the number.
-    private static func givesNumberForBoolean(
-        _ variables: [String: Map], of document: Document, in schema: GraphQLSchema
-    ) -> Bool {
-        definitions(of: document, named: nil).contains { definition in
-            variables[definition.variable.name.value].map { value in
-                GraphQLVariableValues.contains(value, declaredAs: definition.type, in: schema) { leaf, type in
-                    guard case .number = leaf else {
-                        return false
-                    }
-                    return (type as? GraphQLScalarType)?.name == booleanScalar
-                }
-            } ?? false
+    /// Tells if each operation and each fragment of a document has its own name.
+    private static func hasUniqueNames(_ document: Document) -> Bool {
+        let operations = document.definitions.compactMap { definition in
+            (definition as? OperationDefinition)?.name?.value
         }
-    }
-
-    /// Each argument of each field of a document: of its operations and of its fragments.
-    private static func arguments(of document: Document) -> [Argument] {
-        document.definitions.flatMap { definition -> [Argument] in
-            let selectionSet =
-                (definition as? OperationDefinition)?.selectionSet
-                ?? (definition as? FragmentDefinition)?.selectionSet
-            return selectionSet.map(arguments(in:)) ?? []
+        let fragments = document.definitions.compactMap { definition in
+            (definition as? FragmentDefinition)?.name.value
         }
+        return Set(operations).count == operations.count && Set(fragments).count == fragments.count
     }
 
-    /// Each argument of each field of a selection set and of each set that it holds. A selection set is in the depth
-    /// limit, so this calls itself only a few times.
-    private static func arguments(in selectionSet: SelectionSet) -> [Argument] {
-        selectionSet.selections.flatMap { selection -> [Argument] in
-            if let field = selection as? Field {
-                return field.arguments + (field.selectionSet.map(arguments(in:)) ?? [])
+    /// Gives why the variables of a call have a form that the engine reads as another value than the gate: a number
+    /// for a `Boolean` or for an `ID`, or one value for a list.
+    private static func changedForm(
+        of variables: [String: Map], in operation: OperationDefinition, on schema: GraphQLSchema
+    ) -> GraphQLDocumentRefusal.Limit? {
+        let gives = { (matches: (Map, (any GraphQLType)?) -> Bool) in
+            operation.variableDefinitions.contains { definition in
+                variables[definition.variable.name.value].map { value in
+                    GraphQLVariableValues.contains(value, declaredAs: definition.type, in: schema, where: matches)
+                } ?? false
             }
-            return (selection as? InlineFragment).map { fragment in arguments(in: fragment.selectionSet) } ?? []
         }
+        let givesNumber = { (scalar: String) in
+            gives { value, type in
+                guard case .number = value else {
+                    return false
+                }
+                return (type as? GraphQLScalarType)?.name == scalar
+            }
+        }
+        if gives({ _, type in type == nil }) {
+            return .singleValueForList
+        }
+        if givesNumber(GraphQLLiteralCheck.idScalar) {
+            return .numberForID
+        }
+        return givesNumber(booleanScalar) ? .numberForBoolean : nil
+    }
+
+    /// Each argument of each field that an operation selects, also through its fragments. Each fragment is read one
+    /// time, with no call of this function by itself.
+    private static func arguments(of operation: OperationDefinition, in document: Document) -> [Argument] {
+        let fragments = Dictionary(
+            document.definitions.compactMap { $0 as? FragmentDefinition }.map { ($0.name.value, $0.selectionSet) }
+        ) { _, last in last }
+        var unread = [operation.selectionSet]
+        var spread: Set<String> = []
+        var arguments: [Argument] = []
+        while let selectionSet = unread.popLast() {
+            for selection in selectionSet.selections {
+                if let field = selection as? Field {
+                    arguments += field.arguments
+                    field.selectionSet.map { set in unread.append(set) }
+                } else if let inline = selection as? InlineFragment {
+                    unread.append(inline.selectionSet)
+                } else if let named = selection as? FragmentSpread, spread.insert(named.name.value).inserted,
+                    let fragment = fragments[named.name.value]
+                {
+                    unread.append(fragment)
+                }
+            }
+        }
+        return arguments
     }
 
     /// Tells if the value of an argument encodes as JSON, as the gate encodes it for a check.

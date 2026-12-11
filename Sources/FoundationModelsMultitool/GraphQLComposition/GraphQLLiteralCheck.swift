@@ -13,21 +13,48 @@
 // This file has the same rule with `.skip`, and a rule that refuses an
 // argument that a directive does not take.
 //
-// Remove this file when GraphQL corrects its rule.
+// The rule also refuses three forms that the engine reads as another value
+// than the gate gives a check: a number for an `ID`, one value where a list
+// goes, and a variable inside the literal of a custom scalar. The first two
+// are valid GraphQL, and their refusal is INTERIM: it goes when this package
+// takes a gate of Extras that gives a rule the value that the engine reads.
+//
+// Remove this file when GraphQL corrects its rule, and the gate of Extras
+// reads each of these forms as the engine does.
 
 import GraphQL
 
 /// The check of the values and of the directive arguments of a document, with no early end.
 enum GraphQLLiteralCheck {
-    /// Tells if each value of a document has the type of its place, and each directive gets only arguments that it
-    /// takes.
+    /// What a rule of this check finds. The raw value is the message of its error.
+    private enum Finding: String, CaseIterable {
+        case numberForID, singleValueForList, variableInScalarLiteral, uncheckedValue
+
+        /// Why the document does not run.
+        var limit: GraphQLDocumentRefusal.Limit {
+            switch self {
+            case .numberForID: .numberForID
+            case .singleValueForList: .singleValueForList
+            case .variableInScalarLiteral: .variableInScalarLiteral
+            case .uncheckedValue: .uncheckedValue
+            }
+        }
+    }
+
+    /// The name of the scalar of an id.
+    static let idScalar = "ID"
+
+    /// Gives why the values of a document do not pass: each value must have the type of its place in the form that
+    /// the gate reads, and each directive must get only arguments that it takes.
     ///
     /// - Parameters:
     ///   - document: The document.
     ///   - schema: The schema.
-    /// - Returns: True when it does.
-    static func passes(_ document: Document, on schema: GraphQLSchema) -> Bool {
-        validate(schema: schema, ast: document, rules: [values, directiveArguments]).isEmpty
+    /// - Returns: The cause of the first value that does not pass, or `nil` when each one passes.
+    static func refusal(of document: Document, on schema: GraphQLSchema) -> GraphQLDocumentRefusal.Limit? {
+        validate(schema: schema, ast: document, rules: [values, directiveArguments]).first.map { error in
+            Finding(rawValue: error.message)?.limit ?? .uncheckedValue
+        }
     }
 
     /// The rule of the values: `ValuesOfCorrectTypeRule` of the engine, which goes on after each value.
@@ -35,6 +62,10 @@ enum GraphQLLiteralCheck {
     private static func values(context: ValidationContext) -> Visitor {
         var variables: [String: VariableDefinition] = [:]
         return Visitor(enter: { node, _, _, _, _ in
+            if isSingleValueForList(node, in: context) {
+                report(.singleValueForList, to: context)
+                return .skip
+            }
             switch node {
             case is OperationDefinition:
                 variables = [:]
@@ -44,11 +75,11 @@ enum GraphQLLiteralCheck {
                 guard let place = context.parentInputType, !(nullable(place) is GraphQLList) else {
                     return .continue
                 }
-                checkLeaf(list, in: context)
+                checkScalarLiteral(list, in: context)
                 return .skip
             case let object as ObjectValue:
                 guard let type = getNamedType(type: context.inputType) as? GraphQLInputObjectType else {
-                    checkLeaf(object, in: context)
+                    checkScalarLiteral(object, in: context)
                     return .skip
                 }
                 checkFields(of: object, as: type, variables: variables, in: context)
@@ -56,11 +87,11 @@ enum GraphQLLiteralCheck {
                 if context.inputType == nil,
                     getNamedType(type: context.parentInputType) is GraphQLInputObjectType
                 {
-                    report("An input object has a field that its type does not have.", to: context)
+                    report(.uncheckedValue, to: context)
                 }
             case is NullValue:
                 if context.inputType is GraphQLNonNull {
-                    report("A value is null where its type is not null.", to: context)
+                    report(.uncheckedValue, to: context)
                 }
             case let value as EnumValue:
                 checkLeaf(value, in: context)
@@ -89,7 +120,7 @@ enum GraphQLLiteralCheck {
             if let directive = node as? Directive, let names = taken[directive.name.value],
                 !directive.arguments.allSatisfy({ argument in names.contains(argument.name.value) })
             {
-                report("A directive has an argument that it does not take.", to: context)
+                report(.uncheckedValue, to: context)
             }
             return .continue
         })
@@ -116,7 +147,7 @@ enum GraphQLLiteralCheck {
         in context: ValidationContext
     ) {
         guard let fields = try? type.fields() else {
-            report("The fields of an input type cannot be read.", to: context)
+            report(.uncheckedValue, to: context)
             return
         }
         let given = Set(object.fields.map(\.name.value))
@@ -124,11 +155,42 @@ enum GraphQLLiteralCheck {
             field.type is GraphQLNonNull && field.defaultValue == nil && !given.contains(name)
         }
         if isMissing {
-            report("An input object does not give a required field.", to: context)
+            report(.uncheckedValue, to: context)
         }
         if type.isOneOf, object.fields.count != 1 || canBeNull(object.fields.first?.value, variables: variables) {
-            report("A OneOf input object does not give exactly one value.", to: context)
+            report(.uncheckedValue, to: context)
         }
+    }
+
+    /// Tells if a node is one value at a place of a list: no list, no null and no variable.
+    private static func isSingleValueForList(_ node: any Node, in context: ValidationContext) -> Bool {
+        guard node is any Value, !(node is ListValue), !(node is NullValue), !(node is Variable),
+            let place = context.inputType
+        else {
+            return false
+        }
+        return nullable(place) is GraphQLList
+    }
+
+    /// Checks a list or an object that stands at a place of a scalar. It can hold no variable: the engine reads such
+    /// a literal with no variables.
+    private static func checkScalarLiteral(_ value: any Value, in context: ValidationContext) {
+        if context.inputType != nil, holdsVariable(value) {
+            report(.variableInScalarLiteral, to: context)
+        }
+        checkLeaf(value, in: context)
+    }
+
+    /// Tells if a value is a variable or holds one. A value is in the value limit, so this calls itself only a few
+    /// times.
+    private static func holdsVariable(_ value: any Value) -> Bool {
+        if let list = value as? ListValue {
+            return list.values.contains(where: holdsVariable)
+        }
+        if let object = value as? ObjectValue {
+            return object.fields.contains { field in holdsVariable(field.value) }
+        }
+        return value is Variable
     }
 
     /// Tells if a value can be null: a null, or a variable whose type is not non-null.
@@ -149,20 +211,24 @@ enum GraphQLLiteralCheck {
         guard let place = context.inputType else {
             return
         }
+        if value is IntValue, getNamedType(type: place)?.name == idScalar {
+            report(.numberForID, to: context)
+            return
+        }
         guard let leaf = getNamedType(type: place) as? any GraphQLLeafType,
             let parsed = try? leaf.parseLiteral(valueAST: value), parsed != .undefined
         else {
-            report("A value does not have the type of its place.", to: context)
+            report(.uncheckedValue, to: context)
             return
         }
     }
 
-    /// Reports one error.
+    /// Reports one finding.
     ///
     /// - Parameters:
-    ///   - message: The message.
+    ///   - finding: What the rule found.
     ///   - context: The context of the validation.
-    private static func report(_ message: String, to context: ValidationContext) {
-        context.report(error: GraphQLError(message: message))
+    private static func report(_ finding: Finding, to context: ValidationContext) {
+        context.report(error: GraphQLError(message: finding.rawValue))
     }
 }

@@ -123,8 +123,7 @@ extension ComposedGraphQLSchema {
             schema: schema, fragments: document.fragmentsByName, typenameAlias: nil
         ).feedDocument(
             of: feed.field, packageField: feed.packageField, operation: feed.operation,
-            variables: GraphQLGateVerdictCheck.withDefaults(
-                rewritten.variables, of: document, named: operationName))
+            variables: GraphQLGateVerdictCheck.withDefaults(rewritten.variables, of: feed.operation))
         let plan = GroupSelectionPlan(
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?

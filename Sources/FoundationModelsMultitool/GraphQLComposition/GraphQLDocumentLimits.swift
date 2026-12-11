@@ -468,6 +468,30 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         /// The gate cannot read the call, so no check can judge it (``GraphQLGateVerdictCheck``).
         case gateCannotCheck
 
+        /// Two operations or two fragments have one name. The engine runs the last one, and the gate reads the first.
+        case duplicateName
+
+        /// A call gives no value for a variable whose default an argument reads, and the gate reads no default.
+        case defaultNotSent
+
+        /// A number stands for a `Boolean` in the variables. The engine reads a truth value, and the gate the number.
+        case numberForBoolean
+
+        /// A number stands for an `ID`. The engine reads a text, and the gate the number.
+        ///
+        /// INTERIM: the form is valid GraphQL. It runs again when this package takes a gate of Extras that gives a
+        /// rule the value that the engine reads.
+        case numberForID
+
+        /// One value stands where a list goes. The engine reads a list, and the gate one value.
+        ///
+        /// INTERIM: the form is valid GraphQL. It runs again when this package takes a gate of Extras that gives a
+        /// rule the value that the engine reads.
+        case singleValueForList
+
+        /// A variable stands inside the literal of a custom scalar. The engine does not read it, and the gate does.
+        case variableInScalarLiteral
+
         /// A variable gives "" for an enum. The engine traps on it (``GraphQLEmptyEnumCheck``).
         case emptyEnumValue
 
@@ -491,7 +515,14 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// True for a document in each limit that the gate cannot judge. Each reader of this package can read it, so the
     /// check of a secret value still runs on it, and its refusal comes first.
     var isOfTheGate: Bool {
-        limit == .gateCannotCheck
+        switch limit {
+        case .uncheckedValue, .gateCannotCheck, .duplicateName, .defaultNotSent, .numberForBoolean, .numberForID,
+            .singleValueForList, .variableInScalarLiteral:
+            true
+        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .numberOutOfRange,
+            .emptyEnumValue, .duplicateKey, .zeroByte:
+            false
+        }
     }
 
     /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, the code of a duplicate key
@@ -500,9 +531,10 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         switch limit {
         case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte, .numberOutOfRange:
             Self.limitCode
-        case .uncheckedValue:
+        case .uncheckedValue, .duplicateName:
             GraphQLToolkitError.graphQLValidationFailed(detail: "").code
-        case .gateCannotCheck:
+        case .gateCannotCheck, .defaultNotSent, .numberForBoolean, .numberForID, .singleValueForList,
+            .variableInScalarLiteral:
             Self.cannotCheckCode
         case .emptyEnumValue:
             GraphQLToolkitError.invalidVariables(received: "").code
@@ -540,6 +572,19 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                     + "take"
             case .gateCannotCheck:
                 "the rules cannot read its arguments, so no check can judge it"
+            case .duplicateName:
+                "two of its operations or two of its fragments have one name"
+            case .defaultNotSent:
+                "an argument reads the default of a variable that the call does not send, and the rules cannot see "
+                    + "a default"
+            case .numberForBoolean:
+                "its variables give a number for a Boolean, and the rules cannot read it as a truth value"
+            case .numberForID:
+                "it gives a number for an ID, and the rules read an ID only as a string"
+            case .singleValueForList:
+                "it gives one value where a list goes, and the rules read a list only as a list"
+            case .variableInScalarLiteral:
+                "a variable stands inside a literal JSON value, where the engine does not read it"
             }
         return "The document did not run: \(reason)."
     }
@@ -565,6 +610,19 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Remove each argument that a directive does not take, and give each value the type of its place."
         case .gateCannotCheck:
             "Give a value for each variable inside a list, and send only values that JSON can hold."
+        case .duplicateName:
+            "Give each operation and each fragment its own name."
+        case .defaultNotSent:
+            #"Send the value in variables, also when the variable has a default, for example {"path": "a.txt"}."#
+        case .numberForBoolean:
+            #"Write true or false in variables, for example {"recursive": true}, not {"recursive": 1}."#
+        case .numberForID:
+            #"Write each ID as a string in quotes: write "2024", not 2024. In variables, send {"id": "2024"}."#
+        case .singleValueForList:
+            #"Write a list in brackets, also for one item: write ["x"], not "x". In variables, send {"v": ["x"]}."#
+        case .variableInScalarLiteral:
+            "Send the whole JSON value as one variable, for example data: $data with variables "
+                + #"{"data": {"dryRun": true}}, or write each value in the literal, for example data: {dryRun: true}."#
         }
     }
 
