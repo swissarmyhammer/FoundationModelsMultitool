@@ -418,4 +418,10 @@ extension OperationVerbTool: NounAliasedTool {
     var declaredArgumentAliases: [String: [String]] {
         Dictionary(descriptor.parameters.map { ($0.name, $0.aliases) }) { first, _ in first }
     }
+
+    /// The parameters that the operation marks
+    /// (`@OperationParam(acceptsEmptyText:)`).
+    var parametersThatAcceptEmptyText: Set<String> {
+        Set(descriptor.parameters.filter(\.acceptsEmptyText).map(\.name))
+    }
 }

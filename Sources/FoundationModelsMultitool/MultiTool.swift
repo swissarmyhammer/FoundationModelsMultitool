@@ -702,6 +702,7 @@ public struct MultiTool: GraphQLEndpointTool {
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry)
+                + [Self.makeReadArgumentsHostFunction(for: bundle.registry)]
                 + Self.makeNoticeHostFunctions(outbox: notices)
                 + Self.makeFullTextHostFunctions(reading: fullTexts, allowedBy: fullTextVerdicts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],

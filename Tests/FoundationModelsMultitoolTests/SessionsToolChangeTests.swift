@@ -184,12 +184,8 @@ struct SessionsToolChangeTests {
         #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path, Self.namedFolder.path], "\(output)")
     }
 
-    /// The values of a `folder` that does not win against `cwd`, as JSON: no
-    /// value, a blank text and a different path.
-    static let otherFolders = SessionsEditTests.blankValues + [#""/work/wrong""#]
-
-    @Test("cwd wins against folder for each name of add session", arguments: addOps, otherFolders)
-    func theOldNameOfTheFolderWins(_ op: String, _ folder: String) async throws {
+    @Test("a folder with no value does not hide cwd", arguments: addOps, SessionsEditTests.blankValues)
+    func aBlankFolderDoesNotHideTheOldName(_ op: String, _ folder: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
         let json = """
@@ -202,6 +198,24 @@ struct SessionsToolChangeTests {
         }
 
         #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path])
+    }
+
+    @Test("a cwd and a different folder give the conflict, and start nothing", arguments: addOps)
+    func twoFoldersStartNothing(_ op: String) async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let tool = try SessionsTool(directory: directory)
+        let json = """
+            {"op": "\(op)", "message": "\(Self.firstMessage)", "cwd": "\(Self.namedFolder.path)",
+             "folder": "/work/wrong"}
+            """
+
+        let (answer, started) = try await Fixtures.asCaller(in: directory) { callerID in
+            let answer = try await tool.call(arguments: GeneratedContent(json: json))
+            return (answer, try await Self.sessions(startedBy: callerID, in: directory))
+        }
+
+        #expect(answer.contains("The call gives the parameter folder two times, as cwd and folder"), "\(answer)")
+        #expect(started.isEmpty)
     }
 
     @Test("a cwd with no value does not hide folder", arguments: addOps, ["null", #""""#])
@@ -221,8 +235,9 @@ struct SessionsToolChangeTests {
     }
 
     @Test(
-        "cwd wins against folder in code mode", arguments: ["startSession", "add"], otherFolders)
-    func theOldNameOfTheFolderWinsInASnippet(_ verb: String, _ folder: String) async throws {
+        "a cwd and a different folder give the conflict in code mode, and start nothing",
+        arguments: ["startSession", "add"])
+    func twoFoldersStartNothingInASnippet(_ verb: String) async throws {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory)
         let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
@@ -232,13 +247,14 @@ struct SessionsToolChangeTests {
                 arguments: RunCodeArguments(
                     code: """
                         return await tools.sessions.\(verb)({
-                          cwd: "\(Self.namedFolder.path)", folder: \(folder), message: "\(Self.firstMessage)"
+                          cwd: "\(Self.namedFolder.path)", folder: "/work/wrong", message: "\(Self.firstMessage)"
                         });
                         """))
             return (output, try await Self.sessions(startedBy: callerID, in: directory))
         }
 
-        #expect(started.map(\.workingDirectory.path) == [Self.namedFolder.path], "\(output)")
+        #expect(output.contains("The call gives the parameter folder two times, as cwd and folder"), "\(output)")
+        #expect(started.isEmpty)
     }
 
     @Test("add session reads an agent id written as @agent with space around it")

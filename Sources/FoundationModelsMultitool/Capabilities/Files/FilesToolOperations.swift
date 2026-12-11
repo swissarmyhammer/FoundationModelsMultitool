@@ -284,8 +284,9 @@ struct WriteFile {
     @Guide(description: FilesToolText.filePath)
     var path: String
 
-    /// The full content of the file.
+    /// The full content of the file. An empty content writes an empty file.
     @Guide(description: FilesToolText.content)
+    @OperationParam(acceptsEmptyText: true)
     var content: String
 }
 
@@ -334,8 +335,9 @@ struct EditFile {
     @Guide(description: FilesToolText.find)
     var find: [String]?
 
-    /// The texts that replace them.
+    /// The texts that replace them. An empty text removes the found text.
     @Guide(description: FilesToolText.replace)
+    @OperationParam(acceptsEmptyText: true)
     var replace: [String]?
 
     /// Whether each occurrence of each find text changes.
@@ -346,8 +348,10 @@ struct EditFile {
     @Guide(description: FilesToolText.occurrence)
     var occurrence: Int?
 
-    /// The full new content of the file.
+    /// The full new content of the file. An empty content makes the file
+    /// empty.
     @Guide(description: FilesToolText.editContent)
+    @OperationParam(acceptsEmptyText: true)
     var content: String?
 
     /// The patch envelope.

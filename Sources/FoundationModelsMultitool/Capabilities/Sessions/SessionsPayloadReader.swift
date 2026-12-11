@@ -1,17 +1,9 @@
 // The one step that reads the payload of a `sessions` call before the resolver
 // of the operations reads it (TestudoApp D250, D86).
 //
-// It reads the payload one time, and gives one field for each parameter of the
-// operation, under the name of the parameter. Each operation reads only this
-// result. It has six rules:
+// It finds the operation that the payload names, and writes its op string. It
+// has four rules:
 //
-// - A key with no value never hides a key with a value. The resolver takes the
-//   name of a parameter before its aliases, also when the name has no value.
-//   This step takes the first key of the parameter that has a value. A key
-//   with no value stays when no key of the parameter has a value, because the
-//   operation has a corrective for a blank text.
-// - A new name never wins against a name that worked before. `cwd` was the name
-//   of the `folder` of `add session`, so `cwd` comes first there.
 // - An op that the tool had before and that is now a field of `edit session`
 //   (`pin session` and `unpin session`) gives a
 //   corrective that names `edit session` with that field. No alias can add a
@@ -22,13 +14,17 @@
 //   operation tool would ignore the field, and the list would hold each
 //   session.
 // - A bare verb, for example `show` or `start`, names the operation of a
-//   session, as it did before the share was a noun (D86).
+//   session, as it did before the share was a noun (D86). An op of one word
+//   that has the verb and the noun is split.
 // - An alias of a whole op, for example `unshare session` for `remove share`,
 //   runs its target (``SessionNames/opAliases``). The resolver maps a verb and
 //   a noun one at a time, so it cannot read such an alias.
 //
-// A field has no value when it is null, or a text with only space. An empty
-// list is a value: `tags: []` of `edit session` removes each tag.
+// This step does not read the parameters. The resolver of Extras reads each
+// spelling of a parameter with `ParameterReader.read(_:for:)`: a key with no
+// value (null, or a text with only space) never hides another spelling that
+// has a value, and two different values give the conflict. An empty list is a
+// value: `tags: []` of `edit session` removes each tag.
 //
 // `ParameterReader.payload(of:)` of Extras reads the payload first: it reads a
 // JSON text as its object, removes a blank op and the nulls next to the
@@ -47,64 +43,32 @@ import Operations
 /// Reads the payload of a call of the `sessions` tool, and gives the payload
 /// for the resolver of the operations.
 struct SessionsPayloadReader: Sendable {
-    /// One parameter of an operation, with each name that a call can write.
-    private struct Parameter: Sendable {
-        /// The name of the parameter.
-        let name: String
-
-        /// Each name that a call can write, the first name first.
-        let names: [String]
-
-        /// The keys of a payload that name this parameter, the first key
-        /// first: the exact names, then the other spellings, as the resolver
-        /// reads them.
-        ///
-        /// - Parameter fields: The fields of the payload.
-        /// - Returns: The keys.
-        func keys(in fields: [String: GeneratedContent]) -> [String] {
-            let exact = names.filter { fields[$0] != nil }
-            let respelled = names.map(OperationKeys.normalized).flatMap { name in
-                fields.keys.filter { OperationKeys.normalized($0) == name }.sorted()
-            }
-            return (exact + respelled).reduce(into: []) { keys, key in
-                if !keys.contains(key) {
-                    keys.append(key)
-                }
-            }
-        }
-    }
-
     /// The tool, which tells the operation of a payload.
     private let tool: OperationTool<SessionsToolContext>
-
-    /// The parameters of each operation, by its op string.
-    private let parameters: [String: [Parameter]]
 
     /// Makes the reader of a tool.
     ///
     /// - Parameter tool: The tool of the operations.
     init(tool: OperationTool<SessionsToolContext>) {
         self.tool = tool
-        parameters = Dictionary(
-            tool.operationDescriptors.map { ($0.opString, Self.parameters(of: $0)) }, uniquingKeysWith: +)
     }
 
     /// The payload that the resolver reads.
     ///
     /// - Parameter arguments: The payload of the model, or that payload in one
     ///   `arguments` key or in a JSON text.
-    /// - Returns: The payload with the rules of this file in one `arguments`
-    ///   key, or `arguments` with no change when it names no operation.
+    /// - Returns: The payload with the op string of its operation in one
+    ///   `arguments` key, or `arguments` with no change when it names no
+    ///   operation.
     func payload(of arguments: GeneratedContent) -> GeneratedContent {
         guard case .structure(let given, _) = ParameterReader.payload(of: arguments).kind,
             let opString = opString(of: given)
         else {
             return arguments
         }
-        let fields = given.filter { key, _ in !Self.isOpKey(key) }
-        var read = read(fields, of: opString)
-        read[OperationKeys.opFieldName] = GeneratedContent(opString)
-        return Self.payload(of: read)
+        var fields = given.filter { key, _ in !Self.isOpKey(key) }
+        fields[OperationKeys.opFieldName] = GeneratedContent(opString)
+        return Self.payload(of: fields)
     }
 
     /// The op string of the operation that a payload names: the op of the
@@ -208,54 +172,6 @@ struct SessionsPayloadReader: Sendable {
     private static func words(of op: String) -> String {
         OperationKeys.normalized(op.filter { !$0.isWhitespace })
     }
-
-    // MARK: - The parameters
-
-    /// Reads the fields of a call of one operation.
-    ///
-    /// - Parameters:
-    ///   - fields: The fields of the payload, with no op.
-    ///   - opString: The op string of the operation.
-    /// - Returns: One field for each parameter that the call gives, under the
-    ///   name of the parameter, and each field that names no parameter.
-    private func read(_ fields: [String: GeneratedContent], of opString: String) -> [String: GeneratedContent] {
-        let given = (parameters[opString] ?? []).map { (name: $0.name, keys: $0.keys(in: fields)) }
-        let parameterKeys = Set(given.flatMap(\.keys))
-        var read = fields.filter { key, _ in !parameterKeys.contains(key) }
-        for (name, keys) in given {
-            read[name] = Self.givenKey(among: keys, of: fields).flatMap { fields[$0] }
-        }
-        return read
-    }
-
-    /// The key of a parameter whose value counts: the first key with a value,
-    /// else the first key.
-    ///
-    /// - Parameters:
-    ///   - keys: The keys of the parameter.
-    ///   - fields: The fields of the payload.
-    /// - Returns: The key, or `nil` for no key.
-    private static func givenKey(among keys: [String], of fields: [String: GeneratedContent]) -> String? {
-        keys.first { key in fields[key].map { !isBlank($0) } ?? false } ?? keys.first
-    }
-
-    /// The parameters of an operation.
-    ///
-    /// - Parameter operation: The operation.
-    /// - Returns: The parameters. The old name of the folder of `add session`
-    ///   comes before its name.
-    private static func parameters(of operation: OperationDescriptor) -> [Parameter] {
-        operation.parameters.map { parameter in
-            let names = [parameter.name] + parameter.aliases
-            let isFolderOfAdd = operation.opString == AddSession.opString && names.contains(oldFolderKey)
-            return Parameter(
-                name: parameter.name,
-                names: isFolderOfAdd ? [oldFolderKey] + names.filter { $0 != oldFolderKey } : names)
-        }
-    }
-
-    /// The old key of the folder of `add session`.
-    private static let oldFolderKey = "cwd"
 
     // MARK: - The operation
 

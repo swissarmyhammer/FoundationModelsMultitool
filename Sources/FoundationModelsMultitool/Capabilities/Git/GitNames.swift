@@ -15,7 +15,10 @@ enum GitNames {
     ///
     /// The verbs name a commit `ref`, and `git.blame` names it `rev`. Each of
     /// the two names is an alias of the other one. An alias that is the name
-    /// of another parameter of a verb is no alias of that verb.
+    /// of another parameter of a verb is no alias of that verb. An alias of two
+    /// parameters of a verb stands for none; `sha`, `commit` and `revision`
+    /// are in the two lists, and they name one parameter because no verb has
+    /// `ref` and `rev` (`ParameterSpellingTableTests`).
     static let commit = NounAliasTable(
         singular: "commit", plural: "commits",
         parameters: [
@@ -51,4 +54,10 @@ extension Commit: GitVerb {}
 extension Status: GitVerb {}
 extension Branches: GitVerb {}
 extension Changes: GitVerb {}
-extension Diff: GitVerb {}
+extension Diff: GitVerb {
+    /// An empty text is one side of an inline diff: all lines of the other
+    /// side are added or removed.
+    var parametersThatAcceptEmptyText: Set<String> {
+        ["leftText", "rightText"]
+    }
+}

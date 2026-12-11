@@ -174,15 +174,44 @@ public struct FilesTool: Tool, OperationDescribing {
         try await operationTool.perform(normalized(arguments))
     }
 
-    /// The payload with one string for an array of strings wrapped in an
-    /// array, as a snippet call gets it from `ToolInvoker`: `find: "old"` is
-    /// `find: ["old"]`.
+    /// The payload with the spellings of each parameter read, and then one
+    /// string for an array of strings wrapped in an array, in the order of a
+    /// snippet call in `ToolInvoker`: `find: "old"` is `find: ["old"]`.
+    ///
+    /// The spellings come first, because a wrapped blank text is a list, which
+    /// is a value: `find: ""` would hide an `oldText` with a value.
     ///
     /// - Parameter arguments: The payload of the call.
-    /// - Returns: The payload.
+    /// - Returns: The payload in one `arguments` key, or `arguments` with no
+    ///   change when it names no operation or gives a conflict, which the
+    ///   resolver of the operations answers.
     /// - Throws: The error of `ToolInvoker` for a schema that does not
     ///   decode.
     private func normalized(_ arguments: GeneratedContent) throws -> GeneratedContent {
-        try ToolInvoker.wrappingStringsInStringArrays(arguments, of: parameters, toolName: name)
+        let payload = ParameterReader.payload(of: arguments)
+        guard case .structure(let fields, _) = payload.kind,
+            let operation = operationTool.operationDescriptor(for: payload),
+            let reading = try? ParameterReader.read(fields, for: Self.spellings(of: operation))
+        else {
+            return arguments
+        }
+        let read = reading.parameters.merging(reading.others) { parameter, _ in parameter }
+        let wrapped = try ToolInvoker.wrappingStringsInStringArrays(
+            GeneratedContent(kind: .structure(properties: read, orderedKeys: read.keys.sorted())), of: parameters,
+            toolName: name)
+        // The resolver takes a payload out of one `arguments` key, and no more than one. With no new key, it would
+        // take a second `arguments` key of the model away.
+        return GeneratedContent(properties: ["arguments": wrapped])
+    }
+
+    /// The spellings of the parameters of an operation.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: One value for each parameter.
+    private static func spellings(of operation: OperationDescriptor) -> [ParameterSpellings] {
+        operation.parameters.map { parameter in
+            ParameterSpellings(
+                name: parameter.name, aliases: parameter.aliases, acceptsEmptyText: parameter.acceptsEmptyText)
+        }
     }
 }

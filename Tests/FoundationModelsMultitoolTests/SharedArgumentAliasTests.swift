@@ -9,13 +9,13 @@
 // and the verbs of code mode of `tools.sessions` and `tools.mcpServers` (one
 // `OperationVerbTool` for each operation), which took the general names.
 //
-// Three changes are intended. A tool with no alias table, for example a tool
+// Four changes are intended. A tool with no alias table, for example a tool
 // of the host, takes no alias now: only its own names in another case or
-// separator. A name that is an alias of two parameters that a call does not
-// give stops the call with a corrective that names the two parameters. And
-// a name of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer
-// the `path` of `sessions.export`: a folder is not the file of an
-// export (``changedPairs``).
+// separator. A name that is an alias of two parameters stands for none. Two
+// names of one parameter with different values give the conflict. And a name
+// of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer the
+// `path` of `sessions.export`: a folder is not the file of an export
+// (``changedPairs``).
 
 import Foundation
 import FoundationModels
@@ -224,7 +224,7 @@ struct SharedArgumentAliasTests {
     ///
     /// - Parameter tool: The verb.
     /// - Returns: The names.
-    private static func parameters(of tool: any Tool) -> Set<String> {
+    static func parameters(of tool: any Tool) -> Set<String> {
         struct Schema: Decodable {
             let properties: [String: AnyDecodable]?
         }
@@ -308,30 +308,17 @@ struct SharedArgumentAliasTests {
         return GeneratedContent(kind: .structure(properties: properties, orderedKeys: fields.map(\.key)))
     }
 
-    @Test("a name that is an alias of two parameters stops the call with a corrective that names the two")
-    func anAmbiguousAliasGivesTheCorrective() {
-        #expect(throws: ToolInvokerError(
-            kind: .invalidArguments, field: "dir", message: "dir can mean path or workingDirectory; give one of them."
-        )) {
-            try ToolInvoker.renamingArguments(Self.arguments(["dir": "src"]), for: TwoFolderTool())
-        }
-    }
+    @Test(
+        "an alias of two parameters stands for none",
+        arguments: [["dir": "src"], ["path": "a.txt", "dir": "src"], ["file": "a.txt", "dir": "src"]])
+    func anAliasOfTwoParametersStandsForNone(_ fields: [String: String]) async throws {
+        let content = GeneratedContent(
+            kind: .structure(
+                properties: fields.mapValues { GeneratedContent($0) }, orderedKeys: fields.keys.sorted()))
 
-    @Test("the corrective stops the call before the tool runs, and names no ignored key")
-    func theCorrectiveStopsTheCall() async throws {
-        let error = await #expect(throws: ToolInvokerError.self) {
-            try await ToolInvoker.invoke(TwoFolderTool(), content: Self.arguments(["dir": "src"]), binding: nil)
-        }
+        let output = try await ToolInvoker.invoke(TwoFolderTool(), content: content, binding: nil)
 
-        #expect(error?.message == "dir can mean path or workingDirectory; give one of them.")
-    }
-
-    @Test("an alias of two parameters is the one parameter that the call does not give")
-    func anAmbiguousAliasNamesTheAbsentParameter() async throws {
-        let output = try await ToolInvoker.invoke(
-            TwoFolderTool(), content: Self.arguments(["path": "a.txt", "dir": "src"]), binding: nil)
-
-        #expect(output == "a.txt src")
+        #expect(output == "\(fields["path"] ?? fields["file"] ?? "none") none")
     }
 
     @Test("a tool with no alias table takes no alias: file is not its path")
@@ -356,14 +343,6 @@ struct SharedArgumentAliasTests {
         #expect(Set(properties.keys) == ["path"])
     }
 
-    @Test("a name that is an alias of two parameters is the one that no other name of the call claims")
-    func anAmbiguousAliasWaitsForTheOtherNames() async throws {
-        let output = try await ToolInvoker.invoke(
-            TwoFolderTool(), content: Self.arguments(["file": "a.txt", "dir": "src"]), binding: nil)
-
-        #expect(output == "a.txt src")
-    }
-
     @Test("a call that gives find in another case keeps text out of the content of an edit")
     func findInAnotherCaseKeepsTextOutOfTheContent() throws {
         let edit = try #require(try Self.verb("files.edit"))
@@ -379,37 +358,18 @@ struct SharedArgumentAliasTests {
     }
 
     @Test(
-        "a call with file and filePath uses file in each verb with a path",
+        "a call with two different paths in file and filePath gives the conflict in each verb with a path",
         arguments: ["files.read", "git.show", "sessions.export"])
-    func fileComesBeforeFilePath(_ path: String) throws {
+    func fileAndFilePathConflict(_ path: String) throws {
         let verb = try #require(try Self.verb(path))
         let call = Self.arguments(["file": "first.txt", "filePath": "second.txt"])
 
-        let renamed = try ToolInvoker.renamingArguments(call, for: verb)
-
-        guard case .structure(let properties, _) = renamed.kind else {
-            Issue.record("the arguments are no structure")
-            return
+        let error = #expect(throws: ToolInvokerError.self) {
+            try ToolInvoker.renamingArguments(call, for: verb)
         }
-        guard case .string(let value)? = properties["path"]?.kind else {
-            Issue.record("the call has no text path: \(properties)")
-            return
-        }
-        #expect(value == "first.txt")
-    }
 
-    @Test("files.exists takes file before filePath too")
-    func existsTakesFileBeforeFilePath() async throws {
-        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "shared-path-order"))
-        try Data("x".utf8).write(to: root.appendingPathComponent("first.txt"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .buildRegistry()
-
-        let output = try await MultiTool(registry: registry).call(
-            arguments: RunCodeArguments(
-                code: #"return String(await tools.files.exists({ file: "first.txt", filePath: "absent.txt" }));"#))
-
-        #expect(output.contains("true"), "output: \(output)")
+        #expect(error?.kind == .conflictingParameter)
+        #expect(error?.field == "path")
     }
 
     @Test("a call that gives find by an alias keeps text out of the content of an edit")

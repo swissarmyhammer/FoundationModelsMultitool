@@ -129,14 +129,10 @@ enum FileNames {
     /// The parameter of the text that an edit writes.
     static let replaceParameter = "replace"
 
-    /// The names of a path that each tool took before the alias tables, in
-    /// the one order that each reader tries them: a call that gives two names
-    /// of a path uses the first one. The file table, the git table, the
-    /// export of a session and the questions about a path of the preamble
-    /// (`files.exists` and the others) read this list. These names come before
-    /// the names of the catalog contract (`id`, `fileId`, `fileID`), so
-    /// `{ file: "a.txt", id: "7" }` is the file `a.txt` (D86). The evidence:
-    /// SWE-bench run bench24-1023, where the model called
+    /// The names of a path that each tool took before the alias tables. The
+    /// file table, the git table and the export of a session read this list. A
+    /// call that gives two of them with different values gets the conflict.
+    /// The evidence: SWE-bench run bench24-1023, where the model called
     /// `tools.files.read({ file: "…" })` and got "missing its required
     /// argument \"path\"".
     static let pathAliases = fileNameAliases + folderNameAliases
@@ -280,11 +276,22 @@ extension FileVerb {
 }
 
 extension Read: FileVerb {}
-extension Write: FileVerb {}
+extension Write: FileVerb {
+    /// An empty content writes an empty file.
+    var parametersThatAcceptEmptyText: Set<String> {
+        [FileNames.contentParameter]
+    }
+}
 extension MakeDirectory: FileVerb {}
 extension RemoveDirectory: FileVerb {}
 extension Delete: FileVerb {}
 extension Edit: FileVerb {
+    /// An empty content makes the file empty, and an empty replace text
+    /// removes the found text.
+    var parametersThatAcceptEmptyText: Set<String> {
+        [FileNames.contentParameter, FileNames.replaceParameter]
+    }
+
     /// The parameters whose aliases a call does not take. A call with `find`
     /// edits a part of the file, so `text` is not the full content of the
     /// file there, and it stops no edit (D86).
