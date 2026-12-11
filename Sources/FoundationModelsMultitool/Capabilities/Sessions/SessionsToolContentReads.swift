@@ -16,8 +16,9 @@ import Operations
 
 extension SessionsTool: ContentReadingTool {
     /// The other reads that a call of one operation runs, for example `read
-    /// message` for `read session`. `read message` gets the session of the
-    /// call as its `sessionId`.
+    /// message` for `read session`. Each read gets the arguments as the tool
+    /// reads them (``argumentsAsRead(_:of:)``), and `read message` gets the
+    /// session of the call as its `sessionId`.
     ///
     /// - Parameters:
     ///   - operation: The operation of the call.
@@ -25,14 +26,37 @@ extension SessionsTool: ContentReadingTool {
     ///     the parameters of `operation`.
     /// - Returns: The reads.
     func contentReads(of operation: OperationDescriptor, argumentsJSON: String) -> [ContentRead] {
-        SessionsGraph.contentReads(ofToolOperation: operation.opString).compactMap { opString in
+        let arguments = argumentsAsRead(argumentsJSON, of: operation)
+        return SessionsGraph.contentReads(ofToolOperation: operation.opString).compactMap { opString in
             operationDescriptors.first { $0.opString == opString }.map { read in
                 ContentRead(
                     operation: read,
                     argumentsJSON: opString == ReadMessage.opString
-                        ? ReadMessage.argumentsJSON(ofSessionRead: argumentsJSON) : argumentsJSON)
+                        ? ReadMessage.argumentsJSON(ofSessionRead: arguments) : arguments)
             }
         }
+    }
+
+    /// The arguments of a call as the tool reads them: one value for each
+    /// parameter, under its name (``SessionsPayloadReader``). So an `id` with
+    /// no value does not hide the session that an alias names, and a rule about
+    /// that session selects each read.
+    ///
+    /// - Parameters:
+    ///   - argumentsJSON: The arguments of the call as JSON.
+    ///   - operation: The operation of the call.
+    /// - Returns: The arguments with no `op`, or `argumentsJSON` when it is
+    ///   not a JSON object.
+    private func argumentsAsRead(_ argumentsJSON: String, of operation: OperationDescriptor) -> String {
+        var call = ArgumentsObject.object(of: argumentsJSON)
+        call[OperationKeys.opFieldName] = operation.opString
+        guard let given = try? GeneratedContent(json: ArgumentsObject.json(call)),
+            case .structure(var fields, _) = ParameterReader.payload(of: payloadReader.payload(of: given)).kind
+        else {
+            return argumentsJSON
+        }
+        fields[OperationKeys.opFieldName] = nil
+        return GeneratedContent(kind: .structure(properties: fields, orderedKeys: fields.keys.sorted())).jsonString
     }
 
     /// A copy of the tool whose direct calls ask `check` about each read of

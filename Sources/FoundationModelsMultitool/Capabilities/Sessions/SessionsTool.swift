@@ -105,7 +105,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     let operationTool: OperationTool<SessionsToolContext>
 
     /// The reader of the payload of each call.
-    private let payloadReader: SessionsPayloadReader
+    let payloadReader: SessionsPayloadReader
 
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
