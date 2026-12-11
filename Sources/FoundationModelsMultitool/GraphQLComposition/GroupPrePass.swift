@@ -32,7 +32,7 @@ struct GroupPrePass {
     /// The schema of the package of each group, by the name of the group (``ComposedGraphQLSchema/gateSchemas``).
     let gateSchemas: [String: GraphQLGateSchema]
 
-    /// The same schema of the package of each group (``ComposedGraphQLSchema/packageSchemas``).
+    /// The schema from the SDL of the package of each group (``ComposedGraphQLSchema/packageSchemas``).
     let packageSchemas: [String: GraphQLSchema]
 
     /// Checks each group selection of a call, and gives what the run sends for each one.
@@ -99,7 +99,7 @@ struct GroupPrePass {
         return try MutationReturnReads.gating(endpoint, of: plan.group.name, schema: schema)
     }
 
-    /// Gives the schema of the package of one group, which the composition built.
+    /// Gives the schema of the package of one group for the gate, which the composition built or took.
     ///
     /// - Parameter group: The name of the group.
     /// - Returns: The schema.
@@ -169,8 +169,8 @@ struct GroupPrePass {
     /// name another item than the one that the nested field reads.
     ///
     /// The gate fails closed for what it cannot examine: a package document that does not validate gets a denial.
-    /// The gate checks the document against the schema of its package, which the composition built one time, so the
-    /// gate builds no schema for a call.
+    /// The gate checks the document against the schema of its package, which the composition built or took one time,
+    /// so the gate builds no schema for a call.
     ///
     /// The name hints are `[:]` ON PURPOSE: the composer writes each package document from a composed document that
     /// passed validation, so the package document has no wrong name to correct. The correction of a wrong name comes

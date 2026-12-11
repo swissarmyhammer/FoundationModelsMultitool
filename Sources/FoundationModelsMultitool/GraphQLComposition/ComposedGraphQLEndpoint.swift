@@ -72,7 +72,7 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// Builds the endpoint from the static SDL of each group, with no session.
     ///
     /// The build calls the endpoint resolver of each group one time, with no session, for the version of its
-    /// package. It runs no document.
+    /// package and the schema of its gate (``ComposedGraphQLSchema/gateSchemas``). It runs no document.
     ///
     /// - Parameters:
     ///   - groups: The groups of the host and the session groups, in any order.
@@ -83,16 +83,20 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     public init(groups: [GraphQLCatalogGroup], gate: ComposedGraphQLGate) throws(
         GraphQLCompositionError
     ) {
-        let wireGroups = groups.map { group in
+        let endpoints = groups.map { group in (group, group.endpoint(nil)) }
+        let wireGroups = endpoints.map { group, endpoint in
             ComposedGraphQLWireGroup(
-                name: group.name, scope: group.scope, owner: group.owner, version: group.endpoint(nil).version)
+                name: group.name, scope: group.scope, owner: group.owner, version: endpoint.version)
         }
         for part in wireGroups {
             for text in [part.name, part.version] where !GraphQLCatalogGroup.isValidVersionPart(text) {
                 throw .invalidVersionPart(group: part.name, text: text)
             }
         }
-        let composed = try ComposedGraphQLSchema(groups: groups)
+        let composed = try ComposedGraphQLSchema(
+            groups: groups,
+            runningSchemas: ComposedGraphQLSchema.runningSchemas(
+                of: endpoints.map { group, endpoint in (group.name, endpoint) }))
         self.init(
             composed: composed,
             version: GraphQLCatalogGroup.composedVersion(of: wireGroups.map { part in (part.name, part.version) }),
