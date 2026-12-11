@@ -195,7 +195,7 @@ public struct FilesTool: Tool, OperationDescribing {
         else {
             return arguments
         }
-        let read = reading.parameters.merging(reading.others) { parameter, _ in parameter }
+        let read = reading.merged
         let wrapped = try ToolInvoker.wrappingStringsInStringArrays(
             GeneratedContent(kind: .structure(properties: read, orderedKeys: read.keys.sorted())), of: parameters,
             toolName: name)

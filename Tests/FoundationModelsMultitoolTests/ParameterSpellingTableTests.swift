@@ -29,13 +29,20 @@ struct ParameterSpellingTableTests {
 
     // MARK: - The tools
 
+    /// The verbs of a registry with each capability, or the error of its
+    /// build, which ``theTableHasEachVerb()`` reports.
+    private static let builtVerbs = Result { try makeRegistry().tools }
+
     /// Each verb of `tools.*` of a registry with each capability, by its path.
     static let verbs: [String: any Tool] = {
-        guard let registry = try? makeRegistry() else {
+        guard case .success(let tools) = builtVerbs else {
             return [:]
         }
-        return registry.tools
+        return tools
     }()
+
+    /// The paths of the verbs that have an alias table.
+    static let aliasedVerbPaths = verbs.filter { $0.value is any NounAliasedTool }.keys.sorted()
 
     /// A registry with each capability of this package.
     ///
@@ -66,11 +73,26 @@ struct ParameterSpellingTableTests {
         try MCPServersTool(registry: MCPServerRegistry(storage: InMemoryMCPServerStorage([]))) { _ in false }
     }
 
+    /// Each operation tool of this package, or the error of its build, which
+    /// ``theTableHasEachOperation()`` reports.
+    private static let builtOperationTools = Result { try makeOperationTools() }
+
     /// Each operation tool of this package, which a model can call directly,
     /// by its name.
     static let operationTools: [String: any OperationDescribing] = {
+        guard case .success(let tools) = builtOperationTools else {
+            return [:]
+        }
+        return Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
+    }()
+
+    /// Makes each operation tool of this package.
+    ///
+    /// - Returns: The tools.
+    /// - Throws: What a tool throws when it is made.
+    private static func makeOperationTools() throws -> [any OperationDescribing] {
         let root = TestSupport.makeTemporaryDirectory(named: "spelling-table-direct")
-        let tools: [any OperationDescribing]? = try? [
+        return try [
             FilesTool(root: root, deniedPaths: .none),
             ShellTool(
                 runner: ShellRunner(
@@ -82,8 +104,7 @@ struct ParameterSpellingTableTests {
             serversTool(),
             AskTool(),
         ]
-        return Dictionary(uniqueKeysWithValues: (tools ?? []).map { ($0.name, $0) })
-    }()
+    }
 
     // MARK: - The cases
 
@@ -248,8 +269,9 @@ struct ParameterSpellingTableTests {
     // MARK: - Code mode
 
     @Test("the table of code mode has each verb that has a parameter")
-    func theTableHasEachVerb() {
-        let expected = Self.verbs.filter { !SharedArgumentAliasTests.parameters(of: $0.value).isEmpty }.keys
+    func theTableHasEachVerb() throws {
+        let expected = try Self.builtVerbs.get().filter { !SharedArgumentAliasTests.parameters(of: $0.value).isEmpty }
+            .keys
 
         #expect(!expected.isEmpty)
         #expect(Set(Self.verbParameters.map(\.verb)) == Set(expected))
@@ -293,8 +315,8 @@ struct ParameterSpellingTableTests {
     private static let otherMarker = GeneratedContent(properties: ["marker": 2])
 
     @Test("the table of the direct calls has each operation that has a parameter")
-    func theTableHasEachOperation() {
-        let expected = Self.operationTools.values.flatMap { tool in
+    func theTableHasEachOperation() throws {
+        let expected = try Self.builtOperationTools.get().flatMap { tool in
             tool.modelOperationDescriptors.filter { !$0.parameters.isEmpty }.map { "\(tool.name) \($0.opString)" }
         }
 
@@ -339,12 +361,10 @@ struct ParameterSpellingTableTests {
         #expect(Self.emptyTextVerbParameters.isSubset(of: all))
     }
 
-    @Test("no verb has an alias of two of its parameters", arguments: verbs.keys.sorted())
+    @Test("no verb has an alias of two of its parameters", arguments: aliasedVerbPaths)
     func noAliasStandsForTwoParameters(_ path: String) throws {
         let tool = try #require(Self.verbs[path])
-        guard let aliased = tool as? any NounAliasedTool else {
-            return
-        }
+        let aliased = try #require(tool as? any NounAliasedTool)
         let renames = OperationResolver().argumentRenames(
             verb: aliased.aliasVerb, parameters: SharedArgumentAliasTests.parameters(of: tool).sorted(),
             declaredAliases: aliased.declaredArgumentAliases, in: aliased.aliasTable)

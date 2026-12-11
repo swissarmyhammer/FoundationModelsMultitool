@@ -248,7 +248,7 @@ import Testing
 
         let answer = try await ToolInvoker.answer(TwoFolderTool(), content: content)
 
-        #expect(try Self.refusal(in: answer).code == "CONFLICTING_PARAMETER")
+        #expect(try Self.refusal(in: answer).code == ToolInvokerRefusal.conflictingParameterCode)
     }
 
     /// A production change that fails this test: the model door throws the

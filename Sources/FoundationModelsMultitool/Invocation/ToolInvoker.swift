@@ -739,7 +739,7 @@ public enum ToolInvoker {
         var seen: Set<String> = []
         return GeneratedContent(
             kind: .structure(
-                properties: reading.parameters.merging(reading.others) { parameter, _ in parameter },
+                properties: reading.merged,
                 orderedKeys: names.filter { seen.insert($0).inserted }))
     }
 

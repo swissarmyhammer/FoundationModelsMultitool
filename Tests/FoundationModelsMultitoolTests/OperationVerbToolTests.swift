@@ -241,6 +241,30 @@ struct OperationVerbToolTests {
             ])
     }
 
+    /// A descriptor with one parameter, `body`, whose empty text is a value.
+    private static var clearBodyDescriptor: OperationDescriptor {
+        OperationDescriptor(
+            verb: "edit", noun: "body", opString: "edit body",
+            description: "Edits the body.",
+            parameters: [
+                OperationParameterDescriptor(
+                    name: "body", type: .string, required: true, description: "the body.",
+                    aliases: ["text"], allowedValues: nil, acceptsEmptyText: true)
+            ])
+    }
+
+    @Test("an empty text of a parameter that the operation marks is a value in code mode too")
+    func aMarkedEmptyTextIsAValue() throws {
+        let verb = try OperationVerbTool(parent: NotesOperationTool(), descriptor: Self.clearBodyDescriptor)
+        let content = GeneratedContent(properties: ["body": "", "text": "new"])
+
+        let error = #expect(throws: ToolInvokerError.self) {
+            try ToolInvoker.renamingArguments(content, for: verb)
+        }
+
+        #expect(error?.kind == .conflictingParameter)
+    }
+
     @Test("kanban24 14997: an .object parameter takes an object or JSON text, and both reach the parent as sent")
     func anObjectParameterTakesAnObjectOrText() async throws {
         let parent = NotesOperationTool()

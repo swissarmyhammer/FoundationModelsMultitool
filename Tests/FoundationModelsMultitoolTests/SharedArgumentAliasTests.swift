@@ -302,7 +302,7 @@ struct SharedArgumentAliasTests {
     ///
     /// - Parameter fields: The arguments, by name, each a text.
     /// - Returns: The arguments.
-    private static func arguments(_ fields: KeyValuePairs<String, String>) -> GeneratedContent {
+    private static func arguments(_ fields: some Sequence<(key: String, value: String)>) -> GeneratedContent {
         let properties = Dictionary(
             uniqueKeysWithValues: fields.map { ($0.key, GeneratedContent(kind: .string($0.value))) })
         return GeneratedContent(kind: .structure(properties: properties, orderedKeys: fields.map(\.key)))
@@ -312,9 +312,7 @@ struct SharedArgumentAliasTests {
         "an alias of two parameters stands for none",
         arguments: [["dir": "src"], ["path": "a.txt", "dir": "src"], ["file": "a.txt", "dir": "src"]])
     func anAliasOfTwoParametersStandsForNone(_ fields: [String: String]) async throws {
-        let content = GeneratedContent(
-            kind: .structure(
-                properties: fields.mapValues { GeneratedContent($0) }, orderedKeys: fields.keys.sorted()))
+        let content = Self.arguments(fields.sorted { $0.key < $1.key })
 
         let output = try await ToolInvoker.invoke(TwoFolderTool(), content: content, binding: nil)
 

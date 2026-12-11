@@ -69,3 +69,11 @@ enum ArgumentSpellings {
         return Set(byName + byAlias)
     }
 }
+
+extension ParameterReading {
+    /// The fields of the call after the read: each parameter under its name,
+    /// and each field that spells no parameter.
+    var merged: [String: GeneratedContent] {
+        parameters.merging(others) { parameter, _ in parameter }
+    }
+}
