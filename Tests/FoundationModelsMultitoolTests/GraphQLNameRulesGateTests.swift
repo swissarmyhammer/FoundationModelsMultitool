@@ -10,8 +10,9 @@
 // The cases come from the rules that each endpoint runs with and from its
 // schema, so a new alias has its case with no change of this file: each alias
 // of a root field, of a nested field, of an argument and of an input field,
-// written plainly and in fragments. Each test also states what its cases
-// cover, so that it cannot pass with no case. No case waits for a time.
+// written plainly and in fragments. Each test of the aliases also states what
+// its cases cover, so that it cannot pass with no case. No case waits for a
+// time.
 
 import Foundation
 import FoundationModelsExtras
@@ -389,7 +390,8 @@ struct GraphQLNameRulesGateTests {
             for (index, step) in path.enumerated().reversed() {
                 let isLast = index == path.count - 1
                 let given = isLast ? arguments : [:]
-                let written = try step.field.args.sorted { $0.key < $1.key }.compactMap { argument, definition -> String? in
+                let definitions = step.field.args.sorted { $0.key < $1.key }
+                let written = try definitions.compactMap { argument, definition -> String? in
                     if let override = given[argument] {
                         return "\(override.name): \(override.value)"
                     }
@@ -431,10 +433,12 @@ struct GraphQLNameRulesGateTests {
             guard let canonical = fields(aliasCase.canonical), let aliased = fields(aliasCase.aliased) else {
                 return false
             }
+            let nestedCoordinates = { (field: GraphQLRootField) in field.nestedFields.map(\.coordinate) }
+            let nestedArguments = { (field: GraphQLRootField) in field.nestedFields.map(\.arguments) }
             return canonical.map(\.coordinate) == aliased.map(\.coordinate)
                 && canonical.map(\.arguments) == aliased.map(\.arguments)
-                && canonical.map { $0.nestedFields.map(\.coordinate) } == aliased.map { $0.nestedFields.map(\.coordinate) }
-                && canonical.map { $0.nestedFields.map(\.arguments) } == aliased.map { $0.nestedFields.map(\.arguments) }
+                && canonical.map(nestedCoordinates) == aliased.map(nestedCoordinates)
+                && canonical.map(nestedArguments) == aliased.map(nestedArguments)
         }
     }
 
@@ -461,8 +465,8 @@ struct GraphQLNameRulesGateTests {
         .snapshots: [.rootField], .git: [.argument],
     ]
 
-    /// The places where the cases of each group reach a check, at the composed endpoint. The one alias of a field
-    /// that checks of `snapshots` is on `rollbackTimeline`, which is not a field of the group.
+    /// The places where the cases of each group reach a check, at the composed endpoint. In `snapshots`, only
+    /// `rollbackTimeline` has an alias and a check. It is not a field of the group.
     private static let composedPlaces: [Group: Set<Place>] = [
         .files: argumentPlaces, .mcpServers: argumentPlaces, .sessions: Set(Place.allCases), .git: [.argument],
     ]
@@ -474,7 +478,10 @@ struct GraphQLNameRulesGateTests {
     /// drops one must fail here.
     @Test("the rewrite of each group reads each declared alias", arguments: Group.allCases)
     func theRewriteReadsEachDeclaredAlias(_ group: Group) throws {
-        #expect(try Self.cases(of: group).cases.rejected == [])
+        let cases = try Self.cases(of: group).cases
+
+        #expect(cases.rejected == [])
+        #expect(cases.accepted.isEmpty == (group == .environment))
     }
 
     // MARK: - The deny rule
@@ -535,26 +542,29 @@ struct GraphQLNameRulesGateTests {
     }
 
     /// The facts of a query with only reads are `read` also for a name that the facts do not know. So the cases of
-    /// `sessions`, which has a read that uses the network, must have one with another fact.
+    /// `sessions`, which has a read that uses the network, must have an alias of a field name that gives the fact
+    /// `network`: only such a case shows that the facts read the alias. The facts do not depend on the name of an
+    /// argument.
     @Test("the facts of a query with an alias name are the facts of its field", arguments: Group.allCases)
     func theFactsOfAnAliasAreTheFactsOfItsField(_ group: Group) throws {
         let (endpoint, cases) = try Self.cases(of: group)
         var different: [String] = []
-        var moreThanRead = false
+        var aliasOfANetworkRead = false
         for aliasCase in cases.accepted where aliasCase.operation == .query {
             let facts = { (text: RootText) in
                 GraphQLQueryFacts.facts(
                     of: GraphQLArguments(query: text.document(.query), variables: text.variables), on: endpoint)
             }
             let (canonical, aliased) = (facts(aliasCase.canonical), facts(aliasCase.aliased))
-            moreThanRead = moreThanRead || canonical != [.read]
+            let isFieldName = aliasCase.place == .rootField || aliasCase.place == .nestedField
+            aliasOfANetworkRead = aliasOfANetworkRead || isFieldName && Set(canonical) == [.read, .network]
             if canonical != aliased {
                 different.append("\(aliasCase): \(aliased.map(\.rawValue)) for \(canonical.map(\.rawValue))")
             }
         }
 
         #expect(different == [])
-        #expect(moreThanRead == (group == .sessions))
+        #expect(aliasOfANetworkRead == (group == .sessions))
     }
 
     // MARK: - The door of the composed endpoint
@@ -608,6 +618,7 @@ struct GraphQLNameRulesGateTests {
         let composed = try ComposedGraphQLEndpoint(groups: [catalogGroup])
         var passed: [String] = []
         var checked: Set<Place> = []
+        var checkedInFragments: Set<Place> = []
         for aliasCase in cases.accepted where aliasCase.operation != .subscription {
             let fields = catalogGroup.packageFields(of: aliasCase.operation)
             // The composed name of the root field. A root field that the group does not give has no composed call.
@@ -630,7 +641,11 @@ struct GraphQLNameRulesGateTests {
             guard !works.isEmpty else {
                 continue
             }
-            checked.insert(aliasCase.place)
+            if aliasCase.canonical.isFragmented {
+                checkedInFragments.insert(aliasCase.place)
+            } else {
+                checked.insert(aliasCase.place)
+            }
             let response = try await Self.run(
                 document(aliasCase.aliased), variables: aliasCase.aliased.variables, on: composed,
                 checkedBy: DenyWork(denied: works))
@@ -642,6 +657,7 @@ struct GraphQLNameRulesGateTests {
 
         #expect(passed == [])
         #expect(checked == Self.composedPlaces[group, default: []])
+        #expect(checkedInFragments == Self.composedPlaces[group, default: []])
     }
 
     @Test("a deny rule refuses each alias of a group field at the composed endpoint", arguments: Group.allCases)
@@ -649,9 +665,11 @@ struct GraphQLNameRulesGateTests {
         let endpoint = GraphQLFieldMarksCoverageTests.endpoint(group).endpoint
         let composed = try ComposedGraphQLEndpoint(groups: [try Self.catalogGroup(of: endpoint)])
         let maker = CaseMaker(schema: composed.composed.schema, rules: composed.nameRules)
-        let cases = try maker.cases().accepted.filter { $0.operation != .subscription }
+        let made = try maker.cases()
+        let cases = made.accepted.filter { $0.operation != .subscription }
         var passed: [String] = []
         var checked = 0
+        var checkedInFragments = 0
         for aliasCase in cases {
             let record = ComposedGraphQLPrePassTests.RecordingCheck()
             _ = try await Self.run(
@@ -660,7 +678,11 @@ struct GraphQLNameRulesGateTests {
             guard !record.works.isEmpty else {
                 continue
             }
-            checked += 1
+            if aliasCase.canonical.isFragmented {
+                checkedInFragments += 1
+            } else {
+                checked += 1
+            }
             let response = try await Self.run(
                 aliasCase.aliased.document(aliasCase.operation), variables: aliasCase.aliased.variables,
                 on: composed, checkedBy: DenyWork(denied: record.works))
@@ -670,6 +692,8 @@ struct GraphQLNameRulesGateTests {
         }
 
         #expect(passed == [], "\(passed.count) of \(cases.count) alias cases pass the rule")
+        #expect(made.rejected == [])
         #expect((checked > 0) == Self.groupsWithGroupAliases.contains(group))
+        #expect((checkedInFragments > 0) == Self.groupsWithGroupAliases.contains(group))
     }
 }
