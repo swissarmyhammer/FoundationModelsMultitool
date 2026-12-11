@@ -458,28 +458,136 @@ struct MCPSecretHostCheckTests {
         #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
     }
 
-    /// Texts of an argument that is not a field of a secret value, each of which holds the secret value: JSON, and a
-    /// text that cannot be read.
-    static let argumentTextsWithASecret: [String] = [
-        "{\"envSecrets\": \"\(MCPSecretValueRefusalTests.token)\"}",
-        "envSecrets=\(MCPSecretValueRefusalTests.token)",
-    ]
+    /// A check of the gate that records the arguments of each field, and allows it.
+    final class ArgumentsCheck: GraphQLFieldCheck {
+        /// The arguments of each question, in order.
+        private let received = Mutex<[String]>([])
 
-    @Test(
-        "a field check gets no secret value that a text of an argument of a device of the user holds",
-        arguments: argumentTextsWithASecret)
-    func aSecretInATextOfAnArgumentIsRemoved(_ text: String) async throws {
+        /// The arguments of each question.
+        var arguments: [String] {
+            received.withLock { $0 }
+        }
+
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            received.withLock { $0.append(work.argumentsJSON) }
+            return nil
+        }
+
+        func checkUnresolved(_ work: GraphQLUnresolvedFieldWork) async -> GraphQLFieldDenial? {
+            received.withLock { $0.append(work.argumentsJSON) }
+            return nil
+        }
+    }
+
+    /// The arguments that a field check gets when the redaction hides all of them.
+    static let hiddenArguments = #"{"arguments":"[secret value removed]"}"#
+
+    /// The arguments of the field check of an add of a device of the user with a text in `args`.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The arguments of each question of the check.
+    /// - Throws: An error of the setup or of the run.
+    private static func argumentsOfAnAdd(withArgument text: String) async throws -> [String] {
         let setup = try Refusal.Setup()
-        let check = RecordingHostCheck()
+        let check = ArgumentsCheck()
         let endpoint = try setup.composed().with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
         let document = "mutation { mcpServers { add(input: {id: \"plain\", command: \"/usr/local/bin/plain-mcp\", "
-            + "args: [\(try Self.literal(text))]}) { id } } }"
+            + "args: [\(try literal(text))]}) { id } } }"
 
-        let answer = try await endpoint.execute(
+        _ = try await endpoint.execute(
             query: document, variables: [:], operationName: nil, viewer: Refusal.userDeviceViewer)
 
-        #expect(!check.seen.isEmpty, "answer: \(answer)")
-        #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
+        return check.arguments
+    }
+
+    @Test("a field check gets no secret value of a JSON text of an argument, and gets each other argument")
+    func aSecretInAJSONTextOfAnArgumentIsRemoved() async throws {
+        let arguments = try await Self.argumentsOfAnAdd(withArgument: "{\"envSecrets\": \"\(Refusal.token)\"}")
+
+        #expect(!arguments.isEmpty)
+        #expect(
+            arguments.allSatisfy { $0.contains("/usr/local/bin/plain-mcp") && !$0.contains(Refusal.token) },
+            "the check received: \(arguments)")
+    }
+
+    @Test("a field check gets only the mark when a text of an argument that cannot be read names a secret field")
+    func aSecretInAnUnreadableTextHidesTheArguments() async throws {
+        let arguments = try await Self.argumentsOfAnAdd(withArgument: "envSecrets=\(Refusal.token)")
+
+        #expect(!arguments.isEmpty)
+        #expect(arguments.allSatisfy { $0 == Self.hiddenArguments }, "the check received: \(arguments)")
+    }
+
+    // MARK: - Arguments that the redaction hides
+
+    /// An add of a model with no secret value, whose argument `--env-secrets` names a field of one: the redaction
+    /// cannot find a place of a value in it, so it hides the arguments.
+    static let hidingDocument = "mutation { mcpServers { add(input: {id: \"remote\", command: \"/usr/local/bin/x\", "
+        + "args: [\"--env-secrets\"]}) { id } } }"
+
+    @Test("a field check cannot let a call of a model run whose arguments the redaction hides")
+    func aModelCallWithHiddenArgumentsIsRefused() async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(
+            "tools.graphql(\(try Self.literal(Self.hidingDocument)))", checkedBy: check
+        ) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        #expect(answer.contains(Refusal.refusalCode), "answer: \(answer)")
+        #expect(try await setup.changedNothing(), "answer: \(answer)")
+    }
+
+    /// The work of a mutation with no operation.
+    ///
+    /// - Parameters:
+    ///   - argumentsJSON: The arguments of the mutation.
+    ///   - viewer: The client of the call.
+    /// - Returns: The work.
+    private static func work(_ argumentsJSON: String, of viewer: GraphQLViewer?) -> GraphQLUnresolvedFieldWork {
+        GraphQLUnresolvedFieldWork(
+            endpoint: "mcpServers", field: "addMCPServer", argumentsJSON: argumentsJSON, viewer: viewer)
+    }
+
+    /// The arguments of a field with a text that the redaction hides.
+    static let hidingArguments = #"{"input":{"args":["--env-secrets"],"id":"remote"}}"#
+
+    @Test(
+        "the field check wrapper denies hidden arguments of a call that is not of a device of the user",
+        arguments: MCPSecretValueRefusalTests.untrustedViewers)
+    func theWrapperDeniesHiddenArguments(_ viewer: GraphQLViewer?) async {
+        let check = ArgumentsCheck()
+
+        let denial = await SecretFreeArgumentsCheck(hostCheck: check)
+            .checkUnresolved(Self.work(Self.hidingArguments, of: viewer))
+
+        #expect(denial?.code == Refusal.refusalCode && check.arguments.isEmpty, "denial: \(String(describing: denial))")
+    }
+
+    @Test("the field check wrapper gives a call of a device of the user a JSON object with no hidden text")
+    func theWrapperGivesAJSONObject() async {
+        let check = ArgumentsCheck()
+
+        let denial = await SecretFreeArgumentsCheck(hostCheck: check)
+            .checkUnresolved(Self.work(Self.hidingArguments, of: Refusal.userDeviceViewer))
+
+        #expect(denial == nil && check.arguments == [Self.hiddenArguments], "received: \(check.arguments)")
+    }
+
+    @Test("the arguments with a removed secret value keep the order of their keys and each slash")
+    func theRedactedArgumentsKeepTheirForm() async {
+        let check = ArgumentsCheck()
+        let arguments = #"{"command":"/usr/local/bin/x","headerSecrets":[{"name":"A","value":"b"}],"id":"remote"}"#
+
+        _ = await SecretFreeArgumentsCheck(hostCheck: check)
+            .checkUnresolved(Self.work(arguments, of: Refusal.userDeviceViewer))
+
+        #expect(
+            check.arguments
+                == [#"{"command":"/usr/local/bin/x","headerSecrets":"[secret value removed]","id":"remote"}"#],
+            "received: \(check.arguments)")
     }
 
     @Test("a field check of a group with no secret value gets each argument of a device of the user")

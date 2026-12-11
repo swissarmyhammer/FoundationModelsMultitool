@@ -176,12 +176,19 @@ public enum SecretArgumentPaths {
     /// Removes each secret value of a JSON text, as ``redaction(of:)`` does: the arguments of a field that the check
     /// of a host gets (`GraphQLFieldWork.argumentsJSON`). A text with no secret value stays as it is.
     ///
+    /// A check always gets a JSON object: when the redaction hides the whole text, the result is
+    /// ``hiddenArgumentsJSON``.
+    ///
     /// - Parameter text: The JSON text.
-    /// - Returns: The text with ``mark`` in the place of each secret value. It is the mark alone when the redaction
-    ///   cannot find the secret value in the text (fail closed).
-    static func redaction(ofJSONText text: String) -> String {
-        SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+    /// - Returns: The text with ``mark`` in the place of each secret value, and whether it has a new mark.
+    static func redaction(ofJSONText text: String) -> (text: String, hidesText: Bool) {
+        let redacted = SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
+        return (redacted == mark ? hiddenArgumentsJSON : redacted, redacted != text)
     }
+
+    /// The arguments that a check gets when the redaction hides all of them: a JSON object, as a check expects, with
+    /// one key whose value is ``mark``. It keeps no key of the arguments, because a key can hold a text too.
+    private static let hiddenArgumentsJSON = SecretValueRedaction.jsonText(.dictionary(["arguments": .string(mark)]))
 }
 
 /// The redaction of the secret values of one call: the names to redact, and the fail-closed state.
@@ -532,12 +539,15 @@ struct SecretValueRedaction {
         return variables
     }
 
-    /// The JSON text of a value.
+    /// The JSON text of a value, in the form of the arguments of a call: the keys in order, and each `/` as it is, so
+    /// that a rule of a host finds a path in it.
     ///
     /// - Parameter value: The value.
     /// - Returns: The text, or the mark when the value does not encode.
     static func jsonText(_ value: Map) -> String {
-        (try? JSONEncoder().encode(value)).map { data in String(decoding: data, as: UTF8.self) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { data in String(decoding: data, as: UTF8.self) }
             ?? SecretArgumentPaths.mark
     }
 }

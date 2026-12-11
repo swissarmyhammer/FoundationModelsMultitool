@@ -77,8 +77,9 @@ import GraphQL
 /// with no header gets that trust.
 ///
 /// There is one kind of connection: a client with a valid token has full
-/// access. Thus each caller, the agent or a client, reads and rolls back each
-/// session, and gets the `owner` of each snapshot.
+/// access. Thus the agent and each client read and roll back each session
+/// whose snapshots are available, and get the `owner` of each snapshot. Only
+/// the refusal of a caller, above, is different for a person.
 ///
 /// The name rewrite takes `rollback`, `reset` and `rewind` for
 /// `rollbackTimeline`, `snapshotChanges` for `changes`, and the general query

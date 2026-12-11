@@ -42,8 +42,17 @@ struct SnapshotsGraphCallerTests {
     /// The code of the refusal.
     private static let notAvailableCode = "SNAPSHOTS_NOT_AVAILABLE"
 
+    /// The host session of a Router session that a switch of the model replaced.
+    private static let replacedHost = "session-whose-live-owner-is-the-caller"
+
+    /// The changes of each session after a cursor, with the session of each change.
+    private static let sessionsSubscription = "subscription($after: String) { changes(after: $after) { sessionId } }"
+
     /// A person: a client that is a device of the user.
-    private static let person = GraphQLViewer(clientId: "client-of-a-person", trust: .userDevice)
+    static let person = GraphQLViewer(clientId: "client-of-a-person", trust: .userDevice)
+
+    /// A model, which has no viewer, and a person.
+    static let aModelAndAPerson: [GraphQLViewer?] = [nil, person]
 
     /// Each viewer whose call is refused for its caller: a model, which has no viewer, and a client that is not a
     /// device of the user.
@@ -629,6 +638,64 @@ struct SnapshotsGraphCallerTests {
             on: fixture.graph.catalogGroup.endpoint(Self.caller))
 
         #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test("a person is refused the changes of a session that they name and that is not available")
+    func aPersonIsRefusedTheChangesOfTheNamedSession() async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        try await Base.makeTwoCheckpoints(in: fixture)
+        try await Self.failTheOpen(of: Self.caller, on: fixture.store)
+        var responses = try await fixture.graph.subscribe(
+            query: Self.changesSubscription,
+            variables: ["after": .string(cursor), "sessionId": .string(Self.caller)], operationName: nil,
+            viewer: Self.person
+        ).makeAsyncIterator()
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test("a subscription of a person with no session gives no change of a not-available session of the call")
+    func aPersonGetsNoChangeOfANotAvailableSession() async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await fixture.store.open(
+            sessionKey: Base.sessionKey, owner: Self.caller, workingDirectory: fixture.repository.workDirectory)
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        try await Self.failTheOpen(of: Self.caller, on: fixture.store)
+        var responses = try await fixture.graph.catalogGroup.endpoint(Self.caller).subscribe(
+            query: Self.sessionsSubscription, variables: ["after": .string(cursor)], operationName: nil,
+            viewer: Self.person
+        ).makeAsyncIterator()
+        try await Base.makeTwoCheckpoints(in: fixture)
+
+        var sessions: [String] = []
+        for _ in 0..<Self.checkpointCount {
+            let reply = try GraphQLReply(json: try #require(try await responses.next()))
+            sessions.append(try #require(try reply.object("changes")["sessionId"] as? String))
+        }
+
+        #expect(sessions == Array(repeating: Base.sessionId, count: Self.checkpointCount), "sessions: \(sessions)")
+    }
+
+    @Test(
+        "a change that names a Router session whose host session is not available is refused",
+        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline], aModelAndAPerson)
+    func aChangeOfAReplacedRouterSessionIsRefused(_ call: NamedCall, viewer: GraphQLViewer?) async throws {
+        let fixture = try await Self.fixture()
+        try fixture.repository.write("new\n", to: Self.newFile)
+        // The session of the fixture still has the key open. Its host session now has the caller as its live owner.
+        let graph = SnapshotsGraph(
+            store: fixture.store, sessionKey: { _ in Base.sessionKey },
+            hostSession: { owner in owner == Base.sessionId ? Self.replacedHost : nil },
+            storeOwner: { session in session == Self.replacedHost ? Self.caller : nil })
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId), viewer: viewer, on: graph)
+
+        let count = try await fixture.store.timelineCheckpoints(sessionKey: Base.sessionKey).count
+        #expect(Self.isRefusal(reply) && count == Self.checkpointCount, "codes: \(reply.codes), count: \(count)")
     }
 
     // MARK: - A call that is not refused
