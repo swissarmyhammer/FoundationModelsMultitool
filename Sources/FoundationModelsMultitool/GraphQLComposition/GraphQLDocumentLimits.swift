@@ -36,6 +36,13 @@
 // document, for example the code `input.set(…)`, gets the answer of the check
 // of a secret value.
 //
+// The scan also refuses a number that does not fit (card ^b3ak3h2): an integer
+// that is not a 32-bit `Int` of GraphQL, and a float that is not finite. The
+// reader of a value in Extras throws on such an integer, and the gate then gave
+// no denial; a float that is not finite does not encode as JSON, and a check
+// then got the arguments `{}`. The same holds for a number in the variables.
+// `GraphQLGateVerdictCheck` refuses each other call that the gate cannot judge.
+//
 // A scan reads a text as the parser reads it: a bracket in a string, in a block
 // string or in a comment does not count. A quoted string goes on past a raw
 // line break, because the name rewrite of Extras repairs such a break before
@@ -118,7 +125,8 @@ enum GraphQLDocumentLimits {
     /// Checks the text of a document.
     ///
     /// - Parameter document: The text.
-    /// - Returns: The refusal, or `nil` for a text in the limits with no definition of the type system.
+    /// - Returns: The refusal, or `nil` for a text in the limits with no definition of the type system and no number
+    ///   that does not fit.
     static func refusal(ofDocument document: String) -> GraphQLDocumentRefusal? {
         var scan = DocumentTextScan(document)
         return scan.exceededLimit().map { limit in GraphQLDocumentRefusal(limit: limit) }
@@ -134,12 +142,49 @@ enum GraphQLDocumentLimits {
         if let refusal = refusal(ofDocument: query) {
             return refusal
         }
-        let areWithin = variables.values.allSatisfy { value in isWithin(value, levels: mostValueDepth) }
-        return areWithin ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
+        guard variables.values.allSatisfy({ value in isWithin(value, levels: mostValueDepth) }) else {
+            return GraphQLDocumentRefusal(limit: .valueDepth)
+        }
+        let fit = variables.values.allSatisfy(numbersFit(in:))
+        return fit ? nil : GraphQLDocumentRefusal(limit: .numberOutOfRange)
+    }
+
+    /// Tells if each number of a value fits: it is finite, and an integer is a 32-bit `Int` of GraphQL. The value is
+    /// in the value limit, so this calls itself only a few times.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when each number fits.
+    private static func numbersFit(in value: Map) -> Bool {
+        switch value {
+        case .number(let number):
+            number.doubleValue.isFinite && (number.storageType != .int || Int32(exactly: number.intValue) != nil)
+        case .array(let items):
+            items.allSatisfy(numbersFit(in:))
+        case .dictionary(let fields):
+            fields.values.allSatisfy(numbersFit(in:))
+        case .undefined, .null, .bool, .string:
+            true
+        }
+    }
+
+    /// Tells if the text of a number fits: a float (with a `.` or an exponent) must be finite, and an integer must be
+    /// a 32-bit `Int` of GraphQL.
+    ///
+    /// - Parameter text: The text of the number.
+    /// - Returns: True when it fits, and for a text with no digit, which is no number.
+    static func numberFits(_ text: String) -> Bool {
+        guard text.contains(where: \.isNumber) else {
+            return true
+        }
+        guard text.contains(where: { character in ".eE".contains(character) }) else {
+            return Int32(text) != nil
+        }
+        return Double(text)?.isFinite ?? false
     }
 
     /// Checks a call at a door that runs the engine: the limits, then the value "" for an enum in the variables, on
-    /// which the engine traps (``GraphQLEmptyEnumCheck``).
+    /// which the engine traps (``GraphQLEmptyEnumCheck``), then that the gate can judge the call
+    /// (``GraphQLGateVerdictCheck``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -157,7 +202,12 @@ enum GraphQLDocumentLimits {
         }
         let givesEmptyEnum = GraphQLEmptyEnumCheck.givesEmptyEnumValue(
             query: query, variables: variables, operationName: operationName, rules: rules, schema: schema)
-        return givesEmptyEnum ? GraphQLDocumentRefusal(limit: .emptyEnumValue) : nil
+        guard !givesEmptyEnum else {
+            return GraphQLDocumentRefusal(limit: .emptyEnumValue)
+        }
+        let limit = GraphQLGateVerdictCheck.refusal(
+            query: query, variables: variables, operationName: operationName, rules: rules, schema: schema)
+        return limit.map { limit in GraphQLDocumentRefusal(limit: limit) }
     }
 
     /// Checks a call of an endpoint, as ``refusal(query:variables:operationName:rules:schema:)``.
@@ -181,7 +231,8 @@ enum GraphQLDocumentLimits {
     /// ``JSONTextCheck``.
     ///
     /// - Parameter arguments: The arguments.
-    /// - Returns: The refusal, or `nil` for arguments in the limits with no duplicate key in a variables text.
+    /// - Returns: The refusal, or `nil` for arguments in the limits with no duplicate key and no number that does not
+    ///   fit in a variables text.
     static func refusal(ofArguments arguments: GeneratedContent) -> GraphQLDocumentRefusal? {
         guard case .structure(let properties, _) = arguments.kind else {
             return nil
@@ -198,12 +249,13 @@ enum GraphQLDocumentLimits {
         guard !text.utf8.contains(0) else {
             return GraphQLDocumentRefusal(limit: .zeroByte)
         }
-        return JSONTextCheck.refusal(ofJSONText: text, levels: mostVariablesDepth).map { refusal in
+        if let refusal = JSONTextCheck.refusal(ofJSONText: text, levels: mostVariablesDepth) {
             switch refusal {
-            case .overLimit: GraphQLDocumentRefusal(limit: .valueDepth)
-            case .duplicateKey: GraphQLDocumentRefusal(limit: .duplicateKey)
+            case .overLimit: return GraphQLDocumentRefusal(limit: .valueDepth)
+            case .duplicateKey: return GraphQLDocumentRefusal(limit: .duplicateKey)
             }
         }
+        return JSONTextCheck.numbersFit(inJSONText: text) ? nil : GraphQLDocumentRefusal(limit: .numberOutOfRange)
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
@@ -400,6 +452,16 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         /// A definition or an extension of the type system. The validation of the engine traps on a `schema` one.
         case typeSystemDefinition
 
+        /// A number that does not fit (``GraphQLDocumentLimits/numberFits(_:)``).
+        case numberOutOfRange
+
+        /// A value or an argument of a directive that is not valid, and that the validation of the engine does not
+        /// report (``GraphQLLiteralCheck``).
+        case uncheckedValue
+
+        /// The gate cannot read the call, so no check can judge it (``GraphQLGateVerdictCheck``).
+        case gateCannotCheck
+
         /// A variable gives "" for an enum. The engine traps on it (``GraphQLEmptyEnumCheck``).
         case emptyEnumValue
 
@@ -414,15 +476,22 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// FoundationModelsACPAgent uses the same code.
     static let limitCode = "DOCUMENT_LIMIT"
 
+    /// The code of a call that the gate cannot judge: the code that the gate of a newer Extras gives.
+    static let cannotCheckCode = "GATE_CANNOT_CHECK"
+
     /// Why the document does not run.
     let limit: Limit
 
-    /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, or the code of a duplicate key
-    /// (``JSONTextRefusal/duplicateKey``).
+    /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, the code of a duplicate key
+    /// (``JSONTextRefusal/duplicateKey``), `GRAPHQL_VALIDATION_FAILED`, or ``cannotCheckCode``.
     var code: String {
         switch limit {
-        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte:
+        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte, .numberOutOfRange:
             Self.limitCode
+        case .uncheckedValue:
+            GraphQLToolkitError.graphQLValidationFailed(detail: "").code
+        case .gateCannotCheck:
+            Self.cannotCheckCode
         case .emptyEnumValue:
             GraphQLToolkitError.invalidVariables(received: "").code
         case .duplicateKey:
@@ -451,6 +520,14 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                 "an object in the JSON text of its variables gives one key two times, or a bad key"
             case .zeroByte:
                 "the JSON text of its variables holds a zero byte"
+            case .numberOutOfRange:
+                "a number in it or in its variables does not fit: an integer must be from \(Int32.min) to "
+                    + "\(Int32.max), and a float must be finite"
+            case .uncheckedValue:
+                "a value in it does not have the type of its place, or a directive has an argument that it does not "
+                    + "take"
+            case .gateCannotCheck:
+                "the rules cannot read its arguments, so no check can judge it"
             }
         return "The document did not run: \(reason)."
     }
@@ -470,6 +547,12 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             JSONTextRefusal.duplicateKey.correction
         case .zeroByte:
             "Remove the zero byte from the text of the variables, then send the call again."
+        case .numberOutOfRange:
+            "Send a smaller number, or send a large whole number as a string where the field takes one."
+        case .uncheckedValue:
+            "Remove each argument that a directive does not take, and give each value the type of its place."
+        case .gateCannotCheck:
+            "Give a value for each variable inside a list, and send only values that JSON can hold."
         }
     }
 
@@ -575,6 +658,9 @@ private struct DocumentTextScan {
     /// True when a string ends inside an escape.
     private var hasCutOffEscape = false
 
+    /// True when a number does not fit (``GraphQLDocumentLimits/numberFits(_:)``).
+    private var hasNumberOutOfRange = false
+
     /// True at the start of a definition: at the start of the text, and after the selection set that ends a
     /// definition. A description keeps it.
     private var startsDefinition = true
@@ -590,14 +676,18 @@ private struct DocumentTextScan {
         bytes = Array(text.utf8)
     }
 
-    /// Reads the text, and stops at the first limit that it is over, or at the first definition of the type system.
+    /// Reads the text, and stops at the first limit that it is over, at the first definition of the type system, or
+    /// at the first number that does not fit.
     ///
-    /// - Returns: The limit, or `nil` for a text in the limits with no such definition.
+    /// - Returns: The limit, or `nil` for a text in the limits with no such definition and no such number.
     mutating func exceededLimit() -> GraphQLDocumentRefusal.Limit? {
         var tokens = 0
         while let token = nextToken() {
             if hasCutOffEscape {
                 return .cutOffEscape
+            }
+            if hasNumberOutOfRange {
+                return .numberOutOfRange
             }
             tokens += 1
             if tokens > GraphQLDocumentLimits.mostTokens {
@@ -847,8 +937,10 @@ private struct DocumentTextScan {
         index += Self.shortEscapeLength
     }
 
-    /// Moves past a number: `-`, digits, a fraction and an exponent. A name right after it is a token of its own.
+    /// Moves past a number: `-`, digits, a fraction and an exponent, and notes a number that does not fit. A name
+    /// right after it is a token of its own.
     private mutating func skipNumber() {
+        let start = index
         index += 1
         skip(while: Self.isDigit)
         if index < bytes.count, bytes[index] == UInt8(ascii: ".") {
@@ -861,6 +953,9 @@ private struct DocumentTextScan {
                 index += 1
             }
             skip(while: Self.isDigit)
+        }
+        if !GraphQLDocumentLimits.numberFits(String(decoding: bytes[start..<index], as: UTF8.self)) {
+            hasNumberOutOfRange = true
         }
     }
 

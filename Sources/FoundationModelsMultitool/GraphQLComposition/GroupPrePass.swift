@@ -129,6 +129,9 @@ struct GroupPrePass {
     /// A group must give the same marks as the endpoint of its package. For a mutation, the gate reads the marks of
     /// `gatedBy`, which has the reads of the objects that the mutations return too.
     ///
+    /// A document that the gate cannot judge is denied before the gate reads it (``GraphQLGateVerdictCheck``),
+    /// because the gate gives no denial for it.
+    ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package, which the run sends the document to.
@@ -140,7 +143,12 @@ struct GroupPrePass {
         of document: PackageDocument, on endpoint: any GraphQLEndpoint, gatedBy: any GraphQLEndpoint,
         in plan: GroupSelectionPlan, reads: ReadQuestions?
     ) async -> GraphQLFieldDenial? {
-        await GraphQLGate.check(
+        if let refusal = GraphQLDocumentLimits.refusal(
+            query: document.text, variables: document.variables, operationName: nil, on: gatedBy)
+        {
+            return GraphQLFieldDenial(code: refusal.code, message: refusal.message)
+        }
+        return await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,
             viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
