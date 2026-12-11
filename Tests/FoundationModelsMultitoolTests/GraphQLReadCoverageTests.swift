@@ -59,12 +59,13 @@ struct GraphQLReadCoverageTests {
 
     /// The reason of the facts of a session.
     private static let sessionFact =
-        "A fact of a session. Each root field that gives a session is checked. Its content and its share have marks."
+        "A fact of a session. Each root field that gives a session is checked, and each field that gives a session "
+        + "beside another item has a mark. Its content, its share and its unread count have marks."
 
     /// The reason of the facts of a session of another agent.
     private static let externalFact =
         "A fact of a session of another agent, below a checked field. The fields that can hold the text of a prompt, "
-        + "and its entries, have marks. Its title is the title record of its file."
+        + "its title and its entries have marks."
 
     /// The reason of the facts of a message.
     private static let messageFact =
@@ -72,7 +73,9 @@ struct GraphQLReadCoverageTests {
         + "updateMessage. Its text has a mark."
 
     /// The reason of the facts of a search hit.
-    private static let searchFact = "A part of the answer of a search, which is checked. The text of a hit has a mark."
+    private static let searchFact =
+        "A part of the answer of a search, which is checked. The text of a hit, and in a search of the sessions "
+        + "each field that tells what matches, have marks."
 
     /// The reason of the facts of an MCP server.
     private static let serverFact = "A fact of an MCP server. Each root field that gives a server is checked."
@@ -97,13 +100,10 @@ struct GraphQLReadCoverageTests {
             Unchecked(type: "Query", fields: "cursor", reason: position),
             Unchecked(
                 type: "Session",
-                fields: "id shortId slug agentId agentName cwd title tags kind state origin parent startedBy "
-                    + "children createdAt updatedAt recapAt isLive pinned pinnedAt lastUsedAt trashedAt uncovered "
-                    + "importedFrom ownedByViewer hasOwner",
+                fields: "id shortId slug agentId agentName cwd title tags kind state origin createdAt updatedAt "
+                    + "recapAt isLive pinned pinnedAt lastUsedAt trashedAt uncovered importedFrom ownedByViewer "
+                    + "hasOwner",
                 reason: sessionFact),
-            Unchecked(
-                type: "Session", fields: "unreadCount",
-                reason: "A count. It gives no message: no id, no sender, no date and no text."),
             Unchecked(type: "SessionPage", fields: "items nextCursor unknownKeys total", reason: page),
             Unchecked(
                 type: "SessionImportProvenance",
@@ -112,8 +112,8 @@ struct GraphQLReadCoverageTests {
             Unchecked(
                 type: "SessionShare", fields: "id url anyoneWithLink thoughts toolOutput updatedAt",
                 reason: "The share. Query.share and Session.share run show share, and the share mutations are checked."),
-            Unchecked(type: "Message", fields: "id from to inReplyTo sentAt chainDepth isRead", reason: messageFact),
-            Unchecked(type: "Sender", fields: "session clientId", reason: messageFact),
+            Unchecked(type: "Message", fields: "id from inReplyTo sentAt chainDepth isRead", reason: messageFact),
+            Unchecked(type: "Sender", fields: "clientId", reason: messageFact),
             Unchecked(type: "MessagePage", fields: "items nextCursor unknownKeys total", reason: page),
             Unchecked(
                 type: "TranscriptMessagePage", fields: "messages nextOffset lastNumber total",
@@ -121,10 +121,7 @@ struct GraphQLReadCoverageTests {
             Unchecked(
                 type: "TranscriptMessage", fields: "number entryId kind author at",
                 reason: "A fact of a message of the transcript, below Session.messages, which runs read session."),
-            Unchecked(
-                type: "SessionSearchConnection",
-                fields: "items nextCursor unavailableFolders unknownKeys total rows",
-                reason: searchFact),
+            Unchecked(type: "SessionSearchConnection", fields: "unknownKeys", reason: searchFact),
             Unchecked(type: "SessionSearchResult", fields: "session hitCount hits", reason: searchFact),
             Unchecked(
                 type: "SessionSearchHit", fields: "entryId kind author at ranges messageNumber matchedKeys",
@@ -141,7 +138,7 @@ struct GraphQLReadCoverageTests {
                 type: "ExternalSessionCounts", fields: "typedCount automatedCount indexState", reason: externalFact),
             Unchecked(
                 type: "ExternalSession",
-                fields: "source sourceId path filePath projectKey size modified cwd gitBranch isAutomated title "
+                fields: "source sourceId path filePath projectKey size modified cwd gitBranch isAutomated "
                     + "firstDate lastDate state displayDate continuedSessions",
                 reason: externalFact),
             Unchecked(type: "ExternalSessionContinuation", fields: "id createdAt", reason: externalFact),

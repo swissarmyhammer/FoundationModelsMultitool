@@ -324,12 +324,13 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
     let reads: ReadQuestions
 
     /// Gives the host check the proven work, with the arguments in the names of its operations
-    /// (``GraphQLFieldWork/worksByParameterNames``).
+    /// (``GraphQLFieldWork/worksByParameterNames``) and with each session proved
+    /// (``GraphQLFieldWork/withProvedSessions``).
     ///
     /// - Parameter work: The work that the gate gives.
     /// - Returns: The first denial of the host check, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-        for named in proof.provenWork(of: work).worksByParameterNames {
+        for named in proof.provenWork(of: work).worksByParameterNames.map(\.withProvedSessions) {
             if let denial = await hostCheck.check(named) {
                 return denial
             }
