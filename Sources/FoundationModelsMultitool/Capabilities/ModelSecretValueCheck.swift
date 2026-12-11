@@ -269,10 +269,13 @@ enum ModelSecretValueCheck {
     /// matcher reads as one name. It reads the text as it is written, and with its escapes decoded and its string
     /// literals joined (``SecretNameReadings``). The check reads a text that it cannot parse in this way.
     ///
+    /// A text with a zero byte counts as one that names such a field (fail closed): no reading here can read it. A
+    /// decoder of JSON reads such a text as UTF-16 or UTF-32, where a zero byte is between the letters of a name.
+    ///
     /// - Parameter text: The text.
-    /// - Returns: True when the text names such a field.
+    /// - Returns: True when the text names such a field, or holds a zero byte.
     static func names(_ text: String) -> Bool {
-        SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
+        text.utf8.contains(0) || SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
     }
 
     /// Tells if a document gives a value in an argument with the name of a field of a secret value, with no input

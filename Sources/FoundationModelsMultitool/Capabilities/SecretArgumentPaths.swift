@@ -38,8 +38,10 @@
 // names. The same occurs when a document names a variable in a field of a
 // secret value, and a text that looks like JSON is neither JSON nor a
 // document. It occurs too for a JSON text that is too deep to read, or that
-// gives one key of an object two times (`JSONTextCheck`):
-// a decoder keeps one of the two values, and the text holds both.
+// gives one key of an object two times (`JSONTextCheck`): a decoder keeps one
+// of the two values, and the text holds both. And it occurs for a text with a
+// zero byte, which a decoder reads as UTF-16 or UTF-32
+// (`ModelSecretValueCheck.names`).
 //
 // A rule of a host cannot read what the mark replaced. A mark at secret
 // settings under a key with the exact name of a field of a secret value hides
@@ -216,7 +218,8 @@ struct SecretValueRedaction {
     /// nor an executable document that parses; a text that looks like JSON or a document but is neither, or a
     /// `variables` value that is no JSON object, while a document names a variable in a place of a secret value; or a
     /// JSON text that is too deep to read or that gives one key of an object two times (``JSONTextCheck``). A document
-    /// over a limit (``GraphQLDocumentLimits``) is not parsed, so it is a text that cannot be read.
+    /// over a limit (``GraphQLDocumentLimits``) is not parsed, so it is a text that cannot be read. A text with a zero
+    /// byte that is no document counts as one that names such a field (``ModelSecretValueCheck/names(_:)``).
     let failsClosed: Bool
 
     /// The mark as a GraphQL string literal.
