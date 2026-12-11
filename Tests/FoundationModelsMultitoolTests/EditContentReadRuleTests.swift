@@ -129,12 +129,18 @@ struct EditContentReadRuleTests {
         /// - Parameters:
         ///   - call: The call.
         ///   - rule: The rule.
+        ///   - allowSymlinks: Whether the verbs follow a symbolic link. The
+        ///     default is `false`.
         /// - Returns: The detail of each progress event of the session, which
         ///   the model reads.
         /// - Throws: An error of the build or of the snippet.
-        func progressDetails(of call: String, under rule: PersonRule) async throws -> [String] {
+        func progressDetails(of call: String, under rule: PersonRule, allowSymlinks: Bool = false) async throws
+            -> [String]
+        {
             let registry = try MultiTool.Builder(mode: .open)
-                .withFiles(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withFiles(
+                    root: root, allowSymlinks: allowSymlinks, recordsChanges: true, deniedPaths: .none,
+                    folderWatch: .testProcessWatcher)
                 .withInnerCallCheck(rule.check)
                 .buildRegistry()
             let sink = RecordingEventSink()
@@ -274,9 +280,9 @@ struct EditContentReadRuleTests {
 
     /// The mutations that do not apply to the file in the denied folder.
     static let failedDocuments = [
-        "mutation { files { updateFile(input: { id: \(literal(secretFile)), find: [\(literal(ambiguousFind))], "
+        "mutation { files { update(input: { id: \(literal(secretFile)), find: [\(literal(ambiguousFind))], "
             + "replace: [\(literal(replacement))] }) { id } } }",
-        "mutation { files { updateFile(input: { id: \(literal(secretFile)), find: [\(literal(similarFind))], "
+        "mutation { files { update(input: { id: \(literal(secretFile)), find: [\(literal(similarFind))], "
             + "replace: [\(literal(replacement))] }) { id } } }",
         "mutation { files { patchFiles(input: { patch: \(literal(patch(of: secretFile, find: similarFind))) }) "
             + "{ status } } }",
@@ -409,6 +415,39 @@ struct EditContentReadRuleTests {
         let fixture = try Fixture()
 
         let details = try await fixture.progressDetails(of: call, under: fixture.rule(.readFile))
+
+        #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
+        #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
+    }
+
+    @Test("the progress event of a delete of a link has no content of its denied target")
+    func theDeleteOfALinkHidesTheTarget() async throws {
+        let fixture = try Fixture()
+        let link = "docs/alias"
+        try FileManager.default.createSymbolicLink(
+            atPath: fixture.root.appendingPathComponent(link).path(percentEncoded: false),
+            withDestinationPath: "../\(Self.secretFile)")
+
+        let details = try await fixture.progressDetails(
+            of: "tools.files.delete({ path: \(Self.literal(link)) })", under: fixture.rule(.readFileInFolder),
+            allowSymlinks: true)
+
+        #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
+        #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
+    }
+
+    @Test("a removed folder meets a rule on a folder below a link, also with a slash at the end of its path")
+    func aRemovedFolderBelowALinkHidesTheContent() async throws {
+        let fixture = try Fixture()
+        let inner = fixture.root.appendingPathComponent("\(Self.secretsFolder)/sub/inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try Self.content.write(to: inner.appendingPathComponent("key.txt"), atomically: true, encoding: .utf8)
+        let linked = try fixture.linkingTheDeniedFolder()
+        let rule = PersonRule(commands: [Self.readFile], folders: linked.folders.map { $0 + "sub/inner/" })
+        let path = "\(Self.secretsFolder)/sub/"
+
+        let details = try await fixture.progressDetails(
+            of: "tools.files.removeDirectory({ path: \(Self.literal(path)), recursive: true })", under: rule)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
         #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")

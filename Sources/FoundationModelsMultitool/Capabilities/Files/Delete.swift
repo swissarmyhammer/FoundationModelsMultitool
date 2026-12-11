@@ -137,13 +137,14 @@ extension Delete {
         let changes =
             context.changes.capturesChanges(through: toolContext)
             ? [FileChange(kind: .delete, path: url.path, oldContent: AtomicWriter.decodedText(at: url))] : []
+        // The old text of a link is the text of its target. Find the target while the link is there.
+        let spelledPaths = [context.pathGuard.absolutePath(of: path), resolvedPath(url.path)]
         do {
             try removal.remove(url)
         } catch {
             return corrective(Self.deleteFailureDescription, path: path)
         }
-        await context.changes.commit(
-            changes, spelledPaths: [context.pathGuard.absolutePath(of: path)], through: toolContext)
+        await context.changes.commit(changes, spelledPaths: spelledPaths, through: toolContext)
         return DeleteResult(path: url.path, deleted: true, correction: nil)
     }
 
