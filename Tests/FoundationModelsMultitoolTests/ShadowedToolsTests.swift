@@ -31,7 +31,7 @@ struct ShadowedToolsTests {
         let toolsCorr: String?
     }
 
-    private static let paths = ["files.list", "files.read", "shell.execute"]
+    private static let paths = ["files.list", "files.read", "shell.run"]
 
     /// Runs `code` with the files group over a root with `Lib/` and `Tools/`.
     private static func run(_ code: String) async throws -> String {

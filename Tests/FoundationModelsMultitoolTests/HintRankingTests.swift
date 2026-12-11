@@ -34,7 +34,7 @@ struct HintRankingTests {
     private static let shellStoreDirectoryName = ".shell"
 
     /// The path the surface really defines for the work each guess asks for.
-    private static let runnerPath = "shell.execute"
+    private static let runnerPath = "shell.run"
 
     /// The wrong `tools.*` paths that each ask to run a command, and that the
     /// keyword ranking answers with the runner.

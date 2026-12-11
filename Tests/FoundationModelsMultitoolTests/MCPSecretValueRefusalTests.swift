@@ -646,7 +646,7 @@ struct MCPSecretValueRefusalTests {
                 query: change.composedDocument, variables: change.variables, operationName: nil, viewer: nil)
         }
 
-        #expect(!check.works.contains { work in work.argumentsJSON.contains(Self.token) })
+        #expect(!check.works.contains { work in work.argumentTexts.contains { $0.contains(Self.token) } })
     }
 
     @Test(

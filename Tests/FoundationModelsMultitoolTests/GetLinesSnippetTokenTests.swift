@@ -17,13 +17,15 @@ import Testing
 @Suite(.ownsTemporaryDirectories) struct GetLinesSnippetTokenTests {
 
     /// Runs `code` in runCode under the context of a session, and answers the
-    /// getLines verb and the completion token of that runCode run.
+    /// `GetLines` engine over the store of the shell and the completion token
+    /// of that runCode run.
     private static func runSnippet(_ code: String) async throws -> (getLines: GetLines, token: String) {
         let root = TestSupport.makeTemporaryDirectory(named: "GetLinesSnippetTokenTests")
+        let store = try ShellStore(storeDirectory: root.appendingPathComponent(".shell"))
         let registry = try MultiTool.Builder(mode: .open)
-            .withShell(storeDirectory: root.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
+            .withShell(store: store, defaultWorkingDirectory: root)
             .buildRegistry()
-        let getLines = try #require(registry.tools["shell.getLines"] as? GetLines)
+        let getLines = GetLines(state: store.state)
         // The folder of the session is the default folder of the shell.
         let session = LeasedSession(workingDirectory: root)
         _ = try await ToolContext.$current.withValue(session.context) {
@@ -35,7 +37,7 @@ import Testing
     @Test("the token of a snippet that ran one command reads that command")
     func aSnippetTokenReadsItsCommand() async throws {
         let (getLines, token) = try await Self.runSnippet(
-            #"const r = await tools.shell.execute({ command: "echo one" }); return r.exitCode;"#)
+            #"const r = await tools.shell.run({ command: "echo one" }); return r.exitCode;"#)
 
         let read = try await getLines.call(arguments: GetLinesArguments(commandID: token))
 
@@ -47,8 +49,8 @@ import Testing
     func aSnippetTokenOfTwoCommandsReadsTheLast() async throws {
         let (getLines, token) = try await Self.runSnippet(
             #"""
-            await tools.shell.execute({ command: "echo one" });
-            const r = await tools.shell.execute({ command: "echo two" }); return r.exitCode;
+            await tools.shell.run({ command: "echo one" });
+            const r = await tools.shell.run({ command: "echo two" }); return r.exitCode;
             """#)
 
         let read = try await getLines.call(arguments: GetLinesArguments(commandID: token))
@@ -62,8 +64,8 @@ import Testing
     func aSnippetTokenSkipsARefusedCommand() async throws {
         let (getLines, token) = try await Self.runSnippet(
             """
-            await tools.shell.execute({ command: "echo one" });
-            const r = await tools.shell.execute({ command: "#" + "a".repeat(\(ShellRunner.systemArgumentLimit)) });
+            await tools.shell.run({ command: "echo one" });
+            const r = await tools.shell.run({ command: "#" + "a".repeat(\(ShellRunner.systemArgumentLimit)) });
             return r.correction;
             """)
 

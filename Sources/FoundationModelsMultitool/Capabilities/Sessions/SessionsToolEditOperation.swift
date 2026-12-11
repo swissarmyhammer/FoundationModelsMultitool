@@ -22,7 +22,7 @@ import ULID
     description: """
         Change the given fields of a session; the other fields stay. To move a session to the Trash, use \
         `trash session`.
-        """, facts: [.read, .change], exposure: .both)
+        """, facts: [.read, .change], exposure: .graphQL)
 struct EditSession {
     /// The session to change: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

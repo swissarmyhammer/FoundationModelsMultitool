@@ -6,8 +6,8 @@
 // the text. So when a rule denies `read file` of a file, each such edit is
 // refused with one coded reason, before the verb looks at the file. The
 // refusal is the same bytes for each guess and for each state of the file, at
-// each door: the verbs in a snippet, the mutations of the `graphql` tool and
-// the direct call of the `files` tool. A write of the whole content reads
+// each door: `tools.files.edit` in a snippet, the mutations of the `graphql`
+// tool and of `tools.graphql`, and the direct call of the `files` tool. A write of the whole content reads
 // nothing, so it stays allowed.
 //
 // The model reads the content of a change also in the progress event of a
@@ -209,8 +209,10 @@ struct EditContentReadRuleTests {
 
         /// The builder of a registry with the files capability of the folder.
         var builder: MultiTool.Builder {
-            MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            get throws {
+                try MultiTool.Builder(mode: .open)
+                    .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            }
         }
 
         /// Runs one call in a snippet under a rule that is the inner-call
@@ -331,8 +333,12 @@ struct EditContentReadRuleTests {
     enum Door: String, CaseIterable {
         /// `tools.files.edit` in a snippet.
         case snippetEdit
-        /// `tools.files.patch` in a snippet.
+        /// `tools.files.edit` with a patch in a snippet.
         case snippetPatch
+        /// The update mutation with `tools.graphql` in a snippet.
+        case snippetUpdateMutation
+        /// The patch mutation with `tools.graphql` in a snippet.
+        case snippetPatchMutation
         /// `edit file` of the `files` tool.
         case directEdit
         /// `edit file` of the `files` tool with a patch.
@@ -362,6 +368,12 @@ struct EditContentReadRuleTests {
                     EditContentReadRuleTests.edit(guess.file, find: guess.find, replace: guess.replace), under: rule)
             case .snippetPatch:
                 return try await fixture.snippet(EditContentReadRuleTests.patchCall(patch), under: rule)
+            case .snippetUpdateMutation:
+                return try await fixture.snippet(
+                    EditContentReadRuleTests.graphQLCall(EditContentReadRuleTests.update(guess)), under: rule)
+            case .snippetPatchMutation:
+                return try await fixture.snippet(
+                    EditContentReadRuleTests.graphQLCall(EditContentReadRuleTests.patchFiles(patch)), under: rule)
             case .directEdit:
                 return try await fixture.direct(
                     ["path": guess.file, "find": [guess.find], "replace": [guess.replace]], under: rule)
@@ -386,8 +398,8 @@ struct EditContentReadRuleTests {
             let usesInnerCallCheck = self == .updateWithInnerCallCheck || self == .patchFilesWithInnerCallCheck
             let builder =
                 usesInnerCallCheck
-                ? fixture.builder.withInnerCallCheck(rule.check)
-                : fixture.builder.withGraphQLFieldChecks([rule.fieldCheck])
+                ? try fixture.builder.withInnerCallCheck(rule.check)
+                : try fixture.builder.withGraphQLFieldChecks([rule.fieldCheck])
             return try await fixture.graphQL(document, of: try builder.buildRegistry())
         }
     }
@@ -417,7 +429,32 @@ struct EditContentReadRuleTests {
     /// - Parameter patch: The envelope.
     /// - Returns: The call.
     static func patchCall(_ patch: String) -> String {
-        "tools.files.patch({ patch: \(literal(patch)) })"
+        "tools.files.edit({ patch: \(literal(patch)) })"
+    }
+
+    /// The call of one document with `tools.graphql` in a snippet.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The call.
+    static func graphQLCall(_ document: String) -> String {
+        "tools.graphql(\(literal(document)))"
+    }
+
+    /// The call that deletes a file for good.
+    ///
+    /// - Parameter file: The file.
+    /// - Returns: The call.
+    static func removeFile(_ file: String) -> String {
+        graphQLCall("mutation { files { removeFile(input: { path: \(literal(file)) }) { path } } }")
+    }
+
+    /// The call that removes a folder with all that it holds.
+    ///
+    /// - Parameter folder: The folder.
+    /// - Returns: The call.
+    static func removeFolder(_ folder: String) -> String {
+        graphQLCall(
+            "mutation { files { removeFolder(input: { path: \(literal(folder)), recursive: true }) { path } } }")
     }
 
     /// The update mutation of one guess.
@@ -454,8 +491,9 @@ struct EditContentReadRuleTests {
         "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
         "tools.files.edit({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
         patchCall(envelope("*** Delete File: \(secretFile)")),
-        "tools.files.delete({ path: \(literal(secretFile)) })",
-        "tools.files.removeDirectory({ path: \(literal(secretsFolder)), recursive: true })",
+        "tools.files.trash({ path: \(literal(secretFile)) })",
+        removeFile(secretFile),
+        removeFolder(secretsFolder),
     ]
 
     /// The rules that deny `read file` and let each change run.
@@ -639,7 +677,7 @@ struct EditContentReadRuleTests {
             withDestinationPath: "../\(Self.secretFile)")
 
         let details = try await fixture.progressDetails(
-            of: "tools.files.delete({ path: \(Self.literal(link)) })", under: fixture.rule(.readFileInFolder),
+            of: Self.removeFile(link), under: fixture.rule(.readFileInFolder),
             allowSymlinks: true)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
@@ -656,8 +694,7 @@ struct EditContentReadRuleTests {
         let rule = PersonRule(commands: [Self.readFile], folders: linked.folders.map { $0 + "sub/inner/" })
         let path = "\(Self.secretsFolder)/sub/"
 
-        let details = try await fixture.progressDetails(
-            of: "tools.files.removeDirectory({ path: \(Self.literal(path)), recursive: true })", under: rule)
+        let details = try await fixture.progressDetails(of: Self.removeFolder(path), under: rule)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
         #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")

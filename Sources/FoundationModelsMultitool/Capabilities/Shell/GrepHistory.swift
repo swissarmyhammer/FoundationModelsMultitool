@@ -1,4 +1,4 @@
-// `GrepHistory` — the `tools.shell.grepHistory` verb.
+// `GrepHistory` — an engine of the `shell` noun tool.
 //
 // A behavioral port of `../FoundationModelsShelltool/Sources/ShellTool/
 // Operations/GrepHistory.swift`. The sibling is an `@Operation` that takes a
@@ -6,7 +6,7 @@
 // `FoundationModels.Tool` that holds the store it searches.
 //
 // eventplan.md § "Consolidation of the siblings" keeps this verb beside
-// `tools.shell.getLines` on the CONTENT plane: it reads the captured output
+// `tools.shell.read` on the CONTENT plane: it reads the captured output
 // that stays in the per-session dotfolder, for a run that is still going and
 // for a run that ended alike. It answers no question about the life of a run,
 // which the shared background engine owns.
@@ -39,7 +39,7 @@
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.shell.grepHistory`: what to search for, and how far.
+/// The arguments of `tools.shell.search`: what to search for, and how far.
 @Generable
 struct GrepHistoryArguments {
 
@@ -66,7 +66,7 @@ struct GrepHistoryArguments {
     var cursor: String?
 }
 
-/// One matching line of `tools.shell.grepHistory`.
+/// One matching line of `tools.shell.search`.
 @Generable(description: "one matching line of the captured output.")
 struct GrepHistoryMatch {
 
@@ -85,7 +85,7 @@ struct GrepHistoryMatch {
     var sessionID: String?
 }
 
-/// One command whose output a search of `tools.shell.grepHistory` could not read.
+/// One command whose output a search of `tools.shell.search` could not read.
 @Generable(description: "one command whose output the search could not read.")
 struct GrepHistoryUnreadCommand {
 
@@ -96,7 +96,7 @@ struct GrepHistoryUnreadCommand {
     var reason: String
 }
 
-/// The result of `tools.shell.grepHistory`: the matches the search found.
+/// The result of `tools.shell.search`: the matches the search found.
 ///
 /// It has no state for a search that failed. Such a search throws. At least one
 /// output was read, or the history has no command.
@@ -183,7 +183,7 @@ extension GrepHistory {
         parts: { page in
             page.matches.prefix(1).map { match in
                 ModelTextRoom.Part(text: match.text) { _ in
-                    "The whole line is line \(match.lineNumber) of tools.shell.getLines with commandID "
+                    "The whole line is line \(match.lineNumber) of tools.shell.read with commandID "
                         + "\(match.commandID)."
                 }
             }
@@ -221,18 +221,12 @@ extension GrepHistory {
 
 /// Searches the captured output of this session's shell runs.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const hits = await tools.shell.grepHistory({ pattern: "error", limit: 20 });
-/// //   const more = await tools.shell.grepHistory({ pattern: "error", limit: 20, cursor: hits.nextCursor });
-/// ```
-///
 /// The store it searches is the store the capability owns, thus each verb of
 /// one capability answers for the same session.
 struct GrepHistory: Tool {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
-    /// `tools.shell.grepHistory`.
+    /// `tools.shell.search`.
     let name = "grepHistory"
 
     /// The usage instructions, as the model reads them.

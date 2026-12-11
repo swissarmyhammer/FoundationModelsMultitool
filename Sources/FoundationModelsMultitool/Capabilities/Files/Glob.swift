@@ -1,4 +1,4 @@
-// `Glob` — the `tools.files.glob` verb.
+// `Glob` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // Operations/GlobFiles.swift`. The sibling is an `@Operation` that takes a
@@ -9,9 +9,8 @@
 // `absolute_path`) do not port: plain `@Generable` arguments keep only the
 // canonical names.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `glob` and the
-// surface path renders as `tools.files.glob`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A search the engine cannot make stays IN BAND, as a `correction` beside
 // an empty match list. It is never thrown: a bad pattern, a broad pattern
@@ -27,7 +26,7 @@
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.glob`: the pattern to match, and how to
+/// The arguments of `tools.files.search`: the pattern to match, and how to
 /// match it.
 @Generable
 struct GlobArguments {
@@ -76,7 +75,7 @@ struct GlobArguments {
     var cursor: String?
 }
 
-/// The result of `tools.files.glob`: one page of the matching files, or the
+/// The result of `tools.files.search`: one page of the matching files, or the
 /// correction that says why there are none.
 ///
 /// `correction` and the matches are exclusive. A search that answers matches
@@ -216,11 +215,6 @@ extension Glob {
 
 /// Finds the files whose relative path matches a glob pattern, newest first.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const recent = await tools.files.glob({ pattern: "*.swift", path: "Sources" });
-/// ```
-///
 /// The contract: matches come back as paths relative to the session root,
 /// or as absolute paths for the files in another root of the session,
 /// sorted by modification time with the newest first, one page at a time:
@@ -237,15 +231,15 @@ extension Glob {
 /// each verb of one capability answers for the same session.
 struct Glob: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.glob`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.search`.
     let name = "glob"
 
     /// The usage instructions, as the model reads them.
     let description = """
         glob finds files by name, for when you know what a file is called and not where it \
         stands. It answers by name alone and says nothing about which files you have changed: \
-        run git status through tools.shell.execute for that. It finds the files whose relative \
+        run git status through tools.shell.run for that. It finds the files whose relative \
         path matches a glob pattern, newest first. \
         `*`, `?`, `[...]`, and `**` are supported, and matching is case-insensitive unless \
         caseSensitive is true. Matches are relative to the session root, or absolute for \

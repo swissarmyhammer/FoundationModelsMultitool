@@ -1,4 +1,4 @@
-// `GetLines` — the `tools.shell.getLines` verb.
+// `GetLines` — an engine of the `shell` noun tool.
 //
 // A behavioral port of `../FoundationModelsShelltool/Sources/ShellTool/
 // Operations/GetLines.swift`. The sibling is an `@Operation` that takes a
@@ -7,7 +7,7 @@
 //
 // eventplan.md § "Consolidation of the siblings": "Captured content lives in
 // the store of the capability that owns it. Shell output stays in the
-// per-session dotfolder. `tools.shell.getLines` and `tools.shell.grepHistory`
+// per-session dotfolder. `tools.shell.read` and `tools.shell.search`
 // read it as usual surface operations." They apply to a background run that is
 // still going and to a completed run. Since 2026-12-06 the output is in the
 // files of `ShellCommandOutput`.
@@ -37,7 +37,7 @@
 
 import FoundationModels
 
-/// The arguments of `tools.shell.getLines`: which run to read, and which lines
+/// The arguments of `tools.shell.read`: which run to read, and which lines
 /// of it.
 @Generable
 struct GetLinesArguments {
@@ -46,7 +46,7 @@ struct GetLinesArguments {
     @Guide(
         description:
             "The completion token of the command whose output to read — the identifier "
-            + "shell.execute answered with.")
+            + "run shell answered with.")
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
@@ -58,7 +58,7 @@ struct GetLinesArguments {
     var end: Int?
 }
 
-/// The result of `tools.shell.getLines`: the lines the read covered.
+/// The result of `tools.shell.read`: the lines the read covered.
 ///
 /// It has no state for a read that failed. Such a read throws.
 @Generable(description: "the lines of one command.")
@@ -171,17 +171,12 @@ extension GetLines {
 
 /// Reads the captured output of one shell run by line number.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const tail = await tools.shell.getLines({ commandID: token, start: 40 });
-/// ```
-///
 /// The store it reads is the store the capability owns, thus each verb of one
 /// capability answers for the same session.
 struct GetLines: Tool {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
-    /// `tools.shell.getLines`.
+    /// `tools.shell.read`.
     let name = "getLines"
 
     /// The usage instructions, as the model reads them.

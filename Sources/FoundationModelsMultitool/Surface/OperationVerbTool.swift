@@ -56,8 +56,9 @@ struct OperationVerbTool: Tool, Sendable {
     /// The tool every call goes to.
     let parent: any OperationDescribing
 
-    /// The one operation of ``parent`` this verb presents.
-    let descriptor: OperationDescriptor
+    /// The one operation of ``parent`` this verb presents. Only
+    /// ``calledByADeleteName`` changes it, and only its facts.
+    private(set) var descriptor: OperationDescriptor
 
     /// The model name of ``descriptor`` in ``parent``, as a `runCode` snippet
     /// calls it — see ``modelName(of:in:)``.
@@ -111,6 +112,17 @@ struct OperationVerbTool: Tool, Sendable {
         self.descriptor = descriptor
         self.name = name
         self.parameters = try Self.schema(for: descriptor, named: name)
+    }
+
+    /// This verb as a call by a name that says delete runs it, with the fact
+    /// `delete` (`OperationDescriptor.calledByADeleteName`), or `nil` when
+    /// such a call has the facts of the verb. It runs the same operation.
+    var calledByADeleteName: OperationVerbTool? {
+        descriptor.calledByADeleteName.map { marked in
+            var verb = self
+            verb.descriptor = marked
+            return verb
+        }
     }
 
     // MARK: - The verb name

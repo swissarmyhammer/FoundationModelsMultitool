@@ -38,6 +38,11 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// The composed SDL of the groups.
     public let schema: String
 
+    /// The schema that runs the documents: the composed schema.
+    public var executableSchema: GraphQLSchema? {
+        composed.schema
+    }
+
     /// The name hints of the groups, by the types of the composed schema
     /// (`GraphQLCatalogGroup.composedNameHints(of:)`), for example `SessionsMutation.delete` → `trash`. A door in
     /// front of the endpoint gives them in its correction of a wrong name. The hints stay after ``close()``.

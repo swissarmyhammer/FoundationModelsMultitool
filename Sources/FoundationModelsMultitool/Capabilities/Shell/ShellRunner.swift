@@ -421,7 +421,7 @@ struct ShellRunner {
     /// the marker.
     ///
     /// The environment values are **not** examined again here. That check
-    /// belongs to the `tools.shell.execute` verb, which examines each request
+    /// belongs to the `Execute` engine, which examines each request
     /// before this call. The length of the command has no check before the
     /// spawn: the system owns that limit, and it refuses the spawn. See
     /// `isArgumentListTooLong(_:)`. The one cap the runner owns itself is

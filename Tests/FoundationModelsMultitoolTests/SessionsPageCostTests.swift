@@ -87,7 +87,7 @@ struct SessionsPageCostTests {
     ) async throws -> String {
         // No folder: the sessions tool has no root folder.
         try await withModelTextBudget(budget, workingDirectory: nil) {
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 

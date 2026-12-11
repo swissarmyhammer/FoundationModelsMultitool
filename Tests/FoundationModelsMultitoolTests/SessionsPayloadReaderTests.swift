@@ -4,6 +4,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import Operations
 import Testing
 import ULID
 
@@ -33,7 +34,7 @@ struct SessionsPayloadReaderTests {
         let directory = Fixtures.directoryWithLauncher()
         directory.register(Fixtures.summary(id: targetID, title: "build fix"))
         let answer = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+            try await SessionsTool(directory: directory).run(GeneratedContent(json: json))
         }
         return (answer, try await Fixtures.summary(of: targetID, in: directory).title)
     }
@@ -129,19 +130,6 @@ struct SessionsPayloadReaderTests {
         #expect(withBlank.answer == given.answer)
     }
 
-    @Test("a blank spelling of a parameter keeps the operations that fit in the corrective of a call with no op")
-    func aBlankSpellingKeepsTheFittingOperations() async throws {
-        let given = try await Self.call(#"{"folder": "/b"}"#)
-        let withBlank = try await Self.call(#"{"FOLDER": null, "folder": "/b"}"#)
-        try #require(given.answer.contains(Self.fittingOperationsLead), "answer: \(given.answer)")
-
-        #expect(withBlank.answer == given.answer)
-    }
-
-    /// The start of the sentence of the corrective of Extras that lists the
-    /// operations that fit the keys of a call with no op.
-    private static let fittingOperationsLead = "Operations whose parameters fit the given keys:"
-
     @Test("a list with a null filter and another spelling of it reads the spelling with a value")
     func aNullHidesNoOtherSpelling() async throws {
         let directory = InMemorySessionDirectory()
@@ -150,9 +138,8 @@ struct SessionsPayloadReaderTests {
         _ = try await directory.trash(trashed.id, by: .user(clientID: "test"))
         let tool = try SessionsTool(directory: directory)
 
-        let answer = try await tool.call(
-            arguments: GeneratedContent(
-                json: #"{"op": "list sessions", "filter": null, "Filter": "is:trashed"}"#))
+        let answer = try await tool.perform(
+            GeneratedContent(json: #"{"op": "list sessions", "filter": null, "Filter": "is:trashed"}"#))
 
         #expect(answer.contains(trashed.id.ulidString), "answer: \(answer)")
     }
@@ -163,11 +150,13 @@ struct SessionsPayloadReaderTests {
         directory.register(Fixtures.summary(id: Self.targetID, tags: []))
 
         let json = #"{"op": "tag session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
-        let answer = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+        let conflict = ParameterConflict(parameter: "tags", keys: ["Tags", "tags"])
+        _ = try await Fixtures.asCaller(in: directory) { _ in
+            await #expect(throws: OperationError.conflictingParameter(conflict)) {
+                try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
+            }
         }
 
-        #expect(answer.contains("The call gives the parameter tags two times, as Tags and tags"), "answer: \(answer)")
         #expect(try await Fixtures.summary(of: Self.targetID, in: directory).tags == [])
     }
 
@@ -175,10 +164,17 @@ struct SessionsPayloadReaderTests {
     func twoTitlesChangeNothing() async throws {
         let json = #"{"op": "edit session", "id": "\#(Self.targetID.ulidString)", "title": "a", "name": "b"}"#
 
-        let called = try await Self.call(json)
+        let directory = Fixtures.directoryWithLauncher()
+        directory.register(Fixtures.summary(id: Self.targetID, title: "build fix"))
 
-        #expect(called.answer.contains("The call gives the parameter title two times"), "answer: \(called.answer)")
-        #expect(called.title == "build fix")
+        let conflict = ParameterConflict(parameter: "title", keys: ["name", "title"])
+        _ = try await Fixtures.asCaller(in: directory) { _ in
+            await #expect(throws: OperationError.conflictingParameter(conflict)) {
+                try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
+            }
+        }
+
+        #expect(try await Fixtures.summary(of: Self.targetID, in: directory).title == "build fix")
     }
 
     @Test("a blank key of a call with no op is read as its other spelling with a value, not lost")
@@ -189,30 +185,22 @@ struct SessionsPayloadReaderTests {
         #expect(blank.answer == given.answer)
     }
 
-    /// The payload of a list of the sessions with a tag that no session has.
-    private static let filteredList = ##"{"op": "all sessions", "filter": "#review"}"##
+    /// The payload of a search of the sessions for a text that no session has.
+    private static let search = #"{"op": "search sessions", "query": "review"}"#
 
     @Test(
         "the reader reads a payload in one wrapper as it reads the payload",
         arguments: [
-            filteredList, ##"{"arguments": {"op": "sessions_list", "filter": "#review"}}"##,
-            ##"{"arguments": "{\"op\": \"listSessions\", \"filter\": \"#review\"}"}"##,
-            ##"{"Arguments": {"OP": "list sessions", "filter": "#review"}}"##,
+            search, #"{"arguments": {"op": "search sessions", "query": "review"}}"#,
+            #"{"arguments": "{\"op\": \"search sessions\", \"query\": \"review\"}"}"#,
+            #"{"Arguments": {"OP": "search sessions", "query": "review"}}"#,
         ])
     func aPayloadInOneWrapperIsThePayload(_ json: String) async throws {
-        let plain = try await Self.call(##"{"op": "list sessions", "filter": "#review"}"##)
+        let plain = try await Self.call(Self.search)
         let read = try await Self.call(json)
 
         #expect(!plain.answer.contains(Self.targetID.ulidString), "answer: \(plain.answer)")
         #expect(read.answer == plain.answer)
-    }
-
-    @Test("a payload with no op in one wrapper runs as the payload does")
-    func aWrappedPayloadWithNoOpRuns() async throws {
-        let renamed = try await Self.call(
-            #"{"arguments": {"id": "", "sessionId": "\#(Self.targetID.ulidString)", "title": "\#(Self.newTitle)"}}"#)
-
-        #expect(renamed.title == Self.newTitle, "answer: \(renamed.answer)")
     }
 
     @Test(

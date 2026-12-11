@@ -52,7 +52,7 @@ struct ImaginedToolPath: Sendable {
 /// added them. Each one asks to run a command under a noun the catalog never
 /// uses, and each one was answered with `shell.getLines` — the verb that READS
 /// what a command printed. A model that reads such a hint calls
-/// `tools.shell.getLines` with no completion token, and the repair fails a
+/// `tools.shell.read` with no completion token, and the repair fails a
 /// second time. They are wrong-noun cases like `process.spawn`, and they are
 /// listed apart because each one holds the fix of that card.
 ///
@@ -79,22 +79,22 @@ let imaginedToolPaths = [
         shape: "a wrong noun",
         imaginedPath: "process.spawn",
         tier: .catalogRelevance,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "terminal.runCommand",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "bash.run",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "terminal.runTests",
         tier: .catalogRelevance,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "nothing of this surface",
         imaginedPath: "weather.getForecast",
@@ -109,7 +109,7 @@ let imaginedToolPaths = [
         shape: "a made-up verb in a real group",
         imaginedPath: "shell.run",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
 ]
 
 /// The gated did-you-mean test over the surface the `acp-agent` had.

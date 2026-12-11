@@ -134,8 +134,8 @@ enum FilesToolText {
         ("the `removeDirectory` verb cannot remove a directory", "trash file cannot move a folder to the Trash"),
         ("The file could not be deleted", "The file could not be moved to the Trash"),
         ("The directory could not be removed completely", "The folder could not be moved to the Trash"),
-        ("tools.files.removeDirectory", "trash file"),
-        ("tools.files.delete", "trash file"),
+        ("removeFolder of the files group", "trash file"),
+        ("removeFile of the files group", "trash file"),
         ("tools.files.read", "read file"),
     ]
 

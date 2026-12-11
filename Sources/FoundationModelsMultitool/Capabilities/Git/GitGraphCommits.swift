@@ -3,8 +3,8 @@
 // and the blame), and the root queries `commit` and `commits`.
 //
 // The facts of a commit come from the `LibGit2` layer. The page of the
-// history is the page of `tools.git.log`, and the page of the files of a
-// commit is the page of `tools.git.commit`, so the endpoint and the verbs
+// history is the page of `Log`, and the page of the files of a
+// commit is the page of `Commit`, so the endpoint and the verbs
 // give the same pages with the same cursors.
 
 import Foundation
@@ -55,7 +55,7 @@ struct GitGraphCommit: Sendable {
     }
 
     /// Resolves `GitCommit.files`: one page of the files that the commit
-    /// changed against its first parent, by `tools.git.commit`.
+    /// changed against its first parent, by `Commit`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -106,7 +106,7 @@ struct GitGraphCommit: Sendable {
     }
 
     /// Resolves `GitCommit.blame`: each line of one file at this commit, by
-    /// `tools.git.blame`.
+    /// `Blame`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -160,13 +160,13 @@ struct GitGraphCommitFile: Sendable {
     /// The id of the file: `<sha>:<path>`.
     let id: ToolkitID
 
-    /// The file, as `tools.git.commit` gives it.
+    /// The file, as `Commit` gives it.
     let file: CommitFile
 
     /// The status of the file against the first parent.
     let status: FilesGraphDiffStatus
 
-    /// The status of each status text of `tools.git.commit`.
+    /// The status of each status text of `Commit`.
     private static let statuses: [String: FilesGraphDiffStatus] = [
         LibGit2FileStat.addedStatus: .added,
         LibGit2FileStat.modifiedStatus: .modified,
@@ -181,13 +181,13 @@ struct GitGraphCommitFile: Sendable {
     ///
     /// - Parameters:
     ///   - sha: The sha of the commit.
-    ///   - file: The file, as `tools.git.commit` gives it.
+    ///   - file: The file, as `Commit` gives it.
     /// - Throws: The `INTERNAL` error of the toolkit for a status text that is
     ///   not in ``statuses``: a change of the `LibGit2` layer that this type
     ///   does not know yet.
     init(sha: String, file: CommitFile) throws {
         guard let status = Self.statuses[file.status] else {
-            throw GraphQLToolkitError.internalFailure(detail: "tools.git.commit gave the unknown status \(file.status).")
+            throw GraphQLToolkitError.internalFailure(detail: "The commit gave the unknown status \(file.status).")
         }
         id = ToolkitID("\(sha):\(file.path)")
         self.file = file
@@ -203,7 +203,7 @@ struct GitGraphRefArguments: Codable, Sendable {
     let ref: String
 }
 
-/// The arguments of `Query.commits`: the parameters of `tools.git.log`, with
+/// The arguments of `Query.commits`: the parameters of `Log`, with
 /// `first` and `after` for `limit` and `cursor`.
 struct GitGraphCommitsArguments: GitGraphPaged, Codable {
     /// The ref to start at, or `nil` for HEAD.
@@ -240,7 +240,7 @@ extension GitGraphResolver {
     }
 
     /// Resolves `Query.commits`: one page of the commits that a ref reaches,
-    /// newest first, by `tools.git.log`.
+    /// newest first, by `Log`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -269,7 +269,7 @@ extension GitGraphResolver {
             items: try result.commits.map(commit(of:)), nextCursor: result.nextCursor, total: result.total)
     }
 
-    /// The node of one row of `tools.git.log`.
+    /// The node of one row of `Log`.
     ///
     /// - Parameter row: The row.
     /// - Returns: The commit.
@@ -379,7 +379,7 @@ extension GitGraphAPI {
             ] + pageArguments(of: GitGraphCommitsArguments.self)
         }
         .description(
-            "The commits that a ref reaches, newest first, as tools.git.log gives them. A new commit between two "
+            "The commits that a ref reaches, newest first. A new commit between two "
                 + "calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.")
     }
 }

@@ -12,9 +12,9 @@ import FoundationModelsExtras
 import FoundationModelsHooks
 import GraphQL
 
-/// The `snapshots` GraphQL endpoint: the snapshot queries and the
-/// `rollbackTimeline` mutation of each session, over one ``SnapshotStore``,
-/// and the standard fields of the group `snapshots` (``catalogGroup``).
+/// The `snapshots` GraphQL endpoint: the snapshot queries and mutations of
+/// each session, over one ``SnapshotStore``, and the standard fields of the
+/// group `snapshots` (``catalogGroup``).
 ///
 /// The endpoint has the server scope: one endpoint serves each session, and a
 /// call names its session with `sessionId`. The store takes a session key (the
@@ -22,27 +22,25 @@ import GraphQL
 /// gives a resolver that maps a session ID to its session key, and the session
 /// ID is the owner.
 ///
-/// - `Query.checkpoints(sessionId:)` gives the snapshots of a session, oldest
-///   first, and `Query.checkpoint(sessionId:index:)` gives one snapshot, or
-///   `null`. The `id` of a snapshot is `<sessionId>:<index>`, and its
-///   `changes` give the unified diff of each file that it changed, read only
-///   when a query selects them.
-/// - `Mutation.rollbackTimeline(input:)` rolls the work tree of a session back
-///   to a snapshot, and gives the new rollback snapshot (D95).
 /// - `Query.snapshots(sessionId:filter:first:after:)` gives a page of the
-///   snapshots of a session, newest first, and `Query.snapshot(id:)` gives
-///   one snapshot by its id. With no `sessionId`, the page is of the session
-///   of the call, and empty when the call has no session.
+///   snapshots of a session, newest first: the checkpoints (kind
+///   `CHECKPOINT`), then the baseline (index 0, kind `BASELINE`) as the last
+///   item of the last page. `Query.snapshot(id:)` gives one snapshot by its
+///   id, the baseline too. With no `sessionId`, the page is of the session of
+///   the call, and empty when the call has no session. The `id` of a snapshot
+///   is `<sessionId>:<index>`, and its `changes` give the unified diff of each
+///   file that it changed, read only when a query selects them.
 /// - `Mutation.takeSnapshot(input:)` records the work tree of a session as a
-///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls back to the
-///   snapshot of an id. The id of a snapshot is opaque to a caller.
+///   new snapshot, and `Mutation.rollbackSnapshot(input:)` rolls the work
+///   tree back to the snapshot of an id, the baseline too, and gives the new
+///   rollback snapshot (D95). The id of a snapshot is opaque to a caller.
 ///
 /// Its changes follow EXTRAS-9 rule 9: `Query.cursor` gives the cursor of the
 /// newest change, and `Subscription.changes(after:sessionId:)` gives each
 /// change after a cursor, one `SnapshotChange` for each new snapshot of the
 /// store: a take, a pending or rollback snapshot of a rollback, or a change
 /// made while the session key was closed. The new snapshot is `added`, with
-/// the id that `checkpoint(sessionId:index:)` gives. A subscription ends with
+/// the id that `snapshot(id:)` takes. A subscription ends with
 /// `RESYNC_REQUIRED` when the endpoint cannot resume after its cursor. The
 /// endpoint keeps the change of each snapshot, and no count (Extras
 /// `KeyedChangeLog`, keyed by checkpoint).
@@ -215,6 +213,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
         fieldMarks = Self.describedMarks()
         groupNameHints = Self.describedNameHints(marks: fieldMarks)
+    }
+
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? SnapshotsGraphAPI.builtSchema.get().schema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

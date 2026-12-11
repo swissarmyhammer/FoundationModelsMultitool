@@ -71,8 +71,8 @@ struct SessionsEditTests {
     private static func call(_ op: String, _ fields: Fields, on directory: InMemorySessionDirectory) async throws
         -> String
     {
-        try await SessionsTool(directory: directory).call(
-            arguments: Fixtures.payload(op, [("id", targetID.ulidString)] + fields))
+        try await SessionsTool(directory: directory).run(
+            Fixtures.payload(op, [("id", targetID.ulidString)] + fields))
     }
 
     /// Runs one mutation on the session ``targetID``, as the agent.
@@ -214,8 +214,8 @@ struct SessionsEditTests {
         let tool = try SessionsTool(directory: directory)
 
         let callerID = try await Fixtures.asCaller(in: directory) { callerID in
-            _ = try await tool.call(
-                arguments: Fixtures.payload(Self.editOp, [("title", Self.newTitle), ("pinned", true)]))
+            _ = try await tool.run(
+                Fixtures.payload(Self.editOp, [("title", Self.newTitle), ("pinned", true)]))
             return callerID
         }
         let caller = try await Fixtures.summary(of: callerID, in: directory)
@@ -246,7 +246,7 @@ struct SessionsEditTests {
         arguments: includeTrashedPayloads)
     func includeTrashedTrashesNothing(_ json: String) async throws {
         let called = try await Self.session { directory in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
+            try await SessionsTool(directory: directory).run(GeneratedContent(json: json))
         }
 
         #expect(called.session.state == .idle, "answer: \(called.answer)")
@@ -348,22 +348,6 @@ struct SessionsEditTests {
     /// The blank values of a key, as JSON.
     static let blankValues = ["null", #""""#, #"" ""#]
 
-    @Test(
-        "a key with no value does not hide an alias with a value, for a rename and for an edit",
-        arguments: ["rename session", "edit session"], blankValues)
-    func aBlankKeyDoesNotHideAnAlias(_ op: String, _ blank: String) async throws {
-        let json = """
-            {"op": "\(op)", "id": \(blank), "sessionId": "\(Self.targetID.ulidString)", "title": \(blank), \
-            "name": "\(Self.newTitle)"}
-            """
-
-        let changed = try await Self.session { directory in
-            try await SessionsTool(directory: directory).call(arguments: GeneratedContent(json: json))
-        }
-
-        #expect(changed.session.title == Self.newTitle, "answer: \(changed.answer)")
-    }
-
     // MARK: - Refusals
 
     @Test("an edit with no field to change gives INVALID_SESSION")
@@ -451,8 +435,8 @@ struct SessionsEditTests {
         let fields: Fields = [("id", Self.targetID.ulidString), (key, Self.newTitle)]
         let renamed = try await Self.session { try await Self.call(Self.editOp, [(key, Self.newTitle)], on: $0) }
         let inferred = try await Self.session { directory in
-            try await SessionsTool(directory: directory).call(
-                arguments: GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new }))
+            try await SessionsTool(directory: directory).run(
+                GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new }))
         }
 
         #expect(inferred.answer == renamed.answer)
@@ -464,11 +448,11 @@ struct SessionsEditTests {
         let start = try await Self.session { _ in }
         let fields: Fields = [("id", Self.targetID.ulidString), ("tags", ["new"])]
         let inferred = try await Self.session { directory in
-            try await SessionsTool(directory: directory).call(
-                arguments: GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new }))
+            try await SessionsTool(directory: directory).run(
+                GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new }))
         }
 
         #expect(inferred.session == start.session)
-        #expect(inferred.answer.contains("fit the given keys: tag, untag."), "answer: \(inferred.answer)")
+        #expect(inferred.answer.hasPrefix("No operation is named."), "answer: \(inferred.answer)")
     }
 }

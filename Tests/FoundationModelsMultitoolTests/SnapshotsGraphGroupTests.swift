@@ -89,7 +89,7 @@ struct SnapshotsGraphGroupTests {
     /// - Throws: An error when the capability gives no group, or the error of
     ///   the tool.
     private static func groupProblems(of fixture: Base.Fixture) async throws -> [String] {
-        let group = try #require(SnapshotsCapability(store: fixture.store).graphQLGroups.first)
+        let group = try #require(try SnapshotsCapability(store: fixture.store).graphQLGroups.first)
         return await GraphQLCatalogGroupConformance.problems(
             group: group, tool: try SnapshotsTool(store: fixture.store), noun: SnapshotNames.snapshot,
             columns: SnapshotsGraph.catalogColumns, exceptions: SnapshotsGraph.standardFieldExceptions)
@@ -102,7 +102,7 @@ struct SnapshotsGraphGroupTests {
     func theCapabilityGivesTheGroup() async throws {
         let fixture = try await Base.makeFixture()
 
-        #expect(SnapshotsCapability(store: fixture.store).graphQLGroups.map(\.name) == [SnapshotsGraph.endpointName])
+        #expect(try SnapshotsCapability(store: fixture.store).graphQLGroups.map(\.name) == [SnapshotsGraph.endpointName])
     }
 
     /// The group check finds no problem. A standard field needs no tool
@@ -118,14 +118,14 @@ struct SnapshotsGraphGroupTests {
     // MARK: - snapshots
 
     /// `snapshots(sessionId:)` gives the checkpoints of the session, newest
-    /// first.
-    @Test("snapshots gives the checkpoints of the session, newest first")
+    /// first, and then the baseline.
+    @Test("snapshots gives the checkpoints of the session, newest first, and then the baseline")
     func snapshotsGivesTheNewestFirst() async throws {
         let fixture = try await Self.fixtureWithTwoCheckpoints()
 
         let indexes = try await Self.listedIndexes(of: Base.sessionId, on: fixture.graph)
 
-        #expect(indexes == [Base.secondIndex, Base.firstIndex])
+        #expect(indexes == [Base.secondIndex, Base.firstIndex, SnapshotsGraphSnapshot.baselineIndex])
     }
 
     /// `snapshots` with no `sessionId` gives the checkpoints of the session of
@@ -137,7 +137,7 @@ struct SnapshotsGraphGroupTests {
 
         let indexes = try await Self.listedIndexes(on: endpoint)
 
-        #expect(indexes == [Base.secondIndex, Base.firstIndex])
+        #expect(indexes == [Base.secondIndex, Base.firstIndex, SnapshotsGraphSnapshot.baselineIndex])
     }
 
     /// `snapshots` with no `sessionId` and no session of the call gives an

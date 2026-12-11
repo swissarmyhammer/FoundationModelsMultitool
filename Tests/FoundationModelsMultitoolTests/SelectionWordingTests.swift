@@ -57,36 +57,24 @@ struct SelectionWordingTests {
     /// The everyday words each entry of the files-and-shell surface must carry
     /// in the text the selection tier reads.
     ///
-    /// Read each row as the request a person writes. `shell.execute` must name
-    /// the test suite, the build and the deleting that no files verb does;
-    /// `shell.getLines` and `shell.grepHistory` must name what a command
-    /// printed, because that output is not a file and a reader who wants it
-    /// otherwise lands on `files.read`; `files.write` must name replacing a
-    /// whole file, and `files.edit` must say it changes a part, because a
-    /// request to rewrite a module went to `files.edit`.
+    /// Read each row as the request a person writes. `shell.run` must name the
+    /// test suite, the build and git status; `shell.read` must name what a
+    /// command printed and `shell.search` the stored output, because a reader
+    /// who wants it otherwise lands on `files.read`; `files.write` must name the whole
+    /// content of a file, and `files.edit` must say it changes one file.
     private static let requiredWording = [
-        RequiredWording(
-            path: "files.read", phrases: ["on disk", "printed"]),
-        RequiredWording(
-            path: "files.write", phrases: ["create a new file", "whole contents", "never removes a file"]),
-        RequiredWording(
-            path: "files.edit", phrases: ["part of a file", "already exists"]),
-        RequiredWording(
-            path: "files.patch", phrases: ["several files", "delete a file", "rename"]),
-        RequiredWording(
-            path: "files.glob", phrases: ["by name", "which files you have changed"]),
-        RequiredWording(
-            path: "files.grep", phrases: ["inside files", "what you have changed"]),
-        RequiredWording(
-            path: "shell.execute",
-            phrases: ["test suite", "build", "script", "delete", "version control", "git status"]),
-        RequiredWording(
-            path: "shell.getLines", phrases: ["printed", "log", "not a file"]),
-        RequiredWording(
-            path: "shell.grepHistory", phrases: ["printed", "error"]),
+        RequiredWording(path: "files.search", phrases: ["name pattern", "lines of the files"]),
+        RequiredWording(path: "files.read", phrases: ["whole text of one file", "lines from start to end"]),
+        RequiredWording(path: "files.write", phrases: ["whole content", "replaces a file that is there"]),
+        RequiredWording(path: "files.edit", phrases: ["change one file", "patch"]),
+        RequiredWording(path: "files.list", phrases: ["names in one folder"]),
+        RequiredWording(path: "files.trash", phrases: ["Trash", "put it back"]),
+        RequiredWording(path: "shell.run", phrases: ["test suite", "build", "script", "git status"]),
+        RequiredWording(path: "shell.read", phrases: ["printed", "log"]),
+        RequiredWording(path: "shell.search", phrases: ["stored output", "error"]),
     ]
 
-    /// The nine-entry files-and-shell surface, rendered over a temporary root
+    /// The files-and-shell surface, rendered over a temporary root
     /// this test owns.
     ///
     /// The same mount the gated discovery suites drive, so the text this

@@ -324,7 +324,7 @@ struct DuplicateKeySecretTests {
         let seen = Mutex<[String]>([])
 
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            seen.withLock { $0.append(work.argumentsJSON) }
+            seen.withLock { $0.append(contentsOf: work.argumentTexts) }
             return nil
         }
 

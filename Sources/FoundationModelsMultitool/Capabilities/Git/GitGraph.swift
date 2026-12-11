@@ -8,10 +8,9 @@
 // `GitGraphWorkTree.swift`. This file holds the endpoint and its coded
 // errors.
 //
-// The git capability does not give the endpoint in `graphQLEndpoints`,
-// because a host would then serve it at once. It gives it only as the group
-// `git` of the namespace (``GitGraph/catalogGroup``, step 3). The git verbs of
-// `tools.git` stay as they are.
+// The git capability gives the endpoint only as the group `git` of the
+// namespace (``GitGraph/catalogGroup``), and no tool: git is a GraphQL group
+// only.
 
 import Foundation
 import FoundationModelsExtras
@@ -50,7 +49,7 @@ import GraphQL
 /// The git group is read-only, by the decision that keeps the git
 /// capability read-only (git.md, "Decisions", item 2): it has no mutation,
 /// and no `commit` mutation. `GitCommit` and `Query.commit` read a commit, as
-/// `tools.git.commit` does. The endpoint has no change feed: the git
+/// `Commit` does. The endpoint has no change feed: the git
 /// capability has no watch source of the repository, thus no `changes`
 /// subscription and no `cursor` query.
 ///
@@ -106,11 +105,10 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         "GitEntityChange.afterContent",
     ]
 
-    /// The fields that read the repository, each with the verb of
-    /// `tools.git` that does the same work, by the coordinate of the field:
-    /// each root field, and the nested fields that run the work of another
-    /// verb (the blame of a commit and the changes of a branch). No operation
-    /// tool has an operation of git
+    /// The fields that read the repository, each with the verb of its read, by
+    /// the coordinate of the field: each root field, and the nested fields that
+    /// do the work of another read (the blame of a commit and the changes of a
+    /// branch). No operation tool has an operation of git
     /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
     static let readVerbs = [
         "Query.status": "status", "Query.branches": "branches", "Query.branch": "branches",
@@ -177,6 +175,11 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Throws: The error of the build of the schema.
     public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
         try makeSchemaOnlyGroup()
+    }
+
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? GitGraphAPI.builtSchema.get().schema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

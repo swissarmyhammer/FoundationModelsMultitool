@@ -18,7 +18,7 @@ enum ShellNames {
     static let executeVerb = "execute"
 
     /// The names of a command to run that each tool took before the alias
-    /// tables. No run names these. `tools.shell.execute` and the `command` of
+    /// tables. No run names these. `tools.shell.run` and the `command` of
     /// an MCP server read this list.
     static let commandAliases = ["cmd", "script", "commandline"]
 
@@ -41,8 +41,7 @@ enum ShellNames {
             "command": commandAliases,
             // django__django-14534: `shell.execute({ command, cwd: "." })`.
             "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
-            // `shell.grepHistory` takes the names of the pattern of
-            // `files.grep`.
+            // `search shell` takes the names of the pattern of `search files`.
             "pattern": FileNames.patternAliases,
         ])
 
@@ -83,13 +82,17 @@ enum ShellNames {
         verbs: [runVerb: runVerbAliases, readVerb: readVerbAliases, searchVerb: searchVerbAliases],
         nouns: [command.singular], parameters: command.parameters)
 
-    /// The rows of ``VerbSynonyms`` for the verbs of `tools.shell`.
+    /// The rows of ``VerbSynonyms`` for the verbs of `tools.shell`: the verbs
+    /// of the `shell` noun tool, each with the aliases of its verb in
+    /// ``shell``.
     static let verbSynonyms = VerbSynonyms.rows(
-        group: group, table: command, toolVerbs: [(executeVerb, executeVerb)], binds: true)
+        group: group, table: shell,
+        toolVerbs: [(runVerb, runVerb), (readVerb, readVerb), (searchVerb, searchVerb)], binds: true)
 }
 
-/// A verb of `tools.shell`: its parameters take the aliases of
-/// ``ShellNames/command``.
+/// An engine of the `shell` noun tool. No registry of the package mounts it;
+/// a caller that mounts it as a tool (a test) gets the aliases of
+/// ``ShellNames/command`` for its parameters.
 protocol ShellVerb: NounAliasedTool {}
 
 extension ShellVerb {

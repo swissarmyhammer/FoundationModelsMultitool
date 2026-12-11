@@ -87,6 +87,11 @@ struct SharedParameterTextTests {
 
     /// Finds each shared parameter of each operation tool of the package.
     ///
+    /// The text of a parameter is the text of the schema of the tool, which
+    /// a model reads. A parameter that only GraphQL-only operations share is
+    /// in no schema of the tool, thus its text is the text of its first
+    /// operation.
+    ///
     /// The tools are the tools of ``ToolParameterDescriptionTests``, whose test
     /// fails for a new tool type that is not there.
     ///
@@ -105,7 +110,8 @@ struct SharedParameterTextTests {
                 .map { name, uses in
                     SharedParameter(
                         name: "\(tool.name).\(name)", operations: uses.map(\.opString),
-                        hasDifferentTexts: Set(uses.map(\.text)).count > 1, text: try #require(texts[name]))
+                        hasDifferentTexts: Set(uses.map(\.text)).count > 1,
+                        text: try #require(texts[name] ?? uses.first?.text))
                 }
         }
     }

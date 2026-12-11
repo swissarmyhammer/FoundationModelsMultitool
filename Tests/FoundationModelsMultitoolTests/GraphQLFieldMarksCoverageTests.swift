@@ -176,7 +176,6 @@ struct GraphQLFieldMarksCoverageTests {
         ],
         .snapshots: [
             openChange("rollbackSnapshot", in: .snapshots, "rollback snapshot"),
-            openChange("rollbackTimeline", in: .snapshots, "rollback snapshot"),
             openChange("takeSnapshot", in: .snapshots, "take snapshot"),
         ],
         .sessions: [
@@ -190,7 +189,6 @@ struct GraphQLFieldMarksCoverageTests {
             openChange("replyMessage", in: .sessions, "reply message"),
             openChange("restoreSession", in: .sessions, "restore session"),
             openChange("sendMessage", in: .sessions, "send message"),
-            openChange("startSession", in: .sessions, "add session"),
             openChange("tagSession", in: .sessions, "tag session"),
             openChange("trashSession", in: .sessions, "trash session"),
             openChange("untagSession", in: .sessions, "untag session"),
@@ -280,7 +278,6 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.externalSessions": read("list external sessions"),
             "Query.externalSessionCounts": read("count external sessions"),
             "Mutation.addSession": (["add session"], [.read, .change, .delegate]),
-            "Mutation.startSession": (["add session"], [.read, .change, .delegate]),
             "Mutation.updateSession": (["edit session", "tag session", "untag session"], [.read, .change]),
             "Mutation.tagSession": (["tag session"], [.read, .change]),
             "Mutation.untagSession": (["untag session"], [.read, .change]),
@@ -342,12 +339,10 @@ struct GraphQLFieldMarksCoverageTests {
     static let snapshotsMarks = marks(
         of: .snapshots,
         [
-            "Query.checkpoints": read("list snapshots"), "Query.checkpoint": read("list snapshots"),
             "Query.snapshots": read("list snapshots"), "Query.snapshot": read("list snapshots"),
             "Query.cursor": noOperation,
             "Mutation.takeSnapshot": (["take snapshot"], [.read, .change]),
             "Mutation.rollbackSnapshot": (["rollback snapshot"], [.read, .change, .delete]),
-            "Mutation.rollbackTimeline": (["rollback snapshot"], [.read, .change, .delete]),
             "Subscription.changes": read("list snapshots"),
         ])
 
@@ -480,7 +475,7 @@ struct GraphQLFieldMarksCoverageTests {
         /// - Returns: The denial.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             let facts = Set(work.operations.flatMap(\.facts)).map(\.rawValue).sorted()
-            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.argumentsJSON)
+            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.mergedArgumentsJSON)
         }
     }
 
@@ -552,14 +547,5 @@ struct GraphQLFieldMarksCoverageTests {
         let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
 
         #expect(arguments.contains(#""id":"s1""#))
-    }
-
-    @Test("startSession gives the agent and the folder of add session with their names in the tool")
-    func startSessionGivesTheNamesOfTheTool() async throws {
-        let document = #"mutation { startSession(input: { agentId: "a", cwd: "w", message: "m" }) { id } }"#
-
-        let arguments = try #require(await Self.work(of: document, in: .sessions)?.message)
-
-        #expect(arguments.contains(#""agent":"a""#) && arguments.contains(#""folder":"w""#))
     }
 }

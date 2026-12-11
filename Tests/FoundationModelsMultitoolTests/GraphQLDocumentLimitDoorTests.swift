@@ -407,6 +407,21 @@ struct GraphQLDocumentLimitDoorTests {
         return (fragments + ["fragment f\(last) on \(type) { \(ending) }"]).joined(separator: " ")
     }
 
+    /// The leaf of a fan of fragments and the part of the answer that it gets.
+    /// The gate of Extras counts each field of a document with its fragments
+    /// written out, and refuses a document with more than 100,000 of them. It
+    /// does not count `__typename`.
+    struct FanOut: Sendable, CustomTestStringConvertible {
+        /// The selection of the last fragment.
+        let ending: String
+
+        /// A part of the answer.
+        let answer: String
+
+        /// The name of the case in the test report.
+        var testDescription: String { ending }
+    }
+
     @Test("a feed whose fragments spread each other many times gets its answer")
     func theFeedWalkReadsEachFragmentOneTime() async throws {
         let document =
@@ -419,16 +434,17 @@ struct GraphQLDocumentLimitDoorTests {
 
     @Test(
         "a group whose fragments spread each other many times gets its answer, with a field check or with none",
-        arguments: ["__typename", "cursor"], [false, true])
-    func theGroupWalksReadEachFragmentOneTime(_ ending: String, checked: Bool) async throws {
-        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: ending)
+        arguments: [FanOut(ending: "__typename", answer: "\"data\""),
+            FanOut(ending: "cursor", answer: "DOCUMENT_TOO_LARGE")], [false, true])
+    func theGroupWalksReadEachFragmentOneTime(_ fanOut: FanOut, checked: Bool) async throws {
+        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: fanOut.ending)
         let checks: [any GraphQLFieldCheck] = checked ? [ComposedGraphQLPrePassTests.RecordingCheck()] : []
         let gate = ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
         let endpoint = try Self.composed().with(session: nil, gate: gate)
 
         let answer = try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
 
-        #expect(answer.contains("\"data\""), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(fanOut.answer), "answer: \(answer.prefix(500))")
     }
 
     @Test(

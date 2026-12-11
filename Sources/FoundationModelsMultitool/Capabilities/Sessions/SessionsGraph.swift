@@ -72,7 +72,7 @@ import Synchronization
 ///
 /// Its mutations (EXTRAS-9 rule 7) have the names of the tool ops, the verb
 /// and the noun in camel case, and share their work and their correctives:
-/// `addSession` (and `startSession`, its old name), `updateSession` for the
+/// `addSession`, `updateSession` for the
 /// tool op `edit session`, `tagSession`, `untagSession`, the Trash
 /// `trashSession`, `restoreSession` and `emptyTrash`, `forkSession`,
 /// `sendMessage`,
@@ -400,6 +400,11 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// and the `messages` field of a session read it.
     var messageSource: (any SessionTranscriptMessageSource)? {
         Self.read(storedMessageSource)
+    }
+
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? SessionsGraphAPI.builtSchema.get().schema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

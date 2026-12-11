@@ -137,9 +137,9 @@ import Testing
 
     // MARK: - 3. A bare verb, and a single string argument
 
-    /// The part of a list result these tests read.
+    /// The part of a list result these tests read: the page of `list files`.
     private struct ListValue: Decodable {
-        let entries: [String]
+        let items: [String]
     }
 
     @Test("tools.ls(\".\") lists the root, as files.list does")
@@ -148,7 +148,7 @@ import Testing
 
         #expect(!output.contains("is not a function"), "output was: \(output)")
         #expect(
-            try RunOutput.decoded(ListValue.self, from: output).entries
+            try RunOutput.decoded(ListValue.self, from: output).items
                 == ["django/", "pyproject.toml", "tests/", "tox.ini"])
     }
 
@@ -269,9 +269,10 @@ import Testing
         let tox: String
     }
 
-    /// The part of a glob result the snippet returns.
+    /// The part of a glob result the snippet returns: the page of `search
+    /// files`.
     private struct GlobFiles: Decodable {
-        let files: [String]
+        let items: [String]
     }
 
     @Test("a read result's content, text, body, and data give its text without tags")

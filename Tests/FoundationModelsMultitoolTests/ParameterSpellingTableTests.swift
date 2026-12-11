@@ -159,8 +159,7 @@ struct ParameterSpellingTableTests {
     /// The parameters of code mode whose empty text is a value: an empty
     /// file, a find text that is removed, and an empty side of a diff.
     static let emptyTextVerbParameters: Set<String> = [
-        "files.write.content", "files.edit.content", "files.edit.replace", "git.diff.leftText",
-        "git.diff.rightText",
+        "files.write.content", "files.edit.content", "files.edit.replace",
     ]
 
     /// The same parameters in a direct call of an operation tool.

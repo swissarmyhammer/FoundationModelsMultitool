@@ -7,16 +7,15 @@
 // `tools.shell` (`ShellToolOperations.swift`), thus the tool adds no rule of
 // its own to a run, a read or a search.
 //
-// The tool is BESIDE the shell capability. No builder method mounts it, and
-// the verbs `tools.shell.execute`, `tools.shell.getLines` and
-// `tools.shell.grepHistory` do not change. A host that gives the tool and the
-// capability one `ShellStore` gets one history for the two.
+// The shell capability mounts this tool as its one tool
+// (`MultiTool.Builder.withShell(...)`), so its operations render as
+// `tools.shell.run`, `tools.shell.read` and `tools.shell.search`.
 //
 // **`run shell` is `Execute`, also in the background.** The operation declares
 // the background mount of `Execute`, and the tool forwards the mount of each
 // call, the kind of the run and the canceler of the run to the host. Thus a
 // long command answers with the pending envelope, and a cancel kills its
-// process group, as a call of `tools.shell.execute` does.
+// process group, as a call of `tools.shell.run` does.
 
 import Foundation
 import FoundationModels
@@ -66,8 +65,9 @@ public struct ShellTool: Tool, OperationDescribing {
     /// The tool that resolves and dispatches each call.
     private let operationTool: OperationTool<ShellVerbs>
 
-    /// The verbs that the operations call.
-    private let verbs: ShellVerbs
+    /// The engines that the operations call, over the one runner of the
+    /// tool and its store.
+    let verbs: ShellVerbs
 
     /// Makes the `shell` tool over a store that a shell capability can share.
     ///
@@ -235,5 +235,37 @@ extension ShellTool: OperationSnippetShaping {
             return nil
         }
         return await verbs.execute.snippetValue(ofOutput: answer)
+    }
+}
+
+extension ShellTool {
+    /// The store of the shell commands behind a mounted tool: the store of
+    /// the `shell` noun tool that an operation verb of the registry presents,
+    /// or of an `Execute` engine that a caller mounts as a tool (the tests of
+    /// the engine do).
+    ///
+    /// - Parameter tool: A tool of the registry.
+    /// - Returns: The store, or `nil` when `tool` runs no shell command.
+    static func state(behind tool: any Tool) -> ShellState? {
+        if let execute = tool as? Execute {
+            return execute.runner.state
+        }
+        return ((tool as? OperationVerbTool)?.parent as? ShellTool)?.verbs.execute.runner.state
+    }
+
+    /// Tells whether `tool` runs a shell command, and so identifies its run
+    /// by the field `commandID`: an `Execute` engine, or the verb `run` of
+    /// the `shell` noun tool.
+    ///
+    /// - Parameter tool: A tool of the registry.
+    /// - Returns: `true` when a call of `tool` starts a command.
+    static func runsCommands(_ tool: any Tool) -> Bool {
+        if tool is Execute {
+            return true
+        }
+        guard let verb = tool as? OperationVerbTool, verb.parent is ShellTool else {
+            return false
+        }
+        return verb.descriptor.verb == RunShell.verb
     }
 }

@@ -9,7 +9,7 @@ import os
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for the run-plane verb of the shell capability,
-/// `tools.shell.execute`.
+/// `tools.shell.run`.
 ///
 /// Ported from
 /// `../FoundationModelsShelltool/Tests/ShellToolTests/ExecuteCommandTests.swift`.
@@ -45,7 +45,7 @@ struct ShellExecuteTests {
     private static let shellNoun = "shell"
 
     /// The rendered call path of the `execute` verb.
-    private static let executePath = "shell.execute"
+    private static let executePath = "shell.run"
 
     /// The text the short command of the inline tests writes.
     private static let inlineMarker = "hello-from-execute"
@@ -148,7 +148,7 @@ struct ShellExecuteTests {
     /// - Throws: When the surface does not render.
     private func renderedSurface(over state: ShellState) throws -> APISurface {
         try MultiTool.Builder(mode: .open)
-            .addGroup(named: Self.shellNoun, [ShellExecuteVerb.makeVerb(over: state)])
+            .withCapability(ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
             .build()
     }
 
@@ -294,12 +294,12 @@ struct ShellExecuteTests {
     /// The example line is generated from the schema, so it runs as written
     /// only when `command` is the one required argument and every other one is
     /// optional.
-    @Test("tools.shell.execute renders with an @example line that runs as written")
+    @Test("tools.shell.run renders with an @example line that runs as written")
     func executeRendersWithARunnableExampleLine() throws {
         let state = try makeState()
         let surface = try renderedSurface(over: state)
 
-        #expect(surface.entries.map(\.path) == [Self.executePath])
+        #expect(surface.entries.map(\.path) == [Self.executePath, "shell.read", "shell.search"])
 
         let entry = try #require(surface.entries.first { $0.path == Self.executePath })
         #expect(entry.qualifiedExample.hasPrefix("await tools.\(Self.executePath)("))
@@ -476,7 +476,7 @@ struct ShellExecuteTests {
     }
 
     /// The text of every line the store holds for the run under `commandID`,
-    /// as `tools.shell.getLines` reads it.
+    /// as `tools.shell.read` reads it.
     ///
     /// - Parameters:
     ///   - commandID: The completion token of the run.
@@ -879,7 +879,7 @@ struct ShellExecuteTests {
     /// detail comes back to the model as mail. The tail of the report holds a
     /// fixed count of lines, but a line has no length limit. Thus the report
     /// fits in the budget of the host, and the `commandID` stays, so the model
-    /// can still read the rest with `getLines`.
+    /// can still read the rest with `read shell`.
     @Test("the mail of a background run with too much output fits in the budget and keeps the commandID")
     func anOverlongBackgroundRunGivesAMailWithinTheBudget() async throws {
         let command =
@@ -892,7 +892,7 @@ struct ShellExecuteTests {
 
         let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
         #expect(shown.contains(terminal.correlationID))
-        #expect(terminal.detail.contains("Call getLines with the commandID \(terminal.correlationID)"))
+        #expect(terminal.detail.contains("Call read shell with the commandID \(terminal.correlationID)"))
         #expect(terminal.detail.utf16.count <= Self.budgetTokens)
     }
 
@@ -933,7 +933,7 @@ struct ShellExecuteTests {
     /// a bare `LanguageModelSession` with no Router. With no ambient context
     /// the verb mints the `commandID` itself, runs the command to completion
     /// and answers with the report; the store records the run under that id,
-    /// so `tools.shell.getLines` reads it back as usual.
+    /// so `tools.shell.read` reads it back as usual.
     @Test("a call with no session runs the command to completion and answers with the report")
     func aCallWithNoSessionRunsToCompletionAndAnswersWithTheReport() async throws {
         let state = try makeState()
@@ -966,7 +966,7 @@ struct ShellExecuteTests {
     private static let reportFieldLineCount = 40
 
     /// Task `^pnqab9e`: `lines` of an execute result is an array of line
-    /// texts, as in `tools.shell.getLines` and `tools.files.read`, and not a
+    /// texts, as in `tools.shell.read` and `tools.files.read`, and not a
     /// count. It is the same tail as `output`, and `lineCount` holds the count
     /// of stored lines.
     @Test("lines of the report is the output tail and lineCount is the count of stored lines")

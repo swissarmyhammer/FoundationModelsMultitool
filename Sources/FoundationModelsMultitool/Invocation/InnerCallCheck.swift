@@ -9,7 +9,7 @@
 // The arguments have no secret value: `SecretArgumentPaths` removes each one.
 // When it put a mark in them, the call says so (`InnerCall.hidesText`): a rule
 // that needs the text must refuse the call. A built-in verb takes no secret
-// value, so each text of it stays.
+// value, so each text of it stays (`InnerCallFacts.takesNoSecretValue(_:)`).
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -41,8 +41,8 @@ import ULID
 /// itself when the host does not see its session in a proved form, for example
 /// a call that names no session.
 public struct InnerCall: Sendable, Equatable {
-    /// The path of the call in the snippet, for example `shell.execute` or
-    /// `files.delete`. The call of a sandbox global has the name of the global,
+    /// The path of the call in the snippet, for example `shell.run` or
+    /// `files.trash`. The call of a sandbox global has the name of the global,
     /// for example `notify`.
     public let path: String
 
@@ -56,7 +56,7 @@ public struct InnerCall: Sendable, Equatable {
     /// mark of ``SecretArgumentPaths`` in its place: the check of the host runs
     /// before the door that refuses a secret value of a model.
     ///
-    /// Each text of a built-in verb of this package (`shell.execute`,
+    /// Each text of a built-in verb of this package (`shell.run`,
     /// `files.write`) stays as it is, also when it names a field of a secret
     /// value: such a verb takes no secret value of this package, and a rule
     /// must read its command or its path. Only the value of an argument with
@@ -228,9 +228,9 @@ struct InnerCallGate: Sendable {
         // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
         // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
         let redaction =
-            InnerCallFacts.builtInFacts(of: tool) == nil
-            ? SecretArgumentPaths.redaction(ofJSONText: checked)
-            : SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
+            InnerCallFacts.takesNoSecretValue(tool)
+            ? SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
+            : SecretArgumentPaths.redaction(ofJSONText: checked)
         try await pass(facts: facts, operation: operation, redacted: redaction)
         if let operation {
             try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)
@@ -343,7 +343,7 @@ enum InnerCallFacts {
     ///   - tool: The tool of the call.
     ///   - argumentsJSON: The arguments of the call as JSON, which a GraphQL
     ///     tool reads for its document.
-    /// - Returns: The facts: the table of the built-in verbs, the operation of
+    /// - Returns: The facts: the table of the built-in tools, the operation of
     ///   a tool of one operation (a verb of an operation tool, or a
     ///   `SingleOperationTool` of the host), the facts of a GraphQL document,
     ///   else ``unknown``.
@@ -384,38 +384,37 @@ enum InnerCallFacts {
         operation.declaredFacts.isEmpty && !operation.isReadOnly ? unknown : operation.facts
     }
 
-    /// The facts of each built-in verb of this package, by the type of the
-    /// verb: one table, so that a test can check that each built-in verb has
-    /// its facts (`InnerCallCheckTests`).
-    ///
-    /// A verb whose answer shows data has `read`, also when it changes
-    /// something: the lines of a written, edited or patched file, the count of
-    /// the files of a removed folder, the files of a snapshot. A web verb has
-    /// `send`, because the text of the model goes out with it: the query of a
-    /// search, and the url of a fetch.
-    static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = {
-        let read: [any Tool.Type] = [
-            Read.self, List.self, Glob.self, Grep.self, Log.self, Branches.self, Blame.self, Show.self, Changes.self,
-            Commit.self, Status.self, Diff.self, GetLines.self, GrepHistory.self, Variables.self, OperatingSystem.self,
-            Now.self, ListSnapshots.self, SearchToolsTool.self,
-        ]
-        let change: [any Tool.Type] = [MakeDirectory.self]
-        let readAndChange: [any Tool.Type] = [Write.self, Edit.self, TakeSnapshot.self]
-        let delete: [any Tool.Type] = [Delete.self]
-        let readAndDelete: [any Tool.Type] = [Patch.self, RemoveDirectory.self, RollbackSnapshot.self]
-        let web: [any Tool.Type] = [Fetch.self, Search.self]
-        let groups: [([any Tool.Type], [OperationFact])] = [
-            (read, [.read]), (change, [.change]), (readAndChange, [.read, .change]), (delete, [.change, .delete]),
-            (readAndDelete, [.read, .change, .delete]), (web, [.read, .network, .send]), ([Execute.self], shellFacts),
-        ]
-        return Dictionary(
-            uniqueKeysWithValues: groups.flatMap { types, facts in types.map { (ObjectIdentifier($0), facts) } })
-    }()
+    /// The facts of each built-in tool of this package that is not an
+    /// operation, by the type of the tool: one table, so that a test can
+    /// check that each tool of a full registry has its facts
+    /// (`InnerCallCheckTests`). A verb of a noun tool of this package is an
+    /// `OperationVerbTool`, a `SingleOperationTool` with the facts of its
+    /// operation, so it is not in the table.
+    static let builtInFactsTable: [ObjectIdentifier: [OperationFact]] = [
+        ObjectIdentifier(SearchToolsTool.self): [.read]
+    ]
 
-    /// The facts of a built-in verb of this package: what a call of it does.
+    /// Whether a tool is a built-in verb of this package that takes no secret
+    /// value: `searchTools`, and each verb of the `files`, `shell`, `web` and
+    /// `snapshots` noun tools. Each other tool can be a door of a secret value:
+    /// `graphql`, the verbs of `mcpServers` and of `sessions`, a tool of an MCP
+    /// server and a tool of a host.
     ///
     /// - Parameter tool: The tool.
-    /// - Returns: The facts, or `nil` for a tool that is not a built-in verb.
+    /// - Returns: `true` for such a verb.
+    static func takesNoSecretValue(_ tool: any Tool) -> Bool {
+        guard let verb = tool as? OperationVerbTool else {
+            return builtInFacts(of: tool) != nil
+        }
+        let parent = verb.parent
+        return parent is FilesTool || parent is ShellTool || parent is WebTool || parent is SnapshotsTool
+    }
+
+    /// The facts of a built-in tool of this package that is not an
+    /// operation: what a call of it does.
+    ///
+    /// - Parameter tool: The tool.
+    /// - Returns: The facts, or `nil` for a tool that is not in the table.
     static func builtInFacts(of tool: any Tool) -> [OperationFact]? {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
     }

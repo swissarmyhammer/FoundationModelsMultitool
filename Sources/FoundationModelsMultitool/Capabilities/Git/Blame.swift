@@ -1,6 +1,6 @@
-// `Blame` — the `tools.git.blame` verb.
+// `Blame` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.blame` takes `path`, `startLine?`, `endLine?`,
+// git.md § "Verbs": `blame` of the group `git` takes `path`, `startLine?`, `endLine?`,
 // and `rev?`, and gives one row for each line. The source is `blame_lines` in
 // `../swissarmyhammer/crates/swissarmyhammer-git/src/operations.rs`; the
 // `LibGit2` layer (`LibGit2Blame.swift`) ports it, and this verb calls only
@@ -9,13 +9,12 @@
 // The `rev` argument comes from the `git_blame` tool of docker-agent (task
 // `^t9rh6bn`). With no `rev`, the verb blames the file in the work folder.
 // With a `rev`, the verb reads the file at that rev through the shared blob
-// reader (`GitBlobReader.swift`), the same as `tools.git.show`, and blames it
+// reader (`GitBlobReader.swift`), the same as `show` of the group `git`, and blames it
 // against the history up to the commit of the rev.
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `blame`
-// and the surface path renders as `tools.git.blame`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
 // The rows are the lines of one text, not a list. `startLine` and `endLine`
 // select the range, and `limit` is the number of rows, with no maximum. A call
@@ -38,7 +37,7 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.git.blame`: the file to blame, the lines to blame,
+/// The arguments of `blame` of the group `git`: the file to blame, the lines to blame,
 /// the number of rows, and the rev to blame the file at.
 @Generable
 struct BlameArguments {
@@ -100,7 +99,7 @@ extension BlameArguments {
     static let minimumLimit = 1
 }
 
-/// One line of `tools.git.blame`: the line, its text, and the commit that
+/// One line of `blame` of the group `git`: the line, its text, and the commit that
 /// last changed it.
 @Generable(description: "one line of the file and the commit that last changed it.")
 struct BlameLine {
@@ -135,7 +134,7 @@ struct BlameLine {
     var state: String
 }
 
-/// The result of `tools.git.blame`: one row for each line of the range, or
+/// The result of `blame` of the group `git`: one row for each line of the range, or
 /// the correction that says why there is none.
 ///
 /// `correction` and the lines are exclusive. A blame that answers lines
@@ -277,7 +276,7 @@ extension Blame {
     /// `rev`. The work folder has no effect.
     ///
     /// The path goes through ``GitContext/repositoryPath(of:in:)``, the same
-    /// as in `tools.git.show`, thus a file that a later commit removed from
+    /// as in `show` of the group `git`, thus a file that a later commit removed from
     /// the work folder is accepted.
     ///
     /// - Parameters:
@@ -471,11 +470,6 @@ extension Blame {
 
 /// Gives the commit that last changed each line of a file.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const rows = await tools.git.blame({ path: "Sources/App/main.swift", startLine: 40, endLine: 60 });
-/// ```
-///
 /// The contract: one row for each line of the range, with the line number,
 /// the text, and a `state`. A `committed` row names the sha, the author, and
 /// the author date of the commit that last changed the line. A line that the
@@ -494,7 +488,7 @@ extension Blame {
 struct Blame: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.blame`.
+    /// `blame` of the group `git`.
     let name = "blame"
 
     /// The usage instructions, as the model reads them.

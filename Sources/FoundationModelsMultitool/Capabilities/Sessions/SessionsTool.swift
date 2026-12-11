@@ -26,11 +26,16 @@ import Operations
 /// external sessions of the index of the host: the sessions of other agents,
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
-/// The operations are ``operations``. In code mode each one is a verb of
-/// `tools.sessions`, for example `editSession` for `edit session` and
-/// `addShare` for `add share`. Each operation name is a verb and a noun
-/// (TestudoApp D250): a change of one field of a session is `edit session`
-/// with that field. Each answer is plain text, and each error is a corrective
+/// The operations are ``operations``. Each operation name is a verb and a
+/// noun (TestudoApp D250): a change of one field of a session is `edit
+/// session` with that field. The model view of the tool is `search
+/// sessions`, `read session`, `send message`, `reply message`, `read inbox`
+/// and `read external session` (also GraphQL), and `export session` (tool
+/// only). In code mode each operation of the model view is a verb of
+/// `tools.sessions`, for example `tools.sessions.read` for `read session` and
+/// `tools.sessions.readInbox` for `read inbox`. Each other operation is a
+/// field of the `sessions` GraphQL group only, which the model reaches
+/// through the tool `graphql`. Each answer is plain text, and each error is a corrective
 /// text the model reads in the same turn, never a thrown error.
 ///
 /// The caller session is `ToolContext.current?.sessionID`. A call with no
@@ -52,7 +57,9 @@ import Operations
 /// call that gives the content of that read.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
-/// endpoint, ``SessionsGraph``, over the same directory (D75). The endpoint
+/// endpoint, ``SessionsGraph``, over the same directory (D75). This package
+/// reads the group (`graphQLGroups`); a host reads the endpoint, for example
+/// the GraphQL tunnel of FoundationModelsACPAgent. The endpoint
 /// is made one time for each directory, never for each copy: each copy of
 /// the tool, and each tool over the same directory, gives the same instance.
 public struct SessionsTool: Tool, OperationDescribing {
@@ -186,7 +193,10 @@ public struct SessionsTool: Tool, OperationDescribing {
                 defaultOp: SessionNames.defaultOp),
             // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
             // compile.
-            namesOperationsInTexts: true)
+            namesOperationsInTexts: true,
+            // The nouns of the tool (a share, an external session, a message) are in one group, `sessions`, so the
+            // corrective of a GraphQL-only operation names that group and not the plural of its noun.
+            graphQLGroup: toolName)
     }
 
     /// The model-facing name of the tool: `sessions`.

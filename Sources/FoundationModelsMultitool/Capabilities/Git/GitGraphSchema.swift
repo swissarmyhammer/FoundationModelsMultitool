@@ -7,7 +7,7 @@
 // `GitGraphWorkTree.swift`, and the pages in `GitGraphPage.swift`.
 //
 // The endpoint does the work of the git verbs: each resolver calls the verb
-// that does its work (`tools.git.log`, `commit`, `blame`, `changes`, `diff`,
+// that does its work (`Log`, `commit`, `blame`, `changes`, `diff`,
 // `branches`), or the `LibGit2` layer that the verbs call, over the same
 // `GitContext`. A verb gives a recoverable failure in band, as a
 // `correction`; the endpoint gives it as `INVALID_GIT_REQUEST`.

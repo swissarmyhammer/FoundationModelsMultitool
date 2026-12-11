@@ -10,7 +10,7 @@
 // empty; with this option, a staged rename is one renamed file, the same as
 // `git status`.
 //
-// The groups are the four lists of `tools.git.status`. The source has eight
+// The groups are the four lists of `status` of the group `git`. The source has eight
 // buckets; each flag of a bucket goes to one group here (see
 // ``LibGit2StatusGroup/flags``). A file can be in two groups, for example a
 // staged change with a second change that is not staged.

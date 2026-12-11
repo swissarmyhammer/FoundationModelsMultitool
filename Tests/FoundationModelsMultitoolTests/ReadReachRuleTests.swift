@@ -90,10 +90,13 @@ struct ReadReachRuleTests {
             return PersonRule(actions: [.read], folders: [given, resolved, "/private" + resolved])
         }
 
-        /// The builder of a registry with the files and the git capability of
-        /// the work folder.
-        var builder: MultiTool.Builder {
-            MultiTool.Builder(mode: .open)
+        /// Makes the builder of a registry with the files and the git
+        /// capability of the work folder.
+        ///
+        /// - Returns: The builder.
+        /// - Throws: An error of a capability.
+        func builder() throws -> MultiTool.Builder {
+            try MultiTool.Builder(mode: .open)
                 .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
                 .withGit(root: root, deniedPaths: .none)
         }
@@ -107,7 +110,7 @@ struct ReadReachRuleTests {
         /// - Returns: The response as JSON text.
         /// - Throws: An error of the build or of the call.
         func graphQL(_ document: String, under rule: PersonRule) async throws -> String {
-            let registry = try builder.withGraphQLFieldChecks([rule.fieldCheck]).buildRegistry()
+            let registry = try builder().withGraphQLFieldChecks([rule.fieldCheck]).buildRegistry()
             return try await Self.call(document, of: registry)
         }
 
@@ -128,13 +131,13 @@ struct ReadReachRuleTests {
         /// check of the host.
         ///
         /// - Parameters:
-        ///   - call: The call in the snippet, for example `tools.files.grep({ pattern: "." })`.
+        ///   - call: The call in the snippet, for example `tools.files.search({ pattern: "." })`.
         ///   - rule: The rule.
         /// - Returns: The output of the snippet: the result as JSON, or the
         ///   text of the error.
         /// - Throws: An error of the build or of the snippet.
         func snippet(_ call: String, under rule: PersonRule) async throws -> String {
-            let tool = MultiTool(registry: try builder.withInnerCallCheck(rule.check).buildRegistry())
+            let tool = MultiTool(registry: try builder().withInnerCallCheck(rule.check).buildRegistry())
             // In a session, as a run of a model: a group of the session folder needs one.
             return try await asRootModel {
                 try await tool.call(
@@ -164,15 +167,15 @@ struct ReadReachRuleTests {
     ]
 
     /// The calls of a snippet that read the content of the files, or depend
-    /// on it, and whose arguments name no file of the denied folder.
+    /// on it, and whose arguments name no file of the denied folder. Git has
+    /// no verb of its own: a snippet reads it with `tools.graphql`.
     static let snippetCalls = [
-        #"tools.files.grep({ pattern: "." })"#,
-        #"tools.files.grep({ pattern: "hidden", outputMode: "count" })"#,
-        #"tools.git.status({})"#,
-        #"tools.git.diff({})"#,
-        #"tools.git.show({})"#,
-        #"tools.git.commit({})"#,
-        #"tools.git.changes({ range: "HEAD~1..HEAD" })"#,
+        #"tools.files.search({ pattern: "." })"#,
+        #"tools.files.search({ pattern: "hidden", outputMode: "count" })"#,
+        #"tools.graphql("{ git { status { isClean } } }")"#,
+        #"tools.graphql("{ git { diff { changes { items { afterContent } } } } }")"#,
+        #"tools.graphql("{ git { commit(ref: \"HEAD\") { diff } } }")"#,
+        #"tools.graphql("{ git { changes(range: \"HEAD~1..HEAD\") { files { items { path } } } } }")"#,
         #"tools.graphql("{ files { grep(pattern: \".\") { matches { text } } } }")"#,
     ]
 
@@ -233,7 +236,7 @@ struct ReadReachRuleTests {
         let patch = "*** Begin Patch\\n*** Delete File: \(path)\\n*** End Patch"
 
         let output = try await fixture.snippet(
-            "tools.files.patch({ patch: \"\(patch)\" })", under: fixture.rule(on: Self.secretsFolder))
+            "tools.files.edit({ patch: \"\(patch)\" })", under: fixture.rule(on: Self.secretsFolder))
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
         #expect(FileManager.default.fileExists(atPath: path))
@@ -242,7 +245,7 @@ struct ReadReachRuleTests {
     @Test("a host with only the inner-call check is asked about the files that the graphql tool reaches")
     func theInnerCallCheckAloneStopsTheGraphQLTool() async throws {
         let fixture = try Fixture()
-        let registry = try fixture.builder
+        let registry = try fixture.builder()
             .withInnerCallCheck(fixture.rule(on: Self.secretsFolder).check)
             .buildRegistry()
 
@@ -362,14 +365,18 @@ struct ReadReachRuleTests {
         /// - Throws: An error of the build or of the snippet.
         func snippet(_ call: String) async throws -> String {
             let registry = try MultiTool.Builder(mode: .open)
-                .withCapability(SnapshotsCapability(store: store))
+                .withCapability(SnapshotsCapability(store: store, sessionKey: { _ in ReadReachRuleTests.sessionKey }))
                 .withInnerCallCheck(fixture.rule(on: ReadReachRuleTests.secretsFolder).check)
                 .buildRegistry()
-            return try await HookSession.$current.withValue(session) {
-                try await MultiTool(registry: registry)
-                    .call(
-                        arguments: RunCodeArguments(
-                            code: "try { return JSON.stringify(await \(call)); } catch (error) { return String(error); }"))
+            // In a session, as a run of a model: a mutation of a group needs one.
+            return try await asRootModel {
+                try await HookSession.$current.withValue(session) {
+                    try await MultiTool(registry: registry)
+                        .call(
+                            arguments: RunCodeArguments(
+                                code: "try { return JSON.stringify(await \(call)); } "
+                                    + "catch (error) { return String(error); }"))
+                }
             }
         }
 
@@ -397,7 +404,11 @@ struct ReadReachRuleTests {
     }
 
     /// The calls of the snapshots, whose results name the files that changed.
-    static let snapshotCalls = ["tools.snapshots.take({})", "tools.snapshots.list({})"]
+    /// The list is a field of the group, not a verb.
+    static let snapshotCalls = [
+        "tools.snapshots.take({})",
+        #"tools.graphql("{ snapshots { list(sessionId: \"session-read-reach\") { items { files } } } }")"#,
+    ]
 
     @Test("a folder rule denies a snapshot call that names a changed file of the folder", arguments: snapshotCalls)
     func aFolderRuleDeniesTheSnapshotCall(_ call: String) async throws {
@@ -425,7 +436,9 @@ struct ReadReachRuleTests {
         let snapshots = try await Snapshots(on: try Fixture())
         try await snapshots.takeAChangeOfTheSecret()
 
-        let output = try await snapshots.snippet("tools.snapshots.rollback({ index: 0 })")
+        let output = try await snapshots.snippet(
+            #"tools.graphql("mutation { snapshots { rollbackSnapshot(input: { id: \"session-read-reach:0\" }) "#
+                + #"{ index } } }")"#)
 
         let secret = snapshots.fixture.root.appendingPathComponent(Self.secretFile)
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")

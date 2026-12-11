@@ -23,7 +23,7 @@ func selectionPrefix(of registry: MultiTool.Registry) -> String {
 /// entry's `APISurface.Entry.block` verbatim, and that block opens with
 /// `// tools.<path>` — so the paths the model was handed are readable off
 /// the banner lines and off nothing else. The same prefix stands inside the
-/// entry descriptions ("pass it to tools.shell.getLines"), which is why
+/// entry descriptions ("pass it to tools.shell.read"), which is why
 /// ``catalogPaths(in:)`` reads a whole line and never a substring.
 let catalogBannerPrefix = "// tools."
 

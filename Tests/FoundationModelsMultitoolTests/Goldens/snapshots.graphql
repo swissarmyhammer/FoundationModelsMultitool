@@ -6,7 +6,9 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
-"""One snapshot: a recorded change of the work tree of a session."""
+"""
+One snapshot of the work tree of a session: its baseline, the state when the session opened, or a recorded change.
+"""
 type Snapshot {
   """
   The opaque id of the snapshot, for snapshot(id:) and rollbackSnapshot. Read the session and the index from sessionId and index.
@@ -16,34 +18,48 @@ type Snapshot {
   """The session whose timeline holds the snapshot."""
   sessionId: ID!
 
-  """The position of the snapshot, from 1 for the oldest snapshot."""
+  """
+  The position of the snapshot: 0 for the baseline, and from 1 for the oldest change.
+  """
   index: Int!
 
+  """The kind of the snapshot: the baseline or a checkpoint."""
+  kind: SnapshotKind!
+
   """
-  What took the snapshot: 'tool <name> (call <id>)', 'label <text>', 'manual', 'rollback to <index>', 'pending', or 'changed while closed'.
+  What took the snapshot: 'tool <name> (call <id>)', 'label <text>', 'manual', 'rollback to <index>', 'pending', or 'changed while closed'. Null for the baseline.
   """
-  trigger: String!
+  trigger: String
 
   """
   The tool call that took the snapshot, or null when no tool call took it.
   """
   toolCallId: String
 
-  """The files that the snapshot changed."""
-  files: [String!]!
+  """The files that the snapshot changed. Null for the baseline."""
+  files: [String!]
 
-  """The time of the snapshot."""
-  at: DateTime!
-
-  """
-  The session that made the snapshot: this session, or another session of the same working directory, which shares its snapshots.
-  """
-  owner: ID!
+  """The time of the snapshot. Null for the baseline."""
+  at: DateTime
 
   """
-  Each file that the snapshot changed, with its unified diff. Select it only when you need the diffs: each one is read from disk.
+  The session that made the snapshot: this session, or another session of the same working directory, which shares its snapshots. Null for the baseline.
   """
-  changes: [SnapshotFileChange!]!
+  owner: ID
+
+  """
+  Each file that the snapshot changed, with its unified diff. Select it only when you need the diffs: each one is read from disk. Null for the baseline.
+  """
+  changes: [SnapshotFileChange!]
+}
+
+"""The kind of a snapshot."""
+enum SnapshotKind {
+  """The baseline: the state of the work tree when the session opened."""
+  BASELINE
+
+  """A checkpoint: a recorded change of the work tree."""
+  CHECKPOINT
 }
 
 """One file that a snapshot changed, with its diff."""
@@ -57,18 +73,11 @@ type SnapshotFileChange {
   diff: String!
 }
 
-"""The snapshot to roll the work tree of a session back to."""
-input RollbackTimelineInput {
-  """The id of the session."""
-  sessionId: ID!
-
-  """The index of the snapshot to restore. 0 is the baseline."""
-  index: Int!
-}
-
 """One page of the snapshots of a session."""
 type SnapshotPage {
-  """The snapshots of the page, newest first."""
+  """
+  The snapshots of the page, newest first. The baseline is the last item of the last page.
+  """
   items: [Snapshot!]!
 
   """The cursor of the next page, or null on the last page."""
@@ -134,26 +143,7 @@ type SnapshotChange {
 
 type Query {
   """
-  The snapshots of a session, oldest first. An unknown session gives none.
-  """
-  checkpoints(
-    """The id of the session."""
-    sessionId: ID!
-  ): [Snapshot!]!
-
-  """
-  One snapshot of a session, or null when the session has no such snapshot.
-  """
-  checkpoint(
-    """The id of the session."""
-    sessionId: ID!
-
-    """The index of the snapshot, from 1."""
-    index: Int!
-  ): Snapshot
-
-  """
-  One page of the snapshots of a session, newest first. With no sessionId and no session of the call, an empty page. An unknown session gives none.
+  One page of the snapshots of a session, newest first. The last item of the last page is the baseline, the state when the session opened: roll back to it with its id. With no sessionId and no session of the call, an empty page. An unknown session gives none.
   """
   snapshots(
     """The id of the session. None: the session of the call."""
@@ -166,7 +156,7 @@ type Query {
     after: String
 
     """
-    Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of the snapshot, and `files` is each file that it changed. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `files`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
+    Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of the snapshot, `files` is each file that it changed, and `kind` is baseline or checkpoint. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `files`, `kind`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
     """
     filter: String
   ): SnapshotPage!
@@ -185,14 +175,6 @@ type Query {
 
 type Mutation {
   """
-  Makes the work tree of a session equal to the tree after a snapshot. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown session gives NOT_FOUND.
-  """
-  rollbackTimeline(
-    """The session and the snapshot to restore."""
-    input: RollbackTimelineInput!
-  ): Snapshot
-
-  """
   Records the work tree of a session as a new snapshot at the end of its timeline, which this gives. Null when no file changed after the last snapshot. An unknown session gives NOT_FOUND.
   """
   takeSnapshot(
@@ -201,7 +183,7 @@ type Mutation {
   ): Snapshot
 
   """
-  Makes the work tree of the session of a snapshot equal to the tree after it. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An unknown id gives NOT_FOUND.
+  Makes the work tree of the session of a snapshot equal to the tree after it. The id of the baseline gives the state when the session opened. The rollback is a new snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when the work tree already equals that snapshot. An id of an unknown session gives NOT_FOUND. An id of an unknown index gives INVALID_CHECKPOINT.
   """
   rollbackSnapshot(
     """The snapshot to restore."""

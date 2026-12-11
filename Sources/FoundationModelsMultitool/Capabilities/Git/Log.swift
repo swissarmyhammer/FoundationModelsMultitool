@@ -1,15 +1,14 @@
-// `Log` — the `tools.git.log` verb.
+// `Log` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.log` takes `ref?`, `path?`, and `limit?`, and
+// git.md § "Verbs": `log` of the group `git` takes `ref?`, `path?`, and `limit?`, and
 // gives the commits with sha, author, date, and subject. The source MCP tool
 // has no log; the revwalk is new. The `LibGit2` layer (`LibGit2Log.swift`)
 // walks the commits, and this verb calls only that layer, never the C API
 // (git.md § "Decisions", item 10).
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `log` and
-// the surface path renders as `tools.git.log`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
 // The log gives pages of `ListPaging.defaultSize` commits with a cursor: the
 // decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
@@ -31,7 +30,7 @@
 // host mounts directly has a text budget; a page that does not fit in it gives
 // the commits that fit, and `nextCursor` names the first commit that was cut
 // (`ModelTextRoom+Pages.swift`). The path goes through the `PathGuard` of the
-// context, the same as the path of `tools.git.show`.
+// context, the same as the path of `show` of the group `git`.
 //
 // A log the verb cannot make stays IN BAND, as a `correction` beside no
 // commit. It is never thrown: a limit or a skip out of range, a wrong cursor,
@@ -45,7 +44,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.git.log`: where the log starts, the path that each
+/// The arguments of `log` of the group `git`: where the log starts, the path that each
 /// commit must change, the number of commits to leave out, the largest number
 /// of commits, and the cursor of a page before.
 @Generable
@@ -115,7 +114,7 @@ extension LogArguments {
     static let minimumSkip = 0
 }
 
-/// One commit of `tools.git.log`.
+/// One commit of `log` of the group `git`.
 @Generable(description: "one commit of the log.")
 struct LogCommit {
 
@@ -140,7 +139,7 @@ struct LogCommit {
     var subject: String
 }
 
-/// The result of `tools.git.log`: one page of the commits, newest first, or
+/// The result of `log` of the group `git`: one page of the commits, newest first, or
 /// the correction that says why there is none.
 ///
 /// `correction` and the commits are exclusive. A log that answers commits
@@ -300,7 +299,7 @@ extension Log {
         parts: { page in
             page.commits.prefix(1).map { commit in
                 ModelTextRoom.Part(text: commit.subject) { _ in
-                    "The rest of the subject is in tools.git.commit with ref \(commit.sha)."
+                    "The rest of the subject is in the field commit of the group git with ref \(commit.sha)."
                 }
             }
         },
@@ -334,12 +333,6 @@ extension Log {
 
 /// Gives one page of the commits that a ref reaches, newest first.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const history = await tools.git.log({ path: "Sources/App/main.swift", limit: 5 });
-/// //   const more = await tools.git.log({ path: "Sources/App/main.swift", limit: 5, cursor: history.nextCursor });
-/// ```
-///
 /// The contract: at most `limit` commits (`ListPaging.defaultSize` when the
 /// call names none), newest first, each with the sha, the short sha, the author, the
 /// author date in ISO 8601, and the subject. The ref is a branch, a tag, a
@@ -357,7 +350,7 @@ extension Log {
 struct Log: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.log`.
+    /// `log` of the group `git`.
     let name = "log"
 
     /// The usage instructions, as the model reads them.

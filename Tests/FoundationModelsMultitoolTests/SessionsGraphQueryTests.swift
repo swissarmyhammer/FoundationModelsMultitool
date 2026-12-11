@@ -438,16 +438,13 @@ struct SessionsGraphQueryTests {
         #expect(ids == [session.id.ulidString])
     }
 
-    /// A `MultiTool` with the `sessions` tool gives its endpoint through
-    /// `graphQLEndpoints`.
-    @Test("MultiTool gives the sessions endpoint of withSessions")
-    func multiToolGivesTheSessionsEndpoint() throws {
+    /// A registry with the `sessions` tool gives the group `sessions`.
+    @Test("the registry gives the sessions group of withSessions")
+    func theRegistryGivesTheSessionsGroup() throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
         let registry = try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry()
 
-        let names = MultiTool(registry: registry).graphQLEndpoints.map(\.name)
-
-        #expect(names == [SessionsGraph.endpointName])
+        #expect(registry.graphQLGroups.map(\.name) == [SessionsTool.toolName])
     }
 
     // MARK: - The sessions of each viewer kind
@@ -745,7 +742,7 @@ struct SessionsGraphQueryTests {
             try await Self.send(Self.firstText, from: sender.id, to: callerID, in: directory)
             let first = try await Self.inbox(of: callerID, on: graph)
             let second = try await Self.inbox(of: callerID, on: graph)
-            let output = try await tool.call(arguments: Fixtures.payload(Self.readInboxOp))
+            let output = try await tool.run(Fixtures.payload(Self.readInboxOp))
             return (first, second, output)
         }
 

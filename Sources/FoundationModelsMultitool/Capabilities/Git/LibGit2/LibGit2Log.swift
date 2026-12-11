@@ -1,7 +1,7 @@
 // `LibGit2Log` — the log calls of the `LibGit2` layer: the commits that a ref
 // reaches, newest first, with a limit and an optional path filter.
 //
-// git.md § "Verbs": `tools.git.log` is a new verb (a revwalk); the source MCP
+// git.md § "Verbs": `log` of the group `git` is a new verb (a revwalk); the source MCP
 // tool has no log. The steps are the ones that the spike proved (git.md §
 // "Spike result"):
 //

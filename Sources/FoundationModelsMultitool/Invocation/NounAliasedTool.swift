@@ -15,7 +15,7 @@ import FoundationModelsExtras
 /// takes no alias, only another case or separator of a name of its schema.
 ///
 /// For example, `file` is the `path` of a verb of `tools.files`, and `cwd`
-/// is the `workingDirectory` of `tools.shell.execute`.
+/// is the `workingDirectory` of `tools.shell.run`.
 protocol NounAliasedTool: Tool {
     /// The alias table of the noun of the tool.
     var aliasTable: NounAliasTable { get }

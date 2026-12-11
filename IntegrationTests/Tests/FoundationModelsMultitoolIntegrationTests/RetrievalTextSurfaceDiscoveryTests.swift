@@ -173,7 +173,7 @@ private struct GradedDiscoveryGroup: Sendable {
 private let heldOutQueries = [
     GradedDiscoveryQuery(
         task: "show me the files and folders in this checkout",
-        correctPaths: ["files.glob", "shell.execute"]),
+        correctPaths: ["files.glob", "shell.run"]),
     GradedDiscoveryQuery(
         task: "i need to read the source file where the defect lives",
         correctPaths: ["files.read"]),
@@ -191,22 +191,22 @@ private let heldOutQueries = [
         correctPaths: ["files.write", "files.patch"]),
     GradedDiscoveryQuery(
         task: "i want to run the project test suite now",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
     GradedDiscoveryQuery(
         task: "i need to see what the failing test printed",
-        correctPaths: ["shell.getLines", "shell.grepHistory"]),
+        correctPaths: ["shell.read", "shell.search"]),
     GradedDiscoveryQuery(
         task: "read the log file that the last run wrote",
-        correctPaths: ["files.read", "shell.getLines"]),
+        correctPaths: ["files.read", "shell.read"]),
     GradedDiscoveryQuery(
         task: "delete a leftover temporary directory",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
     GradedDiscoveryQuery(
         task: "remove a scratch file i made earlier",
-        correctPaths: ["files.patch", "shell.execute"]),
+        correctPaths: ["files.patch", "shell.run"]),
     GradedDiscoveryQuery(
         task: "check which source files i have changed so far",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
 ]
 
 /// The two graded groups this measurement drives, in report order.

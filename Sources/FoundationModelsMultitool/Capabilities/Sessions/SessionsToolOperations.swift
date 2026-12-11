@@ -24,7 +24,7 @@ import ULID
 @Operation(
     verb: "list", noun: "sessions",
     description: "List the sessions on this server, the newest first. With a filter, only the sessions that match it.",
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .graphQL)
 struct ListSessions {
     /// The query that each session must match, in the one query syntax of the
     /// metadata registry.
@@ -90,7 +90,7 @@ extension ListSessions {
     description: """
         Give the state, the agent, the folder, the tags, the recap and the last summary of a session. It never waits.
         """,
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .graphQL)
 struct ShowSession {
     /// The session to show: its id, its short id or its slug. With no id,
     /// the operation tool of Extras gives the first page of `list sessions`.

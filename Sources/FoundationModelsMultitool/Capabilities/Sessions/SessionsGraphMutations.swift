@@ -1,5 +1,5 @@
 // The mutations of the `sessions` GraphQL endpoint (MT-10, EXTRAS-9 rule 7):
-// `addSession`, `startSession`, `updateSession`, `tagSession`, `untagSession`,
+// `addSession`, `updateSession`, `tagSession`, `untagSession`,
 // `forkSession`, `sendMessage`, `replyMessage` and `updateMessage`. A change of
 // the title and of the pin is a field of `updateSession` (TestudoApp D250).
 // The Trash mutations `trashSession`, `restoreSession` and `emptyTrash` are in
@@ -48,10 +48,6 @@ struct SessionsGraphMutation: Sendable {
 
     /// `addSession`.
     static let add = Self(AddSession.self)
-
-    /// `startSession`: the old mutation of ``add``. Its input has the fields
-    /// `agentId` and `cwd`, so it is not an alias (D86).
-    static let start = Self(AddSession.self, oldVerb: SessionNames.startVerb)
 
     /// `updateSession`: the catalog contract gives this name to the mutation
     /// of `edit session`.
@@ -112,7 +108,7 @@ struct SessionsGraphMutation: Sendable {
 
     /// Each mutation of the endpoint.
     static let all = [
-        add, start, edit, tag, untag, trash, restore, emptyTrash, fork, send, reply, updateMessage,
+        add, edit, tag, untag, trash, restore, emptyTrash, fork, send, reply, updateMessage,
         addShare, updateShare, removeShare, continueExternalSession, rebuildExternalIndex,
     ]
 
@@ -129,10 +125,6 @@ struct SessionsGraphMutation: Sendable {
     /// The name of the mutation: the verb and the noun of the op in camel
     /// case, or the name that the mutation gives in its place.
     let name: String
-
-    /// The old verb of the op that the mutation keeps in its name, or `nil`
-    /// for a mutation with the verb of the op.
-    let oldVerb: String?
 
     /// The name of the input object of the mutation, for example
     /// `AddSessionInput`.
@@ -154,7 +146,6 @@ struct SessionsGraphMutation: Sendable {
         noun = operation.noun
         toolOpString = operation.opString
         self.name = name ?? OperationVerbTool.verbName(for: operation.opString)
-        oldVerb = nil
         self.inputName = inputName ?? Self.inputName(of: self.name)
     }
 
@@ -169,21 +160,6 @@ struct SessionsGraphMutation: Sendable {
         self.noun = noun
         toolOpString = nil
         self.name = name
-        oldVerb = nil
-        inputName = Self.inputName(of: name)
-    }
-
-    /// Makes a mutation that keeps the old verb of a tool op.
-    ///
-    /// - Parameters:
-    ///   - operation: The tool op.
-    ///   - oldVerb: The old verb.
-    private init(_ operation: any Operations.OperationDefinition.Type, oldVerb: String) {
-        verb = operation.verb
-        noun = operation.noun
-        toolOpString = operation.opString
-        name = OperationVerbTool.verbName(for: "\(oldVerb) \(operation.noun)")
-        self.oldVerb = oldVerb
         inputName = Self.inputName(of: name)
     }
 
@@ -403,19 +379,6 @@ extension SessionsGraphResolver {
         context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionStartArguments>
     ) async throws -> SessionsGraphSession {
         try await Self.startedSession(of: .add, with: arguments.input, in: context)
-    }
-
-    /// Resolves `Mutation.startSession`, the old name of `addSession`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call.
-    ///   - arguments: The input object.
-    /// - Returns: The new session.
-    /// - Throws: What ``startedSession(of:with:in:)`` throws.
-    func startSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionsGraphStartInput>
-    ) async throws -> SessionsGraphSession {
-        try await Self.startedSession(of: .start, with: arguments.input.arguments, in: context)
     }
 
     /// Starts a session: a client starts a session of the origin `client`
@@ -798,20 +761,6 @@ extension SessionsGraphAPI {
         .description(startInputDescription)
     }
 
-    /// The `StartSessionInput` input object.
-    ///
-    /// - Returns: The input object.
-    static func startInput() -> SchemaType {
-        Input(SessionsGraphStartInput.self, as: SessionsGraphMutation.start.inputName) {
-            InputField("agentId", at: \.agentId).description(startAgentDescription)
-            InputField("cwd", at: \.cwd).description(startFolderDescription)
-            InputField("message", at: \.message).description(startMessageDescription)
-            InputField("tags", at: \.tags).description(startTagsDescription)
-            InputField("title", at: \.title).description(startTitleDescription)
-        }
-        .description(startInputDescription)
-    }
-
     /// The `UpdateSessionInput` input object.
     ///
     /// - Returns: The input object.
@@ -929,10 +878,6 @@ extension SessionsGraphAPI {
                 .add, at: SessionsGraphResolver.addSession, input: startArgumentDescription,
                 description: "Starts a new root session of an agent. It works in the background, and only your client "
                     + "opens it in a tab. Gives the session."),
-            mutationField(
-                .start, at: SessionsGraphResolver.startSession, input: startArgumentDescription,
-                description: "The old name of addSession, with agentId and cwd in its input. It does the same work. "
-                    + "Use addSession."),
             mutationField(
                 .edit, at: SessionsGraphResolver.updateSession, input: "The session and the fields to change.",
                 description: "Changes a session: its title, its tags and its pin, each field that "

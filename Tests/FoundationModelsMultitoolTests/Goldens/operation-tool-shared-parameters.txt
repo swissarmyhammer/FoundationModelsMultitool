@@ -1,3 +1,51 @@
+shell.commandID
+  operations: read shell, search shell
+  reason: A read needs the command, and a search with no command searches each command.
+  text:
+    read: The commandID of the command whose output to read — the identifier run shell answered with.
+    search: The completion token of one command to search inside. Omit it to search every command of this session.
+
+files.content
+  operations: write file, edit file
+  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
+  text:
+    write: The full content of the file. It replaces the file that is there.
+    edit: Optional. The full new content of the file, in place of find and replace. The file must be there.
+
+files.cursor
+  operations: search files, list files
+  text:
+    Optional. The nextCursor of the page before. Leave it out for the first page.
+
+files.limit
+  operations: search files, list files
+  text:
+    Optional. The most items of the page. The default is 10.
+
+files.path
+  operations: search files, read file, write file, edit file, list files, trash file
+  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
+  text:
+    search: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
+    read, write: The path of the file, relative to the session folder: the id of the file.
+    edit: The path of the file to change. Give it with find and replace, or with content.
+    list: Optional. The folder to list. None: the session folder.
+    trash: The path of the file or the folder to move to the Trash.
+
+web.cursor
+  operations: search web, read web
+  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
+  text:
+    search: Optional. The nextCursor of the page before. Leave it out for the first page.
+    read: Optional. The nextCursor of the part before, from a read of the same url and format.
+
+web.limit
+  operations: search web, read web
+  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
+  text:
+    search: Optional. The most items of the page. The default is 10.
+    read: Optional. The most characters of the part. Omit it to get the whole page.
+
 mcpServers.args
   operations: add mcp server, edit mcp server
   reason: An edit replaces the old arguments.
@@ -77,14 +125,12 @@ sessions.anyoneWithLink
   operations: add share, edit share
   reason: A new share has a default, and an edit keeps the old value.
   text:
-    add share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
-    edit share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it.
+    Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
 
 sessions.cursor
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: A list starts at the newest session, and a read can also start at an offset.
   text:
-    list, list external sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
     read, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
     search: Optional. The cursor that the answer before gives when more sessions match. Give the same query with it. With no cursor, the search starts at the best session.
 
@@ -97,33 +143,25 @@ sessions.filter
   operations: list sessions, search sessions
   reason: One keeps the sessions of the list, and one tests the results of a search.
   text:
-    list: Optional. Only the sessions that match this query; none gives each session that is not in the Trash, and `is:trashed` gives the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`, `created:<date>`, `updated:<date>`, `after:<date>`, `before:<date>`. Keys: `name`, `title`, `agent`, `agent.id`, `agent.name`, `workingDirectory`, `tags`, `kind`, `state`, `origin`, `parentID`, `startedBy`, `trashed`, `created`, `updated`, `pinnedAt`, `lastUsedAt`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
-    search: Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
 
 sessions.folder
   operations: add session, search sessions, list external sessions, count external sessions, continue external session
   reason: One group finds sessions, and two make a session: the default and the rule of . differ.
   text:
-    add: Optional. The absolute path of the existing folder of the new session. ~ expands, and . is refused. The default is your folder.
-    search, list external sessions, count external sessions: Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. ~ expands. The default is each folder.
-    continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
+    Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. ~ expands. The default is each folder.
 
 sessions.id
   operations: show session, read session, read message, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
   reason: The default and the cut of a fork differ, and a restore finds the session in the Trash.
   text:
-    show: The session: its id or short id, with or without @, or @ and its slug. With no id, you get the first page of `list sessions`, with no filter.
-    read, edit, tag, untag, export, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
-    trash: The session: its id or short id, with or without @, or @ and its slug. You can move any session that you can see to the Trash.
-    restore: The session in the Trash: its id or short id, with or without @, or @ and its slug. A short id and a slug look only at the sessions in the Trash.
-    fork: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
-    read external session, continue external session: The id of the session that `list external sessions` gives.
+    read, export: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
+    read external session: The id of the session that `list external sessions` gives.
 
 sessions.limit
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: The items are sessions, messages or turns, and the search counts only its own sessions.
   text:
-    list, list external sessions: Optional. The most sessions to give. 0 or less gives 1. The default is 10. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
     read: Optional. The most messages to give. 0 or less gives 1. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
     search: Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
     read external session: Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, another name of turns. The default is 10. When the items do not all fit in your context, the read gives the first ones that fit, and the next call for the rest.
@@ -132,8 +170,7 @@ sessions.message
   operations: send message, reply message, add session, fork session
   reason: Only a fork can have no message.
   text:
-    send message, reply message, add: The full text of the message. The receiver sees only this text.
-    fork: Optional. The first prompt of the fork. With none, the fork waits for a message.
+    The full text of the message. The receiver sees only this text.
 
 sessions.offset
   operations: read session, read external session
@@ -146,24 +183,19 @@ sessions.source
   operations: list external sessions, count external sessions, read external session, continue external session, rebuild external session index
   reason: Only the operations that find sessions can have no source.
   text:
-    list external sessions, count external sessions: Optional. The source agent: claude-code or codex. The default is each source.
-    read external session, continue external session, rebuild external session index: The source agent: claude-code or codex.
+    The source agent: claude-code or codex.
 
 sessions.tags
   operations: add session, tag session, untag session
   reason: A start sets the tags, a tag adds them, and an untag removes them.
   text:
-    add: Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
-    tag: The tags to add. A tag has 1 to 64 characters: letters, digits and - . : _
-    untag: The tags to remove.
+    Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
 
 sessions.thoughts
   operations: read session, export session, add share, edit share
   reason: The default of a share is true.
   text:
-    read, export: Optional. True to include the thoughts of the agent. The default is false.
-    add share: Optional. True to put the thoughts of the agent in the share. The default is true.
-    edit share: Optional. True to put the thoughts of the agent in the share, false to leave them out.
+    Optional. True to include the thoughts of the agent. The default is false.
 
 sessions.title
   operations: add session, edit session
@@ -174,8 +206,7 @@ sessions.toolOutput
   operations: add share, edit share
   reason: A new share has a default, and an edit keeps the old value.
   text:
-    add share: Optional. True to put the output of the tool calls in the share. The default is true.
-    edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.
+    Optional. True to put the output of the tool calls in the share. The default is true.
 
 ask.max
   operations: number ask, choose many ask
@@ -200,51 +231,3 @@ ask.options
   operations: choose ask, choose many ask
   text:
     The options that the user picks from: one or more different strings.
-
-files.content
-  operations: write file, edit file
-  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
-  text:
-    write: The full content of the file. It replaces the file that is there.
-    edit: Optional. The full new content of the file, in place of find and replace. The file must be there.
-
-files.cursor
-  operations: search files, list files
-  text:
-    Optional. The nextCursor of the page before. Leave it out for the first page.
-
-files.limit
-  operations: search files, list files
-  text:
-    Optional. The most items of the page. The default is 10.
-
-files.path
-  operations: search files, read file, write file, edit file, list files, trash file
-  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
-  text:
-    search: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
-    read, write: The path of the file, relative to the session folder: the id of the file.
-    edit: The path of the file to change. Give it with find and replace, or with content.
-    list: Optional. The folder to list. None: the session folder.
-    trash: The path of the file or the folder to move to the Trash.
-
-shell.commandID
-  operations: read shell, search shell
-  reason: A read needs the command, and a search with no command searches each command.
-  text:
-    read: The commandID of the command whose output to read — the identifier run shell answered with.
-    search: The completion token of one command to search inside. Omit it to search every command of this session.
-
-web.cursor
-  operations: search web, read web
-  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
-  text:
-    search: Optional. The nextCursor of the page before. Leave it out for the first page.
-    read: Optional. The nextCursor of the part before, from a read of the same url and format.
-
-web.limit
-  operations: search web, read web
-  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
-  text:
-    search: Optional. The most items of the page. The default is 10.
-    read: Optional. The most characters of the part. Omit it to get the whole page.

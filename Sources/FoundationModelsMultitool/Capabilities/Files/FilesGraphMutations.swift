@@ -569,7 +569,7 @@ extension FilesGraphAPI {
             InputField("id", at: \.id).description(idDescription)
             InputField("content", at: \.content).description("The full content of the new file.")
         }
-        .description("The file to make, and its content: the parameters of tools.files.write.")
+        .description("The file to make, and its content: the parameters of write file of tools.files.")
     }
 
     /// The text of the description of the `id` of a file in an input.
@@ -610,7 +610,7 @@ extension FilesGraphAPI {
                 .description("The 1-based occurrence to select when a find value matches more than one site.")
         }
         .description(
-            "The file to change, and its full content or the edits: the parameters of tools.files.edit.")
+            "The file to change, and its full content or the edits: the parameters of edit file of tools.files.")
     }
 
     /// The `RemoveFileInput` input object.
@@ -620,7 +620,7 @@ extension FilesGraphAPI {
         Input(FilesGraphRemoveFileInput.self, as: "RemoveFileInput") {
             InputField("path", at: \.path).description(pathDescription)
         }
-        .description("The file to delete: the parameters of tools.files.delete. A folder is removeFolder.")
+        .description("The file to delete. A folder is removeFolder.")
     }
 
     /// The `PatchFilesInput` input object.
@@ -633,7 +633,7 @@ extension FilesGraphAPI {
                     "The whole patch envelope, from *** Begin Patch to *** End Patch, with one or more "
                         + "Add/Update/Delete/Move file sections.")
         }
-        .description("The patch to apply: the parameter of tools.files.patch.")
+        .description("The patch to apply: the patch of edit file of tools.files.")
     }
 
     /// The `AddFolderInput` input object.
@@ -645,7 +645,7 @@ extension FilesGraphAPI {
             InputField("parents", at: \.parents)
                 .description("Whether each absent parent folder is made too. None: they are made.")
         }
-        .description("The folder to make: the parameters of tools.files.makeDirectory.")
+        .description("The folder to make.")
     }
 
     /// The `RemoveFolderInput` input object.
@@ -657,7 +657,7 @@ extension FilesGraphAPI {
             InputField("recursive", at: \.recursive)
                 .description("Whether a folder that is not empty is removed with all it holds. None: empty only.")
         }
-        .description("The folder to remove: the parameters of tools.files.removeDirectory.")
+        .description("The folder to remove.")
     }
 
     /// The `RemoveFilePayload` type.
@@ -688,7 +688,7 @@ extension FilesGraphAPI {
                         + "file. applied is the number of edits. A file that the patch wrote also has bytesWritten "
                         + "and hash.")
         }
-        .description("The result of patchFiles: the result of tools.files.patch.")
+        .description("The result of patchFiles: one result for each file of the patch.")
     }
 
     /// The `AddFolderPayload` type.
@@ -699,7 +699,7 @@ extension FilesGraphAPI {
             Field("path", at: \.path).description("The path of the folder, relative to the session folder.")
             Field("created", at: \.created).description("Whether this call made the folder; false when it was there.")
         }
-        .description("The result of addFolder: the result of tools.files.makeDirectory.")
+        .description("The result of addFolder: the folder that it made.")
     }
 
     /// The `RemoveFolderPayload` type.
@@ -713,7 +713,7 @@ extension FilesGraphAPI {
             Field("filesRemoved", at: \.filesRemoved)
                 .description("The number of regular files that the remove deleted.")
         }
-        .description("The result of removeFolder: the id, and the result of tools.files.removeDirectory.")
+        .description("The result of removeFolder: the id, and the folder that it removed.")
     }
 
     /// The text that ends the description of each mutation: the refusals
@@ -732,13 +732,13 @@ extension FilesGraphAPI {
                 Argument("input", at: \.input).description("The file and its content.")
             }
             .description(
-                "Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS "
+                "Makes a file with its full content, as write file of tools.files does. Gives the file, or FILE_EXISTS "
                     + "when something is at the path: updateFile changes a file that is there." + refusals),
             Field("updateFile", at: FilesGraphResolver.updateFile) {
                 Argument("input", at: \.input).description("The file, and its full content or the edits.")
             }
             .description(
-                "Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and "
+                "Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and "
                     + "replace, it edits the file. Gives the file, NOT_FOUND when nothing "
                     + "is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an "
                     + "edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does "
@@ -747,13 +747,13 @@ extension FilesGraphAPI {
                 Argument("input", at: \.input).description("The file.")
             }
             .description(
-                "Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing "
+                "Deletes a file. Gives its id and its path, or NOT_FOUND when nothing "
                     + "is at the path." + refusals),
             Field("patchFiles", at: FilesGraphResolver.patchFiles) {
                 Argument("input", at: \.input).description("The patch envelope.")
             }
             .description(
-                "Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives "
+                "Applies a patch envelope that can change more than one file. Gives "
                     + "the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the "
                     + "patch undoes its other writes. The correction gives the location of each file that the failed "
                     + "write could not remove or put back. If the undo also fails, the correction says so. "
@@ -762,12 +762,12 @@ extension FilesGraphAPI {
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")
             }
-            .description("Makes a folder, as tools.files.makeDirectory does." + refusals),
+            .description("Makes a folder." + refusals),
             Field("removeFolder", at: FilesGraphResolver.removeFolder) {
                 Argument("input", at: \.input).description("The folder.")
             }
             .description(
-                "Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when "
+                "Removes a folder. Gives its id and its path, or NOT_FOUND when "
                     + "nothing is at the path." + refusals),
             Field("trashFile", at: FilesGraphResolver.trashFile) {
                 Argument("input", at: \.input).description("The file or the folder.")

@@ -26,12 +26,11 @@ struct OperationToolCapability: Capability {
     let tool: any OperationDescribing
 
     /// The one tool of this capability. The registry mounts one verb for
-    /// each operation of it.
+    /// each operation of its model view.
     ///
-    /// The `Capability` default of `graphQLEndpoints` reads this list, so it
-    /// gives the endpoints of ``tool`` itself when it is a
-    /// `GraphQLEndpointTool`, as `SettingsTool` is. The registry reads them
-    /// before it replaces ``tool`` with one `OperationVerbTool` for each
-    /// operation, because no verb is a `GraphQLEndpointTool`.
+    /// The `Capability` default of `graphQLGroups` reads this list, so it
+    /// gives the groups of ``tool`` itself when it is
+    /// `GraphQLCatalogGroupProviding`. The registry reads them before it
+    /// replaces ``tool`` with one `OperationVerbTool` for each operation.
     var tools: [any Tool] { [tool] }
 }

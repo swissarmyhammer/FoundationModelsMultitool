@@ -194,7 +194,7 @@ type GitBranchPage {
   total: Int
 }
 
-"""The files that changed on a branch, as tools.git.changes gives them."""
+"""The files that changed on a branch."""
 type GitChanges {
   """
   The branch: its name, or HEAD for a detached HEAD, which has no parent.
@@ -330,9 +330,7 @@ enum GitBlameState {
   UNTRACKED
 }
 
-"""
-The lines of one file, each with the commit that last changed it, as tools.git.blame gives them.
-"""
+"""The lines of one file, each with the commit that last changed it."""
 type GitBlame {
   """The path of the file, relative to the session folder."""
   path: String!
@@ -449,14 +447,12 @@ type GitEntityChangePage {
   total: Int
 }
 
-"""
-A semantic diff, as tools.git.diff gives it: the counts and the changes of the entities.
-"""
+"""A semantic diff: the counts and the changes of the entities."""
 type GitDiff {
   """The counts of the changes."""
   summary: GitDiffSummary!
 
-  """The changes, file by file, in the order of tools.git.diff."""
+  """The changes, file by file."""
   changes(
     """The most items of the page. The default is 10."""
     first: Int = 10
@@ -494,7 +490,7 @@ type Query {
   ): GitCommit
 
   """
-  The commits that a ref reaches, newest first, as tools.git.log gives them. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
+  The commits that a ref reaches, newest first. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
   """
   commits(
     """
@@ -515,7 +511,7 @@ type Query {
   ): GitCommitPage!
 
   """
-  The files that changed on a branch, as tools.git.changes gives them. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
+  The files that changed on a branch. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
   """
   changes(
     """
@@ -530,7 +526,7 @@ type Query {
   ): GitChanges!
 
   """
-  Each line of one file, with the commit that last changed it, as tools.git.blame gives them. A bad line range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.
+  Each line of one file, with the commit that last changed it. A bad line range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.
   """
   blame(
     """
@@ -556,7 +552,7 @@ type Query {
   ): GitBlame!
 
   """
-  A semantic diff, as tools.git.diff gives it: of two texts, of two files, or with no argument of each uncommitted file against HEAD. A missing side and a side that cannot be read give INVALID_GIT_REQUEST.
+  A semantic diff: of two texts, of two files, or with no argument of each uncommitted file against HEAD. A missing side and a side that cannot be read give INVALID_GIT_REQUEST.
   """
   diff(
     """

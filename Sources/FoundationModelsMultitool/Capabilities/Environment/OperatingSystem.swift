@@ -1,13 +1,12 @@
-// `OperatingSystem` — the `tools.environment.os` verb.
+// `OperatingSystem` — an engine of the `environment` GraphQL group.
 //
 // The verb gives the facts of the operating system and of the host: the
 // platform, the version, the processor, the host name, the user, and the
 // locale. It takes no argument.
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// environment capability, in the pattern of `Variables.swift`. The capability
-// supplies the noun, thus this verb's `name` is the bare `os` and the surface
-// path renders as `tools.environment.os`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// environment capability, in the pattern of `Variables.swift`. No registry
+// mounts it as a verb: the `environment` GraphQL group calls it.
 //
 // The verb reads the facts through `EnvironmentContext.operatingSystem` at
 // each call. The default of that input is `OperatingSystemResult.readFromHost()`,
@@ -21,12 +20,12 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.environment.os`: none. The verb reads the whole
+/// The arguments of `os` of the group `environment`: none. The verb reads the whole
 /// host.
 @Generable
 struct OperatingSystemArguments {}
 
-/// The result of `tools.environment.os`: the facts of the operating system
+/// The result of `os` of the group `environment`: the facts of the operating system
 /// and of the host.
 @Generable(description: "The facts of the operating system and of the host.")
 struct OperatingSystemResult {
@@ -175,17 +174,12 @@ extension OperatingSystem {
 
 /// Gives the facts of the operating system and of the host.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const { name, version, architecture } = await tools.environment.os({});
-/// ```
-///
 /// The contract: with no argument, one result that holds each fact of
 /// ``OperatingSystemResult``, read at the time of the call.
 struct OperatingSystem: Tool {
 
     /// The verb this tool renders as, which the environment noun stands in
-    /// front of: `tools.environment.os`.
+    /// front of: `os` of the group `environment`.
     let name = "os"
 
     /// The usage instructions, as the model reads them.

@@ -452,7 +452,7 @@ extension WebVerbArgumentTests {
         #expect(!((Fetch(context: context) as Any) is any BackgroundTool))
     }
 
-    @Test("each verb has its name, and its description names search then fetch and Promise.all")
+    @Test("each engine has its name, and its description names search then read and Promise.all")
     func verbNamesAndDescriptions() throws {
         let context = try WebVerbFixture().context
         let search = Search(context: context)
@@ -461,7 +461,7 @@ extension WebVerbArgumentTests {
         #expect(fetch.name == "fetch")
         for description in [search.description, fetch.description] {
             #expect(description.contains("tools.web.search"))
-            #expect(description.contains("tools.web.fetch"))
+            #expect(description.contains("tools.web.read"))
             #expect(description.contains("Promise.all"))
         }
     }

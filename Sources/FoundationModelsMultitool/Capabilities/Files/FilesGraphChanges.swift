@@ -255,6 +255,11 @@ actor FilesGraphTreeState {
 
     /// Starts the watch and reads the first tree, one time. Each caller waits
     /// for the end of the first read.
+    ///
+    /// The start runs in a task of its own, which nothing cancels: a cancel of
+    /// the task of a caller does not stop it. Thus `FolderWatcher.watch(_:)`
+    /// does not throw `FolderWatchError.cancelled` here, and a cancelled first
+    /// call does not leave the feed with no watch for the session.
     func start() async {
         let task = starting ?? Task { await self.watchAndReadFirstTree() }
         starting = task

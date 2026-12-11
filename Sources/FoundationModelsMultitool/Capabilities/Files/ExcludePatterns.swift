@@ -24,8 +24,8 @@ import Foundation
 /// The host exclude patterns of one file session, in gitignore syntax.
 ///
 /// The host gives the patterns when it composes the files capability. Each
-/// search verb that walks a folder tree (`tools.files.glob` and
-/// `tools.files.grep`) skips a file that the patterns exclude, the same way
+/// search verb that walks a folder tree (`tools.files.search` and
+/// `tools.files.search`) skips a file that the patterns exclude, the same way
 /// it skips a file that `.gitignore` ignores. A verb that takes one explicit
 /// path (a read, a write, or a grep of one file) does not use the patterns.
 ///

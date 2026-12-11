@@ -120,7 +120,7 @@ struct PersonRule: Sendable, CustomStringConvertible {
         guard isCommand || !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
             return false
         }
-        return namesAFolder(call.argumentsJSON) && canBeOfItsSessions(call.argumentsJSON)
+        return namesAFolder(call.argumentsJSON) && canBeOfItsSessions([call.argumentsJSON])
     }
 
     /// The field check of the host with this rule: it denies each field that
@@ -142,8 +142,9 @@ struct PersonRule: Sendable, CustomStringConvertible {
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             let facts = work.operations.flatMap(\.facts)
             let isCommand = work.operations.contains { rule.commands.contains($0.op) }
-            guard isCommand || !rule.actions.isDisjoint(with: facts), rule.namesAFolder(work.argumentsJSON),
-                rule.canBeOfItsSessions(work.argumentsJSON)
+            let arguments = [work.fieldArgumentsJSON, work.rootArgumentsJSON]
+            guard isCommand || !rule.actions.isDisjoint(with: facts), arguments.contains(where: rule.namesAFolder),
+                rule.canBeOfItsSessions(arguments)
             else {
                 return nil
             }
@@ -153,15 +154,18 @@ struct PersonRule: Sendable, CustomStringConvertible {
 
     /// Tells whether arguments can be of the sessions of the rule.
     ///
-    /// - Parameter argumentsJSON: The arguments as JSON text.
+    /// - Parameter argumentsJSON: Each argument text of the call or the field,
+    ///   as JSON.
     /// - Returns: `true` for a rule with no session, for arguments that name
     ///   one of its sessions, and for arguments that name no session.
-    private func canBeOfItsSessions(_ argumentsJSON: String) -> Bool {
+    private func canBeOfItsSessions(_ argumentsJSON: [String]) -> Bool {
         guard !sessions.isEmpty else {
             return true
         }
-        let object = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
-        let named = Self.sessionKeys.compactMap { object?[$0] as? String }
+        let named = argumentsJSON.flatMap { text in
+            let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+            return Self.sessionKeys.compactMap { object?[$0] as? String }
+        }
         return named.isEmpty || named.contains(where: sessions.contains)
     }
 

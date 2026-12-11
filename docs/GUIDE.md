@@ -4,14 +4,21 @@ The capabilities, background runs, discovery and operation tools of FoundationMo
 
 ## Capabilities
 
-Six capabilities ship with the package, each a set of ordinary `Tool`s you
-add to a catalog like any other: **files** (read, edit, patch, search),
-**shell** (`execute`, which runs a command with `/bin/sh -c`, plus its
-history verbs), **web** (search the
-web and fetch a page), **git** (read the status, the history, and a semantic
-diff of a repository), **environment** (read the environment variables, the
-operating system, and the date and time), and **MCP** (attach a stdio or HTTP
-server and register its catalog under a noun).
+Six capabilities ship with the package, each a noun of the catalog: **files**
+(the `files` noun tool: search, read, write, edit, list and trash, and the
+`files` GraphQL group), **shell** (the `shell` noun tool: `run`, which runs a
+command with `/bin/sh -c`, and `read` and `search` of the stored output),
+**web** (the `web` noun tool: search the web and read a page), **git** (the
+`git` GraphQL group only: the status, the history, and a semantic diff of a
+repository), **environment** (the `environment` GraphQL group only: the
+environment variables, the operating system, and the date and time), and
+**MCP** (attach a stdio or HTTP server and register its catalog under a
+noun). The snapshots capability adds the `snapshots` noun tool (`take`) and
+the `snapshots` GraphQL group.
+
+The model reaches each operation of a noun tool with tool exposure as
+`tools.<noun>.<verb>` in a `runCode` snippet, and each GraphQL-only operation
+through the tool `graphql`, in the group of its noun.
 
 There is no command sandbox. Each shell command runs with `/bin/sh -c`, with
 the rights of the user that runs the host process. A snippet gets only the
@@ -75,10 +82,13 @@ These are the rules of the modes:
 ### Files
 
 The files capability is off by default. Call
-`withFiles(root:deniedPaths:folderWatch:)` on the builder to mount it. The capability adds ten verbs under `tools.files`:
-`read`, `write`, `makeDirectory`, `removeDirectory`, `delete`, `edit`,
-`patch`, `list`, `glob`, and `grep`. Each path stays in `root` (and in the `additionalRoots` that you
-give).
+`withFiles(root:deniedPaths:folderWatch:)` on the builder to mount it. The
+capability mounts the `files` noun tool (`FilesTool`), whose six operations
+render under `tools.files`: `search`, `read`, `write`, `edit`, `list`, and
+`trash`. A patch of the files, a new folder and the removal of a folder are
+fields of the `files` GraphQL group only. Each path stays in `root` (and in
+the `additionalRoots` that you give). `withFiles` throws only when the schema
+of the operations cannot be fused.
 
 The `deniedPaths` argument is necessary, and it has no default. It names the
 paths that the capability refuses (`FilesDeniedPaths`); give `.none` when the
@@ -118,8 +128,8 @@ let builder = MultiTool.Builder(mode: .open)
 
 These are the rules of the option:
 
-- `tools.files.glob` and `tools.files.grep` skip each file that the patterns
-  exclude when they walk a folder tree, the same as a file that `.gitignore`
+- `tools.files.search` skips each file that the patterns exclude when it
+  walks a folder tree, the same as a file that `.gitignore`
   ignores. A folder pattern (`dir/`), a negated pattern (`!`), an anchored
   pattern (`/name`), and the wildcards `*`, `?`, `[...]`, and `**` work as in
   gitignore. The match is not sensitive to case, and it obeys the rule of a
@@ -161,13 +171,14 @@ let builder = MultiTool.Builder(mode: .open)
 These are the rules of denied paths:
 
 - A denied path is a file or a folder. The guard refuses the path itself and
-  each path below a denied folder, for each verb: `read`, `write`, `edit`,
-  `patch` (each path of an update, an add, a delete, and the two ends of a
-  move), `delete`, `makeDirectory`, `removeDirectory`, `list`, `glob` and
-  `grep` of an explicit path, and `trash file` of the `files` tool. The
-  correction of a verb starts with "The host denies this path to the session".
-- `removeDirectory` and `trash file` also refuse a folder that holds a denied
-  path, because the removal of the folder removes the denied path too.
+  each path below a denied folder, for each operation of the `files` tool:
+  `read`, `write`, `edit` (also with a `patch`: each path of an update, an
+  add, a delete, and the two ends of a move), `list`, `search` of an explicit
+  path, and `trash`, and for each field of the `files` group. The correction
+  of an operation starts with "The host denies this path to the session".
+- `trash` and the `removeFolder` field also refuse a folder that holds a
+  denied path, because the removal of the folder removes the denied path
+  too.
 - The guard resolves symbolic links and `..` before the check. A symlink in
   the root that points at a denied path, or at a folder that holds one, is
   refused, whether `allowSymlinks` is on or off.
@@ -179,8 +190,7 @@ These are the rules of denied paths:
   denied `secrets/addresses.json`, and the folder `secrets` that holds it.
 - `list` and the tree of the endpoint do not show a denied path, the same as
   an excluded path.
-- `glob` and `grep` skip each file in a denied path when they walk a folder
-  tree. They name each denied path that holds a skipped file one time, in
+- `search` skips each file in a denied path when it walks a folder tree. They name each denied path that holds a skipped file one time, in
   `skipped.files`, with the reason `denied`. Thus a file in a denied folder is
   never named, only the folder.
 - The `files` endpoint refuses a denied path with `PATH_DENIED`. `Query.diffs`
@@ -264,20 +274,17 @@ same path guard and the same change journal:
   gives no `find` by any of its names: `Find`, `oldText`, `oldString`, `search`
   and the others of this table.
 - `Query.glob` and `Query.grep` obey the ignore rules of git and the
-  `excludePatterns` of the host, as their verbs do.
-- `tools.files.glob` and `Query.glob` give one page of the matching files,
-  newest first. The verb takes `limit` and `cursor`, the names of a page of
-  each tool verb (`ListPaging`); the field takes `first` and `after`, the
-  names of the endpoint. The size of the page has a default of 10, and there
+  `excludePatterns` of the host, as `tools.files.search` does.
+- `tools.files.search` with no `pattern` and `Query.glob` give one page of the
+  matching files, newest first. The operation takes `limit` and `cursor`, the
+  names of a page of each tool operation (`ListPaging`); the field takes
+  `first` and `after`, the names of the endpoint. The size of the page has a default of 10, and there
   is no maximum. Send the `nextCursor` of a page as `cursor` (`after` in the
   endpoint) to get the next page. `total` counts each match of the whole
   search. Each page walks and sorts the whole folder tree again. A bad size or
-  cursor gives the shared page codes: the correction of the verb starts with
-  `INVALID_PAGE_SIZE: ` or `INVALID_CURSOR: `, and the endpoint gives the code.
-  `tools.files.glob` took `first` and `after` before, and keeps no alias of
-  them: each name that a verb does not know has no effect, so a snippet that
-  still gives `first` gets a page of the default size, and a snippet that
-  still gives `after` gets the first page again.
+  cursor gives the shared page codes: the correction of the operation starts
+  with `INVALID_PAGE_SIZE: ` or `INVALID_CURSOR: `, and the endpoint gives the
+  code.
 - An error of the endpoint has one of these codes:
 
   | Code | The cause |
@@ -286,7 +293,7 @@ same path guard and the same change journal:
   | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
-  | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. The verbs give the same code at the start of their `correction`. |
+  | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. `tools.files.edit` gives the same code at the start of its `correction`. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
   | `PATH_DENIED` | The host denies the path to the session (`deniedPaths` of `withFiles`). No other spelling of the path, and no link to it, gets to it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
@@ -297,13 +304,13 @@ same path guard and the same change journal:
   | `WATCH_NOT_STARTED` | The watch of the session folder cannot start, so no change of the disk comes, and each `changes` subscription ends with this code. Query the files to see the changes. |
 - `addFile` makes a new file. A path that has a file or a folder gives
   `FILE_EXISTS`, and the call changes nothing, also when another program makes
-  the file at the same moment. The `write` verb of the model still replaces a
+  the file at the same moment. `write file` of the model still replaces a
   file that is there.
-- `updateFile` and the `edit` verb of the model change a file that is there,
+- `updateFile` and `edit file` of the model change a file that is there,
   with the same rules. With `content`, they replace the whole file. With `find`
   and `replace`, they edit the file. A call with the two, or with none of them,
   and a path that has no file change nothing. The endpoint gives `INVALID_FILE`
-  or `NOT_FOUND`, and the verb gives a `correction`.
+  or `NOT_FOUND`, and the operation gives a `correction`.
 - A `find` applies when it is an `N:HH` or `N:HH|text` anchor, or when it is
   a text of the file. The text can have other line endings, other spaces at
   the start and end of its lines, or ASCII in place of typographic quotes,
@@ -317,8 +324,8 @@ same path guard and the same change journal:
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
   subscription.
-- A patch that fails changes no file, in `patchFiles` and in the `patch` verb of
-  the model, with the limits below. When a write fails after other writes of the
+- A patch that fails changes no file, in `patchFiles` and in `edit file` with a
+  `patch`, with the limits below. When a write fails after other writes of the
   patch, the patch undoes those writes. An add, or a move to a new path, does not
   replace a file that another program makes at the same moment: the patch fails.
   Three limits stay. A crash of the process during the writes can leave a part of
@@ -328,10 +335,10 @@ same path guard and the same change journal:
   location of each original file that the patch did not put back.
 - The message of an error gives each path in the session folder relative to that
   folder: the path of the file, the paths in the cause, and the location of a
-  file that stays. The corrections of the verbs of the model give absolute paths.
+  file that stays. The corrections of the operations of the model give absolute paths.
 - A patch that succeeds can leave a hidden copy of a file that it replaced or
   removed, when the system refuses the delete of that copy. The patch is still
-  applied. The `note` of the `patch` verb, or `extensions.warnings` of the
+  applied. The `note` of `edit file` with a `patch`, or `extensions.warnings` of the
   `patchFiles` response, gives the location of the copy, so that you can delete
   it.
 - `removeFile` and `removeFolder` give the `id` and the `path` of the item that
@@ -419,52 +426,58 @@ same path guard and the same change journal:
   write to a path that `Query.files` does not give is no change there. But when
   that write also makes a parent folder that `Query.files` gives, the new parent
   folder is one change.
-- The model can call the verbs by the catalog names too, by the name of the
-  field that does the same work and the names of its verb with the noun, and
-  by the usual words for the work:
+- The model can call the verbs of `tools.files` by the catalog names too, by
+  the name of the field that does the same work and the names of its verb with
+  the noun, and by the usual words for the work. The long form of a verb, its
+  verb and its noun (`readFile`, `writeFile`, `editFile`, `listFiles`,
+  `searchFiles`, `trashFile`), is another spelling of the name of the verb and
+  no alias: it gets the ordinary unknown-name answer. The other names come
+  from `FileNames`; each old verb of the files capability is a name of the
+  operation that does its work:
 
   | Verb | The other names |
   |---|---|
-  | `read` | `show`, `get`, `getFile`, `showFile`, `readFile`, `readText`, `cat`, `view`, `open`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
-  | `write` | `add`, `create`, `new`, `addFile`, `createFile`, `newFile`, `writeFile`, `save`, `saveFile` |
-  | `edit` | `update`, `change`, `updateFile`, `editFile`, `changeFile` |
-  | `delete` | `remove`, `rm`, `del`, `removeFile`, `deleteFile`, `rmFile`, `delFile`, `unlink`, `unlinkFile`, `erase`, `eraseFile` |
+  | `read` | `show`, `get`, `cat`, `view`, `open`, `readText`, `getFile`, `showFile`, `catFile`, `viewFile`, `openFile`, `readTextFile` |
+  | `write` | `add`, `create`, `new`, `save`, `saveFile`, `addFile`, `createFile`, `newFile` |
+  | `edit` | `update`, `change`, `updateFile`, `changeFile`, `patch`, `patchFiles` |
+  | `trash` | `remove`, `delete`, `rm`, `del`, `unlink`, `erase`, `removeFile`, `deleteFile`, `rmFile`, `delFile`, `unlinkFile`, `eraseFile`, `rmdir`, `removeDir`, `deleteDirectory`, `deleteDir`, `removeDirectory`, `removeFolder` |
   | `list` | `all`, `allFiles`, `ls`, `dir`, `listDir`, `listDirectory`, `readDir`, `lsDir`, `listFolder` |
-  | `patch` | `patchFiles` |
-  | `makeDirectory` | `addFolder`, `mkdir`, `makeDir`, `createDirectory`, `createDir`, `newDirectory` |
-  | `removeDirectory` | `removeFolder`, `rmdir`, `removeDir`, `deleteDirectory`, `deleteDir` |
-  | `glob` | `globFiles`, `matchFiles`, `find`, `findFiles`, `listFiles` |
-  | `grep` | `grepFiles`, `searchFiles`, `search`, `rg`, `findText`, `searchText` |
+  | `search` | `find`, `findFiles`, `glob`, `globFiles`, `matchFiles`, `grep`, `grepFiles`, `rg`, `findText`, `searchText` |
 
   `add`, `create`, `new`, `update`, `change`, `all` and `allFiles` work only as
-  `tools.files.<name>`.
+  `tools.files.<name>`. The names of a new folder (`mkdir`, `makeDir`,
+  `createDirectory`, `createDir`, `newDirectory`, `makeDirectory`) are names
+  of the field `addFolder` of the group: no verb of `tools.files` makes a
+  folder alone, and `write` makes each folder of its path.
 - The table of the noun `file` has the names of the tags of the catalog
   contract: the verbs `tag` (alias `label`) and `untag` (alias `unlabel`), and
   the parameter `tags` (alias `tag`). A file has no tags yet, so no verb of
   `tools.files` takes them.
-- In `tools.files`, `allFiles` is `list`, and `listFiles` and `findFiles` are
-  `glob`. The endpoint takes none of them: its list is `Query.files`, and its
-  search of the files is `Query.search`.
+- In `tools.files`, `allFiles` is `list`, and `findFiles` is `search`. The
+  endpoint takes none of them: its list is `Query.files`, and its search of
+  the files is `Query.search`.
 
 ### Web
 
 The web capability is off by default. Call
 `withWeb(configuration:sessionConfiguration:)` on the builder to mount it. The
-capability adds two verbs:
+capability mounts the `web` noun tool (`WebTool`), whose two operations render
+under `tools.web`:
 
-- `tools.web.search` searches the web. It gives ranked hits (title, URL,
-  snippet). It never fetches a page.
-- `tools.web.fetch` fetches one URL. It gives the page as markdown, text, or
-  raw content. A snippet that omits `maxCharacters` gets the full page. A
-  snippet that gives it (1 or more, with no maximum) gets one window, and
-  `nextOffset` tells where the next window starts. Each fetch by URL downloads
-  the page: there is no cache. The result names its page file in `page`. A
-  fetch that gives `page` back with `nextOffset` reads the next window from
-  that file, with no new download. A page that no fetch of the session gave is
-  a correction. The download has no size limit: the body goes to a file, and a
+- `tools.web.search` (`search web`) searches the web. It gives one page of
+  ranked hits (title, URL, snippet), with `limit` and `cursor`. It never
+  fetches a page.
+- `tools.web.read` (`read web`; the verbs `fetch` and `open` of the family of
+  `read` also run it) reads one URL. It gives the page as markdown, text, or
+  raw content, one window of the page at a time, with `limit` and `cursor`.
+  Each read by URL downloads the page: there is no cache. The `cursor` of the
+  next window reads it from the page file of the session, with no new
+  download. The download has no size limit: the body goes to a file, and a
   stop of the run ends the download. A host that wants a limit sets
   `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
   there.
+
+The web has no GraphQL group: each operation has tool exposure only.
 
 The page files stay, as the output of the shell does. No code removes them:
 not at the end of a session, and not after a crash. The user removes them by
@@ -479,10 +492,9 @@ gives a correction.
 A snippet searches, and then fetches the pages that it selects, in parallel:
 
 ```js
-const hits = await tools.web.search({ query: "swift structured concurrency" });
-const pages = await Promise.all(
-  hits.results.slice(0, 3).map(r => tools.web.fetch({ url: r.url, maxCharacters: 4000 })));
-return pages.map(p => ({ url: p.url, title: p.title, head: p.content.slice(0, 400) }));
+const hits = await tools.web.search({ query: "swift structured concurrency", limit: 3 });
+const pages = await Promise.all(hits.items.map(r => tools.web.read({ url: r.url })));
+return pages.map(p => ({ url: p.url, title: p.title, head: String(p.content).slice(0, 400) }));
 ```
 
 `withWeb()` with no arguments uses `WebConfiguration.fromEnvironment()`. That
@@ -516,79 +528,34 @@ rendered surface, and each result never show a key value.
 ### Git
 
 The git capability is off by default. Call `withGit(root:deniedPaths:)` on the
-builder to mount it. The capability adds eight verbs under `tools.git`:
+builder to mount it. Git is a GraphQL group only (Extras
+`docs/SHARED-SURFACES.md`, "The unified namespace", part 3): the capability
+mounts no tool, so no `tools.git.*` verb renders and the search of the tools
+has no git entry. The model reads the repository through the tool `graphql`,
+in the group `git`, and a host serves the group in the one GraphQL namespace
+(`graphQLGroups`).
 
-| Verb | Arguments | Result |
-|---|---|---|
-| `tools.git.status` | none | `staged`, `unstaged`, `untracked`, and `renamed` paths, `isClean`, and the current `branch` (null for a detached HEAD, for a repository with no commit, and for a HEAD that could not be read) |
-| `tools.git.branches` | none | the local `branches`, the `current` branch, and the `main` branch |
-| `tools.git.changes` | `branch?`, `range?` | `branch` (`HEAD` for a detached HEAD), `parentBranch`, `range`, and the changed `files` |
-| `tools.git.show` | `path?`, `ref?`, `offset?`, `limit?` | the `content` of the file at the ref (HEAD when you omit it), or of the whole commit when you omit `path`; `isCapped` and `nextOffset` when a `limit` stops before the last line |
-| `tools.git.log` | `ref?`, `path?`, `skip?`, `limit?`, `cursor?` | one page of `commits`, newest first: `sha`, `shortSha`, `author`, `date`, and `subject`; `total` (null with a `path`); `isCapped` and `nextCursor` when more commits follow |
-| `tools.git.commit` | `ref?`, `limit?`, `cursor?` | one commit (HEAD when you omit `ref`): `sha`, `shortSha`, `author`, `date`, the full `message`, the `parents`, one page of the changed `files`, each with `status`, `additions`, and `deletions`, and the `total` of the files; `isCapped` and `nextCursor` when more files follow |
-| `tools.git.blame` | `path`, `startLine?`, `endLine?`, `limit?`, `rev?` | one row for each line: `line`, `text`, `state`, and the `sha`, `author`, and `date` of the commit (the work folder when you omit `rev`); `isCapped` and `nextStartLine` when a `limit` stops before the end of the range |
-| `tools.git.diff` | `left?`, `right?`, `leftText?`, `rightText?`, `language?` | a semantic diff: a `summary` of the counts and the `changes`, one for each entity and one for each changed run of lines that no entity holds |
+A document reads the changed files of the branch, and the files of the work
+folder that are not clean, each with its diff:
 
-The verbs take other names of their arguments, from one table (`GitNames`):
-`path` takes the names of a path of the files (`file`, `filePath`, `dir`, and
-the others), `ref` takes `sha`, `commit`, `rev` and `revision`, and `rev` takes
-`sha`, `commit`, `ref` and `revision`. Thus `tools.git.show({ sha })` is
-`tools.git.show({ ref })`.
-
-A snippet reads the changed files, and then diffs each file against HEAD, in
-parallel:
-
-```js
-const changes = await tools.git.changes({});
-const diffs = await Promise.all(
-  changes.files.slice(0, 5).map(path => tools.git.diff({ left: `${path}@HEAD`, right: path })));
-return { branch: changes.branch, parent: changes.parentBranch, diffs };
+```graphql
+{ git { changes { branch parent { name } files { items { path } } } status { isClean files { items { path diff } } } } }
 ```
 
-These are the rules of the capability:
+These are the rules of the group:
 
-- A list gives pages of `ListPaging.defaultSize` (10) items with a cursor: the
-  commits of `log` and the files of `commit` (the decision of the user of
-  2026-12-07). `limit` gives another count, with no maximum, and a value below
-  1 is a correction. `total` is the number of items of the whole list: each
-  file of the commit, and each commit of the log. A log with a `path` has a
-  null `total`, because the count reads the diff of each commit of the
-  history. To read the whole log in a snippet, give `limit: total`: one call
-  is one walk of the history, and each page is a walk too. When
-  more items follow, the result has `nextCursor`: give it as `cursor` to read
-  the next page, with the same other arguments and with no `ref` and no
-  `skip`. The cursor holds
-  the commit that the ref named at the first call, thus a new commit between
-  two calls does not move a page. `log` also takes `skip`: it leaves out that
-  number of commits from the start of the log, in its order (each commit
-  before its parents, then by time) and after its path filter (the first
-  parent of a merge). That is not always `git log --skip`, which orders and
-  simplifies a merge history in another way. A call that a host mounts directly has a text budget: a
-  page that does not fit in it has the first items that fit, and `nextCursor`
-  names the first item that was cut.
-- `show` and `blame` give the lines of one text, not a list. Each gives the
-  whole text when you give no range, the same as `tools.files.read`. `show`
-  takes `offset` (the 1-based first line) and `limit` (the number of lines).
-  `blame` takes `startLine`, `endLine`, and `limit`, and `offset` is a name of
-  `startLine`. A given `limit` has no maximum. When a `limit` stops before the
-  end, `nextOffset` and `nextStartLine` name the rest.
-- A call of `runCode` that ends cancels each inner call, and each loop of the
-  capability over commits, files, lines, or diffs stops at that cancel.
-- The capability is read-only. No verb changes the repository. To change a
-  file, use `tools.files.*`. To run a different git command, use
-  `tools.shell.*`, when the host mounts those capabilities.
+- A list gives pages with `first` and `after`, of `ListPaging.defaultSize`
+  (10) items by default: the commits of `commits` and the files of a commit.
+- The group only reads. To change a file, use `tools.files.*`. To run a
+  different git command, use `tools.shell.*`, when the host mounts those
+  capabilities.
 - The repository is the one that contains the root, and the root can be a
   folder below the top of the repository. Each path argument goes through the
   same path guard as the files capability, thus a path cannot go out of the
   root. Each path in a result is relative to the root, and a file outside the
-  root is in no result. One exception: a path that reads history (`show`,
-  `log`, `blame` with `rev`, and `diff` with `path@ref`) goes through the
-  guard with `absentFolders: .accepted`. Thus the guard does not refuse a
-  folder that a later commit removed. All the other checks of the guard stay
-  the same.
-- A mistake that the model can correct (an unknown ref, an unknown path, a
-  bad range, or a root in no repository) does not throw. It comes back in the
-  result as a `correction` field.
+  root is in no result. A path that reads history goes through the guard with
+  `absentFolders: .accepted`, thus the guard does not refuse a folder that a
+  later commit removed.
 - The capability links libgit2. It does not need the `git` command on the
   machine.
 
@@ -607,14 +574,11 @@ let builder = MultiTool.Builder(mode: .open)
 
 These are the rules of denied paths in the git capability:
 
-- No verb writes the work folder or the index, so no verb has a write to
+- No field writes the work folder or the index, so no field has a write to
   refuse. A denied file stays as it is on the disk and in the index.
-- A path argument in a denied path gets the refusal of the guard as its
-  `correction`, with no content: the `path` of `blame`, `show` and `log`, and
-  each side of the file mode of `diff`, with a ref or without one. The
-  correction starts with "The host denies this path to the session".
-- A list leaves out each file in a denied path: the lists of `status`, the
-  `files` of `commit` (and their `total`), the `files` of `changes`, and the
+- A path argument in a denied path gets `PATH_DENIED`, with no content.
+- A list leaves out each file in a denied path: the files of `status`, the
+  `files` of a commit (and their `total`), the `files` of `changes`, and the
   files of the automatic mode of `diff`.
 - `status` and the automatic mode of `diff` also leave out a staged rename
   from or to a denied path, and the `files` of `commit` leave out a committed
@@ -627,15 +591,15 @@ These are the rules of denied paths in the git capability:
   `files` endpoint does. `changes`
   gives only the new path of each changed file, with no rename and no
   content.
-- `show` of a whole commit gives no section of a denied file in its patch,
-  also for a rename from or to a denied path, and also when the old path is
-  outside the root.
+- The `diff` of a whole commit gives no section of a denied file, also for a
+  rename from or to a denied path, and also when the old path is outside the
+  root.
 - The guard resolves symbolic links, `.` and `..` parts and the letter case,
   the same as for the files capability. A path next to a denied path, and the
-  folder that holds a denied file, stay open: `log` of that folder gives its
-  commits.
+  folder that holds a denied file, stay open: the `commits` of that folder
+  give its commits.
 
-`tools.git.diff` compares entities (functions, classes, keys, and other
+The `diff` of the group compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
 two files (`left` and `right`, each a path or `path@ref`), or no argument,
 which diffs each changed file of the work folder against HEAD. It gets the
@@ -656,22 +620,22 @@ file with no blank line is one chunk. A changed line that no entity holds
 (a comment, an import, or other text at the top level) is a change too,
 with the `entityType` `lines` and a name such as `lines 12-14`.
 
-On a detached HEAD (a checkout of one commit), `tools.git.changes` reads
-HEAD itself, with no parent branch, and needs no `branch` argument.
+On a detached HEAD (a checkout of one commit), `changes` reads HEAD itself,
+with no parent branch, and needs no `branch` argument.
 
-`GitGraph(root:deniedPaths:)` is the `git` GraphQL endpoint: the same repository as a
-graph, with the session-folder scope. The git capability does not give it in
-`graphQLEndpoints`. It gives it only as the group `git` of the one GraphQL
-namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
+`GitGraph(root:deniedPaths:)` is the `git` GraphQL endpoint: the repository as
+a graph, with the session-folder scope. The git capability gives it as the
+group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
 and a field for each root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
   commit. A commit is a node: its `parents`, its changed `files`, its `diff`
   and the `blame` of a file at the commit are fields of it.
-- `Query.commits` gives the pages of `tools.git.log`, `Query.branches` and
+- `Query.commits` gives the pages of the log, `Query.branches` and
   `Query.branch(name:)` give the local branches, and `Query.changes`,
-  `Query.blame` and `Query.diff` do the work of the verbs of the same names.
+  `Query.blame` and `Query.diff` give the changed files of a branch, the
+  blame of a file and a semantic diff.
   A branch points to its `commit` and its `parent` branch. Each blame line
   points to its `commit`.
 - `Query.status` is the working tree: its `branch`, its `head` commit, and
@@ -681,52 +645,38 @@ and a field for each root query field. The schema is in
   capability has no watch source of the repository.
 - A path outside the session folder gives `PATH_REFUSED`, a denied path gives
   `PATH_DENIED` (the code of the `files` endpoint), a folder in no repository
-  gives `GIT_FAILED`, and a correction of a verb gives `INVALID_GIT_REQUEST`.
-- The lists and the diffs of the endpoint follow the rules of denied paths of
-  the verbs: no denied file in `status`, in the `files` of a commit or in
+  gives `GIT_FAILED`, and a request that the engine corrects gives
+  `INVALID_GIT_REQUEST`.
+- The lists and the diffs of the endpoint follow the rules of denied paths
+  above: no denied file in `status`, in the `files` of a commit or in
   `changes`, and no section of a denied file in the `diff` of a commit, also
   when its `path` is a folder that holds a denied file.
 
 ### Environment
 
 The environment capability is off by default. Call `withEnvironment()` on the
-builder to mount it. The capability adds three verbs under
-`tools.environment`:
+builder to mount it. The environment is a GraphQL group only (the user,
+2026-12-08): the capability mounts no tool, so no `tools.environment.*` verb
+renders. It gives the `environment` GraphQL endpoint as the group
+`environment` of the one GraphQL namespace (`graphQLGroups`): a group of the
+form `graph`, with no changes. The model reads it through the tool `graphql`:
 
-| Verb | Arguments | Result |
+| Field | Arguments | Result |
 |---|---|---|
-| `tools.environment.variables` | `name?` or `prefix?` | the environment `variables` of the process, each with `name` and `value`, in name order. With no argument, each variable. With `name`, only the variable with that exact name. With `prefix`, each variable whose name starts with that text. The match is sensitive to case |
-| `tools.environment.os` | none | the platform `name`, the `version` (`major.minor.patch`), the `build` text, the processor `architecture`, the `hostName`, the `userName`, the `homeDirectory`, the `processorCount`, the `physicalMemoryBytes`, and the `locale` |
-| `tools.environment.now` | `timeZone?` | the date and the time now: `iso8601` (the local time with its offset), `utc`, `date` (`yyyy-MM-dd`), `time` (`HH:mm:ss`), `weekday`, `timeZone`, `utcOffset`, and `epochSeconds`. With no argument, the time zone of the session. With `timeZone`, that IANA time zone (for example `Europe/Paris`) |
+| `variables` | `name?` or `prefix?` | the environment variables of the process, each with `name` and `value`, in name order. With `name`, only the variable with that exact name. With `prefix`, each variable whose name starts with that text. The match is sensitive to case |
+| `os` | none | the platform `name`, the `version` (`major.minor.patch`), the `build` text, the processor `architecture`, the `hostName`, the `userName`, the `homeDirectory`, the `processorCount`, the `physicalMemoryBytes`, and the `locale` |
+| `now` | `timeZone?` | the date and the time now. With no argument, the time zone of the session. With `timeZone`, that IANA time zone (for example `Europe/Paris`) |
 
-A snippet reads the date, the operating system, and the language variables:
+These are the rules of the group:
 
-```js
-const { date, weekday, timeZone } = await tools.environment.now({});
-const { name, version } = await tools.environment.os({});
-const { variables } = await tools.environment.variables({ prefix: "LANG" });
-return { date, weekday, timeZone, os: `${name} ${version}`, variables };
-```
-
-These are the rules of the capability:
-
-- The capability is read-only. No verb changes the environment of the process.
-- Each verb reads the live value at each call. Thus a value that changes
-  between two calls shows in the second result.
-- A mistake that the model can correct (a `name` that is not set, `name` and
-  `prefix` together, or an unknown time zone) does not throw. It comes back
-  in the result as a `correction` field.
+- The group is read-only. No field changes the environment of the process.
+- Each field reads the live value at each request.
 - The text of `now` uses the Gregorian calendar and the `en_US_POSIX` locale.
   Thus the text does not change with the locale of the user.
 - A second `withEnvironment()` call is a second claim on the noun
   `environment`, and `buildRegistry()` fails.
 
 `EnvironmentCapability()` gives the same capability.
-
-The capability also gives the `environment` GraphQL endpoint (`now`, `os` and
-`variables`) as the group `environment` of the one GraphQL namespace
-(`graphQLGroups`): a group of the form `graph`, with no changes. It gives no
-endpoint in `graphQLEndpoints`, so a host serves no new endpoint.
 
 ### The MCP server registry
 
@@ -998,7 +948,13 @@ over the session directory of the host, and mount it with `withSessions(_:)`. Th
 tool reads one set of name tables (`SessionNames`), and the endpoint takes the
 name of each field, argument and input field alone.
 
-These are the operations that a session has as each catalog noun has them:
+These are the operations that a session has as each catalog noun has them.
+Only `search sessions`, `read session`, `send message`, `reply message`,
+`read inbox` and `read external session` have tool exposure (with GraphQL
+too), and `export session` has tool exposure only. Each other operation of
+the tool is GraphQL only: the model reaches it through the tool `graphql`, in
+the group `sessions`, and a call of the tool with its `op` gets the
+corrective `GRAPHQL_ONLY_OPERATION`.
 
 | Operation of the tool | Aliases of the verb | Field of the endpoint |
 |---|---|---|
@@ -1047,7 +1003,10 @@ These are the operations that a session has as each catalog noun has them:
   `pin session` and `unpin session`. `rename` is an alias of `edit`. A call of
   `pin session` or `unpin session` gives a corrective that names
   `edit session` with `pinned`.
-- `show session` with no `id` gives the list. `Query.session` needs the `id`.
+- `show session` is in GraphQL only, and `Query.session` needs the `id`. A host
+  that calls `SessionsTool.perform` with `show session` and no `id` gets the
+  first page of `list sessions`, with no filter (the fallback of the operation
+  tool of Extras).
 - `edit session` changes each field that the call gives. `addTags` adds tags and
   `removeTags` removes tags; the other tags stay. A tag in the two lists is
   refused. So two callers
@@ -1061,8 +1020,6 @@ These are the operations that a session has as each catalog noun has them:
   sorted matched keys of the hits. The snippet runs `read session`. Thus
   `sessions` is a section of the root `search` of `sah`. It is a `server`
   group, so it gives its section also for a call with no session.
-- `Mutation.startSession` is the old form of `addSession`. Its input has
-  `agentId` and `cwd`.
 
 The `path` of `export session` takes the names of a file of the files that it
 has not already, in the tool: `filePath` and `pathname`, after `file` and
@@ -1281,7 +1238,7 @@ snippet first, and then each call with this check, for example with
 whole snippet. With no check, each call runs as before.
 
 - Each path that a snippet can reach passes the check: each verb of a
-  capability, each verb of an operation tool, each tool of an MCP server,
+  noun tool, each verb of an operation tool, each tool of an MCP server,
   and `searchTools`. A test calls each path of the registry, so a new
   capability cannot go round it. A snippet cannot call `tools.runCode`: that
   call gives a corrective, runs nothing, and no check sees it.
@@ -1299,7 +1256,7 @@ whole snippet. With no check, each call runs as before.
   `fullText` of an id that the code does not state as one string gives no text.
 - A snippet that only stands by gets the list of the open runs only when the
   check allows `status`.
-- The check gets an `InnerCall`: the `path` (for example `shell.execute`), the
+- The check gets an `InnerCall`: the `path` (for example `shell.run`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
   Extras), `isReadOnly`, `isUnresolved`, `hidesText`, and `operation`
   (`OperationDescriptor` of Extras). With `hidesText`, the arguments have a
@@ -1309,20 +1266,25 @@ whole snippet. With no check, each call runs as before.
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
   `"<verb> <noun>"` (`edit files`). `operation` is `nil` for a tool that
-  tells no operation, for example a built-in verb. The arguments are the
+  tells no operation, for example `searchTools`. The arguments are the
   object that the tool runs with: after the merge of positional values, the
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
-- The facts: a built-in verb has its own (`files.delete` has `delete`, and
-  `shell.execute` has each fact); an operation verb has the facts of its
-  `@Operation` (`send message` has `change`, `send` and `delegate`,
-  `add session` and `fork session` have `delegate`, `remove share` has
-  `delete`, `add share` has `send`, `empty trash` has `change` and `delete`,
-  each question of `ask` has `read` and `send`); an operation that changes
-  something and declares no facts has each fact; a GraphQL document with only
-  queries has the facts of its fields; each other call has each fact.
-  `isReadOnly` is true only for facts that are `read` or `network`; a host that
-  must stop each network call reads `facts`.
+- A call by a name that says delete has the fact `delete`, also when it moves
+  an item to the Trash: `tools.files.rm`, `tools.delete` and a `files` call
+  with `op: "delete file"` have `read`, `change` and `delete`, and so does an
+  `mcpServers` call with `op: "delete mcp server"`. `tools.files.trash` has
+  `read` and `change`.
+- The facts: `searchTools` reads; an operation verb has the facts of its
+  `@Operation` (`trash file` has `read` and `change`, `read web` has `read`,
+  `network` and `send`, `run shell` has each fact, `send message` has `change`,
+  `send` and `delegate`, `add session` and `fork session` have `delegate`,
+  `remove share` has `delete`, `add share` has `send`, `empty trash` has
+  `change` and `delete`, each question of `ask` has `read` and `send`); an
+  operation that changes something and declares no facts has each fact; a
+  GraphQL document with only queries has the facts of its fields; each other
+  call has each fact. `isReadOnly` is true only for facts that are `read` or
+  `network`; a host that must stop each network call reads `facts`.
 - `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
   and at the GraphQL field, because each one can start a program that the model
   names.
@@ -1405,7 +1367,7 @@ or a verb of a snippet when no tool has the operation:
 | `files` | `file`, `diffs`, `diff`, the feed of `changes` | `list files` |
 | `mcpServers` | `MCPServer.diagnostics` | `list diagnostics` |
 | `mcpServers` | the feed of `changes` | `list mcp servers` |
-| `snapshots` | `snapshots`, `snapshot`, `checkpoints`, `checkpoint`, the feed of `changes` | `list snapshots` |
+| `snapshots` | `snapshots`, `snapshot`, the feed of `changes` | `list snapshots` |
 | `git` | `status`, `branches`, `branch`, `changes`, `blame`, `diff` | `status git`, `branches git`, `branches git`, `changes git`, `blame git`, `diff git` |
 | `git` | `commit`, `commits` | `commit git`, `log git` |
 | `git` | `GitCommit.blame`, `GitBranch.changes` | `blame git`, `changes git` |
@@ -1539,20 +1501,20 @@ On a `RoutedSession`, a background call goes to the background only when it
 takes longer than its settle period. A `runCode` call first waits for its
 snippet for `MultiToolConfiguration.inlineSettleGrace` (default
 `ToolMount.defaultInlineSettleGrace` of FoundationModelsExtras, 6 seconds).
-Each other background tool of the session, for example
-`tools.shell.execute`, waits for the period of `SessionConfiguration`. An
-inner `tools.*` call of a snippet does not wait for a period: it always runs
-to completion, so an `await` in a snippet always gives the real result. In a
-snippet, `tools.shell.execute` gives an object, so `r.exitCode`, `r.output`
-and `r.commandID` are values. `r.lines` is the same array as `r.output` (the
-last lines of the output, each `N: text`), as `lines` is in
-`tools.shell.getLines` and `tools.files.read`. `r.lineCount` is the count of
+Each other background tool of the session, for example `run shell` of the
+`shell` noun tool, waits for the period of `SessionConfiguration`. An inner
+`tools.*` call of a snippet does not wait for a period: it always runs to
+completion, so an `await` in a snippet always gives the real result. In a
+snippet, `tools.shell.run` gives an object, so `r.exitCode`, `r.output` and
+`r.commandID` are values. `r.lines` is the same array as `r.output` (the last
+lines of the output, each `N: text`), as `lines` is in `tools.shell.read` and
+`tools.files.read`. `r.lineCount` is the count of
 lines the command printed. `r.incompleteOutput` is there only when a part of
 the output is not in the stored lines: a write failed (for example on a full
 disk), the output is longer than the size limit of the store, or it has binary
 content. Its text tells the cause. This does not change `r.exitCode`.
-`tools.shell.getLines` and `tools.shell.grepHistory` have the same field, and a
-host reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
+`tools.shell.read` and `tools.shell.search` have the same field, and a host
+reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
 function gives `nil` also for an output whose files do not read;
 `storedSnapshot(for:)` gives `nil` only for a token with no output, and throws
 for an output that does not read.
@@ -1565,7 +1527,7 @@ of the user), or in the folder that the host gave to the call
 (`ToolContext.toolOutputFolder`). A host can show their size from these
 folders. The file `log` of an earlier version stays too.
 
-`tools.shell.grepHistory` and `search shell` give the matches in pages of
+`search shell` (`tools.shell.search`) gives the matches in pages of
 `ListPaging.defaultSize` (10): `limit` is another size, with no maximum, and
 the `nextCursor` of a page, sent as `cursor` with the same `pattern`,
 `literal` and `commandID`, gives the next page. The cursor holds the command
@@ -1573,17 +1535,15 @@ and the line of the last match of the page. Output only grows at its end, so
 new output between two calls does not move a page and no match comes two
 times. `total` counts each match of the whole output. A `limit` below 1 and a
 cursor of another search give the shared page errors (`INVALID_PAGE_SIZE`,
-`INVALID_CURSOR`): `tools.shell.grepHistory` throws them, and `search shell`
-gives them as a correction that starts with the code.
+`INVALID_CURSOR`) as a correction that starts with the code.
 
 A stored output that cannot be read (its files were removed, or the system
-refuses the read) is never an empty result. `tools.shell.getLines` and
-`tools.shell.grepHistory` throw an error. They also throw for a token that no
-command has, for a range with no line, and for a pattern that does not compile.
-A search over all commands continues with the other commands, and
-`unreadCommands` of its result names each command that it could not read, with
-the reason. It throws when not one output could be read. `tools.shell.execute`
-does not throw for a read after its command ended, because the command ran:
+refuses the read) is never an empty result. `read shell` and `search shell`
+give a correction. They also give one for a token that no command has, for a
+range with no line, and for a pattern that does not compile. A search over all
+commands continues with the other commands, and `unreadCommands` of its result
+names each command that it could not read, with the reason. It gives a
+correction when not one output could be read. `run shell` does not fail for a read after its command ended, because the command ran:
 `r.output`, `r.lines`, `r.text`, `r.stdout` and `r.lineCount` are then `null`, and
 `r.outputNote` tells why.
 
@@ -1626,14 +1586,14 @@ child.
 | Kind | Id | Start | End |
 | --- | --- | --- | --- |
 | `.backgroundRun` | completion token | a background run starts (run plane) | the run settles |
-| `.shellCommand` | `commandID` | `tools.shell.execute` starts the command | the process ended and the report settled, also on a failure, a cancel and a time limit |
+| `.shellCommand` | `commandID` | `run shell` starts the command | the process ended and the report settled, also on a failure, a cancel and a time limit |
 | `.innerCall` | `<runCode token>/tools.<path>` | the snippet code ended while the inner call runs | the inner call ended, also after a cancel |
 | `.noticeDelivery` | completion token of the run | `notify()` or `progress()` | the notice reached the session |
 | `.mcpCall` | request id | `MCPServer.call` starts | the call ended, also on an error or a cancel |
 
 While an MCP server waits only for the answer of the user, the lease of
 its call is suspended, thus the session has no work. A read of the store,
-for example `tools.shell.getLines`, takes no lease. Housekeeping (an index,
+for example `tools.shell.read`, takes no lease. Housekeeping (an index,
 a watcher, a reconnect of an MCP server) takes no lease.
 
 ## Discovery and the librarian model
@@ -1721,11 +1681,25 @@ name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
 Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
 `tools.sessions.readInbox`. When two operations of one tool get the same name,
 each one keeps the verb and the noun. Another spelling of the name is not an
-alias: `tools.sessions.listSessions` and `tools.sessions.tagSession` get the
+alias: `tools.sessions.readSession` and `tools.files.listFiles` get the
 unknown-name answer, which names the search. A verb synonym of the noun table
-stays a name of its verb, with the noun: `tools.sessions.checkSession` is
-`tools.sessions.show`, and `tools.sessions.renameSession` is
-`tools.sessions.edit`. The notes fixture in
+stays a name of its verb: `tools.files.cat` is `tools.files.read`, and
+`tools.files.rm` is `tools.files.trash`.
+
+The sandbox also guesses the verb of some made-up names, for example
+`tools.files.listEntries`. A made-up name runs only a verb that reads (its
+operation declares that it is read-only). It never runs a verb that changes
+something: `tools.files.untrash`, `tools.fs.write` and `tools.os.system` run
+nothing, and their call throws a correction that names the near verb
+(`tools.files.trash`, `tools.files.write`, `tools.shell.run`). The names that
+run a verb that changes something are its own name in any letter case, with `_`
+and `-` ignored, its own name with no group when one group holds it, and its
+declared names: the verb synonyms of the noun table, and the command names of
+the shell (`tools.shell.command`, `tools.runCommand`). A tool of a host that is
+no operation does not tell that it reads, so no made-up name runs it. Only the
+model view of a tool (each operation with tool exposure) becomes verbs: a
+GraphQL-only operation, for example `list sessions`, is no verb, and the model
+reaches it through the tool `graphql`. The notes fixture in
 `Tests/FoundationModelsMultitoolTests/Fixtures/OperationToolFixtures.swift` has
 five operations, and they render as these five declarations:
 
@@ -1743,7 +1717,7 @@ These are the rules of the surface:
   noun of its operation, as the operation tool does: for example
   `tools.sessions.export({ filepath: "notes/x.md" })` writes
   `notes/x.md`, and `tools.mcpServers.add({ cmd })` gives the
-  `command`. The verbs of the package read their tables too: `tools.shell.execute`
+  `command`. The verbs of the package read their tables too: `tools.shell.run`
   takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
   `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
 - A name that is an alias of two parameters that the call does not give

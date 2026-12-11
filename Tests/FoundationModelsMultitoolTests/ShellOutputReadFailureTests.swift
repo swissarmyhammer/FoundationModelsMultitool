@@ -68,7 +68,7 @@ struct ShellOutputReadFailureTests {
             runner.defaultWorkingDirectory = root.path
             execute = Execute(runner: runner)
             let registry = try MultiTool.Builder(mode: .open)
-                .withCapability(ShellCapability(runner: runner)).addTool(Grow(state: state)).buildRegistry()
+                .withCapability(try ShellCapability(runner: runner)).addTool(Grow(state: state)).buildRegistry()
             // A settle period of 0 sends a mounted run to the background at once.
             tool = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
         }
@@ -114,53 +114,60 @@ struct ShellOutputReadFailureTests {
     /// The text that each note about a size limit has one time.
     private static let limitText = "is longer than the limit"
 
-    // MARK: - A read that failed is an error
+    // MARK: - A read that failed is a correction
+
+    /// The key of the in-band answer of a read or a search that failed: the
+    /// `shell` noun tool answers the error of the store as a correction.
+    private static let correctionKey = "\"correction\""
 
     @Test(
-        "a read that failed throws, and no result is empty", arguments: Damage.allCases,
+        "a read that failed answers a correction, and no result is empty", arguments: Damage.allCases,
         [
-            "return (await tools.shell.getLines({ commandID: ID })).lines.length;",
-            "return (await tools.shell.grepHistory({ pattern: 'needle', commandID: ID })).total;",
-            "return (await tools.shell.grepHistory({ pattern: 'needle' })).total;",
+            "return await tools.shell.read({ commandID: ID });",
+            "return await tools.shell.search({ pattern: 'needle', commandID: ID });",
+            "return await tools.shell.search({ pattern: 'needle' });",
         ])
-    func aFailedReadThrows(damage: Damage, code: String) async throws {
+    func aFailedReadIsACorrection(damage: Damage, code: String) async throws {
         let setup = try Setup()
         let id = try await setup.echo(damage: damage)
 
         let answer = try await setup.run(code, id: id)
 
-        #expect(answer.contains("The snippet failed"), "the answer was: \(answer)")
+        #expect(answer.contains(Self.correctionKey), "the answer was: \(answer)")
         #expect(answer.contains(damage.reason), "the answer was: \(answer)")
+        #expect(!answer.contains("\"total\""), "the answer was: \(answer)")
+        #expect(!answer.contains("\"lines\""), "the answer was: \(answer)")
     }
 
-    @Test("a search throws when not one of more outputs reads")
-    func aSearchWithNoReadableOutputThrows() async throws {
+    @Test("a search answers a correction when not one of more outputs reads")
+    func aSearchWithNoReadableOutputIsACorrection() async throws {
         let setup = try Setup()
         _ = try await setup.echo()
         let id = try await setup.echo(damage: .gone)
 
-        let answer = try await setup.run("return (await tools.shell.grepHistory({ pattern: 'needle' })).total;")
+        let answer = try await setup.run("return await tools.shell.search({ pattern: 'needle' });")
 
-        #expect(answer.contains("The snippet failed"), "the answer was: \(answer)")
+        #expect(answer.contains(Self.correctionKey), "the answer was: \(answer)")
         #expect(answer.contains(id), "the answer was: \(answer)")
+        #expect(!answer.contains("\"total\""), "the answer was: \(answer)")
     }
 
     @Test(
-        "arguments that name no output throw, and no result is empty",
+        "arguments that name no output answer a correction, and no result is empty",
         arguments: [
-            ("return (await tools.shell.getLines({ commandID: 'nope' })).lines.length;", "nope"),
-            ("return (await tools.shell.getLines({ commandID: ID, start: 0 })).lines.length;", "start of 0"),
-            ("return (await tools.shell.getLines({ commandID: ID, start: 3, end: 2 })).lines.length;", "The end 2"),
-            ("return (await tools.shell.grepHistory({ pattern: 'x', commandID: 'nope' })).total;", "nope"),
-            ("return (await tools.shell.grepHistory({ pattern: '[unclosed' })).total;", "[unclosed"),
+            ("return await tools.shell.read({ commandID: 'nope' });", "nope"),
+            ("return await tools.shell.read({ commandID: ID, start: 0 });", "start of 0"),
+            ("return await tools.shell.read({ commandID: ID, start: 3, end: 2 });", "The end 2"),
+            ("return await tools.shell.search({ pattern: 'x', commandID: 'nope' });", "nope"),
+            ("return await tools.shell.search({ pattern: '[unclosed' });", "[unclosed"),
         ])
-    func wrongArgumentsThrow(code: String, cause: String) async throws {
+    func wrongArgumentsAreACorrection(code: String, cause: String) async throws {
         let setup = try Setup()
         let id = try await setup.echo()
 
         let answer = try await setup.run(code, id: id)
 
-        #expect(answer.contains("The snippet failed"), "the answer was: \(answer)")
+        #expect(answer.contains(Self.correctionKey), "the answer was: \(answer)")
         #expect(answer.contains(cause), "the answer was: \(answer)")
     }
 
@@ -171,7 +178,7 @@ struct ShellOutputReadFailureTests {
         let id = try await setup.echo(damage: .gone)
 
         let answer = try await setup.run(
-            "try { return (await tools.shell.getLines({ commandID: ID })).lines.length; } catch { return -7; }", id: id)
+            "try { return (await tools.shell.read({ commandID: ID })).lines.length; } catch { return -7; }", id: id)
 
         #expect(answer.hasPrefix("-7\n"), "the answer was: \(answer)")
         #expect(answer.contains(id) && answer.contains(Damage.gone.reason), "the answer was: \(answer)")
@@ -182,9 +189,9 @@ struct ShellOutputReadFailureTests {
     @Test(
         "a search continues after a failed read, and the answer names the command", arguments: Damage.allCases,
         [
-            "return (await tools.shell.grepHistory({ pattern: 'needle' })).total;",
-            "await tools.shell.grepHistory({ pattern: 'needle' });",
-            "throw new Error('total ' + (await tools.shell.grepHistory({ pattern: 'needle' })).total);",
+            "return (await tools.shell.search({ pattern: 'needle' })).total;",
+            "await tools.shell.search({ pattern: 'needle' });",
+            "throw new Error('total ' + (await tools.shell.search({ pattern: 'needle' })).total);",
         ])
     func aSearchContinues(damage: Damage, code: String) async throws {
         let setup = try Setup()
@@ -200,7 +207,7 @@ struct ShellOutputReadFailureTests {
 
     @Test("a search with no command in the history has a true empty result")
     func anEmptyHistoryIsEmpty() async throws {
-        let answer = try await Setup().run("return (await tools.shell.grepHistory({ pattern: 'needle' })).total;")
+        let answer = try await Setup().run("return (await tools.shell.search({ pattern: 'needle' })).total;")
 
         #expect(answer == "0")
     }
@@ -217,7 +224,7 @@ struct ShellOutputReadFailureTests {
     func anUnreadOutputIsNull(code: String, start: String) async throws {
         let setup = try Setup()
 
-        let answer = try await setup.run("const r = await tools.shell.execute({ command: '\(Self.selfDamage)' }); " + code)
+        let answer = try await setup.run("const r = await tools.shell.run({ command: '\(Self.selfDamage)' }); " + code)
 
         #expect(answer.hasPrefix(start), "the answer was: \(answer)")
         #expect(await setup.state.listCommands().count == 1)
@@ -236,7 +243,7 @@ struct ShellOutputReadFailureTests {
 
     @Test("a command that did not run has no output, and not an empty one")
     func aRefusedCommandHasNoOutput() async throws {
-        let answer = try await Setup().run("return (await tools.shell.execute({ command: ' ' })).stdout;")
+        let answer = try await Setup().run("return (await tools.shell.run({ command: ' ' })).stdout;")
 
         #expect(answer.hasPrefix("null\n"), "the answer was: \(answer)")
         #expect(!answer.contains(Self.doNotRepeat), "the answer was: \(answer)")
@@ -270,7 +277,7 @@ struct ShellOutputReadFailureTests {
 
         let answer = try await setup.run(
             """
-            for (let i = 0; i < 3; i++) { await tools.grow(); await tools.shell.getLines({ commandID: ID }); }
+            for (let i = 0; i < 3; i++) { await tools.grow(); await tools.shell.read({ commandID: ID }); }
             await tools.grow();
             return 1;
             """, id: id)
@@ -285,9 +292,9 @@ struct ShellOutputReadFailureTests {
 
         let answer = try await setup.run(
             """
-            await tools.shell.execute({ command: 'printf aaaaaaaaaa' });
-            await tools.shell.execute({ command: 'printf bbbbbbbbbbbbbbb' });
-            return (await tools.shell.grepHistory({ pattern: 'needle' })).total;
+            await tools.shell.run({ command: 'printf aaaaaaaaaa' });
+            await tools.shell.run({ command: 'printf bbbbbbbbbbbbbbb' });
+            return (await tools.shell.search({ pattern: 'needle' })).total;
             """)
 
         #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
@@ -367,8 +374,8 @@ struct ShellOutputReadFailureTests {
         _ = try await setup.execute.call(arguments: ExecuteArguments(command: "printf aaaaaaaaaa"))
         let read = try #require(await setup.state.listCommands().first).id
         let first = """
-            const r = await tools.shell.getLines({ commandID: '\(read)' });
-            return (await tools.shell.execute({ command: 'printf bbbbbbbbbbbbbbb' })).stdout + r.lines.join();
+            const r = await tools.shell.read({ commandID: '\(read)' });
+            return (await tools.shell.run({ command: 'printf bbbbbbbbbbbbbbb' })).stdout + r.lines.join();
             """
         let token = try await Self.settle(
             setup.tool, RunCodeArguments(code: first), on: runPlane, workingDirectory: setup.root

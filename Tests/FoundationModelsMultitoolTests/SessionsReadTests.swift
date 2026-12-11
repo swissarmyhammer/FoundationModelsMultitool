@@ -71,7 +71,7 @@ struct SessionsReadTests {
         /// - Returns: The answer.
         /// - Throws: What the tool throws.
         func read(_ fields: [(String, any ConvertibleToGeneratedContent)] = []) async throws -> String {
-            try await tool.call(arguments: Fixtures.payload(readOp, [("id", id)] + fields))
+            try await tool.run(Fixtures.payload(readOp, [("id", id)] + fields))
         }
 
         /// Reads ``session`` with the endpoint as the agent.
@@ -400,7 +400,7 @@ struct SessionsReadTests {
         let payload = GeneratedContent(
             properties: [("id", setup.id), (name, Self.toolEntry)], uniquingKeysWith: { _, new in new })
 
-        let answer = try await setup.tool.call(arguments: payload)
+        let answer = try await setup.tool.run(payload)
 
         #expect(Self.numbers(in: answer) == [4, 5], "answer: \(answer)")
     }
@@ -493,7 +493,7 @@ struct SessionsReadTests {
         let setup = try Setup(source: source)
 
         let caller = try await Fixtures.asCaller(in: setup.directory) { callerID in
-            _ = try await setup.tool.call(arguments: Fixtures.payload(Self.readOp))
+            _ = try await setup.tool.run(Fixtures.payload(Self.readOp))
             return callerID
         }
 
@@ -505,8 +505,8 @@ struct SessionsReadTests {
         let source = Source()
         let setup = try Setup(source: source)
 
-        _ = try await setup.tool.call(
-            arguments: Fixtures.payload(Self.readOp, [("id", form.text(for: setup.session))]))
+        _ = try await setup.tool.run(
+            Fixtures.payload(Self.readOp, [("id", form.text(for: setup.session))]))
 
         #expect(await source.sessions == [setup.session.id])
     }
@@ -515,7 +515,7 @@ struct SessionsReadTests {
     func theReadWithNoCallerGivesTheCorrective() async throws {
         let source = Source()
 
-        let answer = try await Setup(source: source).tool.call(arguments: Fixtures.payload(Self.readOp))
+        let answer = try await Setup(source: source).tool.run(Fixtures.payload(Self.readOp))
 
         #expect(answer == SessionsToolText.noCallerSession(Self.readOp))
         #expect(await source.sessions.isEmpty)
@@ -526,8 +526,8 @@ struct SessionsReadTests {
         let source = Source()
         let setup = try Setup(source: source)
 
-        let shown = try await setup.tool.call(arguments: Fixtures.payload("show session", [("id", reference)]))
-        let read = try await setup.tool.call(arguments: Fixtures.payload(Self.readOp, [("id", reference)]))
+        let shown = try await setup.tool.run(Fixtures.payload("show session", [("id", reference)]))
+        let read = try await setup.tool.run(Fixtures.payload(Self.readOp, [("id", reference)]))
 
         #expect(read.hasPrefix("NOT_FOUND: "), "answer: \(read)")
         #expect(read == shown)
@@ -540,8 +540,8 @@ struct SessionsReadTests {
         let setup = try Setup(source: source)
         let id = ULID().ulidString
 
-        let shown = try await setup.tool.call(arguments: Fixtures.payload("show session", [("id", id)]))
-        let read = try await setup.tool.call(arguments: Fixtures.payload(Self.readOp, [("id", id)]))
+        let shown = try await setup.tool.run(Fixtures.payload("show session", [("id", id)]))
+        let read = try await setup.tool.run(Fixtures.payload(Self.readOp, [("id", id)]))
 
         #expect(read.hasPrefix("NOT_FOUND: "), "answer: \(read)")
         #expect(read == shown)

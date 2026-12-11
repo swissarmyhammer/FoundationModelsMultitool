@@ -4,8 +4,7 @@
 //
 // Such a group has no standard field, no change feed and no `cursor`, and
 // each root query field of its endpoint is a field of the group with the same
-// name. The capability gives the group only: its `graphQLEndpoints` stay as
-// they are, so a host serves no new endpoint.
+// name. The capability gives the group only, and no tool.
 
 import FoundationModelsExtras
 

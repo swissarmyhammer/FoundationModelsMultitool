@@ -86,7 +86,7 @@ struct SessionsListQueryTests {
         /// - Returns: The answer.
         /// - Throws: An error of the tool.
         func list(_ fields: [(String, any ConvertibleToGeneratedContent)] = []) async throws -> String {
-            try await SessionsTool(directory: directory).call(arguments: Fixtures.payload("list sessions", fields))
+            try await SessionsTool(directory: directory).run(Fixtures.payload("list sessions", fields))
         }
 
         /// The ids of the sessions that have a line in an answer of the list.
@@ -257,8 +257,8 @@ struct SessionsListQueryTests {
     func anOldParameterWithNoValueIsIgnored() async throws {
         let world = try await World()
 
-        let answer = try await SessionsTool(directory: world.directory).call(
-            arguments: GeneratedContent(json: #"{"op": "list sessions", "tag": null, "cwd": " "}"#))
+        let answer = try await SessionsTool(directory: world.directory).run(
+            GeneratedContent(json: #"{"op": "list sessions", "tag": null, "cwd": " "}"#))
 
         #expect(try await world.listedIDs(in: answer).contains(world.plain.id), "answer: \(answer)")
     }

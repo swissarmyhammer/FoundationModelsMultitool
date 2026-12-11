@@ -91,7 +91,7 @@ struct SessionsToolExternalTests {
         let directory = Fixtures.directoryWithLauncher()
         let tool = try SessionsTool(directory: directory, externalSessionHost: host, messageSource: messageSource)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 
@@ -708,12 +708,4 @@ struct SessionsToolExternalTests {
         #expect(output == SessionsToolText.noExternalSessionHost)
     }
 
-    @Test(
-        "with no host, each external session operation with no id gives the corrective and names the ignored id",
-        arguments: [listOp, countOp, rebuildOp])
-    func eachOperationWithNoIDAndNoHostGivesTheCorrective(op: String) async throws {
-        let output = try await Self.callAsCaller(op, Self.typedSessionFields, host: nil)
-
-        #expect(output == (try Fixtures.answer(SessionsToolText.noExternalSessionHost, ignoring: "id", of: op)))
-    }
 }

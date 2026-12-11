@@ -37,7 +37,7 @@ struct SemanticFileChange: Equatable, Sendable {
 
     /// What happened to the file. The differ does not read it: the two
     /// contents tell the differ what to compare.
-    // The `tools.git.diff` verb reads it when it lists the files of a diff.
+    // The `diff` of the group `git` verb reads it when it lists the files of a diff.
     // periphery:ignore
     let status: FileStatus
 

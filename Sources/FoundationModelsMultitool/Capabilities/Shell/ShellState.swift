@@ -132,7 +132,7 @@ struct LogLine: Equatable, Sendable {
 /// One matching line that `grep` gives back.
 ///
 /// Named with the capability prefix because the files capability's
-/// `tools.files.grep` verb owns the bare `GrepResult` name for its own flat
+/// `tools.files.search` verb owns the bare `GrepResult` name for its own flat
 /// result, the way each verb names its result `<Verb>Result`.
 struct ShellGrepMatch: Equatable, Sendable {
     /// The completion token of the command the line belongs to.
@@ -251,7 +251,7 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
         switch self {
         case .unknownCommand(let id):
             return "No command of this session ran under the completion token \(id). Read the token from the run "
-                + "that started the command. Omit commandID in grepHistory to search each command."
+                + "that started the command. Omit commandID in search shell to search each command."
         case .invalidRange(let repair):
             return repair
         case .invalidRegex(let pattern, let underlyingMessage):

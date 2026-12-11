@@ -6,7 +6,7 @@ import Testing
 
 // MARK: - The execute verb, one call of it, and its answer
 //
-// Two suites drive `tools.shell.execute` through a whole `ShellCapability`
+// Two suites drive `tools.shell.run` through a whole `ShellCapability`
 // rather than through a bare `Execute`: the suite of the verb itself, and the
 // suite of a store that several sessions share. Both need the same two steps — take the configured verb out of the
 // capability with a registry of its own, and read the JSON report back — so
@@ -142,6 +142,25 @@ enum ShellExecuteVerb {
             await state.record(commandID: commandID)?.status == .running, "the command ended before the test read it")
     }
 
+    /// The engines of the one tool of `capability`, the `shell` noun tool.
+    ///
+    /// - Parameter capability: The capability a test configured.
+    /// - Returns: The engines of its tool.
+    /// - Throws: When the capability holds no `shell` tool.
+    static func verbs(of capability: ShellCapability) throws -> ShellVerbs {
+        try #require(capability.tools.first as? ShellTool).verbs
+    }
+
+    /// The engines of the `shell` noun tool of `registry`, read from the
+    /// verb `shell.run`.
+    ///
+    /// - Parameter registry: The registry with the shell capability.
+    /// - Returns: The engines of its tool.
+    /// - Throws: When the registry has no `shell` tool.
+    static func verbs(in registry: MultiTool.Registry) throws -> ShellVerbs {
+        try #require((registry.tools["shell.run"] as? OperationVerbTool)?.parent as? ShellTool).verbs
+    }
+
     /// The `execute` verb of `capability`, with the registry of its runner
     /// replaced by a private one.
     ///
@@ -153,10 +172,9 @@ enum ShellExecuteVerb {
     ///
     /// - Parameter capability: The capability a test configured.
     /// - Returns: The verb of that capability.
-    /// - Throws: When the capability holds no `execute` verb.
+    /// - Throws: When the capability holds no `shell` tool.
     static func configured(in capability: ShellCapability) throws -> Execute {
-        let verb = try #require(capability.tools.compactMap { $0 as? Execute }.first)
-        var runner = verb.runner
+        var runner = try verbs(of: capability).execute.runner
         runner.registry = ProcessRegistry()
         return Execute(runner: runner)
     }

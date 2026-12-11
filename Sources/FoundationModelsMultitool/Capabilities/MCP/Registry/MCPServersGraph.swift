@@ -144,6 +144,11 @@ public final class MCPServersGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? MCPServersGraphAPI.builtSchema.get().schema
+    }
+
     /// The SDL of the schema: ``sdl``.
     public var schema: String {
         Self.sdl

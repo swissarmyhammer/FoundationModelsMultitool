@@ -71,10 +71,10 @@ func makeFilesRun(
         .withFiles(root: root, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .testProcessWatcher)
         .addTools(tools)
         .buildRegistry()
-    let write = try #require(registry.tools[writeVerbPath] as? Write)
+    let files = try #require((registry.tools[writeVerbPath] as? OperationVerbTool)?.parent as? FilesTool)
     // The folder of the session is the files root.
     let run = try await makeStubRun(workingDirectory: root)
-    return FilesRun(run: run, registry: registry, root: root, journal: write.context.changes)
+    return FilesRun(run: run, registry: registry, root: root, journal: files.context.changes)
 }
 
 /// Builds a files run, gives it to `body`, and closes the session of its stub

@@ -188,7 +188,7 @@ struct ShellToolTests {
     }
 
     /// `execute command` is `run shell`: the verb and the noun of
-    /// `tools.shell.execute`.
+    /// `tools.shell.run`.
     @Test func executeCommandRunsTheCommand() async throws {
         let report = try await Self.answer(try makeTool(), "execute command", [("command", "true")])
         #expect(report["exitCode"] as? Int == Self.successExitCode)
