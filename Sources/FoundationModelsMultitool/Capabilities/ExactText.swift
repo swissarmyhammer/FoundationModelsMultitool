@@ -26,6 +26,26 @@ extension StringProtocol {
     }
 }
 
+extension Sequence where Element == String {
+    /// Tells if one of the texts has the bytes of `text`. `contains(_:)` is also true for a text that is only
+    /// canonically equivalent to it.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: True when one has its bytes.
+    func containsBytes(of text: String) -> Bool {
+        contains { element in element.hasSameBytes(as: text) }
+    }
+
+    /// Each text one time, by its bytes, in the order of the first one. A `Set<String>` keeps one of two texts that
+    /// are only canonically equivalent.
+    ///
+    /// - Returns: The texts.
+    func uniquedByBytes() -> [String] {
+        var seen = Set<[UInt8]>()
+        return filter { element in seen.insert(Array(element.utf8)).inserted }
+    }
+}
+
 extension Dictionary where Key == String {
     /// The value of the key with the bytes of `key`, or `nil`. `self[key]` also gives the value of a key that is only
     /// canonically equivalent to `key`.

@@ -57,9 +57,10 @@ struct GitGraphStatus: Sendable {
     func files(context _: GitGraphContext, arguments: PageArguments) throws -> GitGraphPage<GitGraphStatusFile> {
         let files = status.allFiles.map { path in
             GitGraphStatusFile(
-                resolver: resolver, path: path, oldPath: status.oldPathsOfRenamedFiles[path],
-                isStaged: status.staged.contains(path), isUnstaged: status.unstaged.contains(path),
-                isUntracked: status.untracked.contains(path), isRenamed: status.renamed.contains(path))
+                resolver: resolver, path: path, oldPath: status.oldPathsOfRenamedFiles[exactly: path],
+                isStaged: status.staged.containsBytes(of: path), isUnstaged: status.unstaged.containsBytes(of: path),
+                isUntracked: status.untracked.containsBytes(of: path),
+                isRenamed: status.renamed.containsBytes(of: path))
         }
         return try GitGraphPage.cut(
             files, arguments: arguments, id: \.path, order: PageOrder { file in .text(file.path) },

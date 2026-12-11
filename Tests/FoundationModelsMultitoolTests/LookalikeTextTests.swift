@@ -32,6 +32,26 @@ private struct KeyedTool: Tool {
     }
 }
 
+/// A tool with the same parameter inside a list of objects.
+private struct NestedKeyedTool: Tool {
+    @Generable
+    struct Option {
+        var apiKey: String
+    }
+
+    @Generable
+    struct Arguments {
+        var options: [Option]
+    }
+
+    let name = "nestedKeyed"
+    let description = "Takes keys."
+
+    func call(arguments: Arguments) async throws -> String {
+        arguments.options.map(\.apiKey).joined()
+    }
+}
+
 /// Behavioral tests for the compare of texts that look the same.
 @Suite("LookalikeTextTests", .ownsTemporaryDirectories)
 struct LookalikeTextTests {
@@ -180,6 +200,55 @@ struct LookalikeTextTests {
         #expect(store.text(withID: pair.plain) == "text")
     }
 
+    // MARK: - The lists and the root of git
+
+    @Test("a status with two files whose paths look the same names each one", arguments: pairs)
+    func aStatusNamesEachFile(_ pair: Pair) {
+        let status = GitStatus(
+            staged: [pair.plain], unstaged: [pair.lookalike], untracked: [], renamed: [],
+            oldPathsOfRenamedFiles: [:], branch: nil)
+
+        #expect(status.allFiles.count == 2, "files: \(status.allFiles)")
+    }
+
+    @Test("a path of the repository in a folder that looks like the root is not below the root")
+    func aLookalikeFolderOfTheRepositoryIsOutsideTheRoot() throws {
+        let work = URL(fileURLWithPath: "/no-such-folder/work", isDirectory: true)
+        let location = try #require(
+            GitRepositoryLocation(workDirectory: work, root: work.appendingPathComponent("aKb", isDirectory: true)))
+
+        #expect(location.rootRelativePath(fromRepositoryPath: "a\u{212A}b/secret.txt") == nil)
+        #expect(location.rootRelativePath(fromRepositoryPath: "aKb/open.txt") == "open.txt")
+    }
+
+    @Test(
+        "a root folder with an accent holds the files that git lists in it",
+        arguments: ["caf\u{E9}", "cafe\u{301}"])
+    func anAccentedRootHoldsItsFiles(_ folder: String) throws {
+        let repository = try TemporaryGitRepository()
+        try repository.write("text\n", to: "\(folder)/a.txt")
+        try repository.commit(message: "one")
+        let location = try #require(
+            GitRepositoryLocation(
+                workDirectory: repository.workDirectory,
+                root: repository.workDirectory.appendingPathComponent(folder, isDirectory: true)))
+
+        let listed = try LibGit2Repository(discoveringFrom: repository.workDirectory).listedFiles()
+
+        #expect(listed.compactMap(location.rootRelativePath(fromRepositoryPath:)) == ["a.txt"], "listed: \(listed)")
+    }
+
+    @Test("a branch whose name looks like the branch is another branch", arguments: pairs)
+    func aLookalikeBranchIsACandidate(_ pair: Pair) {
+        let names = [pair.plain, pair.lookalike, pair.lookalike + "/other"]
+
+        let candidates = LibGit2Repository.candidates(among: names, forBranch: pair.plain)
+        let ofSibling = LibGit2Repository.candidates(among: names, forBranch: pair.plain + "/mine")
+
+        #expect(candidates.count == 2, "candidates: \(candidates)")
+        #expect(ofSibling.count == 3, "candidates: \(ofSibling)")
+    }
+
     // MARK: - Tags and the Trash
 
     @Test("a tag that looks like a tag of the session is refused", arguments: pairs)
@@ -221,6 +290,16 @@ struct LookalikeTextTests {
         }
         #expect(keys.map { Array($0.utf8) } == [Array("apiKey".utf8)])
         #expect(properties.keys.map { Array($0.utf8) } == [Array("apiKey".utf8)])
+    }
+
+    @Test("a nested key that looks like a parameter gets the bytes of the parameter")
+    func aNestedLookalikeKeyGetsTheNameOfTheParameter() throws {
+        let content = try GeneratedContent(json: "{\"options\":[{\"api\u{212A}ey\":\"x\"}]}")
+
+        let renamed = try ToolInvoker.renamingArguments(content, for: NestedKeyedTool())
+
+        #expect(
+            renamed.jsonString.utf8.contains("\"apiKey\"".utf8), "renamed: \(renamed.jsonString)")
     }
 
     @Test("a snippet object with two keys that look the same is refused", arguments: pairs)

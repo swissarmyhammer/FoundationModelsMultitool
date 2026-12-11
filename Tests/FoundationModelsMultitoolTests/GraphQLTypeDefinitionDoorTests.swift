@@ -41,6 +41,8 @@ struct GraphQLTypeDefinitionDoorTests {
         "enum A { B }",
         "input A { a: Int }",
         "directive @a on FIELD",
+        "schema @d { query: A }",
+        "scalar # { a }\n A",
     ]
 
     /// Executable documents that use the keywords of the type system as names.

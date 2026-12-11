@@ -570,7 +570,7 @@ actor ShellState {
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The pid of the leader of the process group, or `nil`.
     func runningProcess(commandID: String) -> pid_t? {
-        processes[commandID]?.pid
+        processes[exactly: commandID]?.pid
     }
 
     /// The process group a cancel kills, waiting for it when no process has
@@ -602,8 +602,12 @@ actor ShellState {
     ///
     /// - Parameter commandID: The completion token of the run to cancel.
     /// - Returns: The process group to kill, or `nil` when the record of the
-    ///   command is final, or becomes final with no process to kill.
+    ///   command is final, or becomes final with no process to kill. `nil` also
+    ///   for a token that is not ASCII: a token is ASCII, and the stores below
+    ///   compare as Swift does, so a look-alike would reach the process of
+    ///   another token.
     func groupToCancel(commandID: String) async -> ProcessGroupKill? {
+        guard commandID.isASCIIText else { return nil }
         if unstartedCommandIDs.contains(commandID) { return nil }
         if let found = record(commandID: commandID), found.status != .running { return nil }
         if let group = processes[commandID] { return group }
@@ -919,7 +923,7 @@ actor ShellState {
     private static func place(of cursor: PageCursor?, in records: [CommandRecord]) throws -> GrepPlace? {
         guard let cursor else { return nil }
         guard case .integer(let lineNumber) = cursor.orderValue,
-            let commandIndex = records.firstIndex(where: { $0.id == cursor.id })
+            let commandIndex = records.firstIndex(where: { $0.id.hasSameBytes(as: cursor.id) })
         else { throw ShellStateError.invalidPage(.invalidCursor) }
         return GrepPlace(commandIndex: commandIndex, lineNumber: Int(lineNumber))
     }

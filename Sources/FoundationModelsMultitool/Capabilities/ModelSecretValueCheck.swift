@@ -157,8 +157,8 @@ enum ModelSecretValueCheck {
     ///   - schema: The schema of the door.
     ///   - rules: The name rules of the door.
     /// - Returns: `SECRET_VALUE_REFUSED`, or `nil` when the call can go on. A document that the rewrite cannot
-    ///   parse, or that is over a limit (``GraphQLDocumentLimits``), gives the answer of the first check: the engine
-    ///   does not run it.
+    ///   parse, or that ``GraphQLDocumentLimits`` refuses (over a limit, or with a definition of the type system),
+    ///   gives the answer of the first check: the engine does not run it.
     /// - Throws: An error of the schema from the rewrite.
     static func refusal(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?,

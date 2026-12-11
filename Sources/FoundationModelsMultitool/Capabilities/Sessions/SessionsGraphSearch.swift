@@ -225,10 +225,12 @@ struct SessionsGraphSearchConnection: Sendable {
     ///
     /// - Parameter outcome: The page of the searcher and its visible results.
     init(_ outcome: SessionSearchOutcome) {
-        let visibleFolders = Set(outcome.matches.map { Self.path(of: $0.summary.workingDirectory) })
+        // By the bytes: a hidden folder whose path Swift calls equal to a visible one must stay hidden.
+        let visibleFolders = Set(outcome.matches.map { Array(Self.path(of: $0.summary.workingDirectory).utf8) })
         results = outcome.matches.map(SessionsGraphSearchResult.init)
         nextCursor = outcome.page.nextCursor
-        unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:)).filter(visibleFolders.contains)
+        unavailableFolders = outcome.page.unavailableFolders.map(Self.path(of:))
+            .filter { folder in visibleFolders.contains(Array(folder.utf8)) }
         externalSessions = outcome.externalMatches.map(SessionsGraphExternalSearchResult.init)
         unknownKeys = outcome.page.unknownKeys
         total = outcome.page.total

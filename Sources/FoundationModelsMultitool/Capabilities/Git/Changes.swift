@@ -223,7 +223,7 @@ extension Changes {
             let committedFiles = committed.paths.compactMap(location.rootRelativePath(fromRepositoryPath:))
             return ChangesResult(
                 branch: target.branch, parentBranch: target.parent, range: committed.range,
-                files: Set(committedFiles + status.allFiles).sorted(), correction: nil)
+                files: (committedFiles + status.allFiles).uniquedByBytes().sorted(), correction: nil)
         }
     }
 

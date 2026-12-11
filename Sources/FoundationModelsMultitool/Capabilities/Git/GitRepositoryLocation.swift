@@ -50,7 +50,7 @@ struct GitRepositoryLocation: Equatable, Sendable {
         let canonicalWorkDirectory = resolvedPath(workDirectory.path)
         let workComponents = PathContainment.components(of: canonicalWorkDirectory)
         let rootComponents = PathContainment.components(of: resolvedPath(root.path))
-        guard rootComponents.starts(with: workComponents) else { return nil }
+        guard rootComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
         self.workDirectory = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
         self.rootComponents = rootComponents.dropFirst(workComponents.count).map(String.init)
     }
@@ -61,10 +61,11 @@ struct GitRepositoryLocation: Equatable, Sendable {
     ///   libgit2 gives it (for example `src/a.txt`).
     /// - Returns: The path relative to the root, `.` for the root itself, or
     ///   `nil` when the path is not below the root. A verb leaves such a path
-    ///   out, because the root is the boundary of the capability.
+    ///   out, because the root is the boundary of the capability. A part is
+    ///   the part of the root only with the same bytes (``isName(_:ofFolder:)``).
     func rootRelativePath(fromRepositoryPath repositoryPath: String) -> String? {
         let components = PathContainment.components(of: repositoryPath).map(String.init)
-        guard components.starts(with: rootComponents) else { return nil }
+        guard components.starts(with: rootComponents, by: Self.isName) else { return nil }
         return Self.joined(components.dropFirst(rootComponents.count))
     }
 
@@ -102,13 +103,30 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// - Returns: The path relative to the work folder, as libgit2 reads it,
     ///   or `nil` when the file is not below the work folder.
     func repositoryPath(ofFile file: URL) -> String? {
-        let workComponents = PathContainment.components(of: workDirectory.path).map(String.init)
+        let workComponents = PathContainment.components(of: resolvedPath(workDirectory.path)).map(String.init)
         guard let fileComponents = Self.realComponents(of: file),
-            fileComponents.count > workComponents.count, fileComponents.starts(with: workComponents)
+            fileComponents.count > workComponents.count,
+            fileComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) })
         else {
             return nil
         }
         return Self.joined(fileComponents.dropFirst(workComponents.count))
+    }
+
+    /// Tells if a name in a repository path is the name of a folder of the
+    /// root: the same bytes, or, for a folder name in decomposed form, the
+    /// precomposed form of it. On macOS git writes such a name precomposed
+    /// (`core.precomposeunicode`). Any other name that is only canonically
+    /// equivalent is another folder of the repository, outside the root.
+    ///
+    /// - Parameters:
+    ///   - name: A part of a repository path.
+    ///   - folder: A part of the path of the root.
+    /// - Returns: True when the part names the folder.
+    private static func isName(_ name: String, ofFolder folder: String) -> Bool {
+        name.hasSameBytes(as: folder)
+            || folder.hasSameBytes(as: folder.decomposedStringWithCanonicalMapping)
+                && name.hasSameBytes(as: folder.precomposedStringWithCanonicalMapping)
     }
 
     /// The parts of the real path of a file.

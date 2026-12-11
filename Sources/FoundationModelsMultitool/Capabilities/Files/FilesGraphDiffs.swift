@@ -107,7 +107,7 @@ struct FilesGraphDiffReader {
         // The list of the diffs tells of each file whether it changed.
         let (status, repository) = try Self.statusAndRepository(of: location, reachingWorkTree: true)
         let diffs = try status.allFiles.map { path throws(FilesGraphError) in
-            try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
+            try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[exactly: path], in: location, of: repository)
         }
         return diffs.compactMap(\.self)
     }
@@ -127,10 +127,12 @@ struct FilesGraphDiffReader {
         // A file that did not change gives no diff, which depends on its content.
         ReadReach.note([absolutePath(of: path)])
         let (status, repository) = try Self.statusAndRepository(of: location, reachingWorkTree: false)
-        guard status.allFiles.contains(path) else {
+        // By the bytes: the note of the read above names the path of the caller.
+        guard status.allFiles.containsBytes(of: path) else {
             return nil
         }
-        return try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[path], in: location, of: repository)
+        return try diff(
+            of: path, renamedFrom: status.oldPathsOfRenamedFiles[exactly: path], in: location, of: repository)
     }
 
     /// Reads the status of a repository, and opens it.

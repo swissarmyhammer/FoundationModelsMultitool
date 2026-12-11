@@ -706,7 +706,7 @@ public enum ToolInvoker {
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
         guard let properties = schema.properties else { return content }
-        let content = spelling(properties.keys, in: content)
+        let content = spelledAsDeclared(content, for: tool)
         guard case .structure(var contentProperties, let orderedKeys) = content.kind else { return content }
         let unknown = Set(contentProperties.keys).subtracting(properties.keys)
         guard !unknown.isEmpty else { return content }
@@ -736,29 +736,83 @@ public enum ToolInvoker {
         return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
     }
 
-    /// `content` with each key that Swift calls equal to a parameter, but
-    /// with other bytes (the Kelvin sign for a `K`), written with the bytes of
-    /// the parameter. The tool reads such a key as the parameter, so the check
-    /// of the host must read the name of the parameter too.
+    /// `content` with each key that Swift calls equal to a parameter of the
+    /// schema of `tool`, but with other bytes (the Kelvin sign for a `K`),
+    /// written with the bytes of the parameter, at each depth. The tool reads
+    /// such a key as the parameter, so the check of the host must read the
+    /// name of the parameter too.
     ///
     /// - Parameters:
-    ///   - parameters: The names of the parameters.
     ///   - content: The arguments of the call.
-    /// - Returns: The arguments, or `content` when it is not an object.
-    private static func spelling(
-        _ parameters: some Sequence<String>, in content: GeneratedContent
-    ) -> GeneratedContent {
-        guard case .structure(var properties, var keys) = content.kind else { return content }
-        for parameter in parameters {
-            guard let index = properties.index(forKey: parameter),
-                !properties[index].key.hasSameBytes(as: parameter)
-            else { continue }
-            let value = properties.remove(at: index).value
-            properties[parameter] = value
-            keys = keys.map { $0 == parameter ? parameter : $0 }
-        }
-        return GeneratedContent(kind: .structure(properties: properties, orderedKeys: keys))
+    ///   - tool: The tool of the call.
+    /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
+    ///   they are: each parameter name of a tool of Swift that has a
+    ///   look-alike is ASCII, and its look-alike is not.
+    private static func spelledAsDeclared(_ content: GeneratedContent, for tool: any Tool) -> GeneratedContent {
+        guard holdsKeyThatIsNotASCII(content) else { return content }
+        return spelling(parameterNames(of: tool.parameters), in: content)
     }
+
+    /// Tells if an object of `content`, at any depth, has a key that is not
+    /// ASCII.
+    ///
+    /// - Parameter content: The value.
+    /// - Returns: True when it has one.
+    private static func holdsKeyThatIsNotASCII(_ content: GeneratedContent) -> Bool {
+        switch content.kind {
+        case .structure(let properties, _):
+            properties.contains { key, value in !key.isASCIIText || holdsKeyThatIsNotASCII(value) }
+        case .array(let items):
+            items.contains(where: holdsKeyThatIsNotASCII)
+        default:
+            false
+        }
+    }
+
+    /// The name of each property of a schema, at any depth, also of the types
+    /// that it refers to.
+    ///
+    /// - Parameter schema: The schema.
+    /// - Returns: The names. A schema that does not encode gives none.
+    private static func parameterNames(of schema: GenerationSchema) -> Set<String> {
+        let json = (try? JSONEncoder().encode(schema)).flatMap { data in try? JSONSerialization.jsonObject(with: data) }
+        var unread: [Any] = json.map { value in [value] } ?? []
+        var names: Set<String> = []
+        while let value = unread.popLast() {
+            if let object = value as? [String: Any] {
+                names.formUnion((object[propertiesKey] as? [String: Any])?.keys.map { $0 } ?? [])
+                unread += object.values
+            } else if let list = value as? [Any] {
+                unread += list
+            }
+        }
+        return names
+    }
+
+    /// `content` with each key that Swift calls equal to one of `names`
+    /// written with the bytes of that name.
+    ///
+    /// - Parameters:
+    ///   - names: The names.
+    ///   - content: The value.
+    /// - Returns: The value.
+    private static func spelling(_ names: Set<String>, in content: GeneratedContent) -> GeneratedContent {
+        switch content.kind {
+        case .structure(let properties, let keys):
+            let spelled = { (key: String) in names.firstIndex(of: key).map { index in names[index] } ?? key }
+            let respelled = Dictionary(
+                properties.map { key, value in (spelled(key), spelling(names, in: value)) }
+            ) { first, _ in first }
+            return GeneratedContent(kind: .structure(properties: respelled, orderedKeys: keys.map(spelled)))
+        case .array(let items):
+            return GeneratedContent(kind: .array(items.map { item in spelling(names, in: item) }))
+        default:
+            return content
+        }
+    }
+
+    /// The key of a JSON Schema that holds the properties of an object.
+    private static let propertiesKey = "properties"
 
     /// The argument that a single string stands for when no one string
     /// property is the main argument.

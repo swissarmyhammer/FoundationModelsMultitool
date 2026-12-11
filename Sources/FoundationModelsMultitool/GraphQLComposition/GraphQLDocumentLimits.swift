@@ -30,7 +30,11 @@
 // ^1g46jpr): GraphQL 4.4.0 gives each operation type of a `schema` definition
 // the kind of an operation definition, and a rule of its validation then
 // force-casts it, so the validation of `schema{query:A}` traps. No door runs
-// such a definition, so the scan refuses each one, before any parse.
+// such a definition, so the scan refuses each one, before any parse. It knows
+// one by its keyword at the start of a definition and by the token after it:
+// with another token, the parser stops with an error. So a text that is no
+// document, for example the code `input.set(…)`, gets the answer of the check
+// of a secret value.
 //
 // A scan reads a text as the parser reads it: a bracket in a string, in a block
 // string or in a comment does not count. A quoted string goes on past a raw
@@ -114,7 +118,7 @@ enum GraphQLDocumentLimits {
     /// Checks the text of a document.
     ///
     /// - Parameter document: The text.
-    /// - Returns: The refusal, or `nil` for a text in the limits.
+    /// - Returns: The refusal, or `nil` for a text in the limits with no definition of the type system.
     static func refusal(ofDocument document: String) -> GraphQLDocumentRefusal? {
         var scan = DocumentTextScan(document)
         return scan.exceededLimit().map { limit in GraphQLDocumentRefusal(limit: limit) }
@@ -336,7 +340,8 @@ enum GraphQLDocumentLimits {
     ///
     /// - Parameter document: The text.
     /// - Returns: The document.
-    /// - Throws: ``GraphQLDocumentRefusal`` for a text over a limit, or the error of the parser.
+    /// - Throws: ``GraphQLDocumentRefusal`` for a text over a limit or with a definition of the type system, or the
+    ///   error of the parser.
     static func parse(_ document: String) throws -> Document {
         if let refusal = refusal(ofDocument: document) {
             throw refusal
@@ -374,10 +379,11 @@ enum GraphQLDocumentLimits {
 }
 
 /// The refusal of a document, or of its variables, over a limit of ``GraphQLDocumentLimits``, of a document that the
-/// parser or the engine cannot read without a trap, or of a variables text with a duplicate key. Its text holds no
-/// part of the document.
+/// parser or the engine cannot read without a trap (a cut-off escape, a definition of the type system), or of a
+/// variables text with a duplicate key. Its text holds no part of the document.
 struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
-    /// Why a document does not run: a limit that it is over, or a duplicate key in its variables text.
+    /// Why a document does not run: a limit that it is over, a text that the parser or the engine cannot read, or a
+    /// duplicate key in its variables text.
     enum Limit: Equatable, Sendable {
         /// ``GraphQLDocumentLimits/mostTokens``.
         case tokens
@@ -408,7 +414,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// FoundationModelsACPAgent uses the same code.
     static let limitCode = "DOCUMENT_LIMIT"
 
-    /// The limit that the document is over, or the duplicate key of its variables text.
+    /// Why the document does not run.
     let limit: Limit
 
     /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, or the code of a duplicate key
@@ -483,7 +489,7 @@ private struct DocumentTextScan {
     private enum Token: Equatable {
         case openingBrace, openingBracket, openingParenthesis
         case closingBrace, closingBracket, closingParenthesis
-        case spread, equals, comment, string, other
+        case spread, equals, at, comment, string, other
         case name(String)
     }
 
@@ -498,10 +504,16 @@ private struct DocumentTextScan {
     /// The keyword of a type condition, which is never the name of a fragment.
     private static let typeConditionKeyword = "on"
 
+    /// The keyword of a `schema` definition, after which the parser reads a directive or a `{`.
+    private static let schemaKeyword = "schema"
+
+    /// The keyword of a definition of a directive, after which the parser reads a `@`.
+    private static let directiveKeyword = "directive"
+
     /// The keywords that start a definition or an extension of the type system, as the parser reads them
     /// (`parseDefinition`). A name with one of these words at another place is an ordinary name.
     private static let typeSystemKeywords: Set<String> = [
-        "schema", "scalar", "type", "interface", "union", "enum", "input", "directive", "extend",
+        schemaKeyword, directiveKeyword, "scalar", "type", "interface", "union", "enum", "input", "extend",
     ]
 
     /// The bytes that the parser skips: a space, a tab, a comma and the line breaks.
@@ -533,7 +545,7 @@ private struct DocumentTextScan {
         UInt8(ascii: "{"): .openingBrace, UInt8(ascii: "}"): .closingBrace,
         UInt8(ascii: "["): .openingBracket, UInt8(ascii: "]"): .closingBracket,
         UInt8(ascii: "("): .openingParenthesis, UInt8(ascii: ")"): .closingParenthesis,
-        UInt8(ascii: "="): .equals,
+        UInt8(ascii: "="): .equals, UInt8(ascii: "@"): .at,
     ]
 
     /// The text, as UTF-8.
@@ -567,6 +579,10 @@ private struct DocumentTextScan {
     /// definition. A description keeps it.
     private var startsDefinition = true
 
+    /// The keyword of ``typeSystemKeywords`` that started the definition, until the next token tells if the parser
+    /// can read such a definition.
+    private var typeSystemKeyword: String?
+
     /// Makes the scan of a text.
     ///
     /// - Parameter text: The text.
@@ -590,11 +606,8 @@ private struct DocumentTextScan {
             guard token != .comment else {
                 continue
             }
-            if startsDefinition, token != .string {
-                if case .name(let name) = token, Self.typeSystemKeywords.contains(name) {
-                    return .typeSystemDefinition
-                }
-                startsDefinition = false
+            if startsTypeSystemDefinition(token) {
+                return .typeSystemDefinition
             }
             read(token)
             if selectionDepth > GraphQLDocumentLimits.mostSelectionDepth {
@@ -606,6 +619,46 @@ private struct DocumentTextScan {
             previous = token
         }
         return fragments.isWithin(GraphQLDocumentLimits.mostSelectionDepth) ? nil : .selectionDepth
+    }
+
+    /// Takes one token into the search for a definition of the type system.
+    ///
+    /// - Parameter token: The token, which is no comment.
+    /// - Returns: True when it is the token after the keyword of such a definition, and the parser can go on.
+    private mutating func startsTypeSystemDefinition(_ token: Token) -> Bool {
+        if let keyword = typeSystemKeyword {
+            typeSystemKeyword = nil
+            if Self.canFollow(token, keyword) {
+                return true
+            }
+        }
+        if startsDefinition, token != .string {
+            startsDefinition = false
+            if case .name(let name) = token, Self.typeSystemKeywords.contains(name) {
+                typeSystemKeyword = name
+            }
+        }
+        return false
+    }
+
+    /// Tells if the parser can read a token after a keyword of the type system: a `{` or a `@` after `schema`, a `@`
+    /// after `directive`, and a name after each other keyword.
+    ///
+    /// - Parameters:
+    ///   - token: The token.
+    ///   - keyword: The keyword before it.
+    /// - Returns: True when it can.
+    private static func canFollow(_ token: Token, _ keyword: String) -> Bool {
+        switch (keyword, token) {
+        case (schemaKeyword, .openingBrace), (schemaKeyword, .at), (directiveKeyword, .at):
+            true
+        case (schemaKeyword, _), (directiveKeyword, _):
+            false
+        case (_, .name):
+            true
+        default:
+            false
+        }
     }
 
     /// Takes one token into the nesting and into the fragments.
@@ -623,7 +676,7 @@ private struct DocumentTextScan {
             close()
         case .name(let name):
             read(name: name)
-        case .spread, .equals, .comment, .string, .other:
+        case .spread, .equals, .at, .comment, .string, .other:
             break
         }
     }
