@@ -13,7 +13,10 @@
 // - The composed endpoint refuses a model before its field checks. A call of a
 //   device of the user can give a secret value, so the field checks of a group
 //   that can take one get the arguments with each secret value removed
-//   (`SecretFreeArgumentsCheck`).
+//   (`SecretFreeArgumentsCheck`). A field check cannot see that the redaction
+//   hid a text (`GraphQLFieldWork` has no such flag), and a deny rule would
+//   find nothing in the mark. So when the redaction hides a text of a call that
+//   is not of a device of the user, the call is refused (fail closed).
 //
 // A limit: a `GraphQLTool` of Extras that a host gives to a model itself, and a
 // `GraphQLGate.check` that a host runs itself, call the field checks of the
@@ -71,7 +74,9 @@ extension ModelSecretValueCheck {
     }
 }
 
-/// A check of the gate that gets the arguments of each field with no secret value.
+/// A check of the gate that gets the arguments of each field with no secret value. It refuses a field whose
+/// arguments the redaction changes, unless the call is of a device of the user: the check of the host cannot read
+/// what the mark replaced.
 struct SecretFreeArgumentsCheck: GraphQLFieldCheck {
     /// The check of the host.
     let hostCheck: any GraphQLFieldCheck
@@ -79,24 +84,45 @@ struct SecretFreeArgumentsCheck: GraphQLFieldCheck {
     /// Gives the host check the work of a field, with each secret value removed from its arguments.
     ///
     /// - Parameter work: The work that the gate gives.
-    /// - Returns: The denial of the host check, or `nil`.
+    /// - Returns: The refusal of hidden arguments, else the denial of the host check, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-        await hostCheck.check(
+        let redaction = SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON)
+        if let denial = Self.denial(hidesText: redaction.hidesText, from: work.viewer) {
+            return denial
+        }
+        return await hostCheck.check(
             GraphQLFieldWork(
-                endpoint: work.endpoint, field: work.field, operation: work.operation,
-                argumentsJSON: SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON).text,
+                endpoint: work.endpoint, field: work.field, operation: work.operation, argumentsJSON: redaction.text,
                 viewer: work.viewer, groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst())))
     }
 
     /// Gives the host check a mutation with no operation, with each secret value removed from its arguments.
     ///
     /// - Parameter work: The field and its arguments.
-    /// - Returns: The denial of the host check, or `nil`.
+    /// - Returns: The refusal of hidden arguments, else the denial of the host check, or `nil`.
     func checkUnresolved(_ work: GraphQLUnresolvedFieldWork) async -> GraphQLFieldDenial? {
-        await hostCheck.checkUnresolved(
+        let redaction = SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON)
+        if let denial = Self.denial(hidesText: redaction.hidesText, from: work.viewer) {
+            return denial
+        }
+        return await hostCheck.checkUnresolved(
             GraphQLUnresolvedFieldWork(
-                endpoint: work.endpoint, field: work.field,
-                argumentsJSON: SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON).text,
-                viewer: work.viewer, groupPath: work.groupPath))
+                endpoint: work.endpoint, field: work.field, argumentsJSON: redaction.text, viewer: work.viewer,
+                groupPath: work.groupPath))
+    }
+
+    /// The refusal of a field whose arguments the redaction hides, for a client that may give no secret value
+    /// (``ModelSecretValueCheck/mayGiveSecretValue(_:)``).
+    ///
+    /// - Parameters:
+    ///   - hidesText: Whether the redaction of the arguments put a mark in them.
+    ///   - viewer: The client of the call, or `nil` for a model.
+    /// - Returns: `SECRET_VALUE_REFUSED`, or `nil` when the host check can decide.
+    private static func denial(hidesText: Bool, from viewer: GraphQLViewer?) -> GraphQLFieldDenial? {
+        guard hidesText, !ModelSecretValueCheck.mayGiveSecretValue(viewer) else {
+            return nil
+        }
+        let refusal = MCPServersRefusal.secretValueRefused
+        return GraphQLFieldDenial(code: refusal.code, message: refusal.correction ?? refusal.message)
     }
 }

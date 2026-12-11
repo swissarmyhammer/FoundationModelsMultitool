@@ -210,7 +210,7 @@ enum ModelSecretValueCheck {
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     static func names(_ text: String) -> Bool {
-        SecretNameReadings.names(in: text).contains { name in isSecretFieldName(name) }
+        SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
     }
 }
 

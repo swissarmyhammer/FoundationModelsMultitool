@@ -363,6 +363,26 @@ struct SecretRedactionHiddenTextTests {
         #expect(output.contains(Self.ruleCode), "output: \(output)")
     }
 
+    @Test("the check gets a JSON object for arguments that the redaction hides")
+    func hiddenArgumentsOfAnInnerCallAreAJSONObject() async throws {
+        let setup = try Setup(refusing: "no-such-word")
+
+        _ = try await setup.run("tools.graphql(\"{ __typename }\", {note: \"--env-secrets\"})")
+
+        let seen = try #require(setup.calls.first)
+        let object = try? JSONDecoder().decode([String: String].self, from: Data(seen.argumentsJSON.utf8))
+        #expect(seen.hidesText && object?.values.allSatisfy { $0 == SecretArgumentPaths.mark } == true, "call: \(seen)")
+    }
+
+    @Test("a redacted JSON text keeps its keys in order and its slashes as they are")
+    func aRedactedJSONTextKeepsItsForm() {
+        let text = #"{"path":"/etc/hosts","headerSecrets":"\#(Self.token)","a":"b"}"#
+
+        let redacted = SecretArgumentPaths.redaction(ofJSONText: text).text
+
+        #expect(redacted == #"{"a":"b","headerSecrets":"\#(SecretArgumentPaths.mark)","path":"/etc/hosts"}"#)
+    }
+
     @Test("an inner call whose text the redaction hides says so, and a rule that needs the text refuses it")
     func aHiddenInnerCallIsRefused() async throws {
         let setup = try Setup(refusing: "no-such-word")

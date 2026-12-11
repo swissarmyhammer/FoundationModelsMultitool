@@ -71,7 +71,10 @@
 // A limit: the redaction reads text, it does not run code. A `runCode` snippet
 // that makes the name of a field of a secret value when it runs (a join of a
 // list, `String.fromCharCode`, a part of the name in a variable) does not name
-// the field, so its code stays. The inner call check of a host
+// the field, so its code stays. Some rare forms of a program are not read
+// either: a call of a dotted name (`header.secrets("...")`), a reference in
+// parentheses before an operator that gives it a value, and a comment that a
+// line separator of Unicode ends. The inner call check of a host
 // (`InnerCall.argumentsJSON`) gets the arguments of each call of the snippet
 // with each secret value removed: a host reads those.
 
@@ -189,12 +192,19 @@ public enum SecretArgumentPaths {
     /// Such a call is a call of a model, which can give no secret value, and the check does not know how the tool
     /// reads its arguments. So each mark counts as a mark that hides a text.
     ///
+    /// A check always gets a JSON object: when the redaction hides the whole text, the result is
+    /// ``hiddenArgumentsJSON``.
+    ///
     /// - Parameter text: The JSON text.
     /// - Returns: The text with ``mark`` in the place of each secret value, and whether it has a new mark.
     static func redaction(ofJSONText text: String) -> (text: String, hidesText: Bool) {
         let redacted = SecretValueRedaction(scanning: [.string(text)]).redact(text: text)
-        return (redacted, redacted != text)
+        return (redacted == mark ? hiddenArgumentsJSON : redacted, redacted != text)
     }
+
+    /// The arguments that a check gets when the redaction hides all of them: a JSON object, as a check expects, with
+    /// one key whose value is ``mark``. It keeps no key of the arguments, because a key can hold a text too.
+    private static let hiddenArgumentsJSON = SecretValueRedaction.jsonText(.dictionary(["arguments": .string(mark)]))
 
     /// Marks the secret keys of the arguments of a built-in verb, as JSON text: the value of each key of the object
     /// with the name of a field of a secret value, in any spelling. No built-in verb has such a parameter, so no
@@ -588,12 +598,15 @@ struct SecretValueRedaction {
         return variables
     }
 
-    /// The JSON text of a value.
+    /// The JSON text of a value, in the form of the arguments of a call: the keys in order, and each `/` as it is, so
+    /// that a rule of a host finds a path in it.
     ///
     /// - Parameter value: The value.
     /// - Returns: The text, or the mark when the value does not encode.
     static func jsonText(_ value: Map) -> String {
-        (try? JSONEncoder().encode(value)).map { data in String(decoding: data, as: UTF8.self) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { data in String(decoding: data, as: UTF8.self) }
             ?? SecretArgumentPaths.mark
     }
 }

@@ -74,25 +74,38 @@ enum SecretNameReadings {
         /["'`]\s*(?:\+|\.\s*concat\s*\()\s*["'`]/
     }
 
-    /// The rest of a text after a name that takes a value or gives a member: quotes, then a `:`, an `=` (also after
-    /// an operator, as in `??=`) or an index; or a chain of members, then such an `=`, an index or a call.
+    /// The rest of a text after a name that takes a value: quotes, then a `:`, an `=` (also after an operator, as in
+    /// `??=`) or an index.
     private static var useOfAName: Regex<Substring> {
         #/
-          ["'`]* \s*
-          (?: (?:\?\?|\|\||&&|[+\-*/|&])? [:=]                  # A value, also with an operator.
-            | \[ )                                              # An index.
-        | (?:\??\.[A-Za-z0-9_$]+)+ \s*                          # A chain of members, then:
-          (?: [\[(]                                             # an index or a call,
-            | (?:\?\?|\|\||&&|[+\-*/|&])? = )                   # or a value.
+        ["'`]*+ \s*+
+        (?: (?:\?\?|\|\||&&|[+\-*/|&])? [:=]        # A value, also with an operator.
+          | \[ )                                    # An index.
         /#
     }
 
-    /// Each name that a text spells, in each of its readings (``readings(of:)``).
+    /// A chain of members (`.a?.b`), and in the capture the sign after it that uses the last member: an index, a call
+    /// or a value. The chain is possessive, so a search reads each chain one time.
+    private static var memberChain: Regex<(Substring, Substring?)> {
+        #/
+        (?:\??\.[A-Za-z0-9_$]+)++
+        ( \s*+ (?: [\[(] | (?:\?\?|\|\||&&|[+\-*/|&])? = ) )?
+        /#
+    }
+
+    /// The characters that start a member in a chain of members.
+    private static let memberStarts: Set<Character> = [".", "?"]
+
+    /// Tells if a text spells a name that a test accepts, in one of its readings (``readings(of:)``).
     ///
-    /// - Parameter text: The text.
-    /// - Returns: The names. A name can occur more than one time.
-    static func names(in text: String) -> [String] {
-        readings(of: text).flatMap { reading in graphQLNames(in: reading) + namesOfTwoWords(in: reading) }
+    /// - Parameters:
+    ///   - text: The text.
+    ///   - isName: The test of a name: one GraphQL name, or two words with a space between them.
+    /// - Returns: True when it spells such a name.
+    static func text(_ text: String, spellsANameThat isName: (String) -> Bool) -> Bool {
+        readings(of: text).contains { reading in
+            graphQLNames(in: reading).contains(where: isName) || hasNameOfTwoWords(in: reading, that: isName)
+        }
     }
 
     /// The readings of a text: as it is written, with each escape decoded, and with the string literals that it joins
@@ -119,16 +132,34 @@ enum SecretNameReadings {
         reading.split { character in !(character == "_" || isWordCharacter(character)) }.map(String.init)
     }
 
-    /// Each two words of a reading that are one name, with a space between them. A word is ASCII letters and ASCII
-    /// digits, so a letter of another script ends it, as a space does.
+    /// Tells if two words of a reading that follow each other are one name that a test accepts. A word is ASCII
+    /// letters and ASCII digits, so a letter of another script ends it, as a space does. The test of the name comes
+    /// first, so the search reads the text around the words only for such a name.
+    ///
+    /// - Parameters:
+    ///   - reading: The reading.
+    ///   - isName: The test of a name.
+    /// - Returns: True when it has such a name.
+    private static func hasNameOfTwoWords(in reading: String, that isName: (String) -> Bool) -> Bool {
+        let words = reading.split { character in !isWordCharacter(character) }
+        let usedMembers = startsOfUsedMembers(in: reading)
+        return zip(words, words.dropFirst()).contains { first, second in
+            isName("\(first) \(second)") && areOneName(first, second, in: reading, usedMembers: usedMembers)
+        }
+    }
+
+    /// Each place of a reading where a member of a chain starts whose last member the text uses (``memberChain``). It
+    /// reads each chain one time, so a long chain costs no more for each of its words.
     ///
     /// - Parameter reading: The reading.
-    /// - Returns: The names.
-    private static func namesOfTwoWords(in reading: String) -> [String] {
-        let words = reading.split { character in !isWordCharacter(character) }
-        return zip(words, words.dropFirst())
-            .filter { first, second in areOneName(first, second, in: reading) }
-            .map { first, second in "\(first) \(second)" }
+    /// - Returns: The places.
+    private static func startsOfUsedMembers(in reading: String) -> Set<String.Index> {
+        Set(
+            reading.matches(of: memberChain)
+                .filter { match in match.output.1 != nil }
+                .flatMap { match in
+                    reading[match.range].indices.filter { index in memberStarts.contains(reading[index]) }
+                })
     }
 
     /// Tells if two words that follow each other in a reading can be one name.
@@ -137,9 +168,13 @@ enum SecretNameReadings {
     ///   - first: The first word.
     ///   - second: The second word.
     ///   - reading: The reading that holds them.
+    ///   - usedMembers: The places of the reading where a member of a used chain starts.
     /// - Returns: False when a key sign stands between them. With a boundary between them, true only for a name that
-    ///   takes a value or gives a member (``useOfAName``), or for the two words alone in quotes. Else true.
-    private static func areOneName(_ first: Substring, _ second: Substring, in reading: String) -> Bool {
+    ///   takes a value (``useOfAName``) or gives a member that the text uses, or for the two words alone in quotes.
+    ///   Else true.
+    private static func areOneName(
+        _ first: Substring, _ second: Substring, in reading: String, usedMembers: Set<String.Index>
+    ) -> Bool {
         let between = reading[first.endIndex..<second.startIndex]
         if between.contains(where: keySigns.contains) {
             return false
@@ -148,7 +183,7 @@ enum SecretNameReadings {
             return true
         }
         let rest = reading[second.endIndex...]
-        let isUsed = rest.prefixMatch(of: useOfAName) != nil
+        let isUsed = usedMembers.contains(second.endIndex) || rest.prefixMatch(of: useOfAName) != nil
         let isQuoted =
             reading[..<first.startIndex].last.map(quotes.contains) == true && rest.first.map(quotes.contains) == true
         return isUsed || isQuoted

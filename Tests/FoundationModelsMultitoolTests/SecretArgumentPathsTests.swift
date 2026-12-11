@@ -431,6 +431,19 @@ struct SecretArgumentPathsTests {
         #expect(redaction.value == ["code": .string(SecretArgumentPaths.mark)] && redaction.hidesText)
     }
 
+    /// The number of members of a long chain of members. A search that reads the rest of the chain at each word does
+    /// not end in the time limit of the test.
+    static let longChainMembers = 2_048
+
+    @Test(
+        "redact reads a long chain of members that takes no value one time, and keeps it",
+        .timeLimit(.minutes(1)), arguments: ["a.", "env.secrets."])
+    func redactReadsALongChainOfMembers(_ member: String) {
+        let value: Map = ["code": .string(String(repeating: member, count: Self.longChainMembers))]
+
+        #expect(SecretArgumentPaths.redaction(of: value).value == value)
+    }
+
     // MARK: - An argument with no input object
 
     @Test(
