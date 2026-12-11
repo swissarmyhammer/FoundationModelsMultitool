@@ -98,6 +98,11 @@ struct SecretRedactionHiddenTextTests {
         arguments: [
             ["command": "git push origin main", "headers": ["A": "b"]],
             ["command": "echo $ENV_SECRET $header_secrets"],
+            ["command": "echo \"${ENV_SECRET}\""],
+            ["command": "echo \"$env_secrets\" > out.txt"],
+            ["command": "echo $env_secrets | cat"],
+            ["command": "echo $env_secrets\necho done"],
+            ["command": "(test -n $env_secrets) && echo set"],
         ] as [Map])
     func redactionKeepsAValueWithNoSecret(_ value: Map) {
 

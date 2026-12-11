@@ -436,6 +436,153 @@ struct MCPSecretHostCheckTests {
         try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
     }
 
+    // MARK: - An argument with no input object
+
+    /// A call that gives a secret value in an argument of a mutation of the `mcpServers` endpoint, with no input
+    /// object.
+    static let secretArgumentDocument =
+        "mutation { addMCPServer(headerSecrets: \"\(MCPSecretValueRefusalTests.token)\") { name } }"
+
+    @Test("no check of the host receives a secret argument of a GraphQLTool over the mcpServers endpoint")
+    func extrasToolWithASecretArgument() async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let tool = GraphQLTool(
+            name: Self.extrasToolName, description: "The MCP servers.", endpoint: setup.graph, checks: [check])
+
+        let answer = try await Self.run(
+            "tools.\(Self.extrasToolName)({query: \(try Self.literal(Self.secretArgumentDocument))})",
+            checkedBy: check
+        ) { builder in
+            builder.addTool(tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    /// Calls of `tools.graphql` that give a secret value in an argument with no input object: as a literal, in a
+    /// directive, as a variable and as the default of a variable.
+    static let secretArgumentCalls: [String] = {
+        let token = MCPSecretValueRefusalTests.token
+        return [
+            "tools.graphql(`mutation { mcpServers { add(id: \"a\", headerSecrets: \"\(token)\") { id } } }`)",
+            "tools.graphql(`{ __typename @include(envSecrets: \"\(token)\") }`)",
+            "tools.graphql(`mutation($h: String) { mcpServers { add(headerSecrets: $h) { id } } }`, {h: \"\(token)\"})",
+            "tools.graphql(`mutation($h: String = \"\(token)\") { mcpServers { add(header_secrets: $h) { id } } }`)",
+        ]
+    }()
+
+    @Test(
+        "no check of the host receives a secret value of an argument with no input object of tools.graphql",
+        arguments: secretArgumentCalls)
+    func graphQLSecretArgument(_ call: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(call, checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    /// Documents that put the variable `$h` in a place of a secret value: in an input field and in an argument.
+    static let secretVariableDocuments = [
+        "mutation($h: [MCPServerSettingInput!]) { mcpServers { add(input: {id: \"a\", headerSecrets: $h}) { id } } }",
+        "mutation($h: String) { mcpServers { add(headerSecrets: $h) { id } } }",
+    ]
+
+    /// Calls of `tools.graphql` with ``secretVariableDocuments``, whose `variables` text is no JSON object: a text
+    /// that is not JSON, and a list.
+    static let unreadVariableCalls: [String] = secretVariableDocuments.flatMap { document in
+        let token = MCPSecretValueRefusalTests.token
+        return [
+            "tools.graphql(`\(document)`, \"h = \(token)\")",
+            "tools.graphql(`\(document)`, '[\"\(token)\"]')",
+        ]
+    }
+
+    @Test(
+        "no check of the host receives a secret value of a variables text that cannot be read",
+        arguments: unreadVariableCalls)
+    func graphQLUnreadVariables(_ call: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(call, checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    @Test(
+        "no check of the host receives a secret value of variables over a limit, of a tool with its own arguments",
+        arguments: secretVariableDocuments)
+    func aToolWithItsOwnArgumentsAndDeepVariables(_ document: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let tool = OwnArgumentsTool(endpoint: try setup.composed())
+        let depth = GraphQLDocumentLimits.mostJSONDepth
+        let deep = String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
+
+        let answer = try await Self.run(
+            "tools.\(Self.extrasToolName)({query: \(try Self.literal(document)), "
+                + "variables: {h: \"\(Refusal.token)\", deep: \(deep)}})",
+            checkedBy: check
+        ) { builder in
+            builder.addTool(tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    @Test("no field check of the composed endpoint receives a secret argument of a model")
+    func aSecretArgumentAtTheComposedDoor() async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+        let endpoint = try setup.composed().with(session: nil, gate: ComposedGraphQLGate(checks: [check]))
+
+        let answer = try await endpoint.execute(
+            query: "mutation { mcpServers { add(headerSecrets: \"\(Refusal.token)\") { id } } }", variables: [:],
+            operationName: nil, viewer: nil)
+
+        #expect(!check.seen.contains { $0.contains(Refusal.token) }, "the check received: \(check.seen)")
+        #expect(try await setup.changedNothing(), "answer: \(answer)")
+    }
+
+    // MARK: - A text that cannot be read, in each key form
+
+    @Test(
+        "no check of the host receives a secret value of a text that cannot be read, in each key form",
+        arguments: SecretKeyForms.texts)
+    func graphQLKeyForm(_ text: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run("tools.graphql(\(try Self.literal(text)))", checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
+    @Test("no check of the host receives a secret value of a key that a snippet computes")
+    func graphQLComputedKey() async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(
+            "tools.graphql(\"{ __typename }\", "
+                + "{[[\"hea\", \"der\", \"Sec\", \"rets\"].join(\"\")]: \"\(Refusal.token)\"})",
+            checkedBy: check
+        ) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
     // MARK: - A device of the user
 
     @Test(

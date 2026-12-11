@@ -26,7 +26,8 @@
 // parse, or that has a definition of a type, cannot be
 // read, so the check fails closed: such a document of a call that may not
 // give a secret value is refused when its text names a field of a secret
-// value, with any separators between its words (`header-secrets`).
+// value, with any separators between its words (`header-secrets`), also with
+// escapes and as joined string literals (`SecretNameReadings`).
 //
 // The name of a field of a secret value is read in each spelling that the name
 // rewrite of a GraphQL door reads as the same name (`NameMatcher` of Extras):
@@ -210,7 +211,7 @@ enum ModelSecretValueCheck {
         if variablesGiveOne {
             return true
         }
-        guard let document = try? GraphQLDocumentLimits.parse(query), SecretFieldWalk.isExecutable(document) else {
+        guard let document = executableDocument(query) else {
             return names(query)
         }
         return DocumentScan(document: document, variables: variables).givesSecretValue(document)
@@ -257,23 +258,57 @@ enum ModelSecretValueCheck {
 
     /// Tells if a text names a field of a secret value, in any spelling (``isSecretFieldName(_:)``): as one GraphQL
     /// name, or as two words with any separators between them (`header-secrets`, `env secrets`), which the name
-    /// matcher reads as one name. The check reads a text that it cannot parse in this way.
+    /// matcher reads as one name. It reads the text as it is written, and with its escapes decoded and its string
+    /// literals joined (``SecretNameReadings``). The check reads a text that it cannot parse in this way.
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     static func names(_ text: String) -> Bool {
-        let graphQLNames = text.split { character in !isNameCharacter(character) }.map(String.init)
-        let words = text.split { character in !(character.isLetter || character.isNumber) }
-        let wordPairs = zip(words, words.dropFirst()).map { first, second in "\(first) \(second)" }
-        return (graphQLNames + wordPairs).contains { name in isSecretFieldName(name) }
+        SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
     }
 
-    /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
+    /// Tells if a document gives a value in an argument with the name of a field of a secret value, with no input
+    /// object (`addMCPServer(headerSecrets: ...)`). No schema of this package has such an argument, so the check of
+    /// the doors does not read it: the engine does not run the document. But a tool of a host gives its arguments to
+    /// its own field checks before that.
     ///
-    /// - Parameter character: The character.
-    /// - Returns: True when it is one.
-    static func isNameCharacter(_ character: Character) -> Bool {
-        character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables.
+    /// - Returns: True when such an argument gives a value. A document that cannot be read gives false: its text is
+    ///   read for its names (``names(_:)``).
+    static func givesSecretArgument(query: String, variables: [String: Map]) -> Bool {
+        guard let document = executableDocument(query) else {
+            return false
+        }
+        let scan = DocumentScan(document: document, variables: variables)
+        return SecretFieldWalk.secretArgumentValues(in: document).contains { value in scan.isGiven(value) }
+    }
+
+    /// Tells if a document puts a variable in a place of a secret value: in a field of one, or in an argument with
+    /// the name of one. A call whose variables cannot be read can give a secret value in such a variable.
+    ///
+    /// - Parameter query: The document.
+    /// - Returns: True when it does. A document that cannot be read gives false.
+    static func namesSecretVariable(query: String) -> Bool {
+        guard let document = executableDocument(query) else {
+            return false
+        }
+        let places = SecretFieldWalk.values(in: document) + SecretFieldWalk.secretArgumentValues(in: document)
+        return places.contains { value in !SecretFieldWalk.variableNames(of: value).isEmpty }
+    }
+
+    /// The executable document that a text holds: a document that parses and has only operations and fragments, as
+    /// the engine runs it. A document with a definition of a type cannot run, and the walk does not read it. A text
+    /// over a limit (``GraphQLDocumentLimits``) is not parsed.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The document, or `nil`.
+    static func executableDocument(_ text: String) -> Document? {
+        guard let document = try? GraphQLDocumentLimits.parse(text), SecretFieldWalk.isExecutable(document) else {
+            return nil
+        }
+        return document
     }
 }
 
@@ -301,7 +336,8 @@ enum SecretFieldWalk {
     }
 
     /// The value of each argument of a document, of a field or of a directive, with the name of a field of a secret
-    /// value. No schema has such an argument. The redaction reads these values; the check does not.
+    /// value. No schema has such an argument. The redaction and the check of a call inside a snippet read these
+    /// values; the check of the doors does not.
     ///
     /// - Parameter document: The document.
     /// - Returns: The values.
@@ -474,7 +510,7 @@ private struct DocumentScan {
     ///
     /// - Parameter value: The value of the field.
     /// - Returns: True when it gives a value.
-    private func isGiven(_ value: any GraphQL.Value) -> Bool {
+    func isGiven(_ value: any GraphQL.Value) -> Bool {
         if let variable = value as? GraphQL.Variable {
             let name = variable.name.value
             return variables[name].map(ModelSecretValueCheck.isGiven) == true

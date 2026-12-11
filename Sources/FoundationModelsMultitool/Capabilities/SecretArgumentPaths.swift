@@ -50,19 +50,25 @@
 //
 // A text that cannot be read names a field of a secret value as the doors read
 // it (`ModelSecretValueCheck.names`): in any spelling, as one name or as two
-// words. So each text that a door refuses for its name is hidden. One thing is
-// not read: a shell variable reference in another spelling than the exact name,
-// that is not a key (`$ENV_SECRET`). It holds no value.
+// words, at any place of the text (`["header_secrets"]:`,
+// `Object.fromEntries([["header_secrets", ...]])`), also with escapes and as
+// joined string literals (`SecretNameReadings`). So each text that a door
+// refuses for its name is hidden. One thing is not read: a bare shell variable
+// reference of the whole name in another spelling than the exact one
+// (`echo $ENV_SECRET`), after which no value, member or index can come: only
+// the end of the text or of the line, another reference, or an operator of the
+// shell. It gives no value.
 //
 // A secret value can also be an argument with the name of such a field, with no
 // input object (`addMCPServer(headerSecrets: ...)`). No schema has such an
 // argument, so the engine refuses the call, but the caller wrote the value: the
 // redaction removes it too.
 //
-// A limit: the redaction reads text, not code. A `runCode` snippet that builds
-// the name of a field of a secret value (for example `"header" + "Secrets"`)
-// does not name the field, so its code stays. A call inside a snippet that
-// gives a secret value is refused before a check of the host gets it
+// A limit: the redaction reads text, it does not run code. A `runCode` snippet
+// that makes the name of a field of a secret value when it runs (a join of a
+// list, `String.fromCharCode`, a part of the name in a variable) does not name
+// the field, so its code stays. A call inside a snippet that gives a secret
+// value is refused before a check of the host gets it
 // (`ModelSecretValueCheck+HostChecks.swift`).
 
 import Foundation
@@ -242,7 +248,7 @@ struct SecretValueRedaction {
             case .string(let text):
                 if let json = Self.json(text) {
                     pending.append((value: json, outer: outer))
-                } else if let document = Self.executableDocument(text) {
+                } else if let document = ModelSecretValueCheck.executableDocument(text) {
                     keys.formUnion(
                         Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
                 } else {
@@ -384,7 +390,7 @@ struct SecretValueRedaction {
             let redacted = redact(json)
             return redacted == json ? text : Self.jsonText(redacted)
         }
-        guard let document = Self.executableDocument(text) else {
+        guard let document = ModelSecretValueCheck.executableDocument(text) else {
             return Self.names(text) ? SecretArgumentPaths.mark : text
         }
         guard let ranges = ranges(in: document) else {
@@ -479,22 +485,43 @@ struct SecretValueRedaction {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// A shell variable reference (`$name` or `${name}`), with the `:` or the `=` of a key after it, or not. The
-    /// pattern is made at each use, because a `Regex` is not `Sendable`.
-    private static var shellReference: Regex<(Substring, Substring, Substring?)> {
-        /\$\{?([A-Za-z0-9_]+)\}?(["']*\s*[:=])?/
+    /// A bare shell variable reference (`$name` or `${name}`), which takes no value. After it, with one quote or not,
+    /// comes only:
+    /// - the end of the text, a `;`, or another reference;
+    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) that no `=`, `:`, `.` or `[` follows, so `||=` and
+    ///   `($name)["A"]` are not bare;
+    /// - the end of the line, when the next line does not start with an operator, a `.` or a `[`.
+    ///
+    /// The pattern is made at each use, because a `Regex` is not `Sendable`.
+    private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
+        #/
+        \$ (?: \{ ([A-Za-z0-9_]+) \} | ([A-Za-z0-9_]+) )
+        (?= ["']?
+            (?: \s*$                                            # The end of the text.
+              | \s+\$                                           # Another reference.
+              | ;
+              | \h* [|&<>)]+ (?! [|&<>)] | \s*[=:.\[] )         # An operator of the shell.
+              | \h* \R (?! \s*[=:.\[?|&+\-*/] )                 # The end of the line.
+            )
+        )
+        /#
     }
 
     /// Tells if a text that cannot be read names a field of a secret value: as the doors of this line read such a text
     /// (``ModelSecretValueCheck/names(_:)``), so each text that a door refuses for its name is hidden. One thing is
-    /// not read: a shell variable reference in another spelling than the exact name, that is not a key
-    /// (`echo $ENV_SECRET`). It holds no value.
+    /// not read: a bare reference (``bareShellReference``) of a whole name of such a field in another spelling than
+    /// the exact one (`echo $ENV_SECRET`). Each other `$` word stays: it can be a part of a name of two words
+    /// (`$header.secrets = ...`).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     private static func names(_ text: String) -> Bool {
-        let withoutReferences = text.replacing(shellReference) { match in
-            match.2 == nil && !SecretArgumentPaths.inputFieldNames.contains(String(match.1)) ? " " : String(match.0)
+        let withoutReferences = text.replacing(bareShellReference) { match in
+            let (written, braced, plain) = match.output
+            let name = String(braced ?? plain ?? "")
+            let isReference =
+                ModelSecretValueCheck.isSecretFieldName(name) && !SecretArgumentPaths.inputFieldNames.contains(name)
+            return isReference ? " " : String(written)
         }
         return ModelSecretValueCheck.names(withoutReferences)
     }
@@ -513,19 +540,6 @@ struct SecretValueRedaction {
     /// - Returns: True when it can.
     private static func isReadableJSON(_ text: String) -> Bool {
         GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
-    }
-
-    /// The executable document that a text holds: a document that parses and has only operations and fragments, as
-    /// the engine runs it. A document with a definition of a type cannot run, and the walk does not read it. A text
-    /// over a limit (``GraphQLDocumentLimits``) is not parsed.
-    ///
-    /// - Parameter text: The text.
-    /// - Returns: The document, or `nil`.
-    private static func executableDocument(_ text: String) -> Document? {
-        guard let document = try? GraphQLDocumentLimits.parse(text), SecretFieldWalk.isExecutable(document) else {
-            return nil
-        }
-        return document
     }
 
     /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence.
