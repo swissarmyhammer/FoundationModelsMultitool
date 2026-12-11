@@ -74,6 +74,9 @@ enum TouchedPaths {
     /// The names of the arguments that name a file or a folder.
     private static let pathKeys: Set = ["path", "id"]
 
+    /// The arguments of `git diff` that each name a file, as `path` or `path@ref`.
+    private static let diffSideKeys: Set = ["left", "right"]
+
     /// The name of the argument that holds a patch.
     private static let patchKey = "patch"
 
@@ -334,6 +337,9 @@ enum TouchedPaths {
             object.keys.sorted().flatMap { key -> [(String, String)] in
                 guard let text = object[key] as? String else {
                     return namedTexts(in: object[key] as Any)
+                }
+                if diffSideKeys.contains(key) {
+                    return [("path", DiffFileSpec(parsing: text).path)]
                 }
                 return pathKeys.contains(key) || key == patchKey ? [(key, text)] : []
             }

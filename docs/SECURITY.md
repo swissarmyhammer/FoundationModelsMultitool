@@ -399,6 +399,8 @@ first question**. The key is `readPaths` in `InnerCall.argumentsJSON`, and in
   A patch whose headers cannot be read is refused with `PATHS_NOT_CHECKED`.
 - A removal of a folder (`trash`, `removeFolder`) also gives each file and
   folder in it. A removal of a link gives the link and its target.
+- A side of `git diff` (`left`, `right`, as `path` or `path@ref`) gives the
+  path of its file.
 - A path of a GraphQL document is the value that its resolver gets: a literal,
   a variable, a default of a variable or of an input object, or a field of a
   fragment (`GraphQLRootFields.select` of FoundationModelsExtras applies them,
