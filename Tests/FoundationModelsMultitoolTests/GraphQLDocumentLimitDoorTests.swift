@@ -652,6 +652,19 @@ struct GraphQLDocumentLimitDoorTests {
         #expect(!hidden.text.contains("\"k\""), "text: \(hidden.text.prefix(200))")
     }
 
+    @Test("a text that the decoder reads as UTF-16, whose brackets the depth scan cannot count, is not read")
+    func aTextThatReadsAsUTF16IsNotRead() {
+        // The low byte of U+0122 is the byte of a quote, so a scan of the bytes takes the brackets for a string.
+        let json = "{\"k\":\"\u{0122}\",\"x\":\(Self.list(500))}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit & 0xFF), UInt8(unit >> 8)] }
+        let text = String(decoding: bytes, as: UTF8.self)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(!GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth))
+        #expect(redaction.value == .string(SecretArgumentPaths.mark))
+    }
+
     // MARK: - The documents of this package
 
     /// The depth of a value of an input type: one level for each list and each input object. An input object that

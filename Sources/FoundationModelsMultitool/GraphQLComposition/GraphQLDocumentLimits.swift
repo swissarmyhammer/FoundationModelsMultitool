@@ -280,6 +280,9 @@ enum GraphQLDocumentLimits {
     /// Tells if the arrays and objects of a JSON text are at most `levels` deep. It reads the brackets outside the
     /// strings, and parses nothing.
     ///
+    /// A text with a zero byte is never in the limit. JSON in UTF-8 has none, and the decoder of Foundation reads such
+    /// a text as UTF-16 or UTF-32, where a quote of this scan can be half of another character.
+    ///
     /// - Parameters:
     ///   - text: The text, which can have a Markdown code fence around it.
     ///   - levels: The most levels.
@@ -289,6 +292,9 @@ enum GraphQLDocumentLimits {
         var isInString = false
         var isEscaped = false
         for byte in text.utf8 {
+            guard byte != 0 else {
+                return false
+            }
             if isInString {
                 isInString = isEscaped || byte != UInt8(ascii: "\"")
                 isEscaped = !isEscaped && byte == UInt8(ascii: "\\")
