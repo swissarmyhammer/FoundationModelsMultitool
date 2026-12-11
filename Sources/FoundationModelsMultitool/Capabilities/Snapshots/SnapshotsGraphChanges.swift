@@ -8,8 +8,10 @@
 // key was closed. Sessions that share a working directory share one key, so
 // the feed records one change for EACH host session of the owners of the key
 // that the host knows, whoever made the snapshot, and each change names that
-// maker (as a host session) as its `owner`. Each caller gets each change: there
-// is one kind of connection, and a client with a valid token has full access.
+// maker (as a host session) as its `owner`. Each client gets each change of
+// each session whose snapshots are available: there is one kind of connection,
+// and a client with a valid token has full access. A caller whose snapshots are
+// not available is refused; a person is not such a caller (`SnapshotsGraph`).
 //
 // The log is Extras `KeyedChangeLog`, keyed by checkpoint: the session and the
 // index of the new snapshot (card ^442p8ys). The source is the feed contract:

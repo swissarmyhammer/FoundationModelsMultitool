@@ -51,8 +51,8 @@ extension SnapshotsGraphSnapshot {
     ///     and the resolver with the owner check.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the snapshot changed.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a session whose snapshots are
-    ///   not available, a ``SnapshotsGraphError`` for each store error, and
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available, a ``SnapshotsGraphError`` for each store error, and
     ///   the `INTERNAL` of the toolkit for each other error, for example a
     ///   libgit2 failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
