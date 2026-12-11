@@ -137,8 +137,7 @@ struct SessionsContentReadRuleTests {
         }
     }
 
-    /// Runs one call of the tool as the caller session, whose transcript and
-    /// inbox each hold the secret text.
+    /// Runs one call of the tool as the caller session.
     ///
     /// - Parameters:
     ///   - call: The call.
@@ -147,6 +146,43 @@ struct SessionsContentReadRuleTests {
     /// - Returns: What the run did.
     /// - Throws: A fault of the mount or of the call.
     private static func run(_ call: ContentCall, on path: Path, under rule: Rule) async throws -> Outcome {
+        try await run { tool, caller in
+            switch path {
+            case .snippet:
+                try await runSnippet(snippet(of: call, caller: caller), with: tool, under: rule)
+            case .direct:
+                try await tool.checkingContentReads(with: rule.check).call(
+                    arguments: SessionsToolFixtures.payload(call.op, call.fields(for: caller)))
+            }
+        }
+    }
+
+    /// Runs a snippet over a registry with a tool and the check of a rule.
+    ///
+    /// - Parameters:
+    ///   - code: The snippet.
+    ///   - tool: The `sessions` tool of the registry.
+    ///   - rule: The rule of the host.
+    /// - Returns: The answer of `runCode`.
+    /// - Throws: A fault of the mount or of the run.
+    private static func runSnippet(_ code: String, with tool: SessionsTool, under rule: Rule) async throws -> String {
+        let registry = try MultiTool.Builder(mode: .open)
+            .withSessions(tool)
+            .withInnerCallCheck(rule.check)
+            .buildRegistry()
+        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+    }
+
+    /// Runs work as the caller session, whose transcript and inbox each hold
+    /// the secret text.
+    ///
+    /// - Parameter work: The work, with the `sessions` tool and the caller
+    ///   session. It gives the answer of its call.
+    /// - Returns: What the work did.
+    /// - Throws: A fault of the mount or of the work.
+    private static func run(
+        _ work: (_ tool: SessionsTool, _ caller: ULID) async throws -> String
+    ) async throws -> Outcome {
         let folder = TestSupport.makeTemporaryDirectory(named: "SessionsContentReadRuleTests")
         let directory = InMemorySessionDirectory(now: { SessionsToolFixtures.fixedDate })
         let sender = SessionsToolFixtures.summary()
@@ -159,19 +195,7 @@ struct SessionsContentReadRuleTests {
                 exporter: RecordingTranscriptExporter(text: secret),
                 searcher: RecordingQuerySearcher(page: searchPage(of: caller)),
                 messageSource: FakeTranscriptMessageSource(messages: [message]))
-            let answer: String
-            switch path {
-            case .snippet:
-                let registry = try MultiTool.Builder(mode: .open)
-                    .withSessions(tool)
-                    .withInnerCallCheck(rule.check)
-                    .buildRegistry()
-                answer = try await MultiTool(registry: registry).call(
-                    arguments: RunCodeArguments(code: snippet(of: call, caller: caller)))
-            case .direct:
-                answer = try await tool.checkingContentReads(with: rule.check).call(
-                    arguments: SessionsToolFixtures.payload(call.op, call.fields(for: caller)))
-            }
+            let answer = try await work(tool, caller)
             let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
             return Outcome(
                 answer: answer,
@@ -268,6 +292,90 @@ struct SessionsContentReadRuleTests {
         let read = try #require(rule.seen.first { $0.operation?.opString == Self.readMessage })
         #expect(read.argumentsJSON.contains("\"sessionId\""), "arguments: \(read.argumentsJSON)")
         #expect(!outcome.givesTheSecret)
+    }
+
+    /// Direct calls that write a content call in another form: a verb synonym,
+    /// another spelling of the op, a wrapper, and an alias of the session beside
+    /// an `id` with no value. ``callerPlaceholder`` stands for the caller.
+    static let otherForms = [
+        #"{"op": "read_session", "id": "$caller"}"#,
+        #"{"op": "readSession", "id": "$caller"}"#,
+        #"{"op": "save session", "id": "$caller"}"#,
+        #"{"arguments": {"op": "read session", "id": "$caller"}}"#,
+        #"{"arguments": "{\"op\": \"read session\", \"id\": \"$caller\"}"}"#,
+        #"{"op": "read session", "id": null, "sessionId": "$caller"}"#,
+        #"{"op": "read session", "id": " ", "session": "$caller"}"#,
+        #"{"op": "export session", "id": null, "sessionID": "$caller"}"#,
+    ]
+
+    @Test("a read message rule refuses each other form of a direct call, with its session", arguments: otherForms)
+    func aRuleRefusesEachFormOfADirectCall(_ form: String) async throws {
+        let rule = Rule(denying: Self.readMessage)
+        var callerID = ""
+
+        let outcome = try await Self.run { tool, caller in
+            callerID = caller.ulidString
+            let json = form.replacingOccurrences(of: Self.callerPlaceholder, with: callerID)
+            return try await tool.checkingContentReads(with: rule.check).call(arguments: GeneratedContent(json: json))
+        }
+
+        #expect(outcome.answer.contains(Self.denied), "answer: \(outcome.answer)")
+        #expect(!outcome.givesTheSecret, "answer: \(outcome.answer), files: \(outcome.files)")
+        #expect(try Self.sessionID(ofTheReadMessageOf: rule) == callerID)
+    }
+
+    @Test("in a snippet, an alias of the session beside an id with no value names the session of read message")
+    func aSnippetCallWithABlankIDNamesTheSession() async throws {
+        let rule = Rule(denying: Self.readMessage)
+        var callerID = ""
+
+        let outcome = try await Self.run { tool, caller in
+            callerID = caller.ulidString
+            let code = """
+                try { return await tools.sessions.read({ id: null, sessionId: "\(callerID)" }); } \
+                catch (error) { return "refused: " + String(error); }
+                """
+            return try await Self.runSnippet(code, with: tool, under: rule)
+        }
+
+        #expect(!outcome.givesTheSecret, "answer: \(outcome.answer)")
+        #expect(try Self.sessionID(ofTheReadMessageOf: rule) == callerID)
+    }
+
+    @Test("a snippet call of a tool with a check of its direct calls asks each read one time")
+    func aSnippetCallAsksEachReadOneTime() async throws {
+        let rule = Rule(denying: nil)
+
+        _ = try await Self.run { tool, caller in
+            try await Self.runSnippet(
+                Self.snippet(of: Self.contentCalls[0], caller: caller),
+                with: tool.checkingContentReads(with: rule.check), under: rule)
+        }
+
+        #expect(rule.seen.map { $0.operation?.opString } == [Self.readSession, Self.readMessage])
+    }
+
+    @Test("a verb below a decorator still tells the reads of its content")
+    func aDecoratedVerbTellsItsReads() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(now: { SessionsToolFixtures.fixedDate }))
+        let read = try #require(tool.operationDescriptors.first { $0.opString == Self.readSession })
+        let verb = try OperationVerbTool(parent: tool, descriptor: read)
+
+        let reader = try #require(ContentReads.tool(in: RunToCompletionInnerTool(wrapped: verb)))
+
+        #expect(reader.contentReads(of: read, argumentsJSON: "{}").map(\.operation.opString) == [Self.readMessage])
+    }
+
+    /// The `sessionId` that the rule got with `read message`.
+    ///
+    /// - Parameter rule: The rule.
+    /// - Returns: The session, or `nil` when the arguments name none.
+    /// - Throws: An error when the rule saw no `read message`, or when its
+    ///   arguments are not JSON.
+    private static func sessionID(ofTheReadMessageOf rule: Rule) throws -> String? {
+        let read = try #require(rule.seen.first { $0.operation?.opString == readMessage })
+        let arguments = try JSONSerialization.jsonObject(with: Data(read.argumentsJSON.utf8)) as? [String: Any]
+        return arguments?["sessionId"] as? String
     }
 
     @Test("a call with no content asks no read", arguments: Path.allCases)
