@@ -72,10 +72,6 @@ enum GraphQLGateVerdictCheck {
         guard rewritten.ties.isEmpty else {
             return nil
         }
-        // The engine takes the LAST of two operations or two fragments with one name, and the gate the first.
-        guard hasUniqueNames(document) else {
-            return .duplicateName
-        }
         // A document with an error of the validation does not run, and neither does a call that names no operation
         // of the document: the engine gives its own error.
         guard validate(schema: schema, ast: document).isEmpty,
@@ -107,7 +103,7 @@ enum GraphQLGateVerdictCheck {
     /// Gives the operation of a document that runs: the one with the name, or the only one.
     ///
     /// - Parameters:
-    ///   - document: The document, whose operations have distinct names.
+    ///   - document: The document, whose operations have distinct names (``GraphQLDefinitionNameCheck``).
     ///   - operationName: The name, or `nil`.
     /// - Returns: The operation, or `nil` when the engine runs none.
     static func operation(of document: Document, named operationName: String?) -> OperationDefinition? {
@@ -135,17 +131,6 @@ enum GraphQLGateVerdictCheck {
                 values[name] = try valueFromASTUntyped(valueAST: written)
             }
         }
-    }
-
-    /// Tells if each operation and each fragment of a document has its own name.
-    private static func hasUniqueNames(_ document: Document) -> Bool {
-        let operations = document.definitions.compactMap { definition in
-            (definition as? OperationDefinition)?.name?.value
-        }
-        let fragments = document.definitions.compactMap { definition in
-            (definition as? FragmentDefinition)?.name.value
-        }
-        return Set(operations).count == operations.count && Set(fragments).count == fragments.count
     }
 
     /// Gives why the variables of a call have a form that the engine reads as another value than the gate: a number

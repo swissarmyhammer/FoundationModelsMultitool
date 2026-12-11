@@ -3,6 +3,7 @@ import FoundationModels
 import FoundationModelsExtras
 import Graphiti
 import GraphQL
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -424,7 +425,127 @@ struct GraphQLGateBypassTests {
         let refusal = GraphQLDocumentLimits.refusal(
             query: query, variables: [:], operationName: operationName, on: endpoint)
 
-        #expect(refusal?.limit == .duplicateName)
+        #expect(refusal?.limit == .unclearDefinitionName)
+    }
+
+    /// The number of copies of one definition in the documents of ``UnclearDocument``. Two equal definitions can
+    /// already end the process, but not in each process: the validation of GraphQL 4.4.0 keys a dictionary by a
+    /// definition, which has a structural `==` and a hash of its identity. With ten copies it ends in most processes.
+    private static let equalDefinitions = 10
+
+    /// One document in which a name selects no one definition.
+    enum UnclearDocument: String, CaseIterable, Sendable, CustomTestStringConvertible {
+        /// Equal operations with no name.
+        case equalUnnamedOperations
+        /// Equal operations with one name.
+        case equalNamedOperations
+        /// Equal fragments.
+        case equalFragments
+        /// Equal operations with a raw line break in a string, which the name rewrite of Extras repairs.
+        case rawNewlineOperations
+        /// An operation with no name beside a named one.
+        case unnamedBesideNamed
+
+        var testDescription: String { rawValue }
+
+        /// The document.
+        var query: String {
+            let repeated = { (definition: String) in
+                Array(repeating: definition, count: GraphQLGateBypassTests.equalDefinitions).joined(separator: " ")
+            }
+            return switch self {
+            case .equalUnnamedOperations: repeated("{ __typename }")
+            case .equalNamedOperations: repeated("query M { __typename }")
+            case .equalFragments: "{ ...F } " + repeated("fragment F on Query { __typename }")
+            case .rawNewlineOperations: repeated("{ __typename(x: \"one\ntwo\") }")
+            case .unnamedBesideNamed: "{ __typename } query M { __typename }"
+            }
+        }
+    }
+
+    /// Tells if an answer is the refusal of a name that selects no one definition, and not an error of the engine.
+    private static func refusesTheNames(_ answer: String) throws -> Bool {
+        let correction = try #require(GraphQLDocumentRefusal(limit: .unclearDefinitionName).correction)
+        return answer.contains(correction) && answer.contains(GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
+    }
+
+    /// Gives the first response of a stream.
+    private static func first(of stream: AsyncThrowingStream<String, Error>) async throws -> String {
+        var responses = stream.makeAsyncIterator()
+        return try #require(try await responses.next())
+    }
+
+    @Test("the composed endpoint refuses unclear names before the engine reads them", arguments: UnclearDocument.allCases)
+    func theComposedEndpointRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let answer = try await Self.composed(CompositionProbe()).execute(
+            query: document.query, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test("a composed subscription refuses unclear names before the engine reads them", arguments: UnclearDocument.allCases)
+    func aComposedSubscriptionRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let stream = try await Self.composed(CompositionProbe()).subscribe(
+            query: document.query, variables: [:], operationName: nil, viewer: nil)
+
+        let answer = try await Self.first(of: stream)
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test("the model tool graphql refuses unclear names before the engine reads them", arguments: UnclearDocument.allCases)
+    func theModelToolRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let sessionTools = try Self.registry(CompositionProbe(), checks: []).makeSessionTools(selection: nil)
+        let tool = try #require(sessionTools.compactMap { $0 as? UnifiedGraphQLTool }.first)
+
+        let answer = try await tool.call(
+            arguments: GraphQLArguments(query: document.query, variables: [:], operationName: nil))
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test("tools.graphql refuses unclear names before the engine reads them", arguments: UnclearDocument.allCases)
+    func aSnippetRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let answer = try await Self.snippet(
+            document.query, variables: [:], in: try Self.registry(CompositionProbe(), checks: []))
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test("a package endpoint refuses unclear names before the engine reads them", arguments: UnclearDocument.allCases)
+    func aPackageEndpointRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let answer = try await FilesGraphTests.Setup().graph.execute(
+            query: document.query, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test(
+        "a subscription of a package endpoint refuses unclear names before the engine reads them",
+        arguments: UnclearDocument.allCases)
+    func aPackageSubscriptionRefusesUnclearNames(_ document: UnclearDocument) async throws {
+        let stream = try await FilesGraphTests.Setup().graph.subscribe(
+            query: document.query, variables: [:], operationName: nil, viewer: nil)
+
+        let answer = try await Self.first(of: stream)
+
+        #expect(try Self.refusesTheNames(answer), "answer: \(answer)")
+    }
+
+    @Test(
+        "a host tool that takes a document and has no endpoint does not get unclear names",
+        arguments: UnclearDocument.allCases)
+    func unclearNamesDoNotReachAHostTool(_ document: UnclearDocument) async throws {
+        let tool = DocumentRecordingTool()
+        let registry = try MultiTool.Builder(mode: .open).addTool(tool).buildRegistry()
+        let text = String(decoding: try JSONEncoder().encode(document.query), as: UTF8.self)
+        let call = "tools.\(tool.name)({query: \(text)})"
+
+        let answer = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(code: "try { return await \(call); } catch (error) { return String(error); }"))
+
+        #expect(tool.documents.withLock { documents in documents.isEmpty }, "answer: \(answer)")
+        #expect(answer.contains(GraphQLToolkitError.graphQLValidationFailed(detail: "").code), "answer: \(answer)")
     }
 
     @Test(
@@ -555,6 +676,32 @@ struct GraphQLGateBypassTests {
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
         #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+}
+
+// MARK: - The host tool of these cases
+
+/// A host tool that takes `GraphQLArguments` and gives no endpoint, so it runs the document by its own means. It
+/// records each document that it gets.
+final class DocumentRecordingTool: Tool {
+    /// The name of the tool.
+    let name = "hostDocument"
+
+    /// The description of the tool.
+    let description = "Runs one GraphQL document."
+
+    /// The schema of the arguments.
+    var parameters: GenerationSchema {
+        GraphQLArguments.generationSchema
+    }
+
+    /// The documents of the calls.
+    let documents = Mutex<[String]>([])
+
+    /// Records the document of one call.
+    func call(arguments: GraphQLArguments) async throws -> String {
+        documents.withLock { documents in documents.append(arguments.query) }
+        return "ran"
     }
 }
 

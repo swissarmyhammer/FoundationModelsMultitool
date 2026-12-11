@@ -22,6 +22,12 @@
 // `execute` and the `subscribe` of each endpoint, in the `graphql` tool, and
 // in `ToolInvoker` for each tool that takes `GraphQLArguments`.
 //
+// A door that runs the engine also refuses a document in which a name selects
+// no one definition (``GraphQLDefinitionNameCheck``): the validation of GraphQL
+// 4.4.0 traps on equal operations. `ToolInvoker` refuses it for each tool that
+// takes `GraphQLArguments`, also a tool of a host with no endpoint, which can
+// run the engine itself.
+//
 // The scan also refuses a string that ends inside an escape: the lexer of
 // GraphQL 4.4.0 reads the byte after a `\`, and the four bytes after `\u`,
 // with no check of the end of the text, and traps.
@@ -182,9 +188,9 @@ enum GraphQLDocumentLimits {
         return Double(text)?.isFinite ?? false
     }
 
-    /// Checks a call at a door that runs the engine: the limits, then the value "" for an enum in the variables, on
-    /// which the engine traps (``GraphQLEmptyEnumCheck``), then that the gate can judge the call
-    /// (``GraphQLGateVerdictCheck``).
+    /// Checks a call at a door that runs the engine: the limits, then a name that selects no one definition
+    /// (``GraphQLDefinitionNameCheck``), then the value "" for an enum in the variables, on which the engine traps
+    /// (``GraphQLEmptyEnumCheck``), then that the gate can judge the call (``GraphQLGateVerdictCheck``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -201,6 +207,9 @@ enum GraphQLDocumentLimits {
     ) -> GraphQLDocumentRefusal? {
         if let refusal = refusal(query: query, variables: variables) {
             return refusal
+        }
+        guard !GraphQLDefinitionNameCheck.hasUnclearName(query: query) else {
+            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
         }
         let givesEmptyEnum = GraphQLEmptyEnumCheck.givesEmptyEnumValue(
             query: query, variables: variables, operationName: operationName, rules: rules, schema: schema)
@@ -265,7 +274,8 @@ enum GraphQLDocumentLimits {
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
-    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator.
+    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator. A name that selects no one
+    /// definition is refused for each such tool, with or without an endpoint (``GraphQLDefinitionNameCheck``).
     ///
     /// - Parameters:
     ///   - tool: The tool of the call.
@@ -281,6 +291,9 @@ enum GraphQLDocumentLimits {
         }
         guard let call = try? GraphQLArguments(arguments) else {
             return nil
+        }
+        guard !GraphQLDefinitionNameCheck.hasUnclearName(query: call.query) else {
+            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
         }
         let endpoints = levels.flatMap { level in (level as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
         return endpoints.lazy.compactMap { endpoint in
@@ -468,8 +481,9 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         /// The gate cannot read the call, so no check can judge it (``GraphQLGateVerdictCheck``).
         case gateCannotCheck
 
-        /// Two operations or two fragments have one name. The engine runs the last one, and the gate reads the first.
-        case duplicateName
+        /// Two operations or two fragments have one name, or an operation with no name stands beside another one.
+        /// The validation of the engine traps on equal operations (``GraphQLDefinitionNameCheck``).
+        case unclearDefinitionName
 
         /// A call gives no value for a variable whose default an argument reads, and the gate reads no default.
         case defaultNotSent
@@ -516,7 +530,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// check of a secret value still runs on it, and its refusal comes first.
     var isOfTheGate: Bool {
         switch limit {
-        case .uncheckedValue, .gateCannotCheck, .duplicateName, .defaultNotSent, .numberForBoolean, .numberForID,
+        case .uncheckedValue, .gateCannotCheck, .unclearDefinitionName, .defaultNotSent, .numberForBoolean, .numberForID,
             .singleValueForList, .variableInScalarLiteral:
             true
         case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .numberOutOfRange,
@@ -531,7 +545,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         switch limit {
         case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte, .numberOutOfRange:
             Self.limitCode
-        case .uncheckedValue, .duplicateName:
+        case .uncheckedValue, .unclearDefinitionName:
             GraphQLToolkitError.graphQLValidationFailed(detail: "").code
         case .gateCannotCheck, .defaultNotSent, .numberForBoolean, .numberForID, .singleValueForList,
             .variableInScalarLiteral:
@@ -572,8 +586,9 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                     + "take"
             case .gateCannotCheck:
                 "the rules cannot read its arguments, so no check can judge it"
-            case .duplicateName:
-                "two of its operations or two of its fragments have one name"
+            case .unclearDefinitionName:
+                "two of its operations or two of its fragments have one name, or an operation with no name stands "
+                    + "beside another one"
             case .defaultNotSent:
                 "an argument reads the default of a variable that the call does not send, and the rules cannot see "
                     + "a default"
@@ -610,8 +625,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Remove each argument that a directive does not take, and give each value the type of its place."
         case .gateCannotCheck:
             "Give a value for each variable inside a list, and send only values that JSON can hold."
-        case .duplicateName:
-            "Give each operation and each fragment its own name."
+        case .unclearDefinitionName:
+            "Give each operation and each fragment its own name, then send the document again."
         case .defaultNotSent:
             #"Send the value in variables, also when the variable has a default, for example {"path": "a.txt"}."#
         case .numberForBoolean:
