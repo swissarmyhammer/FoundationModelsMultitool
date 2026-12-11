@@ -86,6 +86,15 @@ enum SessionCheckArguments {
         return ArgumentsObject.json(arguments)
     }
 
+    /// Tells if arguments name no session, not by an id and not by another
+    /// name.
+    ///
+    /// - Parameter checked: The arguments of a check.
+    /// - Returns: `true` for arguments with no session.
+    static func namesNoSession(_ checked: String) -> Bool {
+        sessions(in: checked).isEmpty && ArgumentsObject.object(of: checked)[referenceKey] == nil
+    }
+
     /// Tells if the check of a call gets another session than the caller of
     /// the call wrote.
     ///
@@ -131,11 +140,13 @@ enum SessionCheckArguments {
     ///
     /// - Parameters:
     ///   - opString: The op string of the first operation of the field.
+    ///   - field: The field of the work: the name of a root field, or the
+    ///     coordinate of a nested field, for example `Session.unreadCount`.
     ///   - argumentsJSON: The arguments of the field, in which each id of a
     ///     nested field is the id of its item (`NestedFieldProof`).
     /// - Returns: The arguments with each session proved, and with the session
     ///   under the name that the operation gives it.
-    static func ofField(_ opString: String, argumentsJSON: String) -> String {
+    static func ofField(_ opString: String, field: String, argumentsJSON: String) -> String {
         var arguments = ArgumentsObject.object(of: argumentsJSON)
         if namesASessionInASearch(arguments) {
             removeSessions(from: &arguments)
@@ -145,12 +156,15 @@ enum SessionCheckArguments {
         if idOperations.union([ReadSession.opString]).contains(opString) {
             move(sessionIDKey, to: idKey, in: &arguments)
             keys = sessionKeys
-        } else if opString == ReadInbox.opString {
+        } else if opString == ReadInbox.opString, field.contains(".") {
+            // The `id` of a nested field of the inbox is the session of its item.
             move(idKey, to: sessionIDKey, in: &arguments)
             keys = sessionKeys
-        } else if opString == ReadMessage.opString {
-            // The `id` of `read message` is a message.
+        } else if opString == ReadInbox.opString || opString == ReadMessage.opString {
+            // The `id` of `read message`, and of the root field that marks a message read, is a message.
             keys = sessionKeys.subtracting([idKey])
+        } else if opString == SearchSessions.opString {
+            keys = sessionKeys.subtracting([idKey, sessionIDKey])
         } else {
             return argumentsJSON
         }
@@ -262,7 +276,7 @@ extension GraphQLFieldWork {
         }
         return GraphQLFieldWork(
             endpoint: endpoint, field: field, operation: operation,
-            argumentsJSON: SessionCheckArguments.ofField(operation.op, argumentsJSON: argumentsJSON), viewer: viewer,
-            groupPath: groupPath, otherOperations: Array(operations.dropFirst()))
+            argumentsJSON: SessionCheckArguments.ofField(operation.op, field: field, argumentsJSON: argumentsJSON),
+            viewer: viewer, groupPath: groupPath, otherOperations: Array(operations.dropFirst()))
     }
 }

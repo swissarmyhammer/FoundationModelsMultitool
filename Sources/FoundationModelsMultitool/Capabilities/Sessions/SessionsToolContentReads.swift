@@ -31,7 +31,12 @@ extension SessionsTool: ContentReadingTool {
     /// - Returns: The reads.
     func contentReads(of operation: OperationDescriptor, argumentsJSON: String, caller: ULID?) -> [ContentRead] {
         let checked = checkedArgumentsJSON(of: operation, argumentsJSON: argumentsJSON, caller: caller)
-        return SessionsGraph.contentReads(ofToolOperation: operation.opString).compactMap { opString in
+        var reads = SessionsGraph.contentReads(ofToolOperation: operation.opString)
+        // `show session` with no session gives the list of the sessions, as the operation tool of Extras runs it.
+        if operation.opString == ShowSession.opString, SessionCheckArguments.namesNoSession(checked) {
+            reads.append(ListSessions.opString)
+        }
+        return reads.compactMap { opString in
             operationDescriptors.first { $0.opString == opString }.map { read in
                 ContentRead(
                     operation: read,

@@ -368,11 +368,12 @@ extension GraphQLFieldWork {
     /// The works that a check gets for this work, each with the arguments in the names of its operations.
     ///
     /// The gate writes the arguments of a work in the names of its first operation. The first operation of a read of a
-    /// transcript, and of the page of the messages to a session, is `read session`, whose `id` is a session. The `id`
-    /// of `read message` is a message, and its session is `sessionId`. So such a work is two works: the other
-    /// operations with the arguments as they are, and `read message` with the session as `sessionId` and no `id`.
+    /// transcript, and of the page of the messages to a session, is `read session`, whose `id` is a session, as the
+    /// `id` of `fork session` is. The `id` of `read message` is a message, and its session is `sessionId`. So such a
+    /// work is two works: the other operations with the arguments as they are, and `read message` with the session as
+    /// `sessionId` and no `id`.
     var worksByParameterNames: [GraphQLFieldWork] {
-        guard operation.op == ReadSession.opString,
+        guard [ReadSession.opString, ForkSession.opString].contains(operation.op),
             let readMessage = operations.first(where: { $0.op == ReadMessage.opString })
         else {
             return [self]

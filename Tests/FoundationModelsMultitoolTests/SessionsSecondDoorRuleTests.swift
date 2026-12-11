@@ -171,13 +171,28 @@ struct SessionsSecondDoorRuleTests {
     /// - Returns: The JSON text of the response.
     /// - Throws: A fault of the mount or of the call.
     private static func response(to selection: String, under rule: PersonRule, in world: World) async throws -> String {
+        try await response(toDocument: "{ sessions { \(selection) } }", under: rule, in: world)
+    }
+
+    /// Calls the tool `graphql` of a session with a rule, with a whole
+    /// document.
+    ///
+    /// - Parameters:
+    ///   - template: The document, with the names of ``World/filled(_:)``.
+    ///   - rule: The rule.
+    ///   - world: The sessions.
+    /// - Returns: The JSON text of the response.
+    /// - Throws: A fault of the mount or of the call.
+    private static func response(toDocument template: String, under rule: PersonRule, in world: World) async throws
+        -> String
+    {
         let registry = try MultiTool.Builder(mode: .open)
             .withSessions(world.tool)
             .withGraphQLFieldChecks([rule.fieldCheck])
             .buildRegistry()
         let tool = try #require(
             try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
-        let document = "{ sessions { \(world.filled(selection)) } }"
+        let document = world.filled(template)
         return try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
     }
 
@@ -317,17 +332,124 @@ struct SessionsSecondDoorRuleTests {
     func aRuleSelectsAMutationByAnotherName() async throws {
         try await Self.inWorld { world in
             let rule = PersonRule(commands: ["read session"], sessions: [world.secret.id.ulidString])
-            let registry = try MultiTool.Builder(mode: .open)
-                .withSessions(world.tool)
-                .withGraphQLFieldChecks([rule.fieldCheck])
-                .buildRegistry()
-            let tool = try #require(
-                try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
-            let document = world.filled(#"mutation { sessions { update(input: { id: "$slug", title: "t" }) { recap } } }"#)
-
-            let json = try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
+            let json = try await Self.response(
+                toDocument: #"mutation { sessions { update(input: { id: "$slug", title: "t" }) { recap } } }"#,
+                under: rule, in: world)
 
             #expect(try Self.firstCode(of: json) == PersonRule.deniedCode, "response: \(json)")
+        }
+    }
+
+    // MARK: - One response key for two fields
+
+    /// Documents that give one response key two different fields or
+    /// arguments. The engine runs the arguments of the first node with the
+    /// selections of each node, and the gate checks each node with its own
+    /// arguments, so such a document must not run.
+    static let conflictingDocuments = [
+        #"{ sessions { s: show(id: "$secret") { id } s: show(id: "$open") { recap } } }"#,
+        #"{ sessions { s: show(id: "$secret") { id } } sessions { s: show(id: "$open") { recap } } }"#,
+        #"{ sessions { s: show(id: "$secret") { id } ...Other } } fragment Other on SessionsQuery { s: show(id: "$open") { recap } }"#,
+        #"{ sessions { s: show(id: "$secret") { id } ... on SessionsQuery { s: show(id: "$open") { recap } } } }"#,
+        #"{ sessions { s: search(query: "a", session: "$secret") { __typename } s: search(query: "a", session: "$open") { items { hits { snippet } } } } }"#,
+        #"{ sessions { show(id: "$secret") { a: recap } show(id: "$secret") { a: lastSummary } } }"#,
+    ]
+
+    @Test("a document whose response key has two meanings gives no content", arguments: conflictingDocuments)
+    func aConflictingResponseKeyDoesNotRun(_ document: String) async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: ["read session"], sessions: [world.secret.id.ulidString])
+
+            let json = try await Self.response(toDocument: document, under: rule, in: world)
+
+            #expect(try Self.firstCode(of: json) == "GRAPHQL_VALIDATION_FAILED", "response: \(json)")
+            #expect(!json.contains(Self.secret), "response: \(json)")
+        }
+    }
+
+    @Test("one field two times with the same arguments runs")
+    func theSameFieldTwoTimesRuns() async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: ["empty trash"])
+
+            let json = try await Self.response(
+                to: #"s: show(id: "$open") { id } s: show(id: "$open") { recap }"#, under: rule, in: world)
+
+            #expect(try Self.firstCode(of: json) == nil, "response: \(json)")
+        }
+    }
+
+    // MARK: - The defaults of the variables
+
+    /// Documents that give an argument as the default of a variable, with the
+    /// operation of a rule of the protected session.
+    static let defaultedDocuments = [
+        Guarded(
+            opString: "read session",
+            selection: #"query($q: String = "@$secret") { sessions { search(query: $q, session: "$open") { items { hitCount } } } }"#),
+        Guarded(
+            opString: "read session",
+            selection: #"query($s: ID = "$secret") { sessions { show(id: $s) { recap } } }"#),
+        Guarded(
+            opString: "read message",
+            selection: #"query($s: ID = "$secret") { sessions { message(id: "$caller", sessionId: $s) { id sentAt } } }"#),
+    ]
+
+    @Test("a check gets the default of a variable as the argument", arguments: defaultedDocuments)
+    func aDefaultOfAVariableIsChecked(_ guarded: Guarded) async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: [guarded.opString], sessions: [world.secret.id.ulidString])
+
+            let json = try await Self.response(toDocument: guarded.selection, under: rule, in: world)
+
+            #expect(try Self.firstCode(of: json) == PersonRule.deniedCode, "response: \(json)")
+        }
+    }
+
+    @Test("a search rule of one session selects a search that names it in lower case")
+    func aSearchRuleReadsTheSessionInOneForm() async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: ["search sessions"], sessions: [world.secret.id.ulidString])
+
+            let json = try await Self.response(
+                to: #"search(query: "a", session: "$lower") { unknownKeys }"#, under: rule, in: world)
+
+            #expect(try Self.firstCode(of: json) == PersonRule.deniedCode, "response: \(json)")
+        }
+    }
+
+    @Test("the id of a message that a mutation marks read is never the session of read inbox")
+    func theIDOfAMarkedMessageIsNoSession() {
+        let arguments = SessionCheckArguments.ofField(
+            "read inbox", field: "updateMessage", argumentsJSON: #"{"id":"01J0000000000000000000000A"}"#)
+
+        #expect(!arguments.contains("sessionId"), "arguments: \(arguments)")
+    }
+
+    // MARK: - A copy of a session
+
+    /// Changes that copy the content of the protected session to a session
+    /// that no rule names, with the operation of the rule.
+    static let copyingDocuments = [
+        Guarded(opString: "read session", selection: #"mutation { sessions { fork(input: { id: "$secret" }) { id } } }"#),
+        Guarded(opString: "read message", selection: #"mutation { sessions { fork(input: { id: "$secret" }) { id } } }"#),
+        Guarded(
+            opString: "read external session",
+            selection: #"mutation { sessions { continueExternalSession(input: { source: "claude-code", id: "a1b2c3" }) { id } } }"#),
+        Guarded(
+            opString: "show session",
+            selection: #"mutation { sessions { sendMessage(input: { to: "$secret", message: "hi" }) { target { title } } } }"#),
+    ]
+
+    @Test("a rule on a read refuses a change that gives its content", arguments: copyingDocuments)
+    func aRuleRefusesTheCopy(_ guarded: Guarded) async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: [guarded.opString])
+
+            let json = try await Self.response(toDocument: guarded.selection, under: rule, in: world)
+
+            #expect(try Self.firstCode(of: json) == PersonRule.deniedCode, "response: \(json)")
+            #expect(!json.contains(Self.secretTitle), "response: \(json)")
         }
     }
 
@@ -435,7 +557,28 @@ struct SessionsSecondDoorRuleTests {
         GuardedCall(
             opString: "read external session",
             call: Call(op: "search sessions", verb: "search", arguments: ["query": "heliotrope"])),
+        GuardedCall(opString: "read session", call: Call(op: "fork session", verb: "fork", arguments: ["id": "$secret"])),
+        GuardedCall(opString: "read message", call: Call(op: "fork session", verb: "fork", arguments: ["id": "$secret"])),
+        GuardedCall(
+            opString: "read external session",
+            call: Call(
+                op: "continue external session", verb: "continueExternalSession",
+                arguments: ["source": "claude-code", "id": "a1b2c3"])),
+        GuardedCall(opString: "show share", call: Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"])),
+        GuardedCall(opString: "show share", call: Call(op: "edit share", verb: "editShare", arguments: ["id": "$secret"])),
     ]
+
+    @Test("a list sessions rule refuses show session with no id, which gives the list")
+    func showWithNoIDRunsTheList() async throws {
+        try await Self.inWorld { world in
+            let rule = PersonRule(commands: ["list sessions"])
+
+            let answer = try await Self.answer(
+                to: Call(op: "show session", verb: "show"), on: .direct, checkedBy: rule.check, in: world)
+
+            #expect(answer.contains(PersonRule.deniedCode), "answer: \(answer)")
+        }
+    }
 
     @Test("a rule on a read refuses each call that gives its content", arguments: guardedCalls, Path.allCases)
     func aRuleRefusesTheCall(_ guarded: GuardedCall, on path: Path) async throws {

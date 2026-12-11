@@ -69,6 +69,10 @@ extension ComposedGraphQLSchema {
     /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
     /// host, so no error text and no check holds the value.
     ///
+    /// A document whose response key has two meanings (``ResponseKeyConflict``) gets `GRAPHQL_VALIDATION_FAILED`,
+    /// and no group runs and no check of the host sees it: the engine would run it with other arguments than the
+    /// ones that the checks see.
+    ///
     /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for a call that has a
     /// session, then checks the scope of each group selection, then runs `GraphQLGate.check` on each package document.
     /// The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a model,
@@ -107,11 +111,13 @@ extension ComposedGraphQLSchema {
             return try refusal([GroupPrePass.responseError(of: secretRefusal)])
         }
         let request = GraphQLRequest(query: query, operationName: operationName, variables: variables)
+        let document: Document
         let typenameAlias: String
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: query))
+            document = try parse(source: query)
+            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
             planning = try await engineResult(of: request, in: planningRun)
@@ -120,6 +126,9 @@ extension ComposedGraphQLSchema {
         }
         guard planning.errors.isEmpty else {
             return try refusal(coded(GraphQLResult(errors: planning.errors), groups: groups).errors)
+        }
+        if let conflict = ResponseKeyConflict.first(in: document, on: schema) {
+            return try refusal([GroupPrePass.responseError(of: conflict)])
         }
         let planningKeys = planning.data?.dictionary.map { data in Array(data.keys) } ?? []
         let searchRequests = planningRun.searchRequests(inOrderOf: planningKeys)
