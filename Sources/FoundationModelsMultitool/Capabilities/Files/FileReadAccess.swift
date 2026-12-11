@@ -7,8 +7,9 @@
 // each check of the host about `read file` of the file (`ReadAccess`), with the
 // path as the arguments and as the reached files (`ReadReach.pathsKey`), as a
 // read gives them. A rule about a folder thus selects it. The question gives
-// each path as the caller wrote it, made absolute, and as the guard resolved
-// it, because a rule can name a symbolic link or its target.
+// each path as the caller wrote it, made absolute, and the path that it
+// reaches (`ReadReach.pathsOfQuestion(_:)`), also when nothing is there,
+// because a rule can name a symbolic link or its target.
 //
 // On a denial the verb gives one refusal (``FileReadAccess/editRefusal``)
 // before it looks at the file: before it knows if the file is there, if it is
@@ -39,23 +40,19 @@ enum FileReadAccess {
     ///
     /// - Parameters:
     ///   - path: The path as the caller wrote it.
-    ///   - pathGuard: The guard that resolves it. A file that is not there
-    ///     resolves too, so the question does not depend on it.
+    ///   - pathGuard: The guard that makes it absolute. It need not accept
+    ///     the path, so the question does not depend on the disk.
     /// - Returns: `true` when each check allows the read of it.
     static func canRead(_ path: String, using pathGuard: PathGuard) async -> Bool {
-        var paths = [pathGuard.absolutePath(of: path)]
-        if case .success(let url) = pathGuard.validatePath(path, absentFolders: .accepted) {
-            paths.append(url.path)
-        }
-        return await canRead(paths)
+        await canRead([pathGuard.absolutePath(of: path)])
     }
 
     /// Tells if the running call can show the content of some files, as
     /// `read file` does.
     ///
-    /// - Parameter paths: The files of one answer, each as an absolute path:
-    ///   each path as the caller wrote it and as the guard resolved it. The
-    ///   first one is the `path` of the question.
+    /// - Parameter paths: The files of one answer, each as an absolute path.
+    ///   The first one is the `path` of the question. The question also names
+    ///   the path that each one reaches.
     /// - Returns: `true` when each check allows the read of them, also when no
     ///   check sees the call.
     static func canRead(_ paths: [String]) async -> Bool {

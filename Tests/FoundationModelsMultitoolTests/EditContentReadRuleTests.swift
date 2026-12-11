@@ -164,6 +164,23 @@ struct EditContentReadRuleTests {
                 folders: [link.path(percentEncoded: false) + "/"])
         }
 
+        /// Makes a symbolic link in the work folder.
+        ///
+        /// - Parameters:
+        ///   - link: The link, relative to the work folder.
+        ///   - destination: The text of the link.
+        /// - Throws: An error of the file system.
+        func addingLink(_ link: String, to destination: String) throws {
+            try FileManager.default.createSymbolicLink(
+                atPath: root.appendingPathComponent(link).path(percentEncoded: false),
+                withDestinationPath: destination)
+        }
+
+        /// A rule that denies each change in the denied folder.
+        var changesInFolderRule: PersonRule {
+            PersonRule(actions: [.change], folders: spellings(of: EditContentReadRuleTests.secretsFolder))
+        }
+
         /// Runs one call in a snippet of a session that records the changes
         /// of the files, under a rule.
         ///
@@ -654,6 +671,51 @@ struct EditContentReadRuleTests {
 
         #expect(output.contains(Self.refusalCode), "output: \(output)")
         #expect(!output.contains(Self.mark), "output: \(output)")
+    }
+
+    /// Paths that go through a link into the denied folder: a link to the
+    /// folder before a file that is there, before one that is not, and before
+    /// a folder that is not.
+    static let linkedPaths = ["alias/key.txt", "alias/none.txt", "alias/none/none.txt"]
+
+    @Test(
+        "a path through a link to the denied folder is refused also when nothing is at its end",
+        arguments: linkedPaths)
+    func aMissingFileBelowALinkIsRefused(_ path: String) async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("alias", to: Self.secretsFolder)
+        let rule = fixture.rule(.readFileInFolder)
+
+        for call in [Self.edit(path, find: Self.uniqueFind), Self.patchCall(Self.patch(of: path, find: "delta"))] {
+            let output = try await fixture.snippet(call, under: rule)
+
+            #expect(output.contains(Self.refusalCode), "output: \(output)")
+        }
+    }
+
+    @Test(
+        "a link to a file in the denied folder is refused also when the file is not there",
+        arguments: [secretFile, missingFile])
+    func aLinkToADeniedFileIsRefused(_ target: String) async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("docs/link.txt", to: "../\(target)")
+
+        let output = try await fixture.snippet(
+            Self.edit("docs/link.txt", find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
+
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
+    }
+
+    @Test("a patch cannot add a file through a link into a folder that a rule denies")
+    func aPatchAddThroughALinkMeetsTheFolderRule() async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("alias", to: Self.secretsFolder)
+
+        let output = try await fixture.snippet(
+            Self.patchCall(Self.envelope("*** Add File: alias/none.txt\n+new")), under: fixture.changesInFolderRule)
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(fixture.deniedFiles()[Self.missingFile] == .some(nil), "output: \(output)")
     }
 
     @Test(
