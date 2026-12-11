@@ -336,10 +336,9 @@ extension MCPServer {
     /// same step it cancels a `tools/list_changed` watcher and clears its
     /// state, so it re-lists nothing against the disconnected client. Every
     /// call still in flight ends as `MCPServerError.lost`: the answer it waited
-    /// for can no longer arrive. For the same reason, each URL-mode accept that
-    /// the host's handler gave and this actor holds, and each open URL-mode
-    /// question of a bound context of an older generation, ends with a cancel
-    /// that gives `connectionEndedReason`. A later `connect(via:)` is what
+    /// for can no longer arrive. For the same reason, each open URL-mode
+    /// question of an older generation ends with a cancel that gives
+    /// `connectionEndedReason`. A later `connect(via:)` is what
     /// drives the next transition.
     ///
     /// This method returns when the transport that the client used is
@@ -890,7 +889,6 @@ extension MCPServer {
         let retired = currentClient
         endCoalescing()
         failInFlightCalls(underlying: underlying)
-        endHeldHostElicitations()
         await endOldContextElicitations()
         // The teardown of the current client starts here. `endAttempts`
         // waits until that teardown stopped the message loop of the client,

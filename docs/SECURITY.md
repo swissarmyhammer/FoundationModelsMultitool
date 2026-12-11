@@ -91,30 +91,31 @@ that one tool's own `call(arguments:)`.
 
 An attached MCP server asks the user a question with `elicitation/create`.
 `MCPServer` (`Sources/FoundationModelsMultitool/Capabilities/MCP/`) sends the
-question only to a run of this session, or to the `elicitationHandler` of
-the host:
+question only to a run of this session, thus each question that reaches a
+person is an item of the Needs Input list:
 
 - **The link to the call.** Each `tools/call` sends its request id as
   `_meta.progressToken`. A question whose `_meta` holds that token goes to the
   `ToolContext` of that call. A question with no token, or with a token that
   names no call in flight, goes to the one run that holds each call in
   flight. When the calls in flight are of two or more runs, `MCPServer` does
-  not select one: the question goes to the handler of the host, else it ends
-  with `cancel`.
+  not select one: the question ends with `cancel`.
 - **The restricted schema.** The `ElicitationRequestedSchema` of
   FoundationModelsExtras decodes the wire form schema. A schema outside the
   subset gets `decline`, and a URL that is not valid gets `decline`.
+- **No secret in a form.** The MCP specification does not let a server ask for
+  a secret in form mode, thus a form question of a server is not sensitive.
+  `MCPServer` writes no content of an answer to a log record.
 - **A headless session.** When no person can answer (`userPresence` is
   `.headless`), the client does not declare the elicitation capability, and
-  each question ends at once with `cancel`. No run and no handler gets it.
+  each question ends at once with `cancel`. No run gets it.
 - **The reason on the wire.** Each decline or cancel that `MCPServer` makes
   itself puts its reason in `_meta.reason` of the result.
-- **A held URL flow.** A URL flow waits for its completion on its own
+- **An open URL flow.** A URL flow waits for its completion on its own
   connection. A disconnect or a reconnect ends each such flow with `cancel`
-  and a reason, thus no run and no handler waits for ever. A newer URL flow
-  of the host's handler under the same elicitation id ends the earlier flow
-  with `cancel` and a reason. The earlier flow never sends `accept`, because
-  its completion did not come.
+  and a reason, thus no run waits for ever. A newer URL flow under the same
+  elicitation id ends the earlier flow with `cancel` and a reason. The earlier
+  flow never sends `accept`, because its completion did not come.
 
 ## The web capability
 
