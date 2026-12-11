@@ -369,7 +369,7 @@ struct DuplicateKeySecretTests {
         let answer = try await MultiTool(registry: session).call(arguments: RunCodeArguments(code: code))
 
         let seen = check.seen.withLock { $0 }
-        #expect(answer.contains(Fixtures.refusalCode) && !seen.joined().contains(Self.token), "seen: \(seen)")
+        #expect(answer.contains(Self.duplicateCode) && !seen.joined().contains(Self.token), "seen: \(seen)")
     }
 
     // MARK: - A document
