@@ -154,7 +154,9 @@ struct SessionsToolTextLineTests {
         Answer("trash session") { SessionsToolText.trashed(summary($0)) },
         Answer("restore session") { SessionsToolText.restored(summary($0)) },
         Answer("a reference with two sessions") {
-            SessionsToolText.ambiguousReference($0, matches: [summary($0)], outcome: "Nothing changed.")
+            let match = summary($0)
+            return SessionsToolText.ambiguousReference(
+                $0, matches: [match], showing: [match.id], outcome: "Nothing changed.")
         },
         Answer("search sessions") { searchAnswer($0, messageNumber: nil) },
         Answer("search sessions, a hit with a number") { searchAnswer($0, messageNumber: 40) },

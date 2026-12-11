@@ -1651,12 +1651,14 @@ public struct MultiTool: GraphQLEndpointTool {
             return (try await SnippetOutput.value(of: output, from: tool), notes)
         }
         // With a check of the host, the result leaves the call only when the check also allows the files that the
-        // call reached (`ReadReach`).
+        // call reached (`ReadReach`), and the answer shows a session only as the check allows (`SessionShowAccess`).
         let (value, notes) =
-            if gate == nil {
-                try await invoke()
+            if let gate {
+                try await SessionShowAccess.asking(gate.check) {
+                    try await ReadReach.asking(ReadQuestions(), during: invoke)
+                }
             } else {
-                try await ReadReach.asking(ReadQuestions(), during: invoke)
+                try await invoke()
             }
         // `kind: "class"` read as `"type"`: the result says so in `notes`.
         guard !notes.isEmpty, case .object(var fields) = value else { return value }
