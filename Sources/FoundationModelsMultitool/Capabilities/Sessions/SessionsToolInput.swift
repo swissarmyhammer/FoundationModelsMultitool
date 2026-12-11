@@ -221,7 +221,7 @@ enum SessionsToolInput {
         let file = base.appendingPathComponent(relative).standardizedFileURL
         guard !relative.hasPrefix(rootPrefix), !relative.hasPrefix(homePrefix),
             file.pathComponents.count > base.pathComponents.count,
-            file.pathComponents.starts(with: base.pathComponents)
+            PathContainment.path(file.path(percentEncoded: false), isContainedBy: base.path(percentEncoded: false))
         else {
             throw SessionsRefusal(.invalidPath, SessionsToolText.pathOutOfFolder(relative, folder: base))
         }
@@ -288,14 +288,21 @@ enum SessionsToolInput {
 
     /// The tags of `texts` for a change of a session, at least one. A text
     /// that is equal to a tag of the session is that tag. Each other text is
-    /// the tag that ``tagSet(_:)`` reads.
+    /// the tag that ``tagSet(_:)`` reads. A text that Swift calls equal to a
+    /// tag of the session, with other bytes, is refused: a rule of the host
+    /// reads the bytes, and the change would be of the stored tag.
     ///
     /// - Parameters:
     ///   - texts: The tags.
     ///   - stored: The tags of the session.
     /// - Returns: The tags.
-    /// - Throws: ``SessionsRefusal`` when no text is a tag.
+    /// - Throws: ``SessionsRefusal`` when no text is a tag, and for a text
+    ///   that only looks like a tag of the session.
     static func tags(_ texts: [String], of stored: Set<String>) throws(SessionsRefusal) -> Set<String> {
+        let given = texts + texts.compactMap { nonBlank(bare($0, prefix: tagPrefix)) }
+        if let lookalike = given.first(where: stored.holdsLookalike) {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.lookalikeTag(lookalike))
+        }
         let tags = stored.intersection(texts).union(tagSet(texts.filter { !stored.contains($0) }))
         guard !tags.isEmpty else {
             throw SessionsRefusal(.invalidSession, SessionsToolText.noTags)

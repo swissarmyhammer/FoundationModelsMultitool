@@ -194,7 +194,7 @@ extension GitGraphResolver {
     /// - Returns: The branch, or `nil` when no local branch has the name.
     /// - Throws: The errors of ``allBranches()``.
     func branch(named name: String) async throws -> GitGraphBranch? {
-        try await allBranches().first { branch in branch.name == name }
+        try await allBranches().first { branch in branch.name.hasSameBytes(as: name) }
     }
 
     /// The files that changed on a branch, by `tools.git.changes`.

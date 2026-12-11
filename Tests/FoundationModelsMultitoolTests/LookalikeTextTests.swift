@@ -1,0 +1,242 @@
+// `LookalikeTextTests` — two texts that are canonically equivalent and not the
+// same bytes are two texts at each check (card ^1g46jpr).
+//
+// `String ==`, a `Set<String>` and a `[String: X]` dictionary of Swift call
+// such texts equal: U+037E and `;`, the Kelvin sign U+212A and `K`, and an e
+// acute in one scalar and in two. The shell, git, a file system and a rule of
+// a host can compare the bytes. So a check that compares them as Swift does
+// can decide about one text while the other one runs.
+
+import Foundation
+import FoundationModels
+import FoundationModelsExtras
+import GraphQL
+import Synchronization
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// A tool with a parameter whose name holds a `K`.
+private struct KeyedTool: Tool {
+    @Generable
+    struct Arguments {
+        var apiKey: String
+    }
+
+    let name = "keyed"
+    let description = "Takes a key."
+
+    func call(arguments: Arguments) async throws -> String {
+        arguments.apiKey
+    }
+}
+
+/// Behavioral tests for the compare of texts that look the same.
+@Suite("LookalikeTextTests", .ownsTemporaryDirectories)
+struct LookalikeTextTests {
+    /// Two texts that Swift calls equal and whose bytes are not equal.
+    struct Pair: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let plain: String
+        let lookalike: String
+    }
+
+    /// The three pairs of the card.
+    static let pairs = [
+        Pair(testDescription: "semicolon and Greek question mark", plain: "a;b", lookalike: "a\u{37E}b"),
+        Pair(testDescription: "K and the Kelvin sign", plain: "aKb", lookalike: "a\u{212A}b"),
+        Pair(testDescription: "e acute composed and decomposed", plain: "a\u{E9}b", lookalike: "ae\u{301}b"),
+    ]
+
+    @Test("each pair is equal for Swift and not equal in its bytes", arguments: pairs)
+    func eachPairLooksTheSame(_ pair: Pair) {
+        #expect(pair.plain == pair.lookalike)
+        #expect(!pair.plain.utf8.elementsEqual(pair.lookalike.utf8))
+    }
+
+    // MARK: - One response key for two arguments
+
+    /// The refusal of a document on a schema with one field that takes a text.
+    private static func conflict(in document: String) throws -> ResponseKeyConflict? {
+        let schema = try buildSchema(source: "type Query { run(command: String): String }")
+        return ResponseKeyConflict.first(in: try GraphQLDocumentLimits.parse(document), on: schema)
+    }
+
+    @Test("one response key with two arguments that look the same is a conflict", arguments: pairs)
+    func twoArgumentsThatLookTheSameAreTwoMeanings(_ pair: Pair) throws {
+        let document = "{ s: run(command: \"\(pair.plain)\") s: run(command: \"\(pair.lookalike)\") }"
+
+        #expect(try Self.conflict(in: document)?.responseKey == "s")
+    }
+
+    @Test("one response key with the same bytes two times is no conflict", arguments: pairs)
+    func theSameBytesTwoTimesAreOneMeaning(_ pair: Pair) throws {
+        let document = "{ s: run(command: \"\(pair.lookalike)\") s: run(command: \"\(pair.lookalike)\") }"
+
+        #expect(try Self.conflict(in: document) == nil)
+    }
+
+    // MARK: - The files that a call reaches
+
+    @Test("the second question of a read names each of two files whose paths look the same", arguments: pairs)
+    func eachReachedFileIsAsked(_ pair: Pair) async throws {
+        let paths = ["/no-such-folder/\(pair.plain)", "/no-such-folder/\(pair.lookalike)"]
+        let asked = Mutex<[[UInt8]]>([])
+        let questions = ReadQuestions()
+        questions.add { reached in asked.withLock { all in all = reached.map { path in Array(path.utf8) } } }
+
+        try await ReadReach.asking(questions) { ReadReach.note(paths) }
+
+        let bytes = asked.withLock { $0 }
+        #expect(Set(bytes) == Set(paths.map { path in Array(path.utf8) }), "asked: \(bytes)")
+    }
+
+    // MARK: - The session of a check
+
+    /// A session id with a `K`, which the Kelvin sign looks the same as.
+    private static let session = "01J0000000000000000000000K"
+
+    /// The same id with the Kelvin sign.
+    private static let lookalikeSession = "01J0000000000000000000000\u{212A}"
+
+    @Test("a call that names a session two times, one time with a look-alike, proves no session")
+    func twoSessionNamesThatLookTheSameProveNone() {
+        let checked = SessionCheckArguments.ofToolCall(
+            "read session",
+            argumentsJSON: "{\"id\":\"\(Self.session)\",\"session\":\"\(Self.lookalikeSession)\"}", caller: nil)
+
+        #expect(checked.contains(SessionCheckArguments.referenceKey), "checked: \(checked)")
+    }
+
+    @Test("a check whose session is a look-alike of the written one has another session")
+    func aLookalikeSessionIsAnotherSession() {
+        #expect(
+            SessionCheckArguments.changesTheSession(
+                "{\"id\":\"\(Self.session)\"}", of: "{\"id\":\"\(Self.lookalikeSession)\"}"))
+    }
+
+    // MARK: - Folders
+
+    @Test("a folder whose name looks like the root is not in the root", arguments: pairs)
+    func aLookalikeFolderIsOutsideTheRoot(_ pair: Pair) {
+        #expect(!PathContainment.path("/w/\(pair.lookalike)/file", isContainedBy: "/w/\(pair.plain)"))
+        #expect(PathContainment.path("/w/\(pair.plain)/file", isContainedBy: "/w/\(pair.plain)"))
+    }
+
+    @Test("an export to a folder whose name looks like the session folder is refused or stays in it", arguments: pairs)
+    func anExportStaysInTheSessionFolder(_ pair: Pair) {
+        let folder = URL(fileURLWithPath: "/w/\(pair.plain)", isDirectory: true)
+
+        let file = try? SessionsToolInput.exportFile("../\(pair.lookalike)/x.md", in: folder, defaultName: "a.md")
+
+        let isInFolder = file.map { file in
+            file.path(percentEncoded: false).utf8.starts(with: folder.path(percentEncoded: false).utf8)
+        }
+        #expect(isInFolder != false, "file: \(file?.path(percentEncoded: false) ?? "refused")")
+    }
+
+    // MARK: - The names of the environment, of a command and of a branch
+
+    @Test("a name or a prefix that looks like a variable names no variable", arguments: pairs)
+    func aLookalikeNameGivesNoVariable(_ pair: Pair) async throws {
+        let variables = [pair.plain: "value"]
+        let verb = Variables(context: EnvironmentContext(variables: { variables }))
+
+        let named = try await verb.call(arguments: VariablesArguments(name: pair.lookalike, prefix: nil))
+        let listed = try await verb.call(arguments: VariablesArguments(name: nil, prefix: pair.lookalike))
+
+        #expect(named.variables.isEmpty && listed.variables.isEmpty)
+    }
+
+    @Test("an id that looks like the id of a shell command names no command", arguments: pairs)
+    func aLookalikeCommandIDNamesNoCommand(_ pair: Pair) async throws {
+        let scratch = TestSupport.makeTemporaryDirectory(named: "LookalikeTextTests")
+        let state = try ShellState(preferredDirectory: scratch.appendingPathComponent(".shell"))
+        _ = try await state.startCommand("true", commandID: pair.plain, holdingRunToken: pair.plain + "-run")
+
+        #expect(await state.record(commandID: pair.lookalike) == nil)
+        #expect(await state.records(heldBy: pair.lookalike + "-run").isEmpty)
+        #expect(await state.record(commandID: pair.plain) != nil)
+    }
+
+    @Test("a name that looks like a branch gives no branch", arguments: pairs)
+    func aLookalikeBranchNameGivesNoBranch(_ pair: Pair) async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+        try repository.createBranch(named: pair.plain)
+
+        let reply = try await GraphQLReply.run(
+            "{ branch(name: \"\(pair.lookalike)\") { name } }", on: GitGraph(root: repository.workDirectory))
+
+        #expect(reply.data?["branch"] is NSNull, "data: \(String(describing: reply.data))")
+    }
+
+    @Test("an id that looks like the id of a cut text reads no text", arguments: pairs)
+    func aLookalikeFullTextIDReadsNothing(_ pair: Pair) {
+        let store = FullTextStore()
+        store.keep(FullTextStore.Source(id: pair.plain, text: "text", offset: 0))
+
+        #expect(store.text(withID: pair.lookalike) == nil)
+        #expect(store.text(withID: pair.plain) == "text")
+    }
+
+    // MARK: - Tags and the Trash
+
+    @Test("a tag that looks like a tag of the session is refused", arguments: pairs)
+    func aLookalikeTagIsRefused(_ pair: Pair) {
+        #expect(throws: SessionsRefusal.self) {
+            try SessionsToolInput.tags(["#" + pair.lookalike], of: [pair.plain])
+        }
+    }
+
+    @Test("an id that looks like the trash id of a record deletes and restores nothing")
+    func aLookalikeTrashIDChangesNothing() async throws {
+        let entry = MCPServerEntry(name: "keeper", transport: .stdio(command: "/bin/keeper", args: [], env: [:]))
+        let record = TrashedItem(
+            trashID: Self.session, item: entry, index: 0, trashed: Date(timeIntervalSince1970: 0))
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(trash: [record]),
+            connections: MCPServersCatalogTests.RecordingConnections())
+
+        await #expect(throws: MCPServerRegistryError.notInTrash(Self.lookalikeSession)) {
+            try await registry.emptyTrash(ids: [Self.lookalikeSession])
+        }
+        await #expect(throws: MCPServerRegistryError.notInTrash(Self.lookalikeSession)) {
+            try await registry.restore(named: "keeper", trashID: Self.lookalikeSession)
+        }
+        #expect(try await registry.trashed().count == 1)
+    }
+
+    // MARK: - The arguments of a call
+
+    @Test("a key that looks like a parameter gets the bytes of the parameter, which the check of the host reads")
+    func aLookalikeKeyGetsTheNameOfTheParameter() throws {
+        let content = GeneratedContent(properties: ["api\u{212A}ey": "x"])
+
+        let renamed = try ToolInvoker.renamingArguments(content, for: KeyedTool())
+
+        guard case .structure(let properties, let keys) = renamed.kind else {
+            Issue.record("not an object: \(renamed.jsonString)")
+            return
+        }
+        #expect(keys.map { Array($0.utf8) } == [Array("apiKey".utf8)])
+        #expect(properties.keys.map { Array($0.utf8) } == [Array("apiKey".utf8)])
+    }
+
+    @Test("a snippet object with two keys that look the same is refused", arguments: pairs)
+    func aSnippetObjectWithTwoLookalikeKeysIsRefused(_ pair: Pair) async {
+        await #expect(throws: (any Error).self) {
+            try await JSCInterpreter().run(
+                code: "return {\"\(pair.plain)\": 1, \"\(pair.lookalike)\": 2};", installing: [])
+        }
+    }
+
+    // MARK: - The keys of a JSON text
+
+    @Test("two keys of one object that look the same are a duplicate key", arguments: pairs)
+    func keysThatLookTheSameAreRefused(_ pair: Pair) {
+        let text = "{\"\(pair.plain)\":null,\"\(pair.lookalike)\":\"x\"}"
+
+        #expect(JSONTextCheck.refusal(ofJSONText: text) == .duplicateKey)
+    }
+}

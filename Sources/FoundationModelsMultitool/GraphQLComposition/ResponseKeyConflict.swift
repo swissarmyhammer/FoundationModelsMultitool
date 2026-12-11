@@ -142,14 +142,15 @@ struct ResponseKeyConflict: CodedError {
         }
 
         /// Tells if two fields of one response key are not the same field with the same arguments. Two fields on
-        /// two different object types never meet in one object.
+        /// two different object types never meet in one object. The arguments are compared by their bytes: two texts
+        /// that Swift calls equal can be two different commands.
         ///
         /// - Parameter selected: The fields of one response key.
         /// - Returns: `true` for two meanings.
         private func hasTwoMeanings(_ selected: [Selected]) -> Bool {
-            var meanings: [String: String] = [:]
-            var shared: Set<String> = []
-            var all: Set<String> = []
+            var meanings: [String: [UInt8]] = [:]
+            var shared: Set<[UInt8]> = []
+            var all: Set<[UInt8]> = []
             for one in selected {
                 let meaning = Self.meaning(of: one.field)
                 all.insert(meaning)
@@ -168,10 +169,10 @@ struct ResponseKeyConflict: CodedError {
         /// The name and the arguments of a field, in one form for each order of the arguments.
         ///
         /// - Parameter field: The field.
-        /// - Returns: The text.
-        private static func meaning(of field: GraphQL.Field) -> String {
+        /// - Returns: The bytes of the text.
+        private static func meaning(of field: GraphQL.Field) -> [UInt8] {
             let arguments = field.arguments.map { GraphQL.print(ast: $0) }.sorted()
-            return "\(field.name.value)(\(arguments.joined(separator: ", ")))"
+            return Array("\(field.name.value)(\(arguments.joined(separator: ", ")))".utf8)
         }
     }
 }

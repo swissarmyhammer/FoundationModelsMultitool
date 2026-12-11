@@ -100,6 +100,6 @@ final class FullTextStore: Sendable {
     /// - Parameter id: The id from the mark of the cut.
     /// - Returns: The text, or `nil` when the store does not have it.
     func text(withID id: String) -> String? {
-        texts.withLock { $0[id] }
+        texts.withLock { $0[exactly: id] }
     }
 }

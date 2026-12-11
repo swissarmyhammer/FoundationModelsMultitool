@@ -618,12 +618,13 @@ actor ShellState {
     /// This is the one home of the match of a token against a record. Each
     /// other method reaches a record through it: the two methods that finalize
     /// a command read the `nil` as a no-operation, and `record` maps the index
-    /// to the record. Thus one predicate answers each lookup.
+    /// to the record. Thus one predicate answers each lookup. It compares the
+    /// bytes: a rule of the host reads the bytes of the token.
     ///
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The index of the record inside `commands`, or `nil`.
     private func indexOfCommand(commandID: String) -> Int? {
-        commands.firstIndex { $0.id == commandID }
+        commands.firstIndex { $0.id.hasSameBytes(as: commandID) }
     }
 
     /// Tells the store that the runner wrote output of a command. It ends each
@@ -793,7 +794,10 @@ actor ShellState {
     /// - Parameter token: The completion token of the holding run.
     /// - Returns: The records, oldest first.
     func records(heldBy token: String) -> [CommandRecord] {
-        commands.filter { $0.holdingRunToken == token && $0.id != token }
+        commands.filter { record in
+            record.holdingRunToken.map { holder in holder.hasSameBytes(as: token) } == true
+                && !record.id.hasSameBytes(as: token)
+        }
     }
 
     // MARK: - History questions
@@ -866,7 +870,9 @@ actor ShellState {
         } catch {
             throw ShellStateError.invalidPage(error)
         }
-        let records = await listCommands().filter { commandID == nil || $0.id == commandID }
+        let records = await listCommands().filter { record in
+            commandID.map { record.id.hasSameBytes(as: $0) } ?? true
+        }
         if let commandID, records.isEmpty { throw ShellStateError.unknownCommand(commandID) }
         let start = try Self.place(of: after, in: records)
         let regex = try Self.regex(of: pattern, literal: literal)

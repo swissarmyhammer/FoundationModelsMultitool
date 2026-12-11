@@ -705,9 +705,9 @@ public enum ToolInvoker {
     private static func renamingArguments(
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
-        guard let properties = schema.properties,
-            case .structure(var contentProperties, let orderedKeys) = content.kind
-        else { return content }
+        guard let properties = schema.properties else { return content }
+        let content = spelling(properties.keys, in: content)
+        guard case .structure(var contentProperties, let orderedKeys) = content.kind else { return content }
         let unknown = Set(contentProperties.keys).subtracting(properties.keys)
         guard !unknown.isEmpty else { return content }
         let aliases = ArgumentAliases(
@@ -734,6 +734,30 @@ public enum ToolInvoker {
             keys = keys.map { $0 == winner.key ? parameter : $0 }
         }
         return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
+    }
+
+    /// `content` with each key that Swift calls equal to a parameter, but
+    /// with other bytes (the Kelvin sign for a `K`), written with the bytes of
+    /// the parameter. The tool reads such a key as the parameter, so the check
+    /// of the host must read the name of the parameter too.
+    ///
+    /// - Parameters:
+    ///   - parameters: The names of the parameters.
+    ///   - content: The arguments of the call.
+    /// - Returns: The arguments, or `content` when it is not an object.
+    private static func spelling(
+        _ parameters: some Sequence<String>, in content: GeneratedContent
+    ) -> GeneratedContent {
+        guard case .structure(var properties, var keys) = content.kind else { return content }
+        for parameter in parameters {
+            guard let index = properties.index(forKey: parameter),
+                !properties[index].key.hasSameBytes(as: parameter)
+            else { continue }
+            let value = properties.remove(at: index).value
+            properties[parameter] = value
+            keys = keys.map { $0 == parameter ? parameter : $0 }
+        }
+        return GeneratedContent(kind: .structure(properties: properties, orderedKeys: keys))
     }
 
     /// The argument that a single string stands for when no one string

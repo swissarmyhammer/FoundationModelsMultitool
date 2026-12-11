@@ -691,9 +691,12 @@ extension MultiTool {
     ///   - usage: the call shape named in the repair message.
     /// - Returns: the token.
     /// - Throws: ``SandboxGlobalError/malformedCompletionToken(usage:)`` when
-    ///   `argument` is missing or is not a string.
+    ///   `argument` is missing, is not a string, or is not ASCII. A token is
+    ///   ASCII, and the run plane compares tokens as Swift does, so the
+    ///   Kelvin sign would name the run of a `K` that the check of the host
+    ///   did not see.
     private static func completionToken(_ argument: InterpreterValue?, usage: String) throws -> String {
-        guard case .string(let token)? = argument else {
+        guard case .string(let token)? = argument, token.isASCIIText else {
             throw SandboxGlobalError.malformedCompletionToken(usage: usage)
         }
         return token

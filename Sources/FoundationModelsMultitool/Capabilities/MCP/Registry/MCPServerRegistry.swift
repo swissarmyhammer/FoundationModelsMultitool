@@ -613,6 +613,7 @@ public actor MCPServerRegistry {
     @discardableResult
     public func restore(named name: String, trashID: String? = nil) async throws -> MCPServerEntry {
         let trashStorage = try requireTrash()
+        try Self.requireASCII([name, trashID].compactMap { $0 })
         return try await oneAtATime {
             var list = try await self.trashList(in: trashStorage)
             let entry: MCPServerEntry
@@ -644,6 +645,7 @@ public actor MCPServerRegistry {
     @discardableResult
     public func emptyTrash(ids: [String]? = nil) async throws -> [TrashedItem<MCPServerEntry>] {
         let trashStorage = try requireTrash()
+        try Self.requireASCII(ids ?? [])
         return try await oneAtATime {
             var list = try await self.trashList(in: trashStorage)
             let deleted: [TrashedItem<MCPServerEntry>]
@@ -656,6 +658,20 @@ public actor MCPServerRegistry {
                 try await trashStorage.save(live: nil, trash: list.records)
             }
             return deleted.sorted { Trash.isNewer($0.trashID, than: $1.trashID) }
+        }
+    }
+
+    /// Refuses an id of the Trash that is not ASCII. Each name and each trash
+    /// id is ASCII, and `TrashList` compares ids as Swift does, so the Kelvin
+    /// sign would select the record of a `K` that a rule of the host did not
+    /// see.
+    ///
+    /// - Parameter ids: The names and trash ids of a call.
+    /// - Throws: ``MCPServerRegistryError/notInTrash(_:)`` for the first id
+    ///   that is not ASCII.
+    private static func requireASCII(_ ids: [String]) throws(MCPServerRegistryError) {
+        if let id = ids.first(where: { !$0.isASCIIText }) {
+            throw .notInTrash(id)
         }
     }
 

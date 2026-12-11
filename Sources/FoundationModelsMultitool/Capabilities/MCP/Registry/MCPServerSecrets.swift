@@ -63,10 +63,11 @@ extension MCPServerEntry {
     /// The deterministic reference of each key, from the name scheme of
     /// ``MCPSecretKey/keychainReference(server:)``.
     ///
-    /// - Parameter keys: The keys.
+    /// - Parameter keys: The keys. A model can give one key two times, also
+    ///   as two names that Swift calls equal.
     /// - Returns: The reference of each key.
     func schemeReferences(of keys: some Sequence<MCPSecretKey>) -> [MCPSecretKey: String] {
-        Dictionary(uniqueKeysWithValues: keys.map { ($0, $0.keychainReference(server: name)) })
+        Dictionary(keys.map { ($0, $0.keychainReference(server: name)) }) { first, _ in first }
     }
 }
 
