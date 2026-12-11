@@ -172,6 +172,9 @@ struct GroupPrePass {
     /// The gate checks the document against the schema of its package, which the composition built one time, so the
     /// gate builds no schema for a call.
     ///
+    /// A document that the gate cannot judge is denied before the gate reads it (``GraphQLGateVerdictCheck``): the
+    /// gate does not see each such case.
+    ///
     /// The name hints are `[:]` ON PURPOSE: the composer writes each package document from a composed document that
     /// passed validation, so the package document has no wrong name to correct. The correction of a wrong name comes
     /// from the validation of the composed document, with the hints of the groups
@@ -189,7 +192,13 @@ struct GroupPrePass {
         of document: PackageDocument, on endpoint: any GraphQLEndpoint, gatedBy: any GraphQLEndpoint,
         in plan: GroupSelectionPlan, schema: GraphQLGateSchema, reads: ReadQuestions?
     ) async -> GraphQLFieldDenial? {
-        await GraphQLGate.check(
+        if let refusal = GraphQLDocumentLimits.refusal(
+            query: document.text, variables: document.variables, operationName: nil, on: gatedBy)
+        {
+            return GraphQLFieldDenial(
+                code: refusal.code, message: "\(refusal.message) \(refusal.correction ?? "")")
+        }
+        return await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,
             schema: schema, viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
