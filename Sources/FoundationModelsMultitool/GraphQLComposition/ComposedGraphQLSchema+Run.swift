@@ -65,6 +65,10 @@ extension ComposedGraphQLSchema {
     /// same time, each as one call on this schema with the viewer, the session and the gate of this call
     /// (``searchOutcomes(of:in:)``).
     ///
+    /// A document or a variable value over a limit of the package (at most 15,000 tokens with the comments,
+    /// selection sets at most 30 deep, values at most 10 deep) gets `DOCUMENT_LIMIT` before any parse, and no group
+    /// runs.
+    ///
     /// A call with no viewer or with an `.external` viewer whose document or variables give a secret value gets
     /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
     /// host, so no error text and no check holds the value.
@@ -98,6 +102,9 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
+        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
+            return try limit.responseJSON()
+        }
         let groups: [GraphQLCatalogGroup]
         do {
             groups = try owner.openGroups()
@@ -116,7 +123,7 @@ extension ComposedGraphQLSchema {
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            document = try parse(source: query)
+            document = try GraphQLDocumentLimits.parse(query)
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)

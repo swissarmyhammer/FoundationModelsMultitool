@@ -78,18 +78,25 @@ enum ModelSecretValueCheck {
         case .array(let items):
             items.contains { item in givesSecretValue(toolArguments: item) }
         case .string(let text):
-            jsonContainer(in: text).map { value in givesSecretValue(toolArguments: value) } ?? false
+            // A JSON text that is too deep to read gives one (fail closed): its keys can be escaped. Another text
+            // that deep gives one when it names such a field.
+            GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
+                ? jsonContainer(in: text).map { value in givesSecretValue(toolArguments: value) } ?? false
+                : SecretValueRedaction.looksLikeAContainer(text) || names(text)
         default:
             false
         }
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text.
+    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that is deeper than
+    /// ``GraphQLDocumentLimits/mostJSONDepth``, which is not parsed.
     ///
     /// - Parameter text: The text.
     /// - Returns: The value.
     private static func jsonContainer(in text: String) -> GeneratedContent? {
-        guard let content = try? GeneratedContent(json: text) else {
+        guard GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth),
+            let content = try? GeneratedContent(json: text)
+        else {
             return nil
         }
         switch content.kind {
@@ -141,21 +148,28 @@ enum ModelSecretValueCheck {
 
     /// Tells if a call gives a field of a secret value with a value: in its variables, as the name of a variable or
     /// as a key in a value, or in an input object of its document. A variable with such a name that the document does
-    /// not read counts too: the engine drops it, and the caller would think that the secret was stored. A document that does not parse, or that has a definition of a type, gives one when its text names
-    /// such a field.
+    /// not read counts too: the engine drops it, and the caller would think that the secret was stored. A document
+    /// that does not parse, that is over a limit (``GraphQLDocumentLimits``, then it is not parsed), or that has a
+    /// definition of a type, gives one when its text names such a field. Variables that are too deep to read give one.
     ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables.
     /// - Returns: True when the call gives such a field.
     private static func givesSecretValue(query: String, variables: [String: Map]) -> Bool {
+        let areReadable = variables.values.allSatisfy { value in
+            GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
+        }
+        guard areReadable else {
+            return true
+        }
         let variablesGiveOne = variables.contains { name, value in
             (isSecretFieldName(name) && isGiven(value)) || variableHoldsSecretValue(value)
         }
         if variablesGiveOne {
             return true
         }
-        guard let document = try? parse(source: query), SecretFieldWalk.isExecutable(document) else {
+        guard let document = try? GraphQLDocumentLimits.parse(query), SecretFieldWalk.isExecutable(document) else {
             return names(query)
         }
         return DocumentScan(document: document, variables: variables).givesSecretValue(document)
