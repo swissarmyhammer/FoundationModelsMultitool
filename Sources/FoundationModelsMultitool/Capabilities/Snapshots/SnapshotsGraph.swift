@@ -207,6 +207,12 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         }
     }
 
+    /// The rules that run each document: the aliases of the noun `snapshot`,
+    /// for example `rewind`. The gate must know them to check such a call.
+    public var nameRules: GraphQLNameRules {
+        Self.rules
+    }
+
     /// Runs one GraphQL document.
     ///
     /// - Parameters:
@@ -228,7 +234,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             return try limit.responseJSON()
         }
         return try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
@@ -256,7 +262,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             return .single(try limit.responseJSON())
         }
         return try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 

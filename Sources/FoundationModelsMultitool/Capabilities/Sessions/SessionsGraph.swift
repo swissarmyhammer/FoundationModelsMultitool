@@ -436,6 +436,13 @@ public final class SessionsGraph: GraphQLEndpoint {
         }
     }
 
+    /// The rules that run each document: ``rules``, with the aliases of the
+    /// result types, for example `transcript`. A check of a nested field
+    /// reads them to find the field that runs.
+    public var nameRules: GraphQLNameRules {
+        Self.rules
+    }
+
     /// Runs one GraphQL document.
     ///
     /// - Parameters:
@@ -455,7 +462,7 @@ public final class SessionsGraph: GraphQLEndpoint {
             return try limit.responseJSON()
         }
         return try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
@@ -481,7 +488,7 @@ public final class SessionsGraph: GraphQLEndpoint {
             return .single(try limit.responseJSON())
         }
         return try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 

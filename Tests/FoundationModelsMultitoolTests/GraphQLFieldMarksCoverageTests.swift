@@ -316,7 +316,7 @@ struct GraphQLFieldMarksCoverageTests {
     /// - Parameter type: The input type.
     /// - Returns: The literal, in GraphQL syntax.
     /// - Throws: The error of an input object whose fields do not build.
-    private static func literal(of type: any GraphQLInputType) throws -> String {
+    static func literal(of type: any GraphQLInputType) throws -> String {
         switch type {
         case let nonNull as GraphQLNonNull:
             return try literal(of: try #require(nonNull.ofType as? any GraphQLInputType))

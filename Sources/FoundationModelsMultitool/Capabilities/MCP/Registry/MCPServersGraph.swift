@@ -156,6 +156,12 @@ public final class MCPServersGraph: GraphQLEndpoint {
         }
     }
 
+    /// The rules that run each document: the aliases of ``MCPServerNames``.
+    /// The gate and the check of a secret value read the same names with them.
+    public var nameRules: GraphQLNameRules {
+        Self.rules
+    }
+
     /// Runs a query or a mutation.
     ///
     /// A call that may not give a secret value and gives one gets
@@ -181,12 +187,12 @@ public final class MCPServersGraph: GraphQLEndpoint {
         let api = try api()
         if let secretRefusal = try ModelSecretValueCheck.refusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,
-            rules: Self.rules)
+            rules: nameRules)
         {
             return try secretRefusal.responseJSON()
         }
         return try await api.respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
@@ -214,12 +220,12 @@ public final class MCPServersGraph: GraphQLEndpoint {
         let api = try api()
         if let secretRefusal = try ModelSecretValueCheck.refusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,
-            rules: Self.rules)
+            rules: nameRules)
         {
             return .single(try secretRefusal.responseJSON())
         }
         return try await api.subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context(of: viewer))
     }
 

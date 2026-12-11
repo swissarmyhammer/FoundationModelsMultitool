@@ -135,6 +135,12 @@ public struct FilesGraph: GraphQLEndpoint {
         }
     }
 
+    /// The rules that run each document: the aliases of the noun `file`. The
+    /// gate reads them here, so a rule sees a call that writes one.
+    public var nameRules: GraphQLNameRules {
+        Self.rules
+    }
+
     /// Runs one GraphQL document.
     ///
     /// - Parameters:
@@ -155,7 +161,7 @@ public struct FilesGraph: GraphQLEndpoint {
             return try limit.responseJSON()
         }
         return try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context)
     }
 
@@ -183,7 +189,7 @@ public struct FilesGraph: GraphQLEndpoint {
             return .single(try limit.responseJSON())
         }
         return try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: context)
     }
 

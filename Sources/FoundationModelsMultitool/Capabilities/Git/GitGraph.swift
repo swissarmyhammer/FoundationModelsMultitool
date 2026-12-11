@@ -178,7 +178,7 @@ public struct GitGraph: GraphQLEndpoint {
             return try limit.responseJSON()
         }
         return try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
@@ -202,7 +202,7 @@ public struct GitGraph: GraphQLEndpoint {
             return .single(try limit.responseJSON())
         }
         return try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
+            to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
