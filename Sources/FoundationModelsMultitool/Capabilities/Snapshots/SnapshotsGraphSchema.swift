@@ -416,11 +416,11 @@ struct SnapshotsGraphResolver: Sendable {
 
     /// Refuses a caller whose snapshots are not available.
     ///
-    /// The check reads the caller under each key that it can have: its own
-    /// key and the key of its host session. Then it reads the live owner of
-    /// the host session (``requireAvailable(_:)``). A caller can be a Router
-    /// session that a switch of the model replaced, and its own failed open
-    /// counts too.
+    /// The check reads the caller itself as the owner, under each key that it
+    /// can have: its own key and the key of its host session. Then it reads
+    /// the live owner of the host session (``requireAvailable(_:)``). A caller
+    /// can be a Router session that a switch of the model replaced: the host
+    /// then gives it another live owner, and its own failed open counts too.
     ///
     /// - Parameter caller: The session that makes the call.
     /// - Throws: The errors of ``requireAvailable(_:key:)``.
@@ -428,7 +428,7 @@ struct SnapshotsGraphResolver: Sendable {
         let host = await hostSession(caller) ?? caller
         for session in Set([caller, host]) {
             if let key = await sessionKey(session) {
-                try await requireAvailable(caller, key: key)
+                try await requireAvailable(owner: caller, key: key, sessionId: caller)
             }
         }
         try await requireAvailable(caller)
