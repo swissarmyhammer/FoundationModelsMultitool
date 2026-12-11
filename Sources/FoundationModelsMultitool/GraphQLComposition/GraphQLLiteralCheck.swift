@@ -33,8 +33,13 @@ enum GraphQLLiteralCheck {
     /// The rule of the values: `ValuesOfCorrectTypeRule` of the engine, which goes on after each value.
     @Sendable
     private static func values(context: ValidationContext) -> Visitor {
-        Visitor(enter: { node, _, _, _, _ in
+        var variables: [String: VariableDefinition] = [:]
+        return Visitor(enter: { node, _, _, _, _ in
             switch node {
+            case is OperationDefinition:
+                variables = [:]
+            case let definition as VariableDefinition:
+                variables[definition.variable.name.value] = definition
             case let list as ListValue:
                 guard let place = context.parentInputType, !(nullable(place) is GraphQLList) else {
                     return .continue
@@ -46,7 +51,7 @@ enum GraphQLLiteralCheck {
                     checkLeaf(object, in: context)
                     return .skip
                 }
-                checkFields(of: object, as: type, in: context)
+                checkFields(of: object, as: type, variables: variables, in: context)
             case is ObjectField:
                 if context.inputType == nil,
                     getNamedType(type: context.parentInputType) is GraphQLInputObjectType
@@ -98,14 +103,17 @@ enum GraphQLLiteralCheck {
         (type as? GraphQLNonNull)?.ofType ?? type
     }
 
-    /// Checks that an input object gives each required field, and exactly one field for a OneOf type.
+    /// Checks that an input object gives each required field, and for a OneOf type exactly one field that cannot be
+    /// null.
     ///
     /// - Parameters:
     ///   - object: The object.
     ///   - type: The type of its place.
+    ///   - variables: The definitions of the variables of the operation, by name.
     ///   - context: The context of the validation.
     private static func checkFields(
-        of object: ObjectValue, as type: GraphQLInputObjectType, in context: ValidationContext
+        of object: ObjectValue, as type: GraphQLInputObjectType, variables: [String: VariableDefinition],
+        in context: ValidationContext
     ) {
         guard let fields = try? type.fields() else {
             report("The fields of an input type cannot be read.", to: context)
@@ -118,9 +126,17 @@ enum GraphQLLiteralCheck {
         if isMissing {
             report("An input object does not give a required field.", to: context)
         }
-        if type.isOneOf, object.fields.count != 1 || object.fields.first?.value is NullValue {
+        if type.isOneOf, object.fields.count != 1 || canBeNull(object.fields.first?.value, variables: variables) {
             report("A OneOf input object does not give exactly one value.", to: context)
         }
+    }
+
+    /// Tells if a value can be null: a null, or a variable whose type is not non-null.
+    private static func canBeNull(_ value: (any Value)?, variables: [String: VariableDefinition]) -> Bool {
+        if let variable = value as? Variable {
+            return variables[variable.name.value].map { definition in !(definition.type is NonNullType) } ?? false
+        }
+        return value is NullValue
     }
 
     /// Checks a value at a place that takes a scalar or an enum, or that takes no such value. A value at a place with

@@ -191,11 +191,13 @@ enum GraphQLDocumentLimits {
     ///   - variables: The values of the variables.
     ///   - operationName: The operation to run, or `nil`.
     ///   - rules: The name rules of the door.
+    ///   - hostAsksTheGate: True at a door where a host asks the gate with the variables of the caller. The default is
+    ///     false: the composed endpoint, which asks the gate with the values that its engine read.
     ///   - schema: Gives the schema of the door.
     /// - Returns: The refusal, or `nil` when the engine can run the call.
     static func refusal(
         query: String, variables: [String: Map], operationName: String?, rules: GraphQLNameRules,
-        schema: () throws -> GraphQLSchema
+        hostAsksTheGate: Bool = false, schema: () throws -> GraphQLSchema
     ) -> GraphQLDocumentRefusal? {
         if let refusal = refusal(query: query, variables: variables) {
             return refusal
@@ -206,11 +208,12 @@ enum GraphQLDocumentLimits {
             return GraphQLDocumentRefusal(limit: .emptyEnumValue)
         }
         let limit = GraphQLGateVerdictCheck.refusal(
-            query: query, variables: variables, operationName: operationName, rules: rules, schema: schema)
+            query: query, variables: variables, operationName: operationName, rules: rules,
+            hostAsksTheGate: hostAsksTheGate, schema: schema)
         return limit.map { limit in GraphQLDocumentRefusal(limit: limit) }
     }
 
-    /// Checks a call of an endpoint, as ``refusal(query:variables:operationName:rules:schema:)``.
+    /// Checks a call of an endpoint, as ``refusal(query:variables:operationName:rules:hostAsksTheGate:schema:)``.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -221,7 +224,10 @@ enum GraphQLDocumentLimits {
     static func refusal(
         query: String, variables: [String: Map], operationName: String?, on endpoint: any GraphQLEndpoint
     ) -> GraphQLDocumentRefusal? {
-        refusal(query: query, variables: variables, operationName: operationName, rules: endpoint.nameRules) {
+        refusal(
+            query: query, variables: variables, operationName: operationName, rules: endpoint.nameRules,
+            hostAsksTheGate: true
+        ) {
             try buildSchema(source: endpoint.schema)
         }
     }

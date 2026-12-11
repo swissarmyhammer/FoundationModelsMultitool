@@ -55,63 +55,10 @@ enum GraphQLEmptyEnumCheck {
             .flatMap(\.variableDefinitions)
             .contains { definition in
                 rewritten.variables[definition.variable.name.value].map { value in
-                    isEmptyEnum(value, declaredAs: definition.type, in: schema)
+                    GraphQLVariableValues.contains(value, declaredAs: definition.type, in: schema) { leaf, type in
+                        type is GraphQLEnumType && leaf == .string("")
+                    }
                 } ?? false
             }
-    }
-
-    /// Tells if a value gives "" for an enum, for a type as a document writes it.
-    ///
-    /// - Parameters:
-    ///   - value: The value.
-    ///   - node: The type node of the definition of the variable.
-    ///   - schema: The schema.
-    /// - Returns: True when it does.
-    private static func isEmptyEnum(_ value: Map, declaredAs node: any Node, in schema: GraphQLSchema) -> Bool {
-        if let nonNull = node as? NonNullType {
-            return isEmptyEnum(value, declaredAs: nonNull.type, in: schema)
-        }
-        if let list = node as? ListType {
-            return items(of: value).contains { item in isEmptyEnum(item, declaredAs: list.type, in: schema) }
-        }
-        guard let named = node as? NamedType, let type = schema.getType(name: named.name.value) else {
-            return false
-        }
-        return isEmptyEnum(value, at: type)
-    }
-
-    /// Tells if a value gives "" for an enum, for a type of the schema. The value is in the value limit, so this
-    /// calls itself only a few times.
-    ///
-    /// - Parameters:
-    ///   - value: The value.
-    ///   - type: The type.
-    /// - Returns: True when it does.
-    private static func isEmptyEnum(_ value: Map, at type: any GraphQLType) -> Bool {
-        if let nonNull = type as? GraphQLNonNull {
-            return isEmptyEnum(value, at: nonNull.ofType)
-        }
-        if let list = type as? GraphQLList {
-            return items(of: value).contains { item in isEmptyEnum(item, at: list.ofType) }
-        }
-        if type is GraphQLEnumType {
-            return value == .string("")
-        }
-        guard let object = type as? GraphQLInputObjectType, let given = value.dictionary,
-            let fields = try? object.fields()
-        else {
-            return false
-        }
-        return fields.contains { name, field in
-            given[name].map { item in isEmptyEnum(item, at: field.type) } ?? false
-        }
-    }
-
-    /// The items of the value of a list: GraphQL reads a value that is no list as a list of one.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: The items.
-    private static func items(of value: Map) -> [Map] {
-        value.array ?? [value]
     }
 }

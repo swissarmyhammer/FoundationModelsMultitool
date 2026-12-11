@@ -118,11 +118,13 @@ extension ComposedGraphQLSchema {
         else {
             return try refusal([GraphQLError(message: Self.notAFeedMessage)])
         }
+        // The gate reads the variables of the package document, so they have each default that the engine uses.
         let packageDocument = try PackageDocumentWriter(
             schema: schema, fragments: document.fragmentsByName, typenameAlias: nil
         ).feedDocument(
             of: feed.field, packageField: feed.packageField, operation: feed.operation,
-            variables: rewritten.variables)
+            variables: GraphQLGateVerdictCheck.withDefaults(
+                rewritten.variables, of: document, named: operationName))
         let plan = GroupSelectionPlan(
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?

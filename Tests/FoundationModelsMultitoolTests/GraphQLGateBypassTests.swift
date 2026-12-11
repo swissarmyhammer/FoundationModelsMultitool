@@ -280,6 +280,93 @@ struct GraphQLGateBypassTests {
         #expect(GraphQLDocumentLimits.refusal(ofArguments: arguments) == nil)
     }
 
+    @Test(
+        "a default of a variable does not hide an argument from the gate of Extras, also under another name",
+        arguments: ["id", "path", "file"])
+    func aDefaultDoesNotHideAnArgumentFromAHostGate(_ key: String) async throws {
+        let setup = FilesGraphTests.Setup()
+        let tool = GraphQLTool(name: "files", description: "The files.", endpoint: setup.graph, checks: [ArgumentRule()])
+
+        let answer = try await tool.call(
+            arguments: GraphQLArguments(
+                query: #"mutation($p: ID = "\#(Self.forbidden).txt") "#
+                    + #"{ addFile(input: {\#(key): $p, content: "x"}) { id } }"#,
+                variables: [:]))
+
+        let made = setup.root.appendingPathComponent("\(Self.forbidden).txt")
+        #expect(!FileManager.default.fileExists(atPath: made.path), "answer: \(answer)")
+    }
+
+    @Test(
+        "a package endpoint refuses a call whose variables the gate of a host would read with another value",
+        arguments: [
+            (#"mutation($a: JSON = "x") { addTag(input: {name: "n", data: [$a]}) { name } }"#, [:]),
+            (#"mutation($b: Boolean!) { addTag(input: {name: "n"}) @include(if: $b) { name } }"#, ["b": Map(1)]),
+        ] as [(String, [String: Map])])
+    func aValueThatTheGateReadsInAnotherWayIsRefused(_ query: String, _ variables: [String: Map]) throws {
+        let endpoint = try Self.tags(CompositionProbe()).endpoint(nil)
+
+        let refusal = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: nil, on: endpoint)
+
+        #expect(refusal?.code == GraphQLDocumentRefusal.cannotCheckCode)
+    }
+
+    @Test(
+        "a number for a Boolean, which the engine reads as a truth value, is refused at a package endpoint",
+        arguments: ["path", "folder", "dir"])
+    func aNumberForABooleanIsRefused(_ key: String) throws {
+        let query = #"mutation($r: Boolean) { removeFolder(input: {\#(key): "d", recursive: $r}) { path } }"#
+        let graph = FilesGraphTests.Setup().graph
+        let refusal = { (value: Map) in
+            GraphQLDocumentLimits.refusal(query: query, variables: ["r": value], operationName: nil, on: graph)?.code
+        }
+
+        #expect(refusal(1) == GraphQLDocumentRefusal.cannotCheckCode)
+        #expect(refusal(true) == nil)
+    }
+
+    @Test("an invalid document whose fragments spread each other under many fields gets the error of the engine")
+    func anInvalidFanOutOfFragmentsEnds() async throws {
+        let fields = { (spread: String) in (0..<10).map { index in "a\(index) { ...\(spread) }" }.joined(separator: " ") }
+        let fragments = (1..<14).map { index in "fragment F\(index) on Query { \(fields("F\(index + 1)")) }" }
+        let query = "{ ...F1 } " + fragments.joined(separator: " ") + " fragment F14 on Query { z }"
+
+        let answer = try await Self.composed(CompositionProbe()).execute(
+            query: query, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(answer.contains("\"errors\""), "answer: \(answer.prefix(500))")
+    }
+
+    @Test("the composed feed shows a rule the default of a variable that the call does not give")
+    func theComposedFeedGateReadsADefault() async throws {
+        let marks = ComposedGraphQLPrePassTests.marks
+        let endpoint = try ComposedGraphQLEndpoint(
+            groups: [CompositionGroups.notes(probe: CompositionProbe(), fieldMarks: marks)]
+        ).with(session: nil, gate: ComposedGraphQLGate(checks: [ArgumentRule()]))
+
+        let stream = try await endpoint.subscribe(
+            query: #"subscription($a: String = "\#(Self.forbidden)") { notesChanged(after: $a) { cursor } }"#,
+            variables: [:], operationName: nil, viewer: nil)
+        var events = stream.makeAsyncIterator()
+        let answer = try #require(try await events.next())
+
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test("a variable that can be null for the one field of a OneOf object does not pass the check of the values")
+    func aNullableVariableOfAOneOfObjectDoesNotPass() throws {
+        let schema = try buildSchema(
+            source: """
+                directive @oneOf on INPUT_OBJECT
+                input Choice @oneOf { a: String b: String }
+                type Query { pick(choice: Choice): String }
+                """)
+        let document = try GraphQLDocumentLimits.parse("query($v: String) { pick(choice: {a: $v}) }")
+
+        #expect(!GraphQLLiteralCheck.passes(document, on: schema))
+    }
+
     @Test("the composed endpoint shows a rule the default of a variable that the call does not give")
     func composedGateReadsADefault() async throws {
         let probe = CompositionProbe()
