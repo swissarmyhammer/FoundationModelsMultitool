@@ -259,7 +259,8 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Returns: The snapshots, oldest first, of an open or a closed
     ///   session key. No snapshot for a session that the host does not
     ///   know, or whose session key has no timeline.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available, and a
     ///   ``SnapshotsGraphError`` for each other store error.
     func checkpoints(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotsArguments
@@ -275,7 +276,8 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
     ///   with the index, or when ``checkpoints(context:arguments:)`` gives no
     ///   snapshot.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available, and a
     ///   ``SnapshotsGraphError`` for each other store error.
     func checkpoint(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotArguments
@@ -294,10 +296,10 @@ struct SnapshotsGraphResolver: Sendable {
     ///   - arguments: The session ID and the index of the snapshot.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot: then the store adds no snapshot.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller; `NOT_FOUND` of
-    ///   the toolkit for a session that the host does not know, or that has
-    ///   its session key not open; a ``SnapshotsGraphError`` for each other
-    ///   store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available; `NOT_FOUND` of the toolkit
+    ///   for a session that the host does not know, or that has its session
+    ///   key not open; a ``SnapshotsGraphError`` for each other store error.
     func rollbackTimeline(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
     ) async throws -> SnapshotsGraphSnapshot? {

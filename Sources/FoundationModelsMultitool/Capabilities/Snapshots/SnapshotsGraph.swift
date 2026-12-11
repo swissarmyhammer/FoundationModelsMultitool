@@ -244,7 +244,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it, and a person (the trust `.userDevice`)
+    ///     is not a caller whose snapshots must be available.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -276,7 +278,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///     gate at the door reads it, and a person (the trust `.userDevice`)
+    ///     is not a caller whose snapshots must be available.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.

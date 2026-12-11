@@ -190,7 +190,8 @@ extension SnapshotsGraphResolver {
     ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The id of the snapshot.
     /// - Returns: The snapshot, or `nil` for an id that names no snapshot.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available, and a
     ///   ``SnapshotsGraphError`` for each other store error.
     func snapshot(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphShowArguments
