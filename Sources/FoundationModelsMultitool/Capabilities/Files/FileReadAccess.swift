@@ -7,10 +7,16 @@
 // gives. So the verb asks each check of the host about `read file` of the file
 // (`ReadAccess`), with the path as the arguments and as the reached files
 // (`ReadReach.pathsKey`), as a read gives them. A rule about a folder thus
-// selects it.
+// selects it. The question gives each path as the caller wrote it, made
+// absolute, and as the guard resolved it, because a rule can name a symbolic
+// link or its target.
+//
+// The same question comes before the progress event of a change, which the
+// model reads (`FileChangeJournal`).
 //
 // A denial does not stop the change. The answer keeps the reason and the line
-// numbers, and has no text of the file, no hash and no size of it.
+// numbers, and has no text of the file and nothing that comes from its text:
+// no hash, size, encoding or line ending.
 
 import FoundationModelsExtras
 
@@ -24,8 +30,9 @@ enum FileReadAccess {
     /// Tells if the running call can show the content of some files, as
     /// `read file` does.
     ///
-    /// - Parameter paths: The files of one part of the answer, each as an
-    ///   absolute path, for example the two paths of a moved file.
+    /// - Parameter paths: The files of one answer, each as an absolute path:
+    ///   each path as the caller wrote it and as the guard resolved it. The
+    ///   first one is the `path` of the question.
     /// - Returns: `true` when each check allows the read of them, also when no
     ///   check sees the call.
     static func canRead(_ paths: [String]) async -> Bool {
