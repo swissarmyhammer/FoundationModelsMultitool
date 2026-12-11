@@ -201,42 +201,30 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// Tells if a document names a field of a secret value as a GraphQL name: a match with no name character before
-    /// or after it. The check reads a document that does not parse in this way.
+    /// Tells if a text names a field of a secret value: with the exact name as one GraphQL name, or as a key (before
+    /// a `:` or an `=`) in any spelling that ``isSecretFieldName(_:)`` reads, also as two words with other
+    /// characters between them (`header_secrets:`, `"HeaderSecrets":`, `header-secrets:`, `env secrets =`). Another
+    /// spelling that is not a key names no field: a command can have `$header_secrets`. The check reads a text that
+    /// it cannot parse in this way.
     ///
-    /// - Parameter query: The document.
-    /// - Returns: True when the document names such a field.
-    static func names(_ query: String) -> Bool {
-        fieldNames.contains { name in
-            query.ranges(of: name).contains { range in
-                !isNameCharacter(before: range.lowerBound, in: query)
-                    && !isNameCharacter(at: range.upperBound, in: query)
-            }
-        }
+    /// - Parameter text: The text.
+    /// - Returns: True when the text names such a field.
+    static func names(_ text: String) -> Bool {
+        let graphQLNames = text.split { character in !isNameCharacter(character) }.map(String.init)
+        // One name or two words, then the `:` or the `=` of a key, with a quote before it or not.
+        let keysOfOneName = text.matches(of: /([A-Za-z0-9_]+)["']*\s*[:=]/).map { match in String(match.1) }
+        let keysOfTwoWords = text.matches(of: /([A-Za-z0-9]+)[^A-Za-z0-9:=]+([A-Za-z0-9]+)["']*\s*[:=]/)
+            .map { match in "\(match.1) \(match.2)" }
+        return graphQLNames.contains { name in fieldNames.contains(name) }
+            || (keysOfOneName + keysOfTwoWords).contains { key in isSecretFieldName(key) }
     }
 
-    /// Tells if the character before an index is a character of a GraphQL name.
+    /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
     ///
-    /// - Parameters:
-    ///   - index: The index.
-    ///   - text: The text.
-    /// - Returns: False at the start of the text.
-    private static func isNameCharacter(before index: String.Index, in text: String) -> Bool {
-        index > text.startIndex && isNameCharacter(at: text.index(before: index), in: text)
-    }
-
-    /// Tells if the character at an index is a character of a GraphQL name: a letter, a digit or `_`.
-    ///
-    /// - Parameters:
-    ///   - index: The index.
-    ///   - text: The text.
-    /// - Returns: False at the end of the text.
-    private static func isNameCharacter(at index: String.Index, in text: String) -> Bool {
-        guard index < text.endIndex else {
-            return false
-        }
-        let character = text[index]
-        return character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
+    /// - Parameter character: The character.
+    /// - Returns: True when it is one.
+    private static func isNameCharacter(_ character: Character) -> Bool {
+        character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
     }
 }
 
