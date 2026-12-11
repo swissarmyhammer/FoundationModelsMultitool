@@ -194,27 +194,6 @@ struct EditOutcome: Encodable, Sendable {
     }
 }
 
-extension EditOutcome {
-    /// This outcome for a caller that cannot read the file
-    /// (``FileReadAccess``): the reason, the `find` of the caller and the line
-    /// numbers stay, and no text of the file does. An outcome with no text of
-    /// the file stays as it is.
-    var withoutFileContent: EditOutcome {
-        guard candidates != nil || nearMisses != nil else {
-            return self
-        }
-        return EditOutcome(
-            matchedBy: matchedBy, find: find, line: line,
-            candidates: candidates?.map { candidate in
-                EditCandidate(occurrence: candidate.occurrence, line: candidate.line, text: "", context: [])
-            },
-            nearMisses: nearMisses?.map { nearMiss in
-                EditNearMiss(startLine: nearMiss.startLine, endLine: nearMiss.endLine, lines: [])
-            },
-            note: [note, FileReadAccess.hiddenContentNote].compactMap(\.self).joined(separator: " "))
-    }
-}
-
 /// The shared projection from an ``EditEngine/Resolution`` to its model-facing wire vocabulary, used by both the edit and patch verbs.
 ///
 /// The edit and patch verbs both resolve find/replace pairs through the
@@ -386,21 +365,6 @@ enum EditOutcomeProjection {
         case .actual: name = .actual
         }
         return name.rawValue
-    }
-
-    /// The outcome of a resolution as its JSON text, with or without the text
-    /// of the file (``EditOutcome/withoutFileContent``).
-    ///
-    /// - Parameters:
-    ///   - resolution: the resolution to project.
-    ///   - find: the pair's `find` value.
-    ///   - showsContent: whether the caller can read the file.
-    /// - Returns: the JSON text.
-    static func encodedOutcome(
-        for resolution: EditEngine.Resolution, find: String, showsContent: Bool
-    ) -> String {
-        let full = outcome(for: resolution, find: find)
-        return encodedText(showsContent ? full : full.withoutFileContent)
     }
 
     // MARK: Wire text

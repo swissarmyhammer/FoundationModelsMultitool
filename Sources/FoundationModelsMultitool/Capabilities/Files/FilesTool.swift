@@ -124,15 +124,17 @@ public struct FilesTool: Tool, OperationDescribing {
     }
 
     /// A copy of the tool whose direct calls ask `check` about `read file`
-    /// before an answer shows content of a file that the call changes.
+    /// before they edit a file by its content.
     ///
     /// A host checks a direct call of the tool itself, with the one operation
-    /// of the call, for example `edit file`. The answer of an edit also shows
-    /// lines of the file, which a rule on `read file` must stop. So the tool
-    /// asks `check` about `read file` of that file, as a call inside a
-    /// `runCode` snippet does (`MultiTool.Builder.withInnerCallCheck(_:)`):
-    /// give the same check to the two. On a denial the edit still runs, and its
-    /// answer has the reason and the line numbers with no content.
+    /// of the call, for example `edit file`. The answer of an edit by content
+    /// also tells about the text of the file, which a rule on `read file` must
+    /// stop. So the tool asks `check` about `read file` of that file, as a call
+    /// inside a `runCode` snippet does
+    /// (`MultiTool.Builder.withInnerCallCheck(_:)`): give the same check to
+    /// the two. On a denial a find/replace edit, and a patch that updates the
+    /// file, change nothing and give one refusal with the code
+    /// `FILE_EDIT_NEEDS_READ`. A write of the whole content still runs.
     ///
     /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
     /// the check of the registry sees them.
