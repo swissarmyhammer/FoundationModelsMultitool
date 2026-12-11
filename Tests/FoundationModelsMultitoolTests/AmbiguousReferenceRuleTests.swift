@@ -11,6 +11,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import Synchronization
 import Testing
 import ULID
 
@@ -88,6 +89,7 @@ struct AmbiguousReferenceRuleTests {
         #"mutation { sessions { update(input: { id: "@heliotrope-plan", title: "New plan" }) { id } } }"#,
         #"mutation { sessions { trash(input: { id: "@heliotrope-plan" }) { id } } }"#,
         #"{ sessions { search(query: "@heliotrope-plan") { total } } }"#,
+        #"{ search(query: "@heliotrope-plan") { sections { error { code message } } } }"#,
     ]
 
     /// Calls the model tool `graphql` over the sessions.
@@ -184,6 +186,57 @@ struct AmbiguousReferenceRuleTests {
                 to: document, checkedBy: { $0.withGraphQLFieldChecks([rule.fieldCheck]) }, in: world)
 
             #expect(json.contains(Self.title), "response: \(json)")
+        }
+    }
+
+    @Test("a host that runs the composed schema with its gate gets the ids and the count only", arguments: documents)
+    func theComposedSchemaHidesTheTitles(_ document: String) async throws {
+        try await Self.inWorld { world in
+            let schema = try ComposedGraphQLSchema(
+                groups: [SessionsGraph.endpoint(of: world.directory).catalogGroup])
+            let gate = ComposedGraphQLGate(
+                checks: [Self.showRule.fieldCheck], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+
+            let json = try await asRootModel {
+                try await schema.execute(query: document, viewer: nil, session: nil, gate: gate)
+            }
+
+            #expect(json.contains("AMBIGUOUS_REFERENCE"), "response: \(json)")
+            Self.expectOnlyIDs(json, of: world)
+        }
+    }
+
+    /// A field check that allows each field, and counts the questions about
+    /// `show session`.
+    private final class ShowCounter: GraphQLFieldCheck {
+        /// The number of the questions.
+        private let count = Mutex(0)
+
+        /// The number of the questions until now.
+        var questions: Int { count.withLock { $0 } }
+
+        /// Counts a question about `show session`, and allows the field.
+        ///
+        /// - Parameter work: The field.
+        /// - Returns: `nil`.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            if work.operation.op == "show session" {
+                count.withLock { $0 += 1 }
+            }
+            return nil
+        }
+    }
+
+    @Test("the root search asks each check about each match one time")
+    func theRootSearchAsksOneTime() async throws {
+        try await Self.inWorld { world in
+            let counter = ShowCounter()
+
+            _ = try await Self.response(
+                to: #"{ search(query: "@heliotrope-plan") { sections { error { code } } } }"#,
+                checkedBy: { $0.withGraphQLFieldChecks([counter]) }, in: world)
+
+            #expect(counter.questions == [world.first, world.second].count)
         }
     }
 
