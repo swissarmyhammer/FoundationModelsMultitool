@@ -16,6 +16,10 @@
 // runs its operation also with no text: the id, the sender and the date of a
 // message are data too. `inbox` and `messages` run `read inbox`, and
 // `message` runs `read message`.
+//
+// The tool gives the same content as the endpoint, so a call of the tool runs
+// the same reads (``SessionsGraph/toolContentFields``): the content decides,
+// not the door.
 
 import FoundationModelsExtras
 
@@ -109,6 +113,34 @@ extension SessionsGraph {
         "SessionImportProvenance.sourceTitle": [ReadExternalSession.opString],
         "SessionSearchConnection.externalSessions": [ReadExternalSession.opString],
     ]
+
+    /// The content field whose content a call of an operation of the tool
+    /// gives, by the op string of the operation: the transcript of `read
+    /// session`, the file of `export session`, the snippets of `search
+    /// sessions`, and the texts of the messages of `read inbox`.
+    ///
+    /// A call of such an operation runs each operation that
+    /// ``contentFieldOperations`` gives for the field (``contentReads(ofToolOperation:)``),
+    /// so that this table holds no second list of reads.
+    static let toolContentFields: [String: String] = [
+        ReadSession.opString: "Session.messages",
+        ExportSession.opString: "Session.export",
+        SearchSessions.opString: "SessionSearchHit.snippet",
+        ReadInbox.opString: "Message.text",
+    ]
+
+    /// The other operations whose content a call of an operation of the tool
+    /// gives: the operations of its content field (``toolContentFields``),
+    /// but not the operation of the call, which a check of the host sees as
+    /// the call itself.
+    ///
+    /// - Parameter opString: The op string of the operation of the call.
+    /// - Returns: The op strings, or none for an operation that gives no
+    ///   content of a transcript and no text of a message.
+    static func contentReads(ofToolOperation opString: String) -> [String] {
+        let field = toolContentFields[opString]
+        return field.flatMap { contentFieldOperations[$0] }?.filter { $0 != opString } ?? []
+    }
 
     /// The name in the tool, then the name in the endpoint, of each
     /// parameter with another name, by the coordinate of the field.

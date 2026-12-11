@@ -1107,6 +1107,25 @@ whole snippet. With no check, each call runs as before.
   A host with more facts than `OperationFact` gives them to such a call too:
   with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
   `first-read`.
+- A call of `sessions` that gives the text of a message comes to the check one
+  more time for each read of that content, as the same content does through
+  `graphql` (the content decides, not the door). The `operation` and the `op` of
+  such a call are those of the read, and its `path` is the path of the call.
+  `read message` gets the session of the call as `sessionId`. The call runs only
+  when the check allows each one.
+
+  | Call | Also checked as |
+  |---|---|
+  | `read session` | `read message` |
+  | `export session` | `read session`, `read message` |
+  | `search sessions` | `read session`, `read message` |
+  | `read inbox` | `read message`, `read session` |
+
+- A direct call of the `sessions` tool does not go through the registry: the
+  host checks the call itself, and gives the tool the same check with
+  `SessionsTool.checkingContentReads(with:)`. The tool then asks it about each
+  read of the table. A denial is the answer of the call, and the call does not
+  run.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
