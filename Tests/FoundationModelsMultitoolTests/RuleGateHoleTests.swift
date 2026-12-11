@@ -1,5 +1,5 @@
-// `RuleGateHoleTests` — five calls that a deny rule of a person did not see
-// (card ^cw9cwjp):
+// `RuleGateHoleTests` — six calls that a deny rule of a person did not see
+// (cards ^cw9cwjp and ^y10w2b5):
 //
 // - `add`, `edit`, `enable` and `restore mcp server` can start a program that
 //   the model names, so each one has each fact, at the tool and at the
@@ -11,11 +11,14 @@
 //   `empty trash` also deletes.
 // - A GraphQL query on an endpoint of a host that uses the network has the
 //   fact `network`.
+// - The mutations `removeFile` and `removeFolder` of `files` delete for good,
+//   so each one has the fact `delete`.
 //
 // Each case runs a snippet through the check of the host before each call
 // (`MultiTool.Builder.withInnerCallCheck(_:)`), or a document through
-// `GraphQLGate`, with a deny rule of a person. A denied call does not run. No
-// case waits for a time.
+// `GraphQLGate`, with a deny rule of a person. The cases of the removes run the
+// model tool `graphql` and `tools.graphql` of a built registry, with the rule as
+// its field check. A denied call does not run. No case waits for a time.
 
 import Foundation
 import FoundationModels
@@ -174,5 +177,92 @@ struct RuleGateHoleTests {
         let output = try await Self.run(factCase.call, under: PersonRule(actions: [factCase.fact]))
 
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+    }
+
+    // MARK: - The removes for good
+
+    /// A mutation of the group `files` that deletes for good, with no Trash.
+    struct RemoveCase: Sendable, CustomTestStringConvertible {
+        /// The document that runs the mutation. It has no single quote, so it
+        /// is also a text of a snippet in single quotes.
+        let document: String
+
+        /// The item that the mutation removes, relative to the session folder.
+        let path: String
+
+        /// The name of the case.
+        var testDescription: String { path }
+    }
+
+    /// The file that a case of ``removeCases`` tries to remove.
+    private static let keptFile = "kept.txt"
+
+    /// The folder that a case of ``removeCases`` tries to remove.
+    private static let keptFolder = "kept"
+
+    /// Each mutation of `files` that deletes for good.
+    static let removeCases = [
+        RemoveCase(
+            document: #"mutation { files { removeFile(input: { path: "\#(keptFile)" }) { id } } }"#, path: keptFile),
+        RemoveCase(
+            document: #"mutation { files { removeFolder(input: { path: "\#(keptFolder)", recursive: true }) { path } } }"#,
+            path: keptFolder),
+    ]
+
+    /// Makes a session folder that has ``keptFile`` and ``keptFolder``, with a
+    /// file in the folder.
+    ///
+    /// - Returns: The folder.
+    /// - Throws: What a write throws.
+    private static func makeRemoveRoot() throws -> URL {
+        let root = TestSupport.makeTemporaryDirectory(named: directoryName)
+        let folder = root.appendingPathComponent(keptFolder, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for file in [root.appendingPathComponent(keptFile), folder.appendingPathComponent(keptFile)] {
+            try Data(keptFile.utf8).write(to: file)
+        }
+        return root
+    }
+
+    /// A registry with the files capability of a folder, whose field check of
+    /// GraphQL is a delete rule of a person.
+    ///
+    /// - Parameter root: The folder.
+    /// - Returns: The registry.
+    /// - Throws: An error of the build.
+    private static func deleteRuleRegistry(root: URL) throws -> MultiTool.Registry {
+        try MultiTool.Builder(mode: .open)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withGraphQLFieldChecks([PersonRule(actions: [.delete]).fieldCheck])
+            .buildRegistry()
+    }
+
+    @Test("a delete rule refuses a remove of the model tool graphql, and the item stays", arguments: removeCases)
+    func aDeleteRuleRefusesTheRemove(_ removeCase: RemoveCase) async throws {
+        let root = try Self.makeRemoveRoot()
+        let tool = try #require(
+            try Self.deleteRuleRegistry(root: root).makeSessionTools(selection: nil)
+                .compactMap { $0 as? UnifiedGraphQLTool }.first)
+
+        let response = try await asRootModel {
+            try await tool.call(arguments: GraphQLArguments(query: removeCase.document))
+        }
+
+        #expect(response.contains(PersonRule.deniedCode), "response: \(response)")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(removeCase.path).path))
+    }
+
+    @Test("a delete rule refuses a remove of tools.graphql in a snippet, and the item stays", arguments: removeCases)
+    func aDeleteRuleRefusesTheSnippetRemove(_ removeCase: RemoveCase) async throws {
+        let root = try Self.makeRemoveRoot()
+        let runCode = MultiTool(registry: try Self.deleteRuleRegistry(root: root))
+
+        let output = try await asRootModel {
+            try await runCode.call(
+                arguments: RunCodeArguments(code: Self.snippet("tools.graphql('\(removeCase.document)')")))
+        }
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(removeCase.path).path))
     }
 }
