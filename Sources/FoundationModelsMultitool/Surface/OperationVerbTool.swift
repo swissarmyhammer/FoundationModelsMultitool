@@ -80,15 +80,14 @@ struct OperationVerbTool: Tool, Sendable {
     /// This init builds the short-name table of `parent` for each call
     /// (``modelName(of:in:)``). The registry builds the table one time for
     /// each tool and gives the name to ``init(parent:descriptor:name:)``.
-    /// The tests make one verb at a time with this init, thus no source
-    /// calls it; periphery sees no caller.
+    /// A direct call of the `sessions` tool with a check makes one verb at a
+    /// time with this init (`SessionsTool.checkingContentReads(with:)`).
     ///
     /// - Parameters:
     ///   - parent: The tool every call goes to.
     ///   - descriptor: The operation of `parent` this verb presents.
     /// - Throws: What `GenerationSchema.init(root:dependencies:)` throws when
     ///   the parameters of `descriptor` do not make a valid schema.
-    // periphery:ignore
     init(parent: any OperationDescribing, descriptor: OperationDescriptor) throws {
         try self.init(parent: parent, descriptor: descriptor, name: Self.modelName(of: descriptor, in: parent).snippet)
     }
@@ -132,14 +131,12 @@ struct OperationVerbTool: Tool, Sendable {
     /// short-name table for each call. `MultiTool.RegistrySource.verbs(of:)`
     /// builds the table one time for each tool with ``modelNames(of:in:)``,
     /// and gives each name to ``init(parent:descriptor:name:)``. The only
-    /// caller in the sources is ``init(parent:descriptor:)``, and only the
-    /// tests call that init; periphery sees no caller that the sources use.
+    /// caller in the sources is ``init(parent:descriptor:)``.
     ///
     /// - Parameters:
     ///   - descriptor: The operation.
     ///   - parent: The tool of the operation, whose name is the noun of the tool.
     /// - Returns: The model name, for example `search` and `readInbox`.
-    // periphery:ignore
     static func modelName(
         of descriptor: OperationDescriptor, in parent: any OperationDescribing
     ) -> ModelOperationName {

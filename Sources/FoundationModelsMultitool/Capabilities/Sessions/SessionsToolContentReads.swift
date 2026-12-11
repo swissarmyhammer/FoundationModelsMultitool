@@ -1,0 +1,109 @@
+// The reads of content that a call of the `sessions` tool runs, and the check
+// of a direct call of the tool (card ^rcafsch).
+//
+// The operations come from the one table of the content of the endpoint
+// (`SessionsGraph.contentReads(ofToolOperation:)`), so a rule on a read stops
+// the same content in the tool and in GraphQL.
+//
+// A call inside a `runCode` snippet gets these reads from the check of the
+// registry. A direct call of the tool does not go through the registry, so the
+// host gives the tool the check
+// (``SessionsTool/checkingContentReads(with:)``).
+
+import FoundationModels
+import FoundationModelsExtras
+import Operations
+
+extension SessionsTool: ContentReadingTool {
+    /// The other reads that a call of one operation runs, for example `read
+    /// message` for `read session`. `read message` gets the session of the
+    /// call as its `sessionId`.
+    ///
+    /// - Parameters:
+    ///   - operation: The operation of the call.
+    ///   - argumentsJSON: The arguments of the call as JSON, with the names of
+    ///     the parameters of `operation`.
+    /// - Returns: The reads.
+    func contentReads(of operation: OperationDescriptor, argumentsJSON: String) -> [ContentRead] {
+        SessionsGraph.contentReads(ofToolOperation: operation.opString).compactMap { opString in
+            operationDescriptors.first { $0.opString == opString }.map { read in
+                ContentRead(
+                    operation: read,
+                    argumentsJSON: opString == ReadMessage.opString
+                        ? ReadMessage.argumentsJSON(ofSessionRead: argumentsJSON) : argumentsJSON)
+            }
+        }
+    }
+
+    /// A copy of the tool whose direct calls ask `check` about each read of
+    /// the content that they give, before they run.
+    ///
+    /// A host checks a direct call of the tool itself, with the one operation
+    /// of the call, for example `read session`. That call also gives the text
+    /// of messages, which a rule on `read message` must stop. So the tool asks
+    /// `check` about each such read, as a call inside a `runCode` snippet does
+    /// (`MultiTool.Builder.withInnerCallCheck(_:)`): give the same check to
+    /// the two. A denial is the answer of the call, and the call does not run.
+    ///
+    /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
+    /// the check of the registry sees them.
+    ///
+    /// - Parameter check: The check of the host.
+    /// - Returns: The tool. It shares each state with this tool.
+    public func checkingContentReads(with check: @escaping InnerCallCheck) -> SessionsTool {
+        var tool = self
+        tool.contentReadCheck = check
+        return tool
+    }
+
+    /// The denial of a direct call: the first denial of ``contentReadCheck``
+    /// for the reads of the content that the call gives.
+    ///
+    /// - Parameter payload: The payload that the operation tool runs.
+    /// - Returns: The text of the denial, or `nil` when the call can run: the
+    ///   tool has no check, the payload names no operation, or the check
+    ///   allows each read.
+    /// - Throws: `CancellationError` when the call was cancelled during a
+    ///   check, and what `OperationVerbTool.init` throws.
+    func contentReadDenial(of payload: GeneratedContent) async throws -> String? {
+        guard let contentReadCheck, let operation = operationTool.operationDescriptor(for: payload) else {
+            return nil
+        }
+        let verb = try OperationVerbTool(parent: self, descriptor: operation)
+        let gate = InnerCallGate(
+            check: contentReadCheck,
+            callName: InnerCallName(
+                path: "\(name).\(verb.name)", tool: name, op: operation.opString, identifierField: nil),
+            logger: MultitoolTelemetry.Scope.current.logger)
+        do {
+            try await gate.passContentReads(
+                of: self, operation: operation, argumentsJSON: Self.argumentsJSON(of: payload, for: verb))
+        } catch let denied as InnerCallDenied {
+            return denied.description
+        }
+        return nil
+    }
+
+    /// The arguments of a direct call as JSON, as a `runCode` call of the verb
+    /// gives them: with no `op`, and with each argument under the name of its
+    /// parameter, also when the call wrote an alias.
+    ///
+    /// A call that gives one parameter two different values keeps its
+    /// arguments as they are: the operation tool refuses it, so it gives no
+    /// content.
+    ///
+    /// - Parameters:
+    ///   - payload: The payload that the operation tool runs.
+    ///   - verb: The verb of the operation of the call.
+    /// - Returns: The arguments.
+    private static func argumentsJSON(of payload: GeneratedContent, for verb: OperationVerbTool) -> String {
+        guard case .structure(let fields, let orderedKeys) = ParameterReader.payload(of: payload).kind else {
+            return ArgumentsObject.json([:])
+        }
+        let keys = orderedKeys.filter { OperationKeys.normalized($0) != OperationKeys.opFieldName }
+        let arguments = GeneratedContent(
+            kind: .structure(
+                properties: fields.filter { key, _ in keys.contains(key) }, orderedKeys: keys))
+        return ((try? ToolInvoker.renamingArguments(arguments, for: verb)) ?? arguments).jsonString
+    }
+}

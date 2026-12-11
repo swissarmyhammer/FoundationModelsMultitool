@@ -47,6 +47,10 @@ import Operations
 /// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` makes one time and `reply message`
 /// reads.
 ///
+/// A host with deny rules gives the tool its check with
+/// ``checkingContentReads(with:)``, so that a rule on a read stops each direct
+/// call that gives the content of that read.
+///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
 /// endpoint, ``SessionsGraph``, over the same directory (D75). The endpoint
 /// is made one time for each directory, never for each copy: each copy of
@@ -105,6 +109,10 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
+
+    /// The check of the host for the reads of content of a direct call, or
+    /// `nil` for no check — see ``checkingContentReads(with:)``.
+    var contentReadCheck: InnerCallCheck?
 
     /// Makes the `sessions` tool over `directory`.
     ///
@@ -231,15 +239,20 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
-    /// - Returns: The plain-text answer of the operation, or a corrective
-    ///   text.
-    /// - Throws: The error of `OperationTool.call(arguments:)`.
+    /// - Returns: The plain-text answer of the operation, a corrective
+    ///   text, or the denial of a read of content
+    ///   (``checkingContentReads(with:)``).
+    /// - Throws: The error of `OperationTool.call(arguments:)`, and
+    ///   `CancellationError` when the call was cancelled during a check.
     public func call(arguments: GeneratedContent) async throws -> String {
         if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
-        return OperationToolAnswer.plainText(
-            of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
+        let payload = payloadReader.payload(of: arguments)
+        if let denial = try await contentReadDenial(of: payload) {
+            return denial
+        }
+        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
