@@ -424,7 +424,7 @@ struct MutationSelectionRuleTests {
     // MARK: - The MCP servers
 
     /// The mutation that adds a server, with no selection.
-    private static let addServer = #"mutation { mcpServers { add(input: { id: "local", command: "npx" }) "#
+    private static let addServer = #"mutation { mcpServers { add(input: { id: "local", command: "/bin/x" }) "#
 
     @Test("a rule on show mcp server refuses an add that returns the server, and no server is added")
     func aDeniedReadRefusesAnAddOfAServer() async throws {

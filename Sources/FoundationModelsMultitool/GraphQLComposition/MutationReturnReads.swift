@@ -61,7 +61,9 @@ enum MutationReturnReads {
     /// - Returns: The endpoint for the gate. An endpoint of a group with no
     ///   such object, and an endpoint with no marks, stay as they are: the
     ///   gate refuses each mutation of an endpoint with no marks.
-    /// - Throws: The error of a type whose fields do not build.
+    /// - Throws: `INTERNAL` when the schema does not have a type of
+    ///   ``queries``, or the marks name no read for its query: the gate fails
+    ///   closed. The error of a type whose fields do not build.
     static func gating(
         _ endpoint: any GraphQLEndpoint, of group: String, schema: GraphQLSchema
     ) throws -> any GraphQLEndpoint {
@@ -74,9 +76,11 @@ enum MutationReturnReads {
                 marks[coordinate].map { mark in (coordinate, mark) }
             })
         for (typeName, query) in types {
-            guard let type = schema.getType(name: typeName) as? GraphQLObjectType, let reads = marks[query]?.operations
+            guard let type = schema.getType(name: typeName) as? GraphQLObjectType,
+                let reads = marks[query]?.operations, !reads.isEmpty
             else {
-                continue
+                throw GraphQLToolkitError.internalFailure(
+                    detail: "The group \(group) has no type \(typeName), or its marks name no read for \(query).")
             }
             for field in try type.fields().keys where field != idField {
                 let coordinate = "\(typeName).\(field)"
@@ -88,24 +92,29 @@ enum MutationReturnReads {
 
     /// Gives the mark of a field with some reads after its own operations,
     /// each operation one time. The first operation stays first, because the
-    /// gate writes the arguments in its names.
+    /// gate writes the arguments in its names. Each other part of the mark of
+    /// the field stays.
     ///
     /// - Parameters:
     ///   - mark: The mark of the field, or `nil` for a field with none.
     ///   - reads: The reads of the object of the field.
     /// - Returns: The mark.
     private static func mark(_ mark: GraphQLFieldMark?, adding reads: [GraphQLFieldOperation]) -> GraphQLFieldMark {
-        let own = mark?.operations ?? []
-        let added = reads.filter { read in !own.contains { $0.op == read.op } }
+        guard let mark else {
+            return .query(operations: reads, isOperationField: false)
+        }
+        let added = reads.filter { read in !mark.operations.contains { $0.op == read.op } }
         return GraphQLFieldMark(
-            operations: own + added, parentOnly: mark?.parentOnly ?? false, personOnly: mark?.personOnly ?? false,
-            isOperationField: false)
+            externalViewer: mark.externalViewer, operations: mark.operations + added, parentOnly: mark.parentOnly,
+            personOnly: mark.personOnly, isOperationField: false, selections: mark.selections,
+            identityKeys: mark.identityKeys, childRunCorrection: mark.childRunCorrection,
+            personOnlyCorrection: mark.personOnlyCorrection)
     }
 }
 
 /// An endpoint with other marks, which the gate reads. Each other value, and
 /// each run, are those of the endpoint of the group.
-private struct MutationGateEndpoint: GraphQLEndpoint {
+struct MutationGateEndpoint: GraphQLEndpoint {
     /// The endpoint of the group.
     let base: any GraphQLEndpoint
 
