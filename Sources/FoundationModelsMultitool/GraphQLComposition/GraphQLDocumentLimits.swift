@@ -412,7 +412,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             case .emptyEnumValue:
                 "a variable gives an empty string for a value of an enum"
             case .duplicateKey:
-                "an object in the JSON text of its variables gives one key two times"
+                "an object in the JSON text of its variables gives one key two times, or a bad key"
             case .zeroByte:
                 "the JSON text of its variables holds a zero byte"
             }
