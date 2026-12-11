@@ -30,19 +30,24 @@ struct ParameterSpellingTableTests {
     // MARK: - The tools
 
     /// The verbs of a registry with each capability, or the error of its
-    /// build, which ``theTableHasEachVerb()`` reports.
+    /// build. Each test that reads it throws that error.
     private static let builtVerbs = Result { try makeRegistry().tools }
 
     /// Each verb of `tools.*` of a registry with each capability, by its path.
-    static let verbs: [String: any Tool] = {
-        guard case .success(let tools) = builtVerbs else {
-            return [:]
-        }
-        return tools
-    }()
+    ///
+    /// - Returns: The verbs.
+    /// - Throws: The error of the build of the registry.
+    static func verbs() throws -> [String: any Tool] {
+        try builtVerbs.get()
+    }
 
     /// The paths of the verbs that have an alias table.
-    static let aliasedVerbPaths = verbs.filter { $0.value is any NounAliasedTool }.keys.sorted()
+    ///
+    /// - Returns: The paths, sorted.
+    /// - Throws: The error of the build of the registry.
+    static func aliasedVerbPaths() throws -> [String] {
+        try verbs().filter { $0.value is any NounAliasedTool }.keys.sorted()
+    }
 
     /// A registry with each capability of this package.
     ///
@@ -73,18 +78,18 @@ struct ParameterSpellingTableTests {
         try MCPServersTool(registry: MCPServerRegistry(storage: InMemoryMCPServerStorage([]))) { _ in false }
     }
 
-    /// Each operation tool of this package, or the error of its build, which
-    /// ``theTableHasEachOperation()`` reports.
+    /// Each operation tool of this package, or the error of its build. Each
+    /// test that reads it throws that error.
     private static let builtOperationTools = Result { try makeOperationTools() }
 
     /// Each operation tool of this package, which a model can call directly,
     /// by its name.
-    static let operationTools: [String: any OperationDescribing] = {
-        guard case .success(let tools) = builtOperationTools else {
-            return [:]
-        }
-        return Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
-    }()
+    ///
+    /// - Returns: The tools.
+    /// - Throws: The error of the build of a tool.
+    static func operationTools() throws -> [String: any OperationDescribing] {
+        Dictionary(uniqueKeysWithValues: try builtOperationTools.get().map { ($0.name, $0) })
+    }
 
     /// Makes each operation tool of this package.
     ///
@@ -164,8 +169,20 @@ struct ParameterSpellingTableTests {
     ]
 
     /// Each parameter of each verb of code mode.
-    static let verbParameters: [VerbParameter] = verbs.sorted { $0.key < $1.key }.flatMap {
-        path, tool -> [VerbParameter] in
+    ///
+    /// - Returns: The parameters, by the path of their verb.
+    /// - Throws: The error of the build of the registry.
+    static func verbParameters() throws -> [VerbParameter] {
+        try verbs().sorted { $0.key < $1.key }.flatMap { path, tool in parameters(of: tool, at: path) }
+    }
+
+    /// Each parameter of one verb of code mode.
+    ///
+    /// - Parameters:
+    ///   - tool: The verb.
+    ///   - path: Its path.
+    /// - Returns: The parameters.
+    private static func parameters(of tool: any Tool, at path: String) -> [VerbParameter] {
         let parameters = SharedArgumentAliasTests.parameters(of: tool).sorted()
         let renames = (tool as? any NounAliasedTool).map { aliased in
             OperationResolver().argumentRenames(
@@ -182,16 +199,20 @@ struct ParameterSpellingTableTests {
     }
 
     /// Each parameter of each operation of each operation tool.
-    static let operationParameters: [OperationParameter] = operationTools.sorted { $0.key < $1.key }.flatMap {
-        name, tool in
-        tool.modelOperationDescriptors.flatMap { operation in
-            operation.parameters.map { parameter in
-                OperationParameter(
-                    tool: name, opString: operation.opString, parameter: parameter.name,
-                    others: others(of: parameter.name, aliases: parameter.aliases),
-                    otherRequired: operation.parameters.filter { $0.required && $0.name != parameter.name }
-                        .map(\.name),
-                    acceptsEmptyText: parameter.acceptsEmptyText)
+    ///
+    /// - Returns: The parameters, by the name of their tool.
+    /// - Throws: The error of the build of a tool.
+    static func operationParameters() throws -> [OperationParameter] {
+        try operationTools().sorted { $0.key < $1.key }.flatMap { name, tool in
+            tool.modelOperationDescriptors.flatMap { operation in
+                operation.parameters.map { parameter in
+                    OperationParameter(
+                        tool: name, opString: operation.opString, parameter: parameter.name,
+                        others: others(of: parameter.name, aliases: parameter.aliases),
+                        otherRequired: operation.parameters.filter { $0.required && $0.name != parameter.name }
+                            .map(\.name),
+                        acceptsEmptyText: parameter.acceptsEmptyText)
+                }
             }
         }
     }
@@ -270,16 +291,15 @@ struct ParameterSpellingTableTests {
 
     @Test("the table of code mode has each verb that has a parameter")
     func theTableHasEachVerb() throws {
-        let expected = try Self.builtVerbs.get().filter { !SharedArgumentAliasTests.parameters(of: $0.value).isEmpty }
-            .keys
+        let expected = try Self.verbs().filter { !SharedArgumentAliasTests.parameters(of: $0.value).isEmpty }.keys
 
         #expect(!expected.isEmpty)
-        #expect(Set(Self.verbParameters.map(\.verb)) == Set(expected))
+        #expect(Set(try Self.verbParameters().map(\.verb)) == Set(expected))
     }
 
-    @Test("in code mode, one rule reads the spellings of each parameter", arguments: verbParameters)
+    @Test("in code mode, one rule reads the spellings of each parameter", arguments: try verbParameters())
     func codeModeReadsTheSpellings(_ row: VerbParameter) throws {
-        let tool = try #require(Self.verbs[row.verb])
+        let tool = try #require(try Self.verbs()[row.verb])
         let value = GeneratedContent("given")
         let calls = Self.calls(
             of: row.parameter, others: row.others, acceptsEmptyText: row.acceptsEmptyText, value: value,
@@ -316,17 +336,17 @@ struct ParameterSpellingTableTests {
 
     @Test("the table of the direct calls has each operation that has a parameter")
     func theTableHasEachOperation() throws {
-        let expected = try Self.builtOperationTools.get().flatMap { tool in
+        let expected = try Self.operationTools().values.flatMap { tool in
             tool.modelOperationDescriptors.filter { !$0.parameters.isEmpty }.map { "\(tool.name) \($0.opString)" }
         }
 
         #expect(!expected.isEmpty)
-        #expect(Set(Self.operationParameters.map { "\($0.tool) \($0.opString)" }) == Set(expected))
+        #expect(Set(try Self.operationParameters().map { "\($0.tool) \($0.opString)" }) == Set(expected))
     }
 
-    @Test("in a direct call, one rule reads the spellings of each parameter", arguments: operationParameters)
+    @Test("in a direct call, one rule reads the spellings of each parameter", arguments: try operationParameters())
     func aDirectCallReadsTheSpellings(_ row: OperationParameter) async throws {
-        let tool = try #require(Self.operationTools[row.tool])
+        let tool = try #require(try Self.operationTools()[row.tool])
         let calls = Self.calls(
             of: row.parameter, others: row.others, acceptsEmptyText: row.acceptsEmptyText, value: Self.marker,
             otherValue: Self.otherMarker)
@@ -347,23 +367,23 @@ struct ParameterSpellingTableTests {
     // MARK: - The marks and the aliases
 
     @Test("only the parameters whose empty text has a meaning are marked, in each operation tool")
-    func theOperationToolsMarkTheEmptyTexts() {
-        let marked = Self.operationParameters.filter(\.acceptsEmptyText)
+    func theOperationToolsMarkTheEmptyTexts() throws {
+        let marked = try Self.operationParameters().filter(\.acceptsEmptyText)
             .map { "\($0.tool) \($0.opString).\($0.parameter)" }
 
         #expect(Set(marked) == Self.emptyTextOperationParameters)
     }
 
     @Test("each marked parameter of code mode is a parameter of its verb")
-    func eachMarkedVerbParameterExists() {
-        let all = Set(Self.verbParameters.map { "\($0.verb).\($0.parameter)" })
+    func eachMarkedVerbParameterExists() throws {
+        let all = Set(try Self.verbParameters().map { "\($0.verb).\($0.parameter)" })
 
         #expect(Self.emptyTextVerbParameters.isSubset(of: all))
     }
 
-    @Test("no verb has an alias of two of its parameters", arguments: aliasedVerbPaths)
+    @Test("no verb has an alias of two of its parameters", arguments: try aliasedVerbPaths())
     func noAliasStandsForTwoParameters(_ path: String) throws {
-        let tool = try #require(Self.verbs[path])
+        let tool = try #require(try Self.verbs()[path])
         let aliased = try #require(tool as? any NounAliasedTool)
         let renames = OperationResolver().argumentRenames(
             verb: aliased.aliasVerb, parameters: SharedArgumentAliasTests.parameters(of: tool).sorted(),
@@ -375,7 +395,7 @@ struct ParameterSpellingTableTests {
     /// The reader moves a value to the name of the parameter that a key
     /// spells. The check of a secret value finds it by its key. So no
     /// spelling of a parameter is a name of a secret value.
-    @Test("no spelling of a parameter of a verb is a name of a secret value", arguments: verbParameters)
+    @Test("no spelling of a parameter of a verb is a name of a secret value", arguments: try verbParameters())
     func noSpellingIsASecretName(_ row: VerbParameter) {
         let secretNames = ([row.parameter] + row.others).filter(ModelSecretValueCheck.isSecretFieldName)
 
