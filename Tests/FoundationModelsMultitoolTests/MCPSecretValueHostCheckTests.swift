@@ -245,6 +245,45 @@ struct MCPSecretValueHostCheckTests {
         #expect(!check.seen.isEmpty, "answer: \(answer)")
     }
 
+    // MARK: - An argument with no input object
+
+    /// A call that gives a secret value in an argument of a mutation of the `mcpServers` endpoint, with no input
+    /// object.
+    static let secretArgumentDocument =
+        "mutation { addMCPServer(headerSecrets: \"\(MCPSecretValueRefusalTests.token)\") { name } }"
+
+    @Test("no check of the host receives a secret argument of a GraphQLTool over the mcpServers endpoint")
+    func extrasToolWithASecretArgument() async throws {
+        let setup = try Fixtures.Setup()
+        let check = RecordingHostCheck()
+        let tool = GraphQLTool(
+            name: Self.extrasToolName, description: "The MCP servers.", endpoint: setup.graph, checks: [check],
+            nameHints: [:])
+
+        let answer = try await Self.run(
+            "tools.\(Self.extrasToolName)({query: \(try Self.literal(Self.secretArgumentDocument))})",
+            checkedBy: check
+        ) { builder in
+            builder.addTool(tool)
+        }
+
+        #expect(answer.contains(Fixtures.refusalCode), "answer: \(answer)")
+        Self.expectNoSecretInTheChecks(answer, check, setup)
+    }
+
+    @Test("no field check of the composed endpoint receives a secret argument of a model")
+    func aSecretArgumentAtTheComposedDoor() async throws {
+        let setup = try Fixtures.Setup()
+        let check = RecordingHostCheck()
+        let endpoint = try setup.composed().with(session: nil, gate: .rootRun(checks: [check]))
+
+        let answer = try await endpoint.execute(
+            query: "mutation { mcpServers { add(headerSecrets: \"\(Fixtures.token)\") { id } } }", variables: [:],
+            operationName: nil, viewer: nil)
+
+        Self.expectNoSecretInTheChecks(answer, check, setup)
+    }
+
     // MARK: - A device of the user
 
     @Test(

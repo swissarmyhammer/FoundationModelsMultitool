@@ -419,4 +419,48 @@ struct SecretArgumentPathsTests {
 
         #expect(redacted == ["op": "add mcp server", "id": "r", "headerSecrets": .string(SecretArgumentPaths.mark)])
     }
+
+    // MARK: - A text that cannot be read
+
+    @Test(
+        "redact replaces a text that cannot be read and names a secret field in each key form",
+        arguments: SecretKeyForms.texts)
+    func redactReadsEachKeyForm(_ code: String) {
+        let redaction = SecretArgumentPaths.redaction(of: ["code": .string(code)])
+
+        #expect(redaction.value == ["code": .string(SecretArgumentPaths.mark)] && redaction.hidesText)
+    }
+
+    // MARK: - An argument with no input object
+
+    @Test(
+        "redact replaces a secret value that is an argument of a field or of a directive with no input object",
+        arguments: [
+            ["query": .string("mutation { addMCPServer(id: \"x\", headerSecrets: \(secretSettingsLiteral)) { name } }")],
+            ["query": .string("{ cursor @d(envSecret: \"\(token)\") }")],
+            ["query": .string("{ ...F } fragment F on Query { cursor(header_secrets: \"\(token)\") }")],
+            [
+                "query": "mutation($h: [MCPServerSettingInput!]) { addMCPServer(headerSecrets: $h) { name } }",
+                "variables": ["h": secretSettings],
+            ],
+            [
+                "query": .string(
+                    "mutation($h: String = \"\(token)\") { addMCPServer(headerSecrets: $h) { name } }")
+            ],
+        ] as [Map])
+    func redactReplacesASecretArgument(_ value: Map) {
+        let redaction = SecretArgumentPaths.redaction(of: value)
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redaction: \(redaction)")
+    }
+
+    @Test("redact keeps the rest of a document with a secret argument")
+    func redactKeepsTheRestOfADocumentWithASecretArgument() {
+        let query = "mutation { addMCPServer(id: \"x\", headerSecrets: \"\(Self.token)\") { name } }"
+        let kept = "mutation { addMCPServer(id: \"x\", headerSecrets: \(Self.markLiteral)) { name } }"
+
+        let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query))
+
+        #expect(redacted.query == kept)
+    }
 }

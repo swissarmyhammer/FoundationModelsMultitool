@@ -1,0 +1,45 @@
+// The forms in which a text that cannot be read as JSON or as a GraphQL
+// document can name a field of a secret value: for example a `runCode`
+// snippet (card ^aa43s01). The suite of the redaction and the suite of the
+// inner-call check read the same list.
+
+/// The key forms of a text that give a secret value.
+enum SecretKeyForms {
+    /// The secret value of each form.
+    static let token = MCPSecretFixtures.token
+
+    /// Texts that give ``token`` under a name of a field of a secret value. None of them is JSON or a GraphQL
+    /// document.
+    static let texts: [String] = [
+        // A computed key.
+        #"const input = {["header_secrets"]: [{value: "\#(token)"}]}"#,
+        #"const input = {['HeaderSecrets']: [{value: "\#(token)"}]}"#,
+        "const input = {[`env_secrets`]: [{value: \"\(token)\"}]}",
+        // A key in an assignment, a pair or a call.
+        #"input["HeaderSecrets"] ??= [{name: "A", value: "\#(token)"}]"#,
+        #"const input = Object.fromEntries([["header_secrets", [{value: "\#(token)"}]]])"#,
+        #"input.set("header-secrets", "\#(token)")"#,
+        #"Object.defineProperty(input, "env_secrets", {value: "\#(token)"})"#,
+        #"$header_secrets ??= "\#(token)""#,
+        "$header_secrets=\(token)",
+        // A key in a JSON text in a string.
+        #"JSON.parse("{\"header_secrets\":[{\"value\":\"\#(token)\"}]}")"#,
+        // A key with escapes.
+        #"const input = {headerSecrets: "\#(token)"}"#,
+        #"const input = {"header\u{53}ecrets": "\#(token)"}"#,
+        #"const input = {"\x68eader\x53ecrets": "\#(token)"}"#,
+        #"const input = {"header\123ecrets": "\#(token)"}"#,
+        #"const input = {"head\erSecrets": "\#(token)"}"#,
+        "const input = {\"head\\\nerSecrets\": \"\(token)\"}",
+        #"JSON.parse("{\"head\\u0065rSecrets\": \"\#(token)\"}")"#,
+        // A key that is joined from string literals.
+        #"const input = {["header" + "Secrets"]: "\#(token)"}"#,
+        #"const input = {["head" + 'erSecr' + "ets"]: "\#(token)"}"#,
+        #"const input = {["head".concat("erSecrets")]: "\#(token)"}"#,
+        "const input = {[`head${\"er\"}Secrets`]: \"\(token)\"}",
+        // A document that does not parse.
+        #"mutation { addMCPServer(input: {id: "x", HeaderSecrets,: [{value: "\#(token)"}]"#,
+        "mutation { addMCPServer(input: {header_secrets #c\n : [{value: \"\(token)\"}]",
+        #"add --header-secrets 'Authorization: \#(token)'"#,
+    ]
+}

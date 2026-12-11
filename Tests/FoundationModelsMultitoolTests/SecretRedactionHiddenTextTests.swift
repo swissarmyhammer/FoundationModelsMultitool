@@ -306,6 +306,51 @@ struct SecretRedactionHiddenTextTests {
         #expect(call.hidesText && !call.argumentsJSON.contains(Self.token), "call: \(call)")
     }
 
+    /// Calls of `tools.graphql` that give a secret value in an argument with no input object.
+    static let secretArgumentCalls = [
+        "tools.graphql(`mutation { mcpServers { add(id: \"a\", headerSecrets: \"\(token)\") { id } } }`)",
+        "tools.graphql(`{ __typename @include(envSecrets: \"\(token)\") }`)",
+        "tools.graphql(`mutation($h: String) { mcpServers { add(headerSecrets: $h) { id } } }`, {h: \"\(token)\"})",
+    ]
+
+    @Test(
+        "the check gets no secret value of an argument with no input object, and a rule refuses the call",
+        arguments: secretArgumentCalls)
+    func aSecretArgumentOfAnInnerCall(_ call: String) async throws {
+        let setup = try Setup(refusing: "no-such-word")
+
+        let output = try await setup.run(call)
+
+        let seen = try #require(setup.calls.first)
+        #expect(seen.hidesText && !seen.argumentsJSON.contains(Self.token), "call: \(seen)")
+        #expect(output.contains(Self.ruleCode), "output: \(output)")
+    }
+
+    @Test(
+        "the check gets no secret value of a text that cannot be read, in each key form, and a rule refuses the call",
+        arguments: SecretKeyForms.texts)
+    func aKeyFormOfAnInnerCall(_ text: String) async throws {
+        let setup = try Setup(refusing: "no-such-word")
+
+        let output = try await setup.run("tools.graphql(\(try Self.literal(text)))")
+
+        let seen = try #require(setup.calls.first)
+        #expect(seen.hidesText && !seen.argumentsJSON.contains(Self.token), "call: \(seen)")
+        #expect(output.contains(Self.ruleCode), "output: \(output)")
+    }
+
+    @Test("the check gets no secret value of a key that a snippet computes, and a rule refuses the call")
+    func aComputedKeyOfAnInnerCall() async throws {
+        let setup = try Setup(refusing: "no-such-word")
+
+        let output = try await setup.run(
+            "tools.graphql(\"{ __typename }\", {[[\"hea\", \"der\", \"Sec\", \"rets\"].join(\"\")]: \"\(Self.token)\"})")
+
+        let seen = try #require(setup.calls.first)
+        #expect(seen.hidesText && !seen.argumentsJSON.contains(Self.token), "call: \(seen)")
+        #expect(output.contains(Self.ruleCode), "output: \(output)")
+    }
+
     @Test("an inner call whose text the redaction hides says so, and a rule that needs the text refuses it")
     func aHiddenInnerCallIsRefused() async throws {
         let setup = try Setup(refusing: "no-such-word")

@@ -34,8 +34,9 @@
 // A key of an object, and a field of a parsed document, names a field of a
 // secret value in each spelling that this package reads as the same name:
 // another case, other separators and the other number (`header_secrets`,
-// `HeaderSecret`). A text that does not parse names one only by its exact name,
-// so an ordinary text such as `$ENV_SECRET` does not.
+// `HeaderSecret`). A text that does not parse names one in each such spelling,
+// as one name or as two words, also with escapes and as joined string literals
+// (`names`).
 //
 // The `mcpServers` tool has no input for a secret value. It must not drop such
 // a key silently, because the model then thinks that the secret was stored. So
@@ -201,22 +202,27 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// Tells if a text names a field of a secret value: with the exact name as one GraphQL name, or as a key (before
-    /// a `:` or an `=`) in any spelling that ``isSecretFieldName(_:)`` reads, also as two words with other
-    /// characters between them (`header_secrets:`, `"HeaderSecrets":`, `header-secrets:`, `env secrets =`). Another
-    /// spelling that is not a key names no field: a command can have `$header_secrets`. The check reads a text that
-    /// it cannot parse in this way.
+    /// Tells if a text names a field of a secret value, in any spelling that ``isSecretFieldName(_:)`` reads: as one
+    /// GraphQL name, or as two words with any separators between them (`header-secrets`, `["env_secrets"]`,
+    /// `"header" + "Secrets"`). It reads the text as it is written, and with its escapes decoded and its string
+    /// literals joined (``SecretNameReadings``). The check reads a text that it cannot parse in this way.
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     static func names(_ text: String) -> Bool {
-        let graphQLNames = text.split { character in !isNameCharacter(character) }.map(String.init)
-        // One name or two words, then the `:` or the `=` of a key, with a quote before it or not.
-        let keysOfOneName = text.matches(of: /([A-Za-z0-9_]+)["']*\s*[:=]/).map { match in String(match.1) }
-        let keysOfTwoWords = text.matches(of: /([A-Za-z0-9]+)[^A-Za-z0-9:=]+([A-Za-z0-9]+)["']*\s*[:=]/)
-            .map { match in "\(match.1) \(match.2)" }
-        return graphQLNames.contains { name in fieldNames.contains(name) }
-            || (keysOfOneName + keysOfTwoWords).contains { key in isSecretFieldName(key) }
+        SecretNameReadings.readings(of: text).contains { reading in spellsSecretFieldName(reading) }
+    }
+
+    /// Tells if one reading of a text has a name of a field of a secret value: one GraphQL name, or two words that
+    /// follow each other.
+    ///
+    /// - Parameter reading: The reading.
+    /// - Returns: True when it has one.
+    private static func spellsSecretFieldName(_ reading: String) -> Bool {
+        let graphQLNames = reading.split { character in !isNameCharacter(character) }.map(String.init)
+        let words = reading.split { character in !(character.isLetter || character.isNumber) }
+        let wordPairs = zip(words, words.dropFirst()).map { first, second in "\(first) \(second)" }
+        return (graphQLNames + wordPairs).contains { name in isSecretFieldName(name) }
     }
 
     /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
@@ -232,13 +238,34 @@ enum ModelSecretValueCheck {
 /// in an argument of a directive, in a default of a variable and in a fragment, at any depth of an input object or a
 /// list. The check (``DocumentScan``) and the redaction (``SecretValueRedaction``) read the same walk.
 enum SecretFieldWalk {
+    /// One value that a document writes in a place of its own: an argument of a field or of a directive, or a
+    /// default of a variable.
+    private struct Place {
+        /// The name of the argument, or `nil` for a default.
+        let argument: String?
+
+        /// The value.
+        let value: any GraphQL.Value
+    }
+
     /// The value of each field of a secret value of a document, in the order of the document. A value in a field of
     /// a secret value that is in the value of another such field is in the list too.
     ///
     /// - Parameter document: The document.
     /// - Returns: The values.
     static func values(in document: Document) -> [any GraphQL.Value] {
-        document.definitions.flatMap(definitionValues)
+        places(in: document).flatMap { place in valueValues(place.value) }
+    }
+
+    /// The value of each argument of a document, of a field or of a directive, with the name of a field of a secret
+    /// value. No schema has such an argument. The redaction reads these values; the check does not.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The values.
+    static func secretArgumentValues(in document: Document) -> [any GraphQL.Value] {
+        places(in: document)
+            .filter { place in place.argument.map(ModelSecretValueCheck.isSecretFieldName) ?? false }
+            .map(\.value)
     }
 
     /// Tells if a value of a document that is not a variable gives a value: it is not null and not an empty list.
@@ -255,59 +282,66 @@ enum SecretFieldWalk {
         return true
     }
 
-    /// The values of the fields of a secret value of a definition: in a default of a variable, in a directive or in
-    /// a selection.
+    /// The places of each definition of a document.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The places, in the order of the document.
+    private static func places(in document: Document) -> [Place] {
+        document.definitions.flatMap(definitionPlaces)
+    }
+
+    /// The places of a definition: the defaults of its variables, its directives and its selections.
     ///
     /// - Parameter definition: The definition.
-    /// - Returns: The values.
-    private static func definitionValues(_ definition: any GraphQL.Definition) -> [any GraphQL.Value] {
+    /// - Returns: The places.
+    private static func definitionPlaces(_ definition: any GraphQL.Definition) -> [Place] {
         if let operation = definition as? OperationDefinition {
             let variables = operation.variableDefinitions.flatMap { variable in
-                (variable.defaultValue.map(valueValues) ?? []) + directiveValues(variable.directives)
+                (variable.defaultValue.map { value in [Place(argument: nil, value: value)] } ?? [])
+                    + directivePlaces(variable.directives)
             }
-            return variables + directiveValues(operation.directives) + selectionValues(operation.selectionSet)
+            return variables + directivePlaces(operation.directives) + selectionPlaces(operation.selectionSet)
         }
         if let fragment = definition as? FragmentDefinition {
-            return directiveValues(fragment.directives) + selectionValues(fragment.selectionSet)
+            return directivePlaces(fragment.directives) + selectionPlaces(fragment.selectionSet)
         }
         return []
     }
 
-    /// The values of the fields of a secret value of a selection set, in an argument of a field or of a directive,
-    /// at any depth.
+    /// The places of a selection set: the arguments of its fields and of its directives, at any depth.
     ///
     /// - Parameter selectionSet: The selection set.
-    /// - Returns: The values.
-    private static func selectionValues(_ selectionSet: SelectionSet) -> [any GraphQL.Value] {
-        selectionSet.selections.flatMap { selection -> [any GraphQL.Value] in
+    /// - Returns: The places.
+    private static func selectionPlaces(_ selectionSet: SelectionSet) -> [Place] {
+        selectionSet.selections.flatMap { selection -> [Place] in
             if let field = selection as? GraphQL.Field {
-                return argumentValues(field.arguments) + directiveValues(field.directives)
-                    + (field.selectionSet.map(selectionValues) ?? [])
+                return argumentPlaces(field.arguments) + directivePlaces(field.directives)
+                    + (field.selectionSet.map(selectionPlaces) ?? [])
             }
             if let fragment = selection as? InlineFragment {
-                return directiveValues(fragment.directives) + selectionValues(fragment.selectionSet)
+                return directivePlaces(fragment.directives) + selectionPlaces(fragment.selectionSet)
             }
             if let spread = selection as? FragmentSpread {
-                return directiveValues(spread.directives)
+                return directivePlaces(spread.directives)
             }
             return []
         }
     }
 
-    /// The values of the fields of a secret value of the arguments of directives.
+    /// The places of the arguments of directives.
     ///
     /// - Parameter directives: The directives.
-    /// - Returns: The values.
-    private static func directiveValues(_ directives: [GraphQL.Directive]) -> [any GraphQL.Value] {
-        directives.flatMap { directive in argumentValues(directive.arguments) }
+    /// - Returns: The places.
+    private static func directivePlaces(_ directives: [GraphQL.Directive]) -> [Place] {
+        directives.flatMap { directive in argumentPlaces(directive.arguments) }
     }
 
-    /// The values of the fields of a secret value of arguments.
+    /// The places of arguments.
     ///
     /// - Parameter arguments: The arguments.
-    /// - Returns: The values.
-    private static func argumentValues(_ arguments: [GraphQL.Argument]) -> [any GraphQL.Value] {
-        arguments.flatMap { argument in valueValues(argument.value) }
+    /// - Returns: The places.
+    private static func argumentPlaces(_ arguments: [GraphQL.Argument]) -> [Place] {
+        arguments.map { argument in Place(argument: argument.name.value, value: argument.value) }
     }
 
     /// The values of the fields of a secret value of a value of a document, at any depth.
