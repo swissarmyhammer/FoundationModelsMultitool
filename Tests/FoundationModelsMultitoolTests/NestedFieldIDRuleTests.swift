@@ -39,13 +39,14 @@ struct NestedFieldIDRuleTests {
             guard work.operations.contains(where: { $0.op == opString }) else {
                 return nil
             }
-            let arguments =
-                (try? JSONSerialization.jsonObject(with: Data(work.mergedArgumentsJSON.utf8))) as? [String: Any]
-            let named = (arguments?["id"] ?? arguments?["sessionId"]) as? String
-            guard named == nil || named == session else {
+            // Each of the two texts is read apart: a name in one of them can be another session than a name in the other.
+            let named = work.argumentObjects.compactMap { arguments in
+                (arguments["id"] ?? arguments["sessionId"]) as? String
+            }
+            guard named.isEmpty || named.contains(session) else {
                 return nil
             }
-            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.mergedArgumentsJSON)
+            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.argumentTexts.joined(separator: " "))
         }
     }
 
@@ -129,15 +130,15 @@ struct NestedFieldIDRuleTests {
             guard work.operations.contains(where: { $0.op == "read message" }) else {
                 return nil
             }
-            let arguments =
-                (try? JSONSerialization.jsonObject(with: Data(work.mergedArgumentsJSON.utf8))) as? [String: Any]
-            if arguments?["id"] != nil {
-                return GraphQLFieldDenial(code: Self.wrongID, message: work.mergedArgumentsJSON)
+            // Each of the two texts is read apart: the field text must not hide an id of the root text.
+            let objects = work.argumentObjects
+            if objects.contains(where: { arguments in arguments["id"] != nil }) {
+                return GraphQLFieldDenial(code: Self.wrongID, message: work.argumentTexts.joined(separator: " "))
             }
-            guard arguments?["sessionId"] as? String == session else {
+            guard objects.contains(where: { arguments in arguments["sessionId"] as? String == session }) else {
                 return nil
             }
-            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.mergedArgumentsJSON)
+            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.argumentTexts.joined(separator: " "))
         }
     }
 
@@ -195,7 +196,8 @@ struct NestedFieldIDRuleTests {
                 endpoint: "sessions", field: "Session.recap", operation: operation,
                 fieldArgumentsJSON: #"{"id":"a"}"#, rootArgumentsJSON: #"{"id":"a"}"#, viewer: nil, groupPath: path))
 
-        #expect(work.mergedArgumentsJSON == "{}")
+        #expect(work.fieldArgumentsJSON == "{}", "field: \(work.fieldArgumentsJSON)")
+        #expect(work.rootArgumentsJSON == "{}", "root: \(work.rootArgumentsJSON)")
     }
 
     /// Calls the tool `graphql` with the rule on one read of the secret

@@ -776,6 +776,70 @@ struct MCPSecretHostCheckTests {
         #expect(denial == nil && check.arguments == [Self.hiddenArguments], "received: \(check.arguments)")
     }
 
+    /// A check of the gate that records the two argument texts of each field, apart.
+    final class PairedArgumentsCheck: GraphQLFieldCheck {
+        /// The field text and the root text of each question, in order.
+        private let received = Mutex<[[String]]>([])
+
+        /// The two texts of each question.
+        var texts: [[String]] {
+            received.withLock { $0 }
+        }
+
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            received.withLock { $0.append(work.argumentTexts) }
+            return nil
+        }
+    }
+
+    /// The work of a field with two argument texts.
+    ///
+    /// - Parameters:
+    ///   - field: The arguments of the field.
+    ///   - root: The arguments of its root field.
+    ///   - viewer: The client of the call.
+    /// - Returns: The work.
+    private static func fieldWork(field: String, root: String, viewer: GraphQLViewer?) throws -> GraphQLFieldWork {
+        let coordinate = try #require(
+            MCPServersGraph.endpointFieldMarks.coordinates.first { $0.hasSuffix(".addMCPServer") })
+        let operation = try #require(MCPServersGraph.endpointFieldMarks[coordinate]?.operations.first)
+        return GraphQLFieldWork(
+            endpoint: "mcpServers", field: "addMCPServer", operation: operation, fieldArgumentsJSON: field,
+            rootArgumentsJSON: root, viewer: viewer)
+    }
+
+    /// Arguments with no secret value.
+    static let plainArguments = #"{"input":{"command":"/usr/local/bin/x","id":"remote"}}"#
+
+    @Test(
+        "the field check wrapper denies a call whose one text hides a secret that the other text does not",
+        arguments: [(hidingArguments, plainArguments), (plainArguments, hidingArguments)],
+        MCPSecretValueRefusalTests.untrustedViewers)
+    func theWrapperReadsEachTextApart(_ texts: (String, String), _ viewer: GraphQLViewer?) async throws {
+        let check = PairedArgumentsCheck()
+
+        let denial = await SecretFreeArgumentsCheck(hostCheck: check)
+            .check(try Self.fieldWork(field: texts.0, root: texts.1, viewer: viewer))
+
+        #expect(denial?.code == Refusal.refusalCode && check.texts.isEmpty, "denial: \(String(describing: denial))")
+    }
+
+    @Test("the field check wrapper hides a secret in the one text that holds it, and keeps the other text")
+    func theWrapperRedactsEachTextApart() async throws {
+        let check = PairedArgumentsCheck()
+        let secret = #"{"input":{"headerSecrets":[{"name":"A","value":"b"}],"id":"remote"}}"#
+
+        _ = await SecretFreeArgumentsCheck(hostCheck: check)
+            .check(try Self.fieldWork(field: Self.plainArguments, root: secret, viewer: Refusal.userDeviceViewer))
+        _ = await SecretFreeArgumentsCheck(hostCheck: check)
+            .check(try Self.fieldWork(field: secret, root: Self.plainArguments, viewer: Refusal.userDeviceViewer))
+
+        let redacted = #"{"input":{"headerSecrets":"[secret value removed]","id":"remote"}}"#
+        #expect(
+            check.texts == [[Self.plainArguments, redacted], [redacted, Self.plainArguments]],
+            "received: \(check.texts)")
+    }
+
     @Test("the arguments with a removed secret value keep the order of their keys and each slash")
     func theRedactedArgumentsKeepTheirForm() async {
         let check = ArgumentsCheck()

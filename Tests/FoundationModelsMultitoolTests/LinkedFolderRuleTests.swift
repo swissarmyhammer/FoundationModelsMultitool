@@ -837,6 +837,14 @@ struct LinkedFolderRuleTests {
                 + "b: show(id: \"x\") { ...F\(index + 1) } } "
         }.joined() + "fragment F\(fanOutDepth) on File { id }"
 
+    /// A document whose fragments spread each other three times each, 24 of them: 3 to the power of 23 spreads.
+    static let tripleFanOutDocument =
+        "{ files { ...F0 } } "
+        + (0..<23).map { index in
+            "fragment F\(index) on File { a: show(id: \"x\") { ...F\(index + 1) } "
+                + "b: show(id: \"x\") { ...F\(index + 1) } c: show(id: \"x\") { ...F\(index + 1) } } "
+        }.joined() + "fragment F23 on File { id }"
+
     /// Documents whose fragments a walk of the spreads cannot read one at a
     /// time: a cycle, and a fan-out.
     static let spreadingDocuments = [
@@ -845,6 +853,7 @@ struct LinkedFolderRuleTests {
         "{ files { ...A } } fragment A on File { a: show(id: \"x\") { ...B } } "
             + "fragment B on File { b: show(id: \"x\") { ...A } }",
         fanOutDocument,
+        tripleFanOutDocument,
     ]
 
     @Test(

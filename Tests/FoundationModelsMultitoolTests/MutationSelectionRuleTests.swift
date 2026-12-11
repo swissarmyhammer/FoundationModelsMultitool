@@ -329,9 +329,11 @@ struct MutationSelectionRuleTests {
             _ = try await sessions.change(Self.shareTarget, checkedBy: check)
 
             let read = try #require(check.works.first { $0.operation.op == "read message" })
-            let arguments = ArgumentsObject.object(of: read.mergedArgumentsJSON)
-            #expect(arguments["sessionId"] as? String == sessions.target.ulidString, "\(read.mergedArgumentsJSON)")
-            #expect(arguments["id"] == nil, "\(read.mergedArgumentsJSON)")
+            for text in read.argumentTexts {
+                let arguments = ArgumentsObject.object(of: text)
+                #expect(arguments["sessionId"] as? String == sessions.target.ulidString, "\(text)")
+                #expect(arguments["id"] == nil, "\(text)")
+            }
         }
     }
 

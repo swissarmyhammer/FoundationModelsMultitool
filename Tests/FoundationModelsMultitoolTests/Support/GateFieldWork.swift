@@ -29,6 +29,12 @@ extension GraphQLFieldWork {
     var argumentTexts: [String] {
         [fieldArgumentsJSON, rootArgumentsJSON]
     }
+
+    /// The two argument texts as objects, apart: of the field, then of the root field. A text that is not a JSON
+    /// object gives an empty object.
+    var argumentObjects: [[String: Any]] {
+        argumentTexts.map { text in (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] ?? [:] }
+    }
 }
 
 /// The work that the gate gives the check for a document.

@@ -387,6 +387,61 @@ struct GraphQLGateBypassTests {
             GraphQLDocumentLimits.refusal(query: query, variables: variables, operationName: nil, on: graph) != nil)
     }
 
+    /// The document of a variable whose default is the id of a file, with no value in the call.
+    private static let defaultedID = #"mutation($p: ID = "a") { trashFile(input: {id: $p}) { id } }"#
+
+    @Test("a call at a package door whose variable has a default reaches the rule with that default")
+    func theRuleReceivesTheDefaultOfAVariable() async throws {
+        let graph = FilesGraphTests.Setup().graph
+        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+
+        let refusal = GraphQLDocumentLimits.refusal(
+            query: Self.defaultedID, variables: [:], operationName: nil, on: graph)
+        let denial = await GraphQLGate.check(
+            query: Self.defaultedID, variables: [:], operationName: nil, endpoint: graph, viewer: nil,
+            checks: [check])
+
+        #expect(refusal == nil && denial == nil, "refusal: \(String(describing: refusal)), denial: \(String(describing: denial))")
+        let work = try #require(check.works.first)
+        #expect(work.fieldArgumentsJSON.contains(#""id":"a""#), "field: \(work.fieldArgumentsJSON)")
+        #expect(work.rootArgumentsJSON.contains(#""id":"a""#), "root: \(work.rootArgumentsJSON)")
+    }
+
+    /// The `tags` endpoint of these cases.
+    ///
+    /// - Parameters:
+    ///   - probe: The probe of the case.
+    ///   - givesExecutableSchema: `true` when the endpoint gives the schema that runs its documents, and `false` for an
+    ///     endpoint with only the SDL.
+    private static func tagsEndpoint(
+        _ probe: CompositionProbe, givesExecutableSchema: Bool
+    ) throws -> CompositionEndpoint<GateTagsAPI> {
+        var endpoint = CompositionEndpoint(
+            name: "tags",
+            engine: GateTagsAPI(resolver: GateTagsResolver(probe: probe), schema: try GateTagsAPI.builtSchema.get()),
+            probe: probe, transaction: nil, fieldMarks: CompositionMarks.tags)
+        endpoint.givesExecutableSchema = givesExecutableSchema
+        return endpoint
+    }
+
+    @Test(
+        "the gate denies a field that reads a default of the schema when the endpoint gives no schema that runs",
+        arguments: [false, true])
+    func aMissingExecutableSchemaDeniesADefault(_ givesExecutableSchema: Bool) async throws {
+        let endpoint = try Self.tagsEndpoint(CompositionProbe(), givesExecutableSchema: givesExecutableSchema)
+        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+
+        let denial = await GraphQLGate.check(
+            query: #"mutation { addTag(input: {name: "n"}) { name } }"#, variables: [:], operationName: nil,
+            endpoint: endpoint, viewer: nil, checks: [check])
+
+        #expect(
+            givesExecutableSchema
+                ? denial == nil && !check.works.isEmpty
+                : denial?.code == DocumentLimitRefusal.cannotCheckCode && check.works.isEmpty,
+            "denial: \(String(describing: denial))")
+    }
+
     @Test(
         "the refusal of a valid form tells a model the exact form to write",
         arguments: [

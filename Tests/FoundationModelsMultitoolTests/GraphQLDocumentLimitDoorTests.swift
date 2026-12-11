@@ -140,7 +140,7 @@ struct GraphQLDocumentLimitDoorTests {
     private static let allowEach: InnerCallCheck = { _ in .allow }
 
     /// The composed endpoint of the test groups.
-    private static func composed() throws -> ComposedGraphQLEndpoint {
+    static func composed() throws -> ComposedGraphQLEndpoint {
         let probe = CompositionProbe()
         return try ComposedGraphQLEndpoint(
             groups: [CompositionGroups.notes(probe: probe), CompositionGroups.tags(probe: probe)])
@@ -156,7 +156,7 @@ struct GraphQLDocumentLimitDoorTests {
     }
 
     /// An Extras `GraphQLTool` over the composed endpoint.
-    private static func extrasTool() throws -> GraphQLTool {
+    static func extrasTool() throws -> GraphQLTool {
         GraphQLTool(name: extrasToolName, description: "The notes.", endpoint: try composed(), checks: [])
     }
 
@@ -396,7 +396,7 @@ struct GraphQLDocumentLimitDoorTests {
     }
 
     /// The count of fragments of the fan-out that the ceiling of Extras refuses.
-    private static let refusedFanOut = 24
+    static let refusedFanOut = 24
 
     /// The count of fragments of a fan-out that is under that ceiling: 3 to the power of 7 spreads written out.
     private static let admittedFanOut = 8
@@ -404,7 +404,7 @@ struct GraphQLDocumentLimitDoorTests {
     /// Fragments, each of which spreads the next one three times: in the limits of this package, and 3 to the power
     /// of one less than the count of steps for a walk that reads a fragment each time that it is spread. With
     /// ``refusedFanOut`` fragments a walk of that kind does not end.
-    private static func fanOut(on type: String, ending: String, fragments last: Int = refusedFanOut) -> String {
+    static func fanOut(on type: String, ending: String, fragments last: Int = refusedFanOut) -> String {
         let fragments = (1..<last).map { index in
             "fragment f\(index) on \(type) { ...f\(index + 1) ...f\(index + 1) ...f\(index + 1) }"
         }
