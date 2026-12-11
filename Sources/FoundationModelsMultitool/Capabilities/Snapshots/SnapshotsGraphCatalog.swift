@@ -211,13 +211,13 @@ extension SnapshotsGraphResolver {
     ///   - arguments: The session and the label.
     /// - Returns: The new snapshot, or `nil` when no file changed after the
     ///   last snapshot: then the store adds no snapshot.
-    /// - Throws: The errors of ``changeTimeline(of:change:)``.
+    /// - Throws: The errors of ``changeTimeline(of:for:change:)``.
     func takeSnapshot(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphTakeArguments
     ) async throws -> SnapshotsGraphSnapshot? {
         try await context.requireCaller()
         let trigger = SnapshotTrigger.manual(label: arguments.input.label)
-        return try await changeTimeline(of: arguments.input.sessionId.text) { key, owner in
+        return try await changeTimeline(of: arguments.input.sessionId.text, for: context) { key, owner in
             try await store.take(sessionKey: key, owner: owner, trigger: trigger)
         }
     }
@@ -240,7 +240,7 @@ extension SnapshotsGraphResolver {
         guard let parts = SnapshotsGraphSnapshot.parts(of: id) else {
             throw GraphQLToolkitError.notFound(kind: Self.snapshotKind, id: id)
         }
-        return try await rollback(parts.sessionId, to: parts.index)
+        return try await rollback(parts.sessionId, to: parts.index, for: context)
     }
 
     /// The snapshots of a session, newest first.

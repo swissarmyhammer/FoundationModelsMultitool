@@ -258,6 +258,29 @@ struct SnapshotsGraphCallerTests {
         #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
+    @Test(
+        "the key of the hooks session is checked also when the host does not know the caller",
+        arguments: [NamedCall.list, .show, .checkpoints, .take, .rollbackSnapshot, .rollbackTimeline])
+    func theKeyOfTheHooksSessionIsChecked(_ call: NamedCall) async throws {
+        let fixture = try await Base.makeFixture(resolver: { session in
+            session == Self.caller ? nil : Base.sessionKey
+        })
+        try await Base.makeTwoCheckpoints(in: fixture)
+        try await Self.failTheOpen(of: Self.caller, on: fixture.store)
+        let session = HookSession(
+            sessionID: Self.caller, sessionKey: Base.sessionKey, parentSessionID: nil,
+            workingDirectory: fixture.repository.workDirectory,
+            dataDirectory: TestSupport.makeTemporaryDirectory(named: "SnapshotsGraphCallerTests"))
+
+        let reply = try await HookSession.$current.withValue(session) {
+            try await GraphQLReply.run(
+                call.document, variables: call.variables(naming: Base.sessionId),
+                on: fixture.graph.catalogGroup.endpoint(Self.caller))
+        }
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
     // MARK: - The feed
 
     @Test("the changes of a not-available caller are refused for another session")
@@ -318,6 +341,34 @@ struct SnapshotsGraphCallerTests {
             on: graph.catalogGroup.endpoint(Self.caller))
 
         #expect(reply.codes.contains(Self.notAvailableCode), "codes: \(reply.codes)")
+    }
+
+    @Test(
+        "a caller that is not available just before a change makes no change",
+        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline])
+    func aCallerThatFailsBeforeAChangeIsRefused(_ call: NamedCall) async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await Base.makeTwoCheckpoints(in: fixture)
+        let store = fixture.store
+        try await store.open(
+            sessionKey: Base.sessionKey, owner: Self.caller, workingDirectory: fixture.repository.workDirectory)
+        try fixture.repository.write("new\n", to: Self.newFile)
+        // The change asks for the live owner of the named session after the first check of the caller.
+        let graph = SnapshotsGraph(
+            store: store, sessionKey: { _ in Base.sessionKey },
+            storeOwner: { session in
+                if session == Base.sessionId {
+                    try? await Self.failTheOpen(of: Self.caller, on: store)
+                }
+                return nil
+            })
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId),
+            on: graph.catalogGroup.endpoint(Self.caller))
+
+        let count = try await store.timelineCheckpoints(sessionKey: Base.sessionKey).count
+        #expect(Self.isRefusal(reply) && count == Self.checkpointCount, "codes: \(reply.codes), count: \(count)")
     }
 
     // MARK: - A call that is not refused

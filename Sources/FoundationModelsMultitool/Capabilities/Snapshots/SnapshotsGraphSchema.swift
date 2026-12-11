@@ -167,6 +167,12 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// caller session, as the call of a person.
     let callers: Set<String>
 
+    /// The session of the hooks of the call, or `nil` for none. Its own key
+    /// and id are the values that the verbs of the capability give the store,
+    /// so the check reads them also when the host maps its id to another key,
+    /// or to none.
+    let hookSession: HookSession?
+
     /// The resolver of the endpoint, whose owner check a field of a type
     /// runs: such a field has no resolver of its own.
     let resolver: SnapshotsGraphResolver
@@ -177,6 +183,10 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
     func requireCaller() async throws {
+        if let hookSession {
+            try await resolver.requireAvailable(
+                owner: hookSession.sessionID, key: hookSession.sessionKey, sessionId: hookSession.sessionID)
+        }
         for caller in callers {
             try await resolver.requireAvailableCaller(caller)
         }
@@ -278,7 +288,7 @@ struct SnapshotsGraphResolver: Sendable {
         context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
     ) async throws -> SnapshotsGraphSnapshot? {
         try await context.requireCaller()
-        return try await rollback(arguments.input.sessionId.text, to: arguments.input.index)
+        return try await rollback(arguments.input.sessionId.text, to: arguments.input.index, for: context)
     }
 
     /// Rolls the work tree of a session back to a snapshot: the work of
@@ -287,11 +297,14 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Parameters:
     ///   - sessionId: The session.
     ///   - index: The index of the snapshot to restore. 0 is the baseline.
+    ///   - context: The context of the call, which gives the callers.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot.
-    /// - Throws: The errors of ``changeTimeline(of:change:)``.
-    func rollback(_ sessionId: String, to index: Int) async throws -> SnapshotsGraphSnapshot? {
-        try await changeTimeline(of: sessionId) { key, owner in
+    /// - Throws: The errors of ``changeTimeline(of:for:change:)``.
+    func rollback(
+        _ sessionId: String, to index: Int, for context: SnapshotsGraphContext
+    ) async throws -> SnapshotsGraphSnapshot? {
+        try await changeTimeline(of: sessionId, for: context) { key, owner in
             try await store.rollback(sessionKey: key, owner: owner, to: index)
         }
     }
@@ -300,15 +313,20 @@ struct SnapshotsGraphResolver: Sendable {
     ///
     /// - Parameters:
     ///   - sessionId: The session.
+    ///   - context: The context of the call, which gives the callers. They
+    ///     are checked again just before the change: their state can change
+    ///     while the call asks the host and the read checks.
     ///   - change: The change, over the session key and the owner of the
     ///     store. It gives the new snapshot, or `nil` when the store adds
     ///     none.
     /// - Returns: The new snapshot, or `nil` when the store adds none.
-    /// - Throws: `NOT_FOUND` of the toolkit for a session that the host does
-    ///   not know, or that has its session key not open; a
-    ///   ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller; `NOT_FOUND` of
+    ///   the toolkit for a session that the host does not know, or that has
+    ///   its session key not open; a ``SnapshotsGraphError`` for each other
+    ///   store error.
     func changeTimeline(
-        of sessionId: String, change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
+        of sessionId: String, for context: SnapshotsGraphContext,
+        change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
     ) async throws -> SnapshotsGraphSnapshot? {
         guard let key = await sessionKey(sessionId) else {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
@@ -316,6 +334,7 @@ struct SnapshotsGraphResolver: Sendable {
         let owner = await liveOwner(of: sessionId)
         // Before the change, so that a denied change does not occur.
         try await store.requireReadsOfTimeline(sessionKey: key)
+        try await context.requireCaller()
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
@@ -355,8 +374,20 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
     func requireAvailable(_ sessionId: String, key: String) async throws {
+        try await requireAvailable(owner: await liveOwner(of: sessionId), key: key, sessionId: sessionId)
+    }
+
+    /// The owner check of the store for one owner and one key:
+    /// ``requireAvailable(_:key:)`` runs it for the live owner of a session.
+    ///
+    /// - Parameters:
+    ///   - owner: The owner of the store.
+    ///   - key: The session key.
+    ///   - sessionId: The session of the coded error.
+    /// - Throws: The errors of ``requireAvailable(_:key:)``.
+    func requireAvailable(owner: String, key: String, sessionId: String) async throws {
         do {
-            _ = try await store.checkpoints(sessionKey: key, owner: await liveOwner(of: sessionId))
+            _ = try await store.checkpoints(sessionKey: key, owner: owner)
         } catch SnapshotError.unavailable {
             return
         } catch {

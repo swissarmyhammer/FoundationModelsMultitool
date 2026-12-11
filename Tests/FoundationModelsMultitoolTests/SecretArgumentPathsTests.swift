@@ -486,4 +486,41 @@ struct SecretArgumentPathsTests {
 
         #expect(!"\(redaction.value)".contains(Self.token) && !redaction.hidesText, "redaction: \(redaction)")
     }
+
+    @Test(
+        "redact replaces a text that it cannot read and that the doors of this line read as a secret value",
+        arguments: [
+            ["query": .string("mutation { addMCPServer(input: {id: \"x\", HeaderSecrets,: [{value: \"\(token)\"}]")],
+            ["query": .string("mutation { addMCPServer(input: {header_secrets #c\n : [{value: \"\(token)\"}]")],
+            ["command": .string("add --header-secrets 'Authorization: \(token)'")],
+            ["code": .string("const input = {[\"header_secrets\"]: [{value: \"\(token)\"}]}")],
+            ["code": .string("JSON.parse(\"{\\\"header_secrets\\\":[{\\\"value\\\":\\\"\(token)\\\"}]}\")")],
+            ["code": .string("input[\"HeaderSecrets\"] ??= [{name: \"A\", value: \"\(token)\"}]")],
+            ["command": .string("$header_secrets=\(token)")],
+        ] as [Map])
+    func redactReadsWhatTheDoorsRead(_ value: Map) {
+        let redaction = SecretArgumentPaths.redaction(of: value)
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redaction: \(redaction)")
+    }
+
+    @Test(
+        "redact replaces a secret value that is an argument of a field or of a directive with no input object",
+        arguments: [
+            ["query": .string("mutation { addMCPServer(id: \"x\", headerSecrets: \(secretSettingsLiteral)) { name } }")],
+            ["query": .string("{ cursor @d(envSecret: \"\(token)\") }")],
+            [
+                "query": "mutation($h: [MCPServerSettingInput!]) { addMCPServer(headerSecrets: $h) { name } }",
+                "variables": ["h": secretSettings],
+            ],
+            [
+                "query": .string(
+                    "mutation($h: String = \"\(token)\") { addMCPServer(headerSecrets: $h) { name } }")
+            ],
+        ] as [Map])
+    func redactReplacesASecretArgument(_ value: Map) {
+        let redaction = SecretArgumentPaths.redaction(of: value)
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redaction: \(redaction)")
+    }
 }

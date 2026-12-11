@@ -48,11 +48,16 @@
 // (`SecretRedaction.hidesText`), and a rule that needs the text must refuse the
 // call.
 //
-// A text that cannot be read names a field of a secret value by the exact name,
-// or as a key (before a `:` or an `=`) in any spelling that the check reads.
-// Another spelling that is not a key names no field: a command can have
-// `$ENV_SECRET`. The doors of this package read more such texts as a secret
-// value and refuse them (`ModelSecretValueCheck.names`).
+// A text that cannot be read names a field of a secret value as the doors read
+// it (`ModelSecretValueCheck.names`): in any spelling, as one name or as two
+// words. So each text that a door refuses for its name is hidden. One thing is
+// not read: a shell variable reference in another spelling than the exact name,
+// that is not a key (`$ENV_SECRET`). It holds no value.
+//
+// A secret value can also be an argument with the name of such a field, with no
+// input object (`addMCPServer(headerSecrets: ...)`). No schema has such an
+// argument, so the engine refuses the call, but the caller wrote the value: the
+// redaction removes it too.
 //
 // A limit: the redaction reads text, not code. A `runCode` snippet that builds
 // the name of a field of a secret value (for example `"header" + "Secrets"`)
@@ -203,7 +208,7 @@ struct SecretValueRedaction {
                 texts += Self.texts(of: json)
             } else if let document = Self.executableDocument(text) {
                 keys.formUnion(
-                    SecretFieldWalk.values(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
+                    Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
             } else {
                 failsClosed = failsClosed || Self.names(text)
                 unread = unread || Self.looksLikeAContainer(text)
@@ -359,13 +364,22 @@ struct SecretValueRedaction {
             .filter { definition in keys.contains(definition.variable.name.value) }
             .compactMap(\.defaultValue)
         var ranges: [Range<Int>] = []
-        for value in (SecretFieldWalk.values(in: document) + defaults) where SecretFieldWalk.isGivenLiteral(value) {
+        for value in (Self.secretValues(in: document) + defaults) where SecretFieldWalk.isGivenLiteral(value) {
             guard let range = Self.range(of: value) else {
                 return nil
             }
             ranges.append(range)
         }
         return Self.outermost(ranges)
+    }
+
+    /// Each secret value of a document: the value of each field of a secret value, and of each argument with the
+    /// name of such a field.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The values.
+    private static func secretValues(in document: Document) -> [any GraphQL.Value] {
+        SecretFieldWalk.values(in: document) + SecretFieldWalk.secretArgumentValues(in: document)
     }
 
     /// The ranges that are in no other range, in the order of the text. The ranges of the values of a document do
@@ -424,22 +438,24 @@ struct SecretValueRedaction {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// Tells if a text that cannot be read names a field of a secret value: with the exact name as one GraphQL name,
-    /// or as a key (before a `:` or an `=`) in any spelling that ``ModelSecretValueCheck/isSecretFieldName(_:)``
-    /// reads, also as two words with other characters between them (`header_secrets:`, `"HeaderSecrets":`,
-    /// `header-secrets:`, `env secrets =`). Another spelling that is not a key names no field: a command can have
-    /// `$header_secrets`.
+    /// A shell variable reference (`$name` or `${name}`), with the `:` or the `=` of a key after it, or not. The
+    /// pattern is made at each use, because a `Regex` is not `Sendable`.
+    private static var shellReference: Regex<(Substring, Substring, Substring?)> {
+        /\$\{?([A-Za-z0-9_]+)\}?(["']*\s*[:=])?/
+    }
+
+    /// Tells if a text that cannot be read names a field of a secret value: as the doors of this line read such a text
+    /// (``ModelSecretValueCheck/names(_:)``), so each text that a door refuses for its name is hidden. One thing is
+    /// not read: a shell variable reference in another spelling than the exact name, that is not a key
+    /// (`echo $ENV_SECRET`). It holds no value.
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     private static func names(_ text: String) -> Bool {
-        let graphQLNames = text.split { character in !ModelSecretValueCheck.isNameCharacter(character) }.map(String.init)
-        // One name or two words, then the `:` or the `=` of a key, with a quote before it or not.
-        let keysOfOneName = text.matches(of: /([A-Za-z0-9_]+)["']*\s*[:=]/).map { match in String(match.1) }
-        let keysOfTwoWords = text.matches(of: /([A-Za-z0-9]+)[^A-Za-z0-9:=]+([A-Za-z0-9]+)["']*\s*[:=]/)
-            .map { match in "\(match.1) \(match.2)" }
-        return graphQLNames.contains { name in SecretArgumentPaths.inputFieldNames.contains(name) }
-            || (keysOfOneName + keysOfTwoWords).contains { key in ModelSecretValueCheck.isSecretFieldName(key) }
+        let withoutReferences = text.replacing(shellReference) { match in
+            match.2 == nil && !SecretArgumentPaths.inputFieldNames.contains(String(match.1)) ? " " : String(match.0)
+        }
+        return ModelSecretValueCheck.names(withoutReferences)
     }
 
     /// The executable document that a text holds: a document that parses and has only operations and fragments, as

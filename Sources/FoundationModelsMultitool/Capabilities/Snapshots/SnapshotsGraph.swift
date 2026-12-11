@@ -254,10 +254,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// change feed, the diff provider and the resolver of this endpoint. The
     /// callers are read here, in the task of the call.
     private var context: SnapshotsGraphContext {
-        let callers = [callSession, ToolContext.current?.sessionID.ulidString, HookSession.current?.sessionID]
+        let hookSession = HookSession.current
+        let callers = [callSession, ToolContext.current?.sessionID.ulidString, hookSession?.sessionID]
         return SnapshotsGraphContext(
             changes: changes, diff: diff, callSession: callSession, callers: Set(callers.compactMap(\.self)),
-            resolver: resolver)
+            hookSession: hookSession, resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
