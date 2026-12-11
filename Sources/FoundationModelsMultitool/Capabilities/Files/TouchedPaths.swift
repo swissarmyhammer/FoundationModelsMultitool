@@ -146,8 +146,17 @@ enum TouchedPaths {
         }
         let roots: [GraphQLRootField]
         do {
+            // Only the part of the document that touches files: `select` reads each value of a document that it gets,
+            // so a value of another group must not decide whether the files of this call can be read.
+            guard
+                let part = try fileDocument(
+                    of: try GraphQLDocumentLimits.parse(document), operationName: operationName, variables: variables,
+                    groups: groups)
+            else {
+                return []
+            }
             roots = try await GraphQLRootFields.select(
-                query: document, variables: variables, operationName: operationName, schema: schema)
+                query: part.query, variables: part.variables, operationName: nil, schema: schema)
         } catch {
             throw UnreadablePaths(reason: "The arguments of the document cannot be determined: \(error)")
         }
@@ -164,6 +173,101 @@ enum TouchedPaths {
             }
         }
         return found.isEmpty ? [] : ReadReach.pathsOfQuestion(found)
+    }
+
+    /// The part of a document that touches files: the operation that runs, with only its root fields of a file
+    /// group, the fragments that those fields spread, and the variables that they read.
+    ///
+    /// The root fields of the operation are read through each inline fragment and fragment spread at the root, with no
+    /// rule about a directive, so no field of a file group is left out.
+    ///
+    /// - Parameters:
+    ///   - parsed: The document, which passed the validation, so no fragment spreads itself.
+    ///   - operationName: The operation to run, or `nil`.
+    ///   - variables: The values of the variables of the document.
+    ///   - groups: The guard of each root field that touches files, by the name of the field.
+    /// - Returns: The text of the part and the values that it reads, or `nil` when the operation that runs has no
+    ///   field of a file group, or the document gives no one operation to run.
+    /// - Throws: The error of the parse of the written part.
+    private static func fileDocument(
+        of parsed: Document, operationName: String?, variables: [String: Map], groups: [String: PathGuard]
+    ) throws -> (query: String, variables: [String: Map])? {
+        let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
+        let named = operations.filter { operationName == nil || $0.name?.value == operationName }
+        guard named.count == 1, let operation = named.first else {
+            return nil
+        }
+        let fragments = Dictionary(
+            parsed.definitions.compactMap { $0 as? FragmentDefinition }.map { ($0.name.value, $0) },
+            uniquingKeysWith: { first, _ in first })
+        var spread: Set<String> = []
+        var selections = operation.selectionSet.selections
+        var roots: [Field] = []
+        var index = 0
+        while index < selections.count {
+            switch selections[index] {
+            case let field as Field where groups[field.name.value] != nil:
+                roots.append(field)
+            case let inline as InlineFragment:
+                selections += inline.selectionSet.selections
+            case let reference as FragmentSpread:
+                if spread.insert(reference.name.value).inserted, let fragment = fragments[reference.name.value] {
+                    selections += fragment.selectionSet.selections
+                }
+            default:
+                break
+            }
+            index += 1
+        }
+        guard !roots.isEmpty else {
+            return nil
+        }
+        let body = "{ " + roots.map { GraphQL.print(ast: $0) }.joined(separator: " ") + " }"
+        let definitions = spreadFragments(below: roots, fragments: fragments)
+            .map { " " + GraphQL.print(ast: $0) }.joined()
+        let keyword = operation.operation.rawValue
+        let written = try GraphQLDocumentLimits.parse(trusted: keyword + " " + body + definitions)
+        let read = Set(
+            written.definitions.compactMap { $0 as? OperationDefinition }
+                .flatMap { VariableReads.variables(readBy: $0, in: written) }
+                .map(\.name.value))
+        let declared = operation.variableDefinitions
+            .filter { read.contains($0.variable.name.value) }
+            .map { GraphQL.print(ast: $0) }
+        let declaration = declared.isEmpty ? "" : " (" + declared.joined(separator: ", ") + ")"
+        return (keyword + declaration + " " + body + definitions, variables.filter { read.contains($0.key) })
+    }
+
+    /// The fragments that some fields spread, at each depth, each one time.
+    ///
+    /// - Parameters:
+    ///   - fields: The fields.
+    ///   - fragments: Each fragment of the document, by its name.
+    /// - Returns: The fragments, in the order of their first spread.
+    private static func spreadFragments(
+        below fields: [Field], fragments: [String: FragmentDefinition]
+    ) -> [FragmentDefinition] {
+        var found: [FragmentDefinition] = []
+        var seen: Set<String> = []
+        var sets = fields.compactMap(\.selectionSet)
+        while let set = sets.popLast() {
+            for selection in set.selections {
+                switch selection {
+                case let field as Field:
+                    sets += [field.selectionSet].compactMap { $0 }
+                case let inline as InlineFragment:
+                    sets.append(inline.selectionSet)
+                case let reference as FragmentSpread:
+                    if seen.insert(reference.name.value).inserted, let fragment = fragments[reference.name.value] {
+                        found.append(fragment)
+                        sets.append(fragment.selectionSet)
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        return found
     }
 
     /// Tells if a document passes the checks that come before its run: the
@@ -237,71 +341,6 @@ enum TouchedPaths {
             list.flatMap(namedTexts(in:))
         default:
             []
-        }
-    }
-
-    /// The fields of a selection set, with the fields of its fragments, at its
-    /// own level.
-    ///
-    /// - Parameters:
-    ///   - set: The selection set.
-    ///   - fragments: The selection set of each fragment, by its name.
-    ///   - spread: The fragments that the walk is in, which end a loop.
-    /// - Returns: The fields.
-    private static func fields(
-        of set: SelectionSet, fragments: [String: SelectionSet], spread: Set<String> = []
-    ) -> [Field] {
-        set.selections.flatMap { selection -> [Field] in
-            switch selection {
-            case let field as Field:
-                return [field]
-            case let inline as InlineFragment:
-                return fields(of: inline.selectionSet, fragments: fragments, spread: spread)
-            case let named as FragmentSpread:
-                let name = named.name.value
-                guard !spread.contains(name), let inner = fragments[name] else {
-                    return []
-                }
-                return fields(of: inner, fragments: fragments, spread: spread.union([name]))
-            default:
-                return []
-            }
-        }
-    }
-
-    /// Each field of a selection set, at each depth.
-    ///
-    /// - Parameters:
-    ///   - set: The selection set.
-    ///   - fragments: The selection set of each fragment, by its name.
-    /// - Returns: The fields.
-    private static func allFields(below set: SelectionSet, fragments: [String: SelectionSet]) -> [Field] {
-        fields(of: set, fragments: fragments).flatMap { field in
-            [field] + (field.selectionSet.map { allFields(below: $0, fragments: fragments) } ?? [])
-        }
-    }
-
-    /// The JSON value of the value of an argument.
-    ///
-    /// - Parameters:
-    ///   - value: The value of the document.
-    ///   - variables: The values of the variables.
-    /// - Returns: The text, the object or the list; `NSNull` for a value that
-    ///   holds no text.
-    private static func json(of value: any Value, variables: [String: Any]) -> Any {
-        switch value {
-        case let text as StringValue:
-            text.value
-        case let variable as Variable:
-            variables[variable.name.value] ?? NSNull()
-        case let object as ObjectValue:
-            Dictionary(
-                object.fields.map { ($0.name.value, json(of: $0.value, variables: variables)) },
-                uniquingKeysWith: { first, _ in first })
-        case let list as ListValue:
-            list.values.map { json(of: $0, variables: variables) }
-        default:
-            NSNull()
         }
     }
 }
