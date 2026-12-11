@@ -242,16 +242,17 @@ extension MCPElicitationTests {
         let (scripted, server, held) = try await Self.connectedForTwoCalls(over: .inMemory)
         try await MCPTestSupport.withConnection(of: server) {
             let runPlane = RunPlane(userPresence: .interactive)
-            let sink = EndHoldingEventSink()
-            defer { sink.heldEnd.release.open() }
+            let heldEnd = HeldCall()
+            let sink = RecordingEventSink(holdingEndsOn: heldEnd)
+            defer { heldEnd.release.open() }
             let context = Self.relayContext(on: runPlane, sink: sink)
             let generation = await server.connectGeneration
             let (earlier, newer) = try await Self.whileHolding(held, under: context, on: server) {
-                let earlier = try await Self.startContextURLQuestion(on: server, sink: sink.recorded, after: [])
+                let earlier = try await Self.startContextURLQuestion(on: server, sink: sink, after: [])
                 let delivery = await runPlane.respond(elicitationId: earlier.request.elicitationId, Self.urlAccept)
                 try #require(delivery == .acceptedAwaitingCompletion)
                 let newer = try await Self.startURLAnswer(
-                    on: server, generation: generation, untilOpen: sink.heldEnd.arrival,
+                    on: server, generation: generation, untilOpen: heldEnd.arrival,
                     orFail: "the newer answer ended before the end of the earlier question")
                 return (earlier, newer)
             }
@@ -261,12 +262,12 @@ extension MCPElicitationTests {
             let isNewer: @Sendable (ElicitationRequest) -> Bool = { $0.elicitationId != earlierId }
             let lateAnswer = try await EventRace.start(
                 {
-                    sink.heldEnd.release.open()
+                    heldEnd.release.open()
                     return try await newer.value
                 },
-                awaiting: { await sink.recorded.waitUntilEvent { $0.elicitation.map(isNewer) ?? false } })
+                awaiting: { await sink.waitUntilEvent { $0.elicitation.map(isNewer) ?? false } })
 
-            let newerQuestion = await sink.recorded.events.compactMap(\.elicitation).first(where: isNewer)
+            let newerQuestion = await sink.events.compactMap(\.elicitation).first(where: isNewer)
             let entriesAfterTheEnd = await server.pendingContextElicitations.count
             // A newer question that reached the run ends here, thus no answer stays open.
             if let newerQuestion {

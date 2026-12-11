@@ -114,6 +114,21 @@ actor RecordingEventSink: OperationEventSink {
     /// ``waitUntilElicitationSettled()`` that did not end yet.
     private let waiters = WaitList<AwaitedPost>()
 
+    /// The hold of each end post, or `nil` for a sink whose posts return at
+    /// once.
+    private let heldEnd: HeldCall?
+
+    /// Makes a sink.
+    ///
+    /// - Parameter heldEnd: When set, each end of a question waits on it
+    ///   after the sink recorded that end. Thus a test can act while the run
+    ///   plane ends a question, and the end goes on when the test opens the
+    ///   release of `heldEnd`. A cancel of that wait lets the end go on, thus
+    ///   a cancelled test does not hold the run plane.
+    init(holdingEndsOn heldEnd: HeldCall? = nil) {
+        self.heldEnd = heldEnd
+    }
+
     func post(event: OperationEvent) async {
         events.append(event)
         if let question = event.elicitation {
@@ -133,6 +148,7 @@ actor RecordingEventSink: OperationEventSink {
         endedElicitations.append(EndedElicitation(elicitationId: elicitationId, response: response))
         elicitationPosts.append(.end(elicitationId, response))
         resumeSettleWaiters()
+        try? await heldEnd?.pass()
     }
 
     func post(elicitationCompleted elicitationId: ULID) async {

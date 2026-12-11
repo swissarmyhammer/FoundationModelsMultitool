@@ -299,19 +299,20 @@ extension MCPElicitationTests {
         arguments: HandlerCancel.allCases)
     func aCancelEndsTheHandlerWhileTheRunHoldsTheEnd(cancel: HandlerCancel) async throws {
         let scripted = ScriptedServer()
-        let sink = EndHoldingEventSink()
+        let heldEnd = HeldCall()
+        let sink = RecordingEventSink(holdingEndsOn: heldEnd)
         let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
         let handlerCancelled = TestGate()
         let secondStep = TestGate()
         defer {
-            sink.heldEnd.release.open()
+            heldEnd.release.open()
             secondStep.open()
         }
         await scripted.addTwiceElicitingTool(
             named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
             requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
             beforeSecond: {
-                await Self.waitForQuestions(["held"], in: sink.recorded)
+                await Self.waitForQuestions(["held"], in: sink)
                 if cancel == .serverCancel {
                     throw SecondQuestionFailure()
                 }
@@ -325,15 +326,15 @@ extension MCPElicitationTests {
         try await MCPTestSupport.withConnection(of: server) {
             let call = try await EventRace.start(
                 { try await Self.callTool(Self.twiceElicitingToolName, on: server, under: context) },
-                awaiting: { await Self.waitForQuestions(["held"], in: sink.recorded) })
+                awaiting: { await Self.waitForQuestions(["held"], in: sink) })
             if cancel == .disconnect {
                 await server.disconnect()
             }
 
             try await handlerCancelled.wait()
 
-            #expect(!sink.heldEnd.release.isOpen)
-            sink.heldEnd.release.open()
+            #expect(!heldEnd.release.isOpen)
+            heldEnd.release.open()
             _ = await call.result
         }
         withExtendedLifetime(scripted) {}

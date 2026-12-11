@@ -272,45 +272,6 @@ struct MCPElicitationTests {
 
     // MARK: - Helpers
 
-    /// A sink that records each post in ``recorded``, and holds each end of
-    /// a question on ``heldEnd`` after it recorded that end. Thus a test can
-    /// act while the run plane ends a question, and the end goes on when the
-    /// test opens the release of ``heldEnd``.
-    struct EndHoldingEventSink: OperationEventSink {
-        /// The sink that records each post.
-        let recorded = RecordingEventSink()
-
-        /// The arrival and the release of each end post.
-        let heldEnd = HeldCall()
-
-        /// Records `event`.
-        ///
-        /// - Parameter event: The posted event.
-        func post(event: OperationEvent) async {
-            await recorded.post(event: event)
-        }
-
-        /// Records the completion of the URL flow `elicitationId`.
-        ///
-        /// - Parameter elicitationId: The id of the question that completed.
-        func post(elicitationCompleted elicitationId: ULID) async {
-            await recorded.post(elicitationCompleted: elicitationId)
-        }
-
-        /// Records the end of the question `elicitationId`, and then waits
-        /// until the test opens the release of ``heldEnd``. A cancel of that
-        /// wait lets the end go on, thus a cancelled test does not hold the
-        /// run plane.
-        ///
-        /// - Parameters:
-        ///   - elicitationId: The id of the question that ended.
-        ///   - response: The answer that the run gets.
-        func post(elicitationEnded elicitationId: ULID, response: ElicitationResponse) async {
-            await recorded.post(elicitationEnded: elicitationId, response: response)
-            try? await heldEnd.pass()
-        }
-    }
-
     /// The pieces of one run bound around a call: the session the test answers
     /// through, and the context it binds.
     ///
