@@ -10,7 +10,8 @@
 // for each call. A denial is final: the door gives the response of the gate
 // for each code, and the document never goes on to the engine. Before the
 // gate, the door refuses a secret value of a model or of an `.external`
-// viewer (`ModelSecretValueCheck`).
+// viewer (`ModelSecretValueCheck`). Before each of them, it refuses a document
+// over a limit (`GraphQLDocumentLimits`): the gate and the engine parse it.
 
 import FoundationModelsExtras
 import GraphQL
@@ -97,8 +98,9 @@ extension GraphQLEndpoint {
             gateSchema: gateSchema, refused: { refusal in .single(refusal) }, run: run)
     }
 
-    /// Runs the check of a secret value of a model or of an `.external` viewer (``ModelSecretValueCheck``) and the
-    /// gate at the door, and then `run` only when the two let the document run.
+    /// Runs the check of the limits of the document (``GraphQLDocumentLimits``), the check of a secret value of a
+    /// model or of an `.external` viewer (``ModelSecretValueCheck``) and the gate at the door, and then `run` only
+    /// when each of them lets the document run.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -116,6 +118,10 @@ extension GraphQLEndpoint {
         nameHints: [String: String], gateSchema: GraphQLGateSchema, refused: (String) -> Result,
         run: () async throws -> Result
     ) async throws -> Result {
+        // First of all: each step below parses the document.
+        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, on: self) {
+            return refused(try limit.responseJSON())
+        }
         // A secret value of a model is refused before the gate gives the arguments to the checks of the host, and
         // before the engine can show a value in an error text.
         if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {

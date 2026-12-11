@@ -37,6 +37,9 @@ extension ComposedGraphQLSchema {
     /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
     /// with the error, and no package feed starts.
     ///
+    /// A document or a variable value over a limit of the package, as for a call, gives a stream of one response with
+    /// `DOCUMENT_LIMIT`, before any parse.
+    ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
     ///
@@ -60,6 +63,9 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
+        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
+            return .single(try limit.responseJSON())
+        }
         let groups: [GraphQLCatalogGroup]
         do {
             groups = try owner.openGroups()
@@ -73,7 +79,7 @@ extension ComposedGraphQLSchema {
         }
         let document: Document
         do {
-            document = try parse(source: query)
+            document = try GraphQLDocumentLimits.parse(query)
         } catch let error as GraphQLError {
             return .single(
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
@@ -193,8 +199,8 @@ extension ComposedGraphQLSchema {
             return nil
         }
         let condition = Condition(variables: variables, definitions: operation.variableDefinitions)
-        let fields = rootFields(
-            of: operation.selectionSet, fragments: document.fragmentsByName, including: condition)
+        var walk = RootFieldWalk(fragments: document.fragmentsByName, condition: condition)
+        let fields = walk.fields(of: operation.selectionSet)
         guard fields.count == 1, let field = fields.first,
             let route = groups.lazy.compactMap({ group in group.feeds[field.name.value].map { (group, $0) } }).first
         else {
@@ -203,30 +209,71 @@ extension ComposedGraphQLSchema {
         return Feed(operation: operation, field: field, group: route.0, packageField: route.1)
     }
 
-    /// Gives the fields of a selection set that `@skip` and `@include` keep, also in its fragments.
-    ///
-    /// - Parameters:
-    ///   - selectionSet: The selection set.
-    ///   - fragments: The fragment definitions of the document, by name.
-    ///   - condition: The values that `@skip` and `@include` read.
-    /// - Returns: The fields, in the order of the document.
-    private static func rootFields(
-        of selectionSet: SelectionSet, fragments: [String: FragmentDefinition], including condition: Condition
-    ) -> [Field] {
-        selectionSet.selections.flatMap { selection -> [Field] in
+    /// The walk of the root fields that `@skip` and `@include` keep, also in the fragments. It reads each fragment
+    /// one time, so that a document whose fragments spread each other many times costs one read of each.
+    private struct RootFieldWalk {
+        /// The most fields that the walk gives: two are enough to know that a document does not have exactly one.
+        private static let mostFields = 2
+
+        /// The fragment definitions of the document, by name.
+        let fragments: [String: FragmentDefinition]
+
+        /// The values that `@skip` and `@include` read.
+        let condition: Condition
+
+        /// The fields of each fragment that the walk read.
+        private var fragmentFields: [String: [Field]] = [:]
+
+        /// Makes a walk.
+        ///
+        /// - Parameters:
+        ///   - fragments: The fragment definitions of the document, by name. The document has no fragment cycle.
+        ///   - condition: The values that `@skip` and `@include` read.
+        init(fragments: [String: FragmentDefinition], condition: Condition) {
+            self.fragments = fragments
+            self.condition = condition
+        }
+
+        /// Gives the fields of a selection set.
+        ///
+        /// - Parameter selectionSet: The selection set.
+        /// - Returns: The first fields, in the order of the document, at most ``mostFields``.
+        mutating func fields(of selectionSet: SelectionSet) -> [Field] {
+            var found: [Field] = []
+            for selection in selectionSet.selections where found.count < Self.mostFields {
+                found += fields(of: selection)
+            }
+            return Array(found.prefix(Self.mostFields))
+        }
+
+        /// Gives the fields of one selection.
+        ///
+        /// - Parameter selection: The selection.
+        /// - Returns: The fields.
+        private mutating func fields(of selection: any Selection) -> [Field] {
             switch selection {
             case let field as Field:
-                condition.keeps(field.directives) ? [field] : []
+                return condition.keeps(field.directives) ? [field] : []
             case let fragment as InlineFragment:
-                condition.keeps(fragment.directives)
-                    ? rootFields(of: fragment.selectionSet, fragments: fragments, including: condition) : []
+                return condition.keeps(fragment.directives) ? fields(of: fragment.selectionSet) : []
             case let spread as FragmentSpread:
-                condition.keeps(spread.directives)
-                    ? fragments[spread.name.value].map { fragment in
-                        rootFields(of: fragment.selectionSet, fragments: fragments, including: condition)
-                    } ?? [] : []
-            default: []
+                return condition.keeps(spread.directives) ? fields(ofFragment: spread.name.value) : []
+            default:
+                return []
             }
+        }
+
+        /// Gives the fields of a fragment.
+        ///
+        /// - Parameter name: The name of the fragment.
+        /// - Returns: The fields, or none for a name with no fragment.
+        private mutating func fields(ofFragment name: String) -> [Field] {
+            if let read = fragmentFields[name] {
+                return read
+            }
+            let read = fragments[name].map { fragment in fields(of: fragment.selectionSet) } ?? []
+            fragmentFields[name] = read
+            return read
         }
     }
 

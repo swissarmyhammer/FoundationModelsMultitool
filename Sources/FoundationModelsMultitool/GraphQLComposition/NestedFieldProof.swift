@@ -96,7 +96,7 @@ struct NestedFieldProof: Sendable {
     ///   - schema: The schema of the package.
     ///   - fieldPaths: The path in the one namespace of each root field, by its response key.
     init(document: String, schema: GraphQLSchema, fieldPaths: [String: String]) {
-        guard let parsed = try? parse(source: document) else {
+        guard let parsed = try? GraphQLDocumentLimits.parse(trusted: document) else {
             return
         }
         var walk = Walk(
@@ -168,6 +168,9 @@ struct NestedFieldProof: Sendable {
         /// document that spreads a fragment many times costs one read for each proof.
         private var readFragments: Set<FragmentRead> = []
 
+        /// The fragments on the root type that the walk read, each one time for the same reason.
+        private var readRootFragments: Set<String> = []
+
         /// One read of a fragment.
         private struct FragmentRead: Hashable {
             /// The name of the fragment.
@@ -215,6 +218,9 @@ struct NestedFieldProof: Sendable {
                 case let spread as FragmentSpread:
                     guard let fragment = fragments[spread.name.value] else {
                         isComplete = false
+                        continue
+                    }
+                    guard readRootFragments.insert(spread.name.value).inserted else {
                         continue
                     }
                     visitRoots(fragment.selectionSet, on: root, paths: paths)
