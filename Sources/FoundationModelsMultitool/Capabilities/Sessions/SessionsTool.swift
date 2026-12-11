@@ -235,7 +235,7 @@ public struct SessionsTool: Tool, OperationDescribing {
             return corrective
         }
         let payload = payloadReader.payload(of: arguments)
-        if let denial = try await contentReadDenial(of: payload) {
+        if let denial = try await contentReadDenial(of: payload, writtenAs: arguments) {
             return denial
         }
         return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))

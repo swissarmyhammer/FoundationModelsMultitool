@@ -97,7 +97,9 @@ extension SessionsTool: ContentReadingTool {
     /// The host sees only the arguments that the model wrote. When they do not
     /// name the session of the call in a proved form, for example a `read
     /// inbox`, which acts on the caller session, the tool first asks `check`
-    /// about the call itself, with the session in that form.
+    /// about the call itself, with the session in that form. It does so too
+    /// when the call runs another operation than the one that the model named:
+    /// `show session` with no `id` runs `list sessions`.
     ///
     /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
     /// the check of the registry sees them.
@@ -111,16 +113,18 @@ extension SessionsTool: ContentReadingTool {
     }
 
     /// The denial of a direct call: the first denial of ``contentReadCheck``
-    /// for the call, when the check must see its session, and for the reads of
-    /// the content that the call gives.
+    /// for the call, when the check must see its session or its operation, and
+    /// for the reads of the content that the call gives.
     ///
-    /// - Parameter payload: The payload that the operation tool runs.
+    /// - Parameters:
+    ///   - payload: The payload that the operation tool runs.
+    ///   - arguments: The payload of the model, which the host sees.
     /// - Returns: The text of the denial, or `nil` when the call can run: the
     ///   tool has no check, the payload names no operation, or the check
     ///   allows each question.
     /// - Throws: `CancellationError` when the call was cancelled during a
     ///   check, and what `OperationVerbTool.init` throws.
-    func contentReadDenial(of payload: GeneratedContent) async throws -> String? {
+    func contentReadDenial(of payload: GeneratedContent, writtenAs arguments: GeneratedContent) async throws -> String? {
         guard let contentReadCheck, let operation = operationTool.operationDescriptor(for: payload) else {
             return nil
         }
@@ -134,7 +138,9 @@ extension SessionsTool: ContentReadingTool {
         let caller = ToolContext.current?.sessionID
         let checked = checkedArgumentsJSON(of: operation, argumentsJSON: written, caller: caller)
         do {
-            if SessionCheckArguments.changesTheSession(checked, of: written) {
+            if operationDescriptor(for: arguments)?.opString != operation.opString
+                || SessionCheckArguments.changesTheSession(checked, of: written)
+            {
                 try await gate.pass(
                     facts: InnerCallFacts.facts(of: operation), operation: operation,
                     argumentsJSON: checked)

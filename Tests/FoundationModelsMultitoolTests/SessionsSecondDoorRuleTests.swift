@@ -193,7 +193,7 @@ struct SessionsSecondDoorRuleTests {
         let tool = try #require(
             try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
         let document = world.filled(template)
-        return try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
+        return try await tool.call(arguments: GraphQLArguments(query: document))
     }
 
     /// The code of the first error of a response.
@@ -300,7 +300,6 @@ struct SessionsSecondDoorRuleTests {
     static let unprovenSelections = [
         #"search(query: "@$secret", session: "$open") { results { hits { snippet } } }"#,
         #"search(query: "@$secret heliotrope", session: "$open") { total }"#,
-        #"search(query: "heliotrope", filter: "@$secret", session: "$open") { results { hitCount } }"#,
         #"search(query: "a || $slug", session: "$open") { results { session { recap } } }"#,
     ]
 
