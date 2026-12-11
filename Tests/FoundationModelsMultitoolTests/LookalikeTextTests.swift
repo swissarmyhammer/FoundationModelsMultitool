@@ -97,6 +97,54 @@ struct LookalikeTextTests {
         #expect(try Self.conflict(in: document) == nil)
     }
 
+    // MARK: - The order of the caller
+
+    /// The refusal of a document on a schema with a field that takes two texts and an input object.
+    private static func orderConflict(in document: String) throws -> ResponseKeyConflict? {
+        let schema = try buildSchema(
+            source: """
+                type Query { run(first: String, second: String, with: With, list: [String]): String }
+                input With { x: String, y: String }
+                """)
+        return ResponseKeyConflict.first(in: try GraphQLDocumentLimits.parse(document), on: schema)
+    }
+
+    @Test(
+        "one response key with the inside of a value in another order is a conflict",
+        arguments: [
+            #"{ s: run(with: {x: "echo", y: "rm"}) s: run(with: {y: "rm", x: "echo"}) }"#,
+            #"{ s: run(list: ["echo", "rm"]) s: run(list: ["rm", "echo"]) }"#,
+        ])
+    func anotherOrderInAValueIsAnotherMeaning(_ document: String) throws {
+        #expect(try Self.orderConflict(in: document)?.responseKey == "s")
+    }
+
+    @Test("one response key with the same arguments in another order is no conflict: a name binds an argument")
+    func anotherOrderOfTheArgumentsIsOneMeaning() throws {
+        let document = #"{ s: run(first: "echo", second: "rm") s: run(second: "rm", first: "echo") }"#
+
+        #expect(try Self.orderConflict(in: document) == nil)
+    }
+
+    @Test("the composed schema asks the check about each of two fields whose object fields have another order")
+    func eachOfTwoReorderedFieldsIsChecked() async throws {
+        let registry = MCPServerRegistry(
+            storage: InMemoryMCPServerStorage(), connections: MCPServersCatalogTests.RecordingConnections())
+        let schema = try ComposedGraphQLSchema(groups: [MCPServersGraph.endpoint(of: registry).catalogGroup])
+        let check = ComposedGraphQLPrePassTests.RecordingCheck()
+        let document = """
+            mutation { mcpServers {
+              a: add(input: {id: "echo", command: "/bin/rm"}) { id }
+              b: add(input: {command: "/bin/rm", id: "echo"}) { id }
+            } }
+            """
+
+        let response = try await schema.execute(
+            query: document, viewer: nil, session: nil, gate: ComposedGraphQLGate(checks: [check]))
+
+        #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentsJSON)), response: \(response)")
+    }
+
     // MARK: - The files that a call reaches
 
     @Test("the second question of a read names each of two files whose paths look the same", arguments: pairs)
@@ -236,6 +284,64 @@ struct LookalikeTextTests {
         let listed = try LibGit2Repository(discoveringFrom: repository.workDirectory).listedFiles()
 
         #expect(listed.compactMap(location.rootRelativePath(fromRepositoryPath:)) == ["a.txt"], "listed: \(listed)")
+    }
+
+    /// An e acute composed and decomposed.
+    private static let composed = "caf\u{E9}"
+    private static let decomposed = "cafe\u{301}"
+
+    @Test("with the two spellings of a folder in the index, a decomposed root holds only its own spelling")
+    func aDecomposedRootDoesNotHoldItsPrecomposedSibling() throws {
+        let repository = try TemporaryGitRepository()
+        try repository.stageEntry(at: "\(Self.decomposed)/open.txt", holding: "open\n")
+        try repository.stageEntry(at: "\(Self.composed)/secret.txt", holding: "secret\n")
+        let root = repository.workDirectory.appendingPathComponent(Self.decomposed, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let location = try #require(GitRepositoryLocation(workDirectory: repository.workDirectory, root: root))
+
+        #expect(location.rootRelativePath(fromRepositoryPath: "\(Self.composed)/secret.txt") == nil)
+        #expect(location.rootRelativePath(fromRepositoryPath: "\(Self.decomposed)/open.txt") == "open.txt")
+    }
+
+    @Test("the pages of a git status name each of two files whose paths look the same")
+    func eachLookalikeFileIsOnAPage() async throws {
+        let repository = try TemporaryGitRepository()
+        try repository.write("text\n", to: "a.txt")
+        try repository.commit(message: "one")
+        try repository.stageEntry(at: "\(Self.composed).txt", holding: "one\n")
+        try repository.stageEntry(at: "\(Self.decomposed).txt", holding: "two\n")
+        let graph = GitGraph(root: repository.workDirectory)
+        var paths: [[UInt8]] = []
+        var after = ""
+
+        // One item for each page, so that a page ends between the two.
+        for _ in 0..<2 {
+            let reply = try await GraphQLReply.run(
+                "{ status { files(first: 1\(after)) { items { path } nextCursor } } }", on: graph)
+            let files = (reply.data?["status"] as? [String: Any])?["files"] as? [String: Any]
+            let items = files?["items"] as? [[String: Any]] ?? []
+            paths += items.compactMap { item in (item["path"] as? String).map { path in Array(path.utf8) } }
+            guard let cursor = files?["nextCursor"] as? String else {
+                break
+            }
+            after = ", after: \"\(cursor)\""
+        }
+
+        let expected = ["\(Self.composed).txt", "\(Self.decomposed).txt"].map { path in Array(path.utf8) }
+        #expect(Set(paths) == Set(expected), "paths: \(paths)")
+    }
+
+    @Test("arguments that are too deep and have a key that is not ASCII are refused, with no deep walk")
+    func tooDeepArgumentsWithSuchAKeyAreRefused() throws {
+        let depth = GraphQLDocumentLimits.mostJSONDepth + 1
+        let json = "{\"options\":" + String(repeating: "[", count: depth) + "{\"api\u{212A}ey\":1}"
+            + String(repeating: "]", count: depth) + "}"
+        let content = try GeneratedContent(json: json)
+
+        #expect(throws: JSONTextRefusal.overLimit) {
+            try ToolInvoker.renamingArguments(content, for: NestedKeyedTool())
+        }
     }
 
     @Test("a branch whose name looks like the branch is another branch", arguments: pairs)

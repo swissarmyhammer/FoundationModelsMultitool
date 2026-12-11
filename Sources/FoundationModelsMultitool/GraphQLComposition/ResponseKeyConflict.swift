@@ -166,12 +166,16 @@ struct ResponseKeyConflict: CodedError {
             return !shared.isEmpty && all.count > 1
         }
 
-        /// The name and the arguments of a field, in one form for each order of the arguments.
+        /// The name and the arguments of a field, in one form for each order of the arguments: a name binds an
+        /// argument, so the arguments are in the order of the bytes of their names. Each value stays as the caller
+        /// wrote it: the order of the fields of an object, the order of a list and the bytes of a text.
         ///
         /// - Parameter field: The field.
         /// - Returns: The bytes of the text.
         private static func meaning(of field: GraphQL.Field) -> [UInt8] {
-            let arguments = field.arguments.map { GraphQL.print(ast: $0) }.sorted()
+            let arguments = field.arguments
+                .sorted { first, second in first.name.value.utf8.lexicographicallyPrecedes(second.name.value.utf8) }
+                .map { GraphQL.print(ast: $0) }
             return Array("\(field.name.value)(\(arguments.joined(separator: ", ")))".utf8)
         }
     }

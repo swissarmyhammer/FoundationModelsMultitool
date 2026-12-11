@@ -263,7 +263,7 @@ enum GraphQLDocumentLimits {
     ///   - content: The content.
     ///   - levels: The most levels.
     /// - Returns: True when it is not deeper.
-    private static func isWithin(_ content: GeneratedContent, levels: Int) -> Bool {
+    static func isWithin(_ content: GeneratedContent, levels: Int) -> Bool {
         isWithin(content, levels: levels) { content in
             switch content.kind {
             case .array(let items): items

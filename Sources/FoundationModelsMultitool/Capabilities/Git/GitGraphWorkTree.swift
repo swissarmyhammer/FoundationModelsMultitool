@@ -63,7 +63,7 @@ struct GitGraphStatus: Sendable {
                 isRenamed: status.renamed.containsBytes(of: path))
         }
         return try GitGraphPage.cut(
-            files, arguments: arguments, id: \.path, order: PageOrder { file in .text(file.path) },
+            files, arguments: arguments, named: { file in file.path },
             list: PageList("statusFiles"))
     }
 }

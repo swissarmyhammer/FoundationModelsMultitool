@@ -170,6 +170,30 @@ final class TemporaryGitRepository {
         }
     }
 
+    /// Puts a file in the index under exactly the bytes of `path`, and writes
+    /// the index. The work folder does not change. So the index can hold two
+    /// paths that one volume of macOS holds as one file, as a commit that a
+    /// Linux computer made can.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file, relative to the work folder.
+    ///   - text: The content of the file.
+    /// - Throws: ``LibGit2Error`` when a libgit2 call fails.
+    func stageEntry(at path: String, holding text: String) throws {
+        let bytes = Array(text.utf8)
+        try withIndex { index in
+            try path.withCString { name in
+                var entry = git_index_entry()
+                entry.mode = UInt32(GIT_FILEMODE_BLOB.rawValue)
+                entry.path = name
+                try bytes.withUnsafeBytes { content in
+                    try LibGit2.check(git_index_add_from_buffer(index, &entry, content.baseAddress, content.count))
+                }
+            }
+            try LibGit2.check(git_index_write(index))
+        }
+    }
+
     /// Moves the file at `oldPath` to `newPath` in the work folder, and
     /// stages the two paths. Thus the index holds a rename. No commit is
     /// made.

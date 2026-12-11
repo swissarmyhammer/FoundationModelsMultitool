@@ -706,7 +706,7 @@ public enum ToolInvoker {
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
         guard let properties = schema.properties else { return content }
-        let content = spelledAsDeclared(content, for: tool)
+        let content = try spelledAsDeclared(content, for: tool)
         guard case .structure(var contentProperties, let orderedKeys) = content.kind else { return content }
         let unknown = Set(contentProperties.keys).subtracting(properties.keys)
         guard !unknown.isEmpty else { return content }
@@ -748,25 +748,38 @@ public enum ToolInvoker {
     /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
     ///   they are: each parameter name of a tool of Swift that has a
     ///   look-alike is ASCII, and its look-alike is not.
-    private static func spelledAsDeclared(_ content: GeneratedContent, for tool: any Tool) -> GeneratedContent {
+    /// - Throws: ``JSONTextRefusal/overLimit`` for arguments that have such a
+    ///   key and are deeper than ``GraphQLDocumentLimits/mostJSONDepth``: the
+    ///   walk that writes the keys calls itself for each level.
+    private static func spelledAsDeclared(
+        _ content: GeneratedContent, for tool: any Tool
+    ) throws -> GeneratedContent {
         guard holdsKeyThatIsNotASCII(content) else { return content }
+        guard GraphQLDocumentLimits.isWithin(content, levels: GraphQLDocumentLimits.mostJSONDepth) else {
+            throw JSONTextRefusal.overLimit
+        }
         return spelling(parameterNames(of: tool.parameters), in: content)
     }
 
     /// Tells if an object of `content`, at any depth, has a key that is not
-    /// ASCII.
+    /// ASCII. It does not call itself.
     ///
     /// - Parameter content: The value.
     /// - Returns: True when it has one.
     private static func holdsKeyThatIsNotASCII(_ content: GeneratedContent) -> Bool {
-        switch content.kind {
-        case .structure(let properties, _):
-            properties.contains { key, value in !key.isASCIIText || holdsKeyThatIsNotASCII(value) }
-        case .array(let items):
-            items.contains(where: holdsKeyThatIsNotASCII)
-        default:
-            false
+        var unread = [content]
+        while let value = unread.popLast() {
+            switch value.kind {
+            case .structure(let properties, _):
+                guard properties.keys.allSatisfy(\.isASCIIText) else { return true }
+                unread += properties.values
+            case .array(let items):
+                unread += items
+            default:
+                break
+            }
         }
+        return false
     }
 
     /// The name of each property of a schema, at any depth, also of the types

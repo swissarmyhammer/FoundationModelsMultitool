@@ -35,7 +35,8 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// The work folder of the repository, as a real path (`realpath`).
     let workDirectory: URL
 
-    /// The path parts of the root below ``workDirectory``. Empty when the
+    /// The path parts of the root below ``workDirectory``, in the spelling
+    /// of the repository (``repositoryParts(of:listing:)``). Empty when the
     /// root is the work folder itself.
     private let rootComponents: [String]
 
@@ -51,8 +52,41 @@ struct GitRepositoryLocation: Equatable, Sendable {
         let workComponents = PathContainment.components(of: canonicalWorkDirectory)
         let rootComponents = PathContainment.components(of: resolvedPath(root.path))
         guard rootComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
-        self.workDirectory = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
-        self.rootComponents = rootComponents.dropFirst(workComponents.count).map(String.init)
+        let workFolder = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
+        self.workDirectory = workFolder
+        self.rootComponents = Self.repositoryParts(of: rootComponents.dropFirst(workComponents.count).map(String.init)) {
+            // A repository that cannot be listed gives no path, so each part takes its precomposed form, and each
+            // read of the verb then fails with its own error.
+            (try? LibGit2Repository(discoveringFrom: workFolder).listedFiles()) ?? []
+        }
+    }
+
+    /// The spelling in the repository of each part of the path of the root.
+    ///
+    /// On macOS git writes a name precomposed (`core.precomposeunicode`),
+    /// also when the folder on the disk has the decomposed form. So a part in
+    /// decomposed form takes its precomposed form, unless the repository
+    /// holds a path under the decomposed bytes. Then the two forms are two
+    /// folders of the repository, and the root is the one with its own bytes.
+    /// Each other part stays as it is.
+    ///
+    /// - Parameters:
+    ///   - parts: The parts of the path of the root, as the disk gives them.
+    ///   - listing: Gives the paths of the repository. It is read only when a
+    ///     part has two forms.
+    /// - Returns: The parts, which a repository path must match byte for byte.
+    private static func repositoryParts(of parts: [String], listing: () -> [String]) -> [String] {
+        let hasTwoForms = { (part: String) in
+            part.hasSameBytes(as: part.decomposedStringWithCanonicalMapping)
+                && !part.hasSameBytes(as: part.precomposedStringWithCanonicalMapping)
+        }
+        guard parts.contains(where: hasTwoForms) else { return parts }
+        let paths = listing().map { path in PathContainment.components(of: path) }
+        return parts.reduce(into: []) { chosen, part in
+            let folder = chosen + [part]
+            let isListed = paths.contains { path in path.starts(with: folder, by: { $0.hasSameBytes(as: $1) }) }
+            chosen.append(hasTwoForms(part) && !isListed ? part.precomposedStringWithCanonicalMapping : part)
+        }
     }
 
     /// Changes a repository path into a path relative to the root.
@@ -62,10 +96,10 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// - Returns: The path relative to the root, `.` for the root itself, or
     ///   `nil` when the path is not below the root. A verb leaves such a path
     ///   out, because the root is the boundary of the capability. A part is
-    ///   the part of the root only with the same bytes (``isName(_:ofFolder:)``).
+    ///   the part of the root only with the same bytes.
     func rootRelativePath(fromRepositoryPath repositoryPath: String) -> String? {
         let components = PathContainment.components(of: repositoryPath).map(String.init)
-        guard components.starts(with: rootComponents, by: Self.isName) else { return nil }
+        guard components.starts(with: rootComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
         return Self.joined(components.dropFirst(rootComponents.count))
     }
 
@@ -111,22 +145,6 @@ struct GitRepositoryLocation: Equatable, Sendable {
             return nil
         }
         return Self.joined(fileComponents.dropFirst(workComponents.count))
-    }
-
-    /// Tells if a name in a repository path is the name of a folder of the
-    /// root: the same bytes, or, for a folder name in decomposed form, the
-    /// precomposed form of it. On macOS git writes such a name precomposed
-    /// (`core.precomposeunicode`). Any other name that is only canonically
-    /// equivalent is another folder of the repository, outside the root.
-    ///
-    /// - Parameters:
-    ///   - name: A part of a repository path.
-    ///   - folder: A part of the path of the root.
-    /// - Returns: True when the part names the folder.
-    private static func isName(_ name: String, ofFolder folder: String) -> Bool {
-        name.hasSameBytes(as: folder)
-            || folder.hasSameBytes(as: folder.decomposedStringWithCanonicalMapping)
-                && name.hasSameBytes(as: folder.precomposedStringWithCanonicalMapping)
     }
 
     /// The parts of the real path of a file.
