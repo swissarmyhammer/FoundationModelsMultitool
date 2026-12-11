@@ -28,10 +28,16 @@ enum SecretNameReadings {
         /(?s)\\+(?:u\{([0-9A-Fa-f]+)\}|u([0-9A-Fa-f]{4})|x([0-9A-Fa-f]{2})|([0-7]{1,3})|(.))/
     }
 
-    /// A comment of a program: from `/*` to `*/` or to the end of the text, or from `//` to the end of the line. A
-    /// comment with no end takes the rest of the text, so the search reads each character one time.
+    /// A comment of a program: from `/*` to `*/` or to the end of the text, or from `//` to the end of the line,
+    /// which a line separator of Unicode ends too. A comment with no end takes the rest of the text, so the search
+    /// reads each character one time.
     private static var comment: Regex<Substring> {
-        /(?s)\/\*.*?(?:\*\/|$)|\/\/[^\r\n]*/
+        /(?s)\/\*.*?(?:\*\/|$)|\/\/.*?(?=\R|$)/
+    }
+
+    /// A comment of a program from `/*` to `*/` or to the end of the text.
+    private static var blockComment: Regex<Substring> {
+        /(?s)\/\*.*?(?:\*\/|$)/
     }
 
     /// A string literal, which the capture gives, or a comment (``comment``), so that a `//` or a `/*` in a literal
@@ -46,13 +52,23 @@ enum SecretNameReadings {
             | `(?:\\.|[^`\\])*`?
         )
         | /\*.*?(?:\*/|$)                   # A comment with an end sign.
-        | //[^\r\n]*                        # A comment to the end of the line.
+        | //.*?(?=\R|$)                     # A comment to the end of the line.
         /#
     }
 
     /// A string literal in a place of a template literal: `${"er"}`.
     private static var literalInTemplate: Regex<(Substring, Substring)> {
         /\$\{\s*["'`]([^"'`]*)["'`]\s*\}/
+    }
+
+    /// A call of `.concat(` whose arguments have no parentheses.
+    private static var concatCall: Regex<Substring> {
+        /\.\s*concat\s*\([^()]*\)/
+    }
+
+    /// The characters between two string literals that are arguments of one call.
+    private static var argumentJoint: Regex<Substring> {
+        /["'`]\s*,\s*["'`]/
     }
 
     /// The characters between two string literals that a program joins: the quote that ends the one, `+` or
@@ -73,8 +89,9 @@ enum SecretNameReadings {
     }
 
     /// The readings of a text: as it is written, with each escape decoded, and with the string literals that it joins
-    /// as one. The last one is read also with the comments taken out first, in two ways: a text that is no program
-    /// can have a quote that starts no literal.
+    /// as one. The last one is read also with the comments taken out first, in three ways: a text that is no program
+    /// can have a quote that starts no literal, and a program can have a quote in a regular expression before a `//`
+    /// in a literal, so one way takes out the `/*` comments only.
     ///
     /// - Parameter text: The text.
     /// - Returns: The readings.
@@ -83,6 +100,7 @@ enum SecretNameReadings {
         let programs = [
             decoded,
             decoded.replacing(comment, with: " "),
+            decoded.replacing(blockComment, with: " "),
             decodingEscapes(in: removingCommentsOutsideLiterals(from: text)),
         ]
         return [text, decoded] + programs.map { program in joiningLiterals(in: program) }
@@ -167,11 +185,14 @@ enum SecretNameReadings {
         text.replacing(literalOrComment) { match in match.1.map(String.init) ?? " " }
     }
 
-    /// A text with the string literals that it joins as one: in a template literal, with `+` and with `.concat(`.
+    /// A text with the string literals that it joins as one: in a template literal, with `+` and with `.concat(`,
+    /// also with more than one argument.
     ///
     /// - Parameter text: The text.
     /// - Returns: The joined text.
     private static func joiningLiterals(in text: String) -> String {
-        text.replacing(literalInTemplate) { match in String(match.1) }.replacing(literalJoint, with: "")
+        text.replacing(literalInTemplate) { match in String(match.1) }
+            .replacing(concatCall) { match in String(match.output).replacing(argumentJoint, with: "") }
+            .replacing(literalJoint, with: "")
     }
 }

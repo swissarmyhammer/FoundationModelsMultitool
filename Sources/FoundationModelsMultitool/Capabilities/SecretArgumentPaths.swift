@@ -211,8 +211,9 @@ struct SecretValueRedaction {
 
     /// True when the redaction cannot read a text of the call that can hold a secret value: then each text, number
     /// and Boolean becomes the mark. That is a text that names a field of a secret value and is neither JSON text
-    /// nor an executable document that parses, a text that looks like JSON or a document but is neither, while a
-    /// document names a variable in a field of a secret value, or a JSON text that is too deep to read
+    /// nor an executable document that parses; a text that looks like JSON or a document but is neither, or a
+    /// `variables` value that is no JSON object, while a document names a variable in a place of a secret value; or a
+    /// JSON text that is too deep to read
     /// (``GraphQLDocumentLimits/mostJSONDepth``). A document over a limit (``GraphQLDocumentLimits``) is not
     /// parsed, so it is a text that cannot be read.
     let failsClosed: Bool
@@ -222,6 +223,9 @@ struct SecretValueRedaction {
 
     /// The text that starts and ends a Markdown code fence, which Extras takes off a `variables` text.
     private static let fence = "```"
+
+    /// The key of the values of the variables in the arguments of a GraphQL tool.
+    private static let variablesKey = "variables"
 
     /// The first characters of a text that can be JSON or a document: an object, a list or a code fence.
     private static let containerStarts: Set<Character> = ["{", "[", "`"]
@@ -233,6 +237,7 @@ struct SecretValueRedaction {
         var keys = SecretArgumentPaths.inputFieldNames
         var failsClosed = false
         var unread = false
+        var namesVariable = false
         // Each value with the count of the containers around it, also through the texts that hold JSON: the
         // redaction calls itself for each of them.
         var pending = values.map { value in (value: value, outer: 0) }
@@ -243,14 +248,17 @@ struct SecretValueRedaction {
                     failsClosed = true
                     continue
                 }
+                unread = unread || Self.holdsUnreadVariables(value)
                 let items = value.dictionary.map { fields in Array(fields.values) } ?? value.array ?? []
                 pending += items.map { item in (value: item, outer: outer + 1) }
             case .string(let text):
                 if let json = Self.json(text) {
                     pending.append((value: json, outer: outer))
                 } else if let document = ModelSecretValueCheck.executableDocument(text) {
-                    keys.formUnion(
-                        Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
+                    let variables = Self.secretValues(in: document)
+                        .flatMap { value in SecretFieldWalk.variableNames(of: value) }
+                    keys.formUnion(variables)
+                    namesVariable = namesVariable || !variables.isEmpty
                 } else {
                     // A JSON text that is too deep is not read, and its keys can be escaped.
                     let isTooDeep = Self.looksLikeAContainer(text) && !Self.isReadableJSON(text)
@@ -262,7 +270,23 @@ struct SecretValueRedaction {
             }
         }
         self.keys = keys
-        self.failsClosed = failsClosed || (unread && keys != SecretArgumentPaths.inputFieldNames)
+        self.failsClosed = failsClosed || (unread && namesVariable)
+    }
+
+    /// Tells if a value is an object whose `variables` are no JSON object: a list, a number, a Boolean, or a text that
+    /// holds no JSON object. The variable of a document cannot be found in such a value.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when it is.
+    private static func holdsUnreadVariables(_ value: Map) -> Bool {
+        switch value.dictionary?[variablesKey] {
+        case nil, .undefined?, .null?, .dictionary?:
+            false
+        case .string(let text)?:
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && json(text)?.dictionary == nil
+        case .bool?, .number?, .array?:
+            true
+        }
     }
 
     /// Tells if the redaction of the arguments of a call puts the mark in the place of something else than the secret
@@ -485,12 +509,18 @@ struct SecretValueRedaction {
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    /// A shell variable reference (`$name` or `${name}`), with the `:` or the `=` of a key after it, or not. The
+    /// pattern is made at each use, because a `Regex` is not `Sendable`.
+    private static var shellReference: Regex<(Substring, Substring, Substring?)> {
+        /\$\{?([A-Za-z0-9_]+)\}?(["']*\s*[:=])?/
+    }
+
     /// A bare shell variable reference (`$name` or `${name}`), which takes no value. After it, with one quote or not,
     /// comes only:
     /// - the end of the text, a `;`, or another reference;
-    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) that no `=`, `:`, `.` or `[` follows, so `||=` and
-    ///   `($name)["A"]` are not bare;
-    /// - the end of the line, when the next line does not start with an operator, a `.` or a `[`.
+    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) after which no `=`, `:`, `.`, bracket or assignment
+    ///   operator comes, so `||=`, `($name)["A"]` and `($name) ??= x` are not bare;
+    /// - the end of the line, when the next line does not start with an operator, a `.`, a `,` or a bracket.
     ///
     /// The pattern is made at each use, because a `Regex` is not `Sendable`.
     private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
@@ -500,8 +530,11 @@ struct SecretValueRedaction {
             (?: \s*$                                            # The end of the text.
               | \s+\$                                           # Another reference.
               | ;
-              | \h* [|&<>)]+ (?! [|&<>)] | \s*[=:.\[] )         # An operator of the shell.
-              | \h* \R (?! \s*[=:.\[?|&+\-*/] )                 # The end of the line.
+              | \h* [|&<>)]+                                    # An operator of the shell.
+                (?! [|&<>)]
+                  | \s*[=:.\[\](]
+                  | \s*[?|&<>+\-*/]+= )
+              | \h* \R (?! \s*[=:.,\[\]()?|&<>+\-*/] )          # The end of the line.
             )
         )
         /#
@@ -510,20 +543,26 @@ struct SecretValueRedaction {
     /// Tells if a text that cannot be read names a field of a secret value: as the doors of this line read such a text
     /// (``ModelSecretValueCheck/names(_:)``), so each text that a door refuses for its name is hidden. One thing is
     /// not read: a bare reference (``bareShellReference``) of a whole name of such a field in another spelling than
-    /// the exact one (`echo $ENV_SECRET`). Each other `$` word stays: it can be a part of a name of two words
-    /// (`$header.secrets = ...`).
+    /// the exact one (`echo $ENV_SECRET`).
+    ///
+    /// The text is read two times: with each such bare reference taken out, so that each other `$` word stays as a
+    /// part of a name (`$header.secrets = ...`); and with each reference that is no key and no exact name taken out
+    /// (``shellReference``), so that the two words around it are one name (`header $x secrets`).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     private static func names(_ text: String) -> Bool {
-        let withoutReferences = text.replacing(bareShellReference) { match in
+        let withoutBareNames = text.replacing(bareShellReference) { match in
             let (written, braced, plain) = match.output
             let name = String(braced ?? plain ?? "")
             let isReference =
                 ModelSecretValueCheck.isSecretFieldName(name) && !SecretArgumentPaths.inputFieldNames.contains(name)
             return isReference ? " " : String(written)
         }
-        return ModelSecretValueCheck.names(withoutReferences)
+        let withoutReferences = text.replacing(shellReference) { match in
+            match.2 == nil && !SecretArgumentPaths.inputFieldNames.contains(String(match.1)) ? " " : String(match.0)
+        }
+        return [withoutBareNames, withoutReferences].contains(where: ModelSecretValueCheck.names)
     }
 
     /// Tells if the redaction can read a value: it is not deeper than ``GraphQLDocumentLimits/mostJSONDepth``.

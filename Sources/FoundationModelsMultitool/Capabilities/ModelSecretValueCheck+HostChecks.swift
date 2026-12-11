@@ -13,8 +13,10 @@
 //   endpoint or over the composed endpoint), a verb of such a tool, or a
 //   decorator of one. The value can be in an input field, in an argument with
 //   the name of such a field (`addMCPServer(headerSecrets: ...)`), or in a
-//   variable of such a place. When the variables cannot be read, a document
-//   with such a variable is refused (fail closed).
+//   variable of such a place. The variables are also read on their own,
+//   whatever the document is and whatever their type is. When the variables
+//   cannot be read, a document with a variable in such a place is refused
+//   (fail closed).
 // - The composed endpoint refuses a model before its field checks. A call of a
 //   device of the user can give a secret value, so the field checks of a group
 //   that can take one get the arguments with each secret value removed
@@ -111,8 +113,9 @@ extension ModelSecretValueCheck {
     ///
     /// The `mcpServers` tool reads keys and JSON texts. Each other such tool can read a text of its arguments as a
     /// GraphQL document, whatever the type of its arguments, so each text is read as a document too. Its `variables`
-    /// are read as the endpoint reads them: a text in a variable is a text, also when it holds JSON. Variables that
-    /// cannot be read give a secret value when a document puts a variable in a place of one (fail closed).
+    /// are read as the endpoint reads them: a text in a variable is a text, also when it holds JSON. They are read on
+    /// their own too, so that a call with no document text does not hide them. Variables that cannot be read give a
+    /// secret value when a document puts a variable in a place of one (fail closed).
     ///
     /// - Parameters:
     ///   - content: The arguments of the call.
@@ -129,7 +132,7 @@ extension ModelSecretValueCheck {
         let readsVariables = arguments.map { decoded in decoded.variablesError == nil } ?? false
         let hasUnreadVariables = !readsVariables && properties[variablesKey] != nil
         if let arguments {
-            if arguments.variablesError != nil, case .string(let text)? = properties[variablesKey]?.kind, names(text) {
+            if let variables = properties[variablesKey], givesSecretValue(variables: variables, of: arguments) {
                 return true
             }
             properties[variablesKey] = nil
@@ -145,6 +148,24 @@ extension ModelSecretValueCheck {
                             operationName: arguments?.operationName),
                         to: tool)
             }
+    }
+
+    /// Tells if the `variables` of a call give a secret value, with no look at a document. Variables that decode are
+    /// read as the endpoint reads them. Variables that do not decode, for example a list, are read for each key, and
+    /// for the names in each text.
+    ///
+    /// - Parameters:
+    ///   - variables: The `variables` value, as the caller sent it.
+    ///   - arguments: The decoded arguments of the call.
+    /// - Returns: True when they give one.
+    private static func givesSecretValue(variables: GeneratedContent, of arguments: GraphQLArguments) -> Bool {
+        guard arguments.variablesError != nil else {
+            return variablesGiveSecretValue(arguments.variables)
+        }
+        if case .string(let text) = variables.kind, names(text) {
+            return true
+        }
+        return givesSecretValue(toolArguments: variables) || documentTexts(in: variables).contains(where: names)
     }
 
     /// Each text of a value, at any depth, that does not hold a JSON object or list: a text that can be a GraphQL

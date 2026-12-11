@@ -537,6 +537,34 @@ struct MCPSecretHostCheckTests {
         try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
     }
 
+    /// Calls of `tools.graphql` whose `variables` give a secret value under its name, whatever the document is: with
+    /// a `query` that is a JSON text, so no text is read as a document, and with `variables` that are a list.
+    static let namedVariableCalls: [String] = {
+        let token = MCPSecretValueRefusalTests.token
+        return [
+            "tools.graphql(\"{}\", {headerSecrets: \"\(token)\"})",
+            "tools.graphql(\"[]\", {headerSecrets: \"\(token)\"})",
+            "tools.graphql(\"{}\", {i: {headerSecrets: \"\(token)\"}})",
+            "tools.graphql({query: \"{}\", variables: '{\"headerSecrets\":\"\(token)\"}'})",
+            "tools.graphql(\"{ __typename }\", [{headerSecrets: \"\(token)\"}])",
+            "tools.graphql(\"{ __typename }\", [\"headerSecrets=\(token)\"])",
+        ]
+    }()
+
+    @Test(
+        "no check of the host receives a secret value that the variables name, with each form of the call",
+        arguments: namedVariableCalls)
+    func graphQLNamedVariables(_ call: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(call, checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
     @Test("no field check of the composed endpoint receives a secret argument of a model")
     func aSecretArgumentAtTheComposedDoor() async throws {
         let setup = try Refusal.Setup()

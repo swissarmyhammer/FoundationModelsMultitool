@@ -545,4 +545,32 @@ struct SecretArgumentPathsTests {
 
         #expect(redaction.value == ["code": .string(SecretArgumentPaths.mark)] && redaction.hidesText)
     }
+
+    /// A document that puts the variable `$h` in a place of a secret value.
+    static let secretVariableDocument = "mutation($h: String) { mcpServers { add(headerSecrets: $h) { id } } }"
+
+    @Test(
+        "redact hides variables that are no JSON object, when a document puts a variable in a secret place",
+        arguments: [
+            .string("h = \(token)"), .array([.string(token)]), .string("[\"\(token)\"]"),
+        ] as [Map])
+    func redactHidesUnreadVariables(_ variables: Map) {
+        let value: Map = ["query": .string(Self.secretVariableDocument), "variables": variables]
+
+        let redaction = SecretArgumentPaths.redaction(of: value)
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redaction: \(redaction)")
+    }
+
+    @Test(
+        "redact replaces a text whose name has a shell reference between its two words",
+        arguments: [
+            "const e = \"\"; const input = {[`header${e}Secrets`]: [{value: \"\(token)\"}]}",
+            "header $x secrets: \(token)",
+        ])
+    func redactReadsANameAroundAReference(_ code: String) {
+        let redaction = SecretArgumentPaths.redaction(of: ["code": .string(code)])
+
+        #expect(redaction.value == ["code": .string(SecretArgumentPaths.mark)] && redaction.hidesText)
+    }
 }

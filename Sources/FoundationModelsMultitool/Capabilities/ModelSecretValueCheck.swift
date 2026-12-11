@@ -199,22 +199,30 @@ enum ModelSecretValueCheck {
     ///   - variables: The values of the variables.
     /// - Returns: True when the call gives such a field.
     private static func givesSecretValue(query: String, variables: [String: Map]) -> Bool {
-        let areReadable = variables.values.allSatisfy { value in
-            GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
-        }
-        guard areReadable else {
-            return true
-        }
-        let variablesGiveOne = variables.contains { name, value in
-            (isSecretFieldName(name) && isGiven(value)) || variableHoldsSecretValue(value)
-        }
-        if variablesGiveOne {
+        if variablesGiveSecretValue(variables) {
             return true
         }
         guard let document = executableDocument(query) else {
             return names(query)
         }
         return DocumentScan(document: document, variables: variables).givesSecretValue(document)
+    }
+
+    /// Tells if the variables of a call give a field of a secret value with a value, whatever the document is: as the
+    /// name of a variable, or as a key in a value, at any depth. Variables that are too deep to read give one.
+    ///
+    /// - Parameter variables: The values of the variables.
+    /// - Returns: True when they give such a field.
+    static func variablesGiveSecretValue(_ variables: [String: Map]) -> Bool {
+        let areReadable = variables.values.allSatisfy { value in
+            GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
+        }
+        guard areReadable else {
+            return true
+        }
+        return variables.contains { name, value in
+            (isSecretFieldName(name) && isGiven(value)) || variableHoldsSecretValue(value)
+        }
     }
 
     /// Tells if a variable value holds a field of a secret value with a value, at any depth.

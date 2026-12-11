@@ -77,6 +77,18 @@ enum SecretKeyForms {
         "$env_secrets\n= \"\(token)\"",
         "$env_secrets\n  ||= \"\(token)\"",
         #"($env_secrets)["K"] = "\#(token)""#,
+        // A `$` variable with the name, that an assignment or a value follows after a bracket.
+        #"($env_secrets) ||= "\#(token)""#,
+        #"($env_secrets) ??= "\#(token)""#,
+        "$env_secrets\n(\"\(token)\")",
+        "[$env_secrets\n] = [\"\(token)\"]",
+        // A join of more than one argument.
+        #"const input = {["head".concat("er", "Secrets")]: "\#(token)"}"#,
+        #"const input = {["hea".concat("de", "rSec", "rets")]: "\#(token)"}"#,
+        // A comment on a line that ends with a line separator of Unicode.
+        "({[\"head\" + // a\u{2028} \"erSecrets\"]: \"\(token)\"})",
+        // A quote in a regular expression before a `//` in a string literal.
+        #"r=/"/;u="http://x";o={["head" /*a*/ + "erSecrets"]:"\#(token)"}"#,
         // A document that does not parse.
         #"mutation { addMCPServer(input: {id: "x", HeaderSecrets,: [{value: "\#(token)"}]"#,
         "mutation { addMCPServer(input: {header_secrets #c\n : [{value: \"\(token)\"}]",
