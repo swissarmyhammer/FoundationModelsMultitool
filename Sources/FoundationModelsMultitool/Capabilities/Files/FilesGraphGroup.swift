@@ -43,15 +43,18 @@ extension FilesGraph: SchemaOnlyGroupSource {
     /// files` (``otherReadOperations``), and the content of a file is the
     /// nested field `File.text`. `addFolder` runs `write file`: no operation of the tool
     /// makes a folder alone, but `write file` makes each folder of its path,
-    /// so a folder is a part of the work of `write file`.
+    /// so a folder is a part of the work of `write file`. `removeFile` and
+    /// `removeFolder` delete for good, with no Trash: they run `trash file`
+    /// and `edit file`, whose patch deletes a file, so a rule about a delete
+    /// sees them.
     static let markOperations: [String: [String]] = [
         GraphQLCatalogGroup.Standard.add: [WriteFile.opString],
         "addFolder": [WriteFile.opString],
         "glob": [SearchFiles.opString],
         "grep": [SearchFiles.opString],
         "patchFiles": [EditFile.opString],
-        "removeFile": [TrashFile.opString],
-        "removeFolder": [TrashFile.opString],
+        "removeFile": [TrashFile.opString, EditFile.opString],
+        "removeFolder": [TrashFile.opString, EditFile.opString],
     ]
 
     /// The fields of the endpoint that give the content of a file, each as

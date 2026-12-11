@@ -168,8 +168,10 @@ struct GraphQLFieldMarksCoverageTests {
     static let modelChanges: [Group: [String]] = [
         .files: [
             openChange("addFile", in: .files, "write file"), openChange("addFolder", in: .files, "write file"),
-            openChange("patchFiles", in: .files, "edit file"), openChange("removeFile", in: .files, "trash file"),
-            openChange("removeFolder", in: .files, "trash file"), openChange("trashFile", in: .files, "trash file"),
+            openChange("patchFiles", in: .files, "edit file"),
+            openChange("removeFile", in: .files, "trash file, edit file"),
+            openChange("removeFolder", in: .files, "trash file, edit file"),
+            openChange("trashFile", in: .files, "trash file"),
             openChange("updateFile", in: .files, "edit file"),
         ],
         .snapshots: [
@@ -326,10 +328,10 @@ struct GraphQLFieldMarksCoverageTests {
             "Query.grep": read("search files"), "Query.cursor": noOperation,
             "Mutation.addFile": (["write file"], [.read, .change]),
             "Mutation.updateFile": (["edit file"], [.read, .change, .delete]),
-            "Mutation.removeFile": (["trash file"], [.read, .change]),
+            "Mutation.removeFile": (["trash file", "edit file"], [.read, .change, .delete]),
             "Mutation.patchFiles": (["edit file"], [.read, .change, .delete]),
             "Mutation.addFolder": (["write file"], [.read, .change]),
-            "Mutation.removeFolder": (["trash file"], [.read, .change]),
+            "Mutation.removeFolder": (["trash file", "edit file"], [.read, .change, .delete]),
             "Mutation.trashFile": (["trash file"], [.read, .change]),
             "Subscription.changes": read("list files"),
         ])
