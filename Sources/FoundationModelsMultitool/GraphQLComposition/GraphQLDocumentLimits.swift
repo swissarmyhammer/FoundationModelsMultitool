@@ -32,6 +32,11 @@
 // it parses. The scan of a text that is no document can count differently; the
 // parser then stops with an error before it goes deeper than the scan counted.
 //
+// The check of a JSON text, which also refuses an object that gives one key two
+// times, is `JSONTextCheck`; its depth scan is here. A document with one name
+// two times needs no check: the redaction and the check of a secret value read
+// each value of it, and the validation of the engine refuses it.
+//
 // Extras gets these limits later. Then this check goes, and each caller uses
 // the check of Extras. Keep the limits in this one file.
 
@@ -162,7 +167,8 @@ enum GraphQLDocumentLimits {
     }
 
     /// Checks the arguments of a GraphQL tool before their decode, which reads a JSON text of the variables: the
-    /// document in `query`, and the value in `variables`, as an object or as JSON text.
+    /// document in `query`, and the value in `variables`, as an object or as JSON text, which goes through
+    /// ``JSONTextCheck``.
     ///
     /// - Parameter arguments: The arguments.
     /// - Returns: The refusal, or `nil` for arguments in the limits.
@@ -176,13 +182,15 @@ enum GraphQLDocumentLimits {
         guard let variables = properties[variablesKey] else {
             return nil
         }
-        let areWithin =
-            if case .string(let text) = variables.kind {
-                isWithin(json: text, levels: mostVariablesDepth)
-            } else {
-                isWithin(variables, levels: mostVariablesDepth)
+        guard case .string(let text) = variables.kind else {
+            return isWithin(variables, levels: mostVariablesDepth) ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
+        }
+        return JSONTextCheck.refusal(ofJSONText: text, levels: mostVariablesDepth).map { refusal in
+            switch refusal {
+            case .overLimit: GraphQLDocumentRefusal(limit: .valueDepth)
+            case .duplicateKey: GraphQLDocumentRefusal(limit: .duplicateKey)
             }
-        return areWithin ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
+        }
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
@@ -356,8 +364,9 @@ enum GraphQLDocumentLimits {
     }
 }
 
-/// The refusal of a document, or of its variables, over a limit of ``GraphQLDocumentLimits``, or of a document that
-/// the parser cannot read without a trap. Its text holds no part of the document.
+/// The refusal of a document, or of its variables, over a limit of ``GraphQLDocumentLimits``, of a document that the
+/// parser cannot read without a trap, or of a variables text with a duplicate key. Its text holds no part of the
+/// document.
 struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
     /// A limit of a document.
     enum Limit: Equatable, Sendable {
@@ -375,6 +384,9 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
 
         /// A variable gives "" for an enum. The engine traps on it (``GraphQLEmptyEnumCheck``).
         case emptyEnumValue
+
+        /// An object in the JSON text of the variables gives one key two times.
+        case duplicateKey
     }
 
     /// The code of a document that is over a limit or that the parser cannot read. FoundationModelsACPAgent uses the
@@ -384,9 +396,17 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// The limit that the document is over.
     let limit: Limit
 
-    /// The code: ``limitCode``, or `INVALID_VARIABLES` for a value of a variable.
+    /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, or the code of a duplicate key
+    /// (``JSONTextRefusal/duplicateKey``).
     var code: String {
-        limit == .emptyEnumValue ? GraphQLToolkitError.invalidVariables(received: "").code : Self.limitCode
+        switch limit {
+        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape:
+            Self.limitCode
+        case .emptyEnumValue:
+            GraphQLToolkitError.invalidVariables(received: "").code
+        case .duplicateKey:
+            JSONTextRefusal.duplicateKey.code
+        }
     }
 
     /// Why the document did not run.
@@ -404,6 +424,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                 "a string in it ends inside an escape: after `\\` comes one character, and after `\\u` come four"
             case .emptyEnumValue:
                 "a variable gives an empty string for a value of an enum"
+            case .duplicateKey:
+                "an object in the JSON text of its variables gives one key two times"
             }
         return "The document did not run: \(reason)."
     }
@@ -417,6 +439,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Complete the escape and close the string, then send the document again."
         case .emptyEnumValue:
             "Send one of the values of the enum, null, or leave the variable out."
+        case .duplicateKey:
+            JSONTextRefusal.duplicateKey.correction
         }
     }
 

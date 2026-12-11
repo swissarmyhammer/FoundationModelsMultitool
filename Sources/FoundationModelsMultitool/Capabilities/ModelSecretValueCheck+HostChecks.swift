@@ -194,7 +194,7 @@ extension ModelSecretValueCheck {
     /// - Parameter text: The text.
     /// - Returns: The value.
     private static func completeJSONContainer(in text: String) -> GeneratedContent? {
-        // `jsonContainer` checks the depth first, so the strict reader gets no text that is too deep.
+        // `jsonContainer` checks the text first (`JSONTextCheck`), so the strict reader gets no text that is too deep.
         guard let container = jsonContainer(in: text),
             (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
         else {

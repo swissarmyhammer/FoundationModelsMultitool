@@ -37,7 +37,9 @@
 // of the value, because the redaction cannot know which variable such a text
 // names. The same occurs when a document names a variable in a field of a
 // secret value, and a text that looks like JSON is neither JSON nor a
-// document.
+// document. It occurs too for a JSON text that is too deep to read, or that
+// gives one key of an object two times (`JSONTextCheck`):
+// a decoder keeps one of the two values, and the text holds both.
 //
 // A rule of a host cannot read what the mark replaced. A mark at secret
 // settings under a key with the exact name of a field of a secret value hides
@@ -213,9 +215,8 @@ struct SecretValueRedaction {
     /// and Boolean becomes the mark. That is a text that names a field of a secret value and is neither JSON text
     /// nor an executable document that parses; a text that looks like JSON or a document but is neither, or a
     /// `variables` value that is no JSON object, while a document names a variable in a place of a secret value; or a
-    /// JSON text that is too deep to read
-    /// (``GraphQLDocumentLimits/mostJSONDepth``). A document over a limit (``GraphQLDocumentLimits``) is not
-    /// parsed, so it is a text that cannot be read.
+    /// JSON text that is too deep to read or that gives one key of an object two times (``JSONTextCheck``). A document
+    /// over a limit (``GraphQLDocumentLimits``) is not parsed, so it is a text that cannot be read.
     let failsClosed: Bool
 
     /// The mark as a GraphQL string literal.
@@ -260,9 +261,9 @@ struct SecretValueRedaction {
                     keys.formUnion(variables)
                     namesVariable = namesVariable || !variables.isEmpty
                 } else {
-                    // A JSON text that is too deep is not read, and its keys can be escaped.
-                    let isTooDeep = Self.looksLikeAContainer(text) && !Self.isReadableJSON(text)
-                    failsClosed = failsClosed || isTooDeep || Self.names(text)
+                    // A JSON text that is too deep, or with a duplicate key, is not read, and its keys can be escaped.
+                    let isNotRead = Self.looksLikeAContainer(text) && JSONTextCheck.refusal(ofJSONText: text) != nil
+                    failsClosed = failsClosed || isNotRead || Self.names(text)
                     unread = unread || Self.looksLikeAContainer(text)
                 }
             case .undefined, .null, .bool, .number:
@@ -575,14 +576,6 @@ struct SecretValueRedaction {
         GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
     }
 
-    /// Tells if the redaction can read a JSON text: it is not deeper than ``GraphQLDocumentLimits/mostJSONDepth``.
-    ///
-    /// - Parameter text: The text.
-    /// - Returns: True when it can.
-    private static func isReadableJSON(_ text: String) -> Bool {
-        GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
-    }
-
     /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence.
     ///
     /// - Parameter text: The text.
@@ -591,14 +584,14 @@ struct SecretValueRedaction {
         text.first { character in !character.isWhitespace }.map(containerStarts.contains) ?? false
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that is too deep to
-    /// read, which is not parsed. A text in a Markdown code fence is decoded as Extras decodes a `variables` text
-    /// (`GraphQLArguments`).
+    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that the redaction
+    /// cannot read (``JSONTextCheck``), which is not parsed. A text in a Markdown code fence is decoded as Extras
+    /// decodes a `variables` text (`GraphQLArguments`).
     ///
     /// - Parameter text: The text.
     /// - Returns: The value.
     private static func json(_ text: String) -> Map? {
-        guard looksLikeAContainer(text), isReadableJSON(text) else {
+        guard looksLikeAContainer(text), JSONTextCheck.refusal(ofJSONText: text) == nil else {
             return nil
         }
         if let value = try? Map.decodingJSON(Data(text.utf8)), value.isContainer {
