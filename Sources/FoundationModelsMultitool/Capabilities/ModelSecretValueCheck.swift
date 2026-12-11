@@ -167,15 +167,13 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// Tells if the client of a call may give a secret value. Only a viewer of a device of the user
-    /// (`GraphQLViewer.Trust.userDevice`) may give one. A call with no viewer (a model) and a viewer with the trust
-    /// `.external` (a client that is not a device of the user) may not. A trust that this check does not know may
-    /// not (fail closed).
+    /// Tells if the client of a call may give a secret value. Only a person may give one (`isPerson` of the viewer):
+    /// a model and a client that is not a device of the user may not.
     ///
     /// - Parameter viewer: The client of the call, or `nil` for a model.
     /// - Returns: True only for a viewer of a device of the user.
     static func mayGiveSecretValue(_ viewer: GraphQLViewer?) -> Bool {
-        viewer?.trust == .userDevice
+        viewer.isPerson
     }
 
     /// Tells if a call gives a field of a secret value with a value: in its variables, as the name of a variable or

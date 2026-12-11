@@ -162,10 +162,17 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// `sessionId` reads its timeline.
     let callSession: String?
 
-    /// Each session that makes the call: ``callSession``, the session of the
-    /// tool context and the session of the hooks. Empty for a call with no
-    /// caller session, as the call of a person.
+    /// Each session of the call: ``callSession``, the session of the tool
+    /// context and the session of the hooks. Empty for a call with no session.
+    /// They make the call, unless a person does (``isOfAPerson``).
     let callers: Set<String>
+
+    /// True when a person makes the call (`isPerson` of the viewer). The
+    /// sessions of such a call are not its callers: a person is refused only
+    /// for a session whose snapshots a field reads or changes. This rests on
+    /// the trust `.userDevice`, which is an open question of the user: a stdio
+    /// connection with no header gets it.
+    let isOfAPerson: Bool
 
     /// The session of the hooks of the call, or `nil` for none. Its own key
     /// and id are the values that the verbs of the capability give the store,
@@ -178,11 +185,15 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     let resolver: SnapshotsGraphResolver
 
     /// Refuses a call whose caller has snapshots that are not available. Each
-    /// field runs it, whatever session the field names.
+    /// field runs it, whatever session the field names. A call of a person
+    /// (``isOfAPerson``) has no caller, so it is not refused here.
     ///
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
     func requireCaller() async throws {
+        guard !isOfAPerson else {
+            return
+        }
         if let hookSession {
             try await resolver.requireAvailable(
                 owner: hookSession.sessionID, key: hookSession.sessionKey, sessionId: hookSession.sessionID)

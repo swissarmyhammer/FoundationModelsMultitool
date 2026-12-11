@@ -63,9 +63,18 @@ import GraphQL
 /// gets the same refusal from each field, for each session that it names: a
 /// caller that the store does not trust acts on nothing. The caller is the
 /// session of the group endpoint, of the tool context or of the hooks; a call
-/// with none of them, as the call of a person, has no caller. A rollback
-/// needs the session key open for the session: a released or unknown session
-/// gives the `NOT_FOUND` of the toolkit.
+/// with none of them has no caller. A rollback needs the session key open for
+/// the session: a released or unknown session gives the `NOT_FOUND` of the
+/// toolkit.
+///
+/// A person (a viewer with the trust `.userDevice`) is not a caller: their
+/// call can carry a session whose snapshots are not available, and they still
+/// read and roll back a healthy session. Each other call, with no viewer (a
+/// model) or with another trust, has its callers (fail closed). A session
+/// whose snapshots are not available stays refused for each viewer, a person
+/// also, when a field reads or changes it. This rule rests on the trust
+/// `.userDevice`, which is an open question of the user: a stdio connection
+/// with no header gets that trust.
 ///
 /// There is one kind of connection: a client with a valid token has full
 /// access. Thus each caller, the agent or a client, reads and rolls back each
@@ -208,11 +217,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func execute(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:sessionId:)`, or its
@@ -229,11 +238,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
-        query: String, variables: [String: Map], operationName: String?, viewer _: GraphQLViewer?
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context)
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Gives this endpoint with a session of the call.
@@ -250,15 +259,20 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, the callers, and the
-    /// change feed, the diff provider and the resolver of this endpoint. The
-    /// callers are read here, in the task of the call.
-    private var context: SnapshotsGraphContext {
+    /// The context of one call: the session of the call, the callers, if a
+    /// person makes it, and the change feed, the diff provider and the
+    /// resolver of this endpoint. The callers are read here, in the task of
+    /// the call.
+    ///
+    /// - Parameter viewer: The client that makes the call, or `nil` for the
+    ///   agent.
+    /// - Returns: The context.
+    private func context(of viewer: GraphQLViewer?) -> SnapshotsGraphContext {
         let hookSession = HookSession.current
         let callers = [callSession, ToolContext.current?.sessionID.ulidString, hookSession?.sessionID]
         return SnapshotsGraphContext(
             changes: changes, diff: diff, callSession: callSession, callers: Set(callers.compactMap(\.self)),
-            hookSession: hookSession, resolver: resolver)
+            isOfAPerson: viewer.isPerson, hookSession: hookSession, resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
