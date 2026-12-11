@@ -40,6 +40,9 @@ extension ComposedGraphQLSchema {
     /// A document or a variable value over a limit of the package, as for a call, gives a stream of one response with
     /// `DOCUMENT_LIMIT`, before any parse.
     ///
+    /// A document in which a name selects no one definition (``GraphQLDocumentLimits/nameRefusal(of:)``) gives a
+    /// stream of one response with `GRAPHQL_VALIDATION_FAILED`, before the engine validates it.
+    ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
     ///
@@ -91,6 +94,9 @@ extension ComposedGraphQLSchema {
         }
         let refusal = { (errors: [GraphQLError]) throws -> AsyncThrowingStream<String, Error> in
             .single(try errorResponse(errors))
+        }
+        if let nameRefusal = GraphQLDocumentLimits.nameRefusal(of: document) {
+            return try refusal([GroupPrePass.responseError(of: nameRefusal)])
         }
         let errors = validate(schema: schema, ast: document)
         guard errors.isEmpty else {
