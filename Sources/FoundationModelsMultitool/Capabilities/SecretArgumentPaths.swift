@@ -55,9 +55,9 @@
 // joined string literals (`SecretNameReadings`). So each text that a door
 // refuses for its name is hidden. One thing is not read: a bare shell variable
 // reference of the whole name in another spelling than the exact one
-// (`echo $ENV_SECRET`), after which no value, member or index can come: only
-// the end of the text or of the line, another reference, or an operator of the
-// shell. It gives no value.
+// (`echo $ENV_SECRET`), after which comes only the end of the text or of the
+// line, a `;`, another reference, or an operator of the shell, with no sign of
+// a value, a member or an index after it (`bareShellReference`).
 //
 // A secret value can also be an argument with the name of such a field, with no
 // input object (`addMCPServer(headerSecrets: ...)`). No schema has such an
@@ -274,7 +274,7 @@ struct SecretValueRedaction {
     }
 
     /// Tells if a value is an object whose `variables` are no JSON object: a list, a number, a Boolean, or a text that
-    /// holds no JSON object. The variable of a document cannot be found in such a value.
+    /// is not blank and holds no JSON object. The variable of a document cannot be found in such a value.
     ///
     /// - Parameter value: The value.
     /// - Returns: True when it is.
@@ -518,9 +518,10 @@ struct SecretValueRedaction {
     /// A bare shell variable reference (`$name` or `${name}`), which takes no value. After it, with one quote or not,
     /// comes only:
     /// - the end of the text, a `;`, or another reference;
-    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) after which no `=`, `:`, `.`, bracket or assignment
-    ///   operator comes, so `||=`, `($name)["A"]` and `($name) ??= x` are not bare;
-    /// - the end of the line, when the next line does not start with an operator, a `.`, a `,` or a bracket.
+    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) after which no `=`, `:`, `.`, bracket, brace, backtick,
+    ///   comment or assignment operator comes, so `||=`, `($name)["A"]` and `($name) %= x` are not bare;
+    /// - the end of the line, when the next line does not start with an operator, a `.`, a `,`, a bracket, a brace or
+    ///   a backtick.
     ///
     /// The pattern is made at each use, because a `Regex` is not `Sendable`.
     private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
@@ -532,9 +533,10 @@ struct SecretValueRedaction {
               | ;
               | \h* [|&<>)]+                                    # An operator of the shell.
                 (?! [|&<>)]
-                  | \s*[=:.\[\](]
-                  | \s*[?|&<>+\-*/]+= )
-              | \h* \R (?! \s*[=:.,\[\]()?|&<>+\-*/] )          # The end of the line.
+                  | \s*[=:.\[\](){}`]
+                  | \s*[?|&<>+\-*/%^]+=
+                  | \s*/[*] )
+              | \h* \R (?! \s*[=:.,\[\](){}`?|&<>+\-*/%^] )     # The end of the line.
             )
         )
         /#

@@ -85,6 +85,15 @@ enum SecretKeyForms {
         // A join of more than one argument.
         #"const input = {["head".concat("er", "Secrets")]: "\#(token)"}"#,
         #"const input = {["hea".concat("de", "rSec", "rets")]: "\#(token)"}"#,
+        // A chain of joins, and a joined name that is one argument of a join.
+        #"const input = {["head".concat("er").concat("Secrets")]: "\#(token)"}"#,
+        #"const input = {[x.concat("abc", "he" + "ad" + "erSecrets")]: "\#(token)"}"#,
+        // A `$` variable that another assignment operator, a comment or a template follows.
+        #"($env_secrets) %= "\#(token)""#,
+        #"($env_secrets) ^= "\#(token)""#,
+        #"($env_secrets) /* c */ = "\#(token)""#,
+        "$env_secrets\n%= \"\(token)\"",
+        "$env_secrets\n`\(token)`",
         // A comment on a line that ends with a line separator of Unicode.
         "({[\"head\" + // a\u{2028} \"erSecrets\"]: \"\(token)\"})",
         // A quote in a regular expression before a `//` in a string literal.

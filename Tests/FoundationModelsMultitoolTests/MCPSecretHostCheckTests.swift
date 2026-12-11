@@ -565,6 +565,31 @@ struct MCPSecretHostCheckTests {
         try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
     }
 
+    /// Calls of `tools.graphql` with a secret value in a text inside a JSON text: as the document, as the operation
+    /// name and in a list of variables. The last two give a text that starts as JSON and is not JSON.
+    static let jsonTextCalls: [String] = {
+        let token = MCPSecretValueRefusalTests.token
+        return [
+            "tools.graphql('[\"headerSecrets: \(token)\"]')",
+            "tools.graphql({query: \"{ __typename }\", operationName: '[\"headerSecrets=\(token)\"]'})",
+            "tools.graphql(\"{ __typename }\", ['[\"headerSecrets: \(token)\"]'])",
+            "tools.graphql('[\"x\"] headerSecrets: \(token)')",
+            "tools.graphql('{\"a\": \"headerSecrets: \(token)')",
+        ]
+    }()
+
+    @Test("no check of the host receives a secret value of a text inside a JSON text", arguments: jsonTextCalls)
+    func graphQLJSONText(_ call: String) async throws {
+        let setup = try Refusal.Setup()
+        let check = RecordingHostCheck()
+
+        let answer = try await Self.run(call, checkedBy: check) { builder in
+            builder.withOperationTool(noun: setup.tool.name, tool: setup.tool)
+        }
+
+        try await Self.expectRefusedBeforeEachCheck(answer, check, setup)
+    }
+
     @Test("no field check of the composed endpoint receives a secret argument of a model")
     func aSecretArgumentAtTheComposedDoor() async throws {
         let setup = try Refusal.Setup()

@@ -66,6 +66,11 @@ enum SecretNameReadings {
         /\.\s*concat\s*\([^()]*\)/
     }
 
+    /// The `)` of a call after which a `.concat(` comes, in a chain of calls.
+    private static var endOfAChainedCall: Regex<Substring> {
+        /\)(?=\s*\.\s*concat\s*\()/
+    }
+
     /// The characters between two string literals that are arguments of one call.
     private static var argumentJoint: Regex<Substring> {
         /["'`]\s*,\s*["'`]/
@@ -89,7 +94,8 @@ enum SecretNameReadings {
     }
 
     /// The readings of a text: as it is written, with each escape decoded, and with the string literals that it joins
-    /// as one. The last one is read also with the comments taken out first, in three ways: a text that is no program
+    /// as one, by its operators (``joiningLiterals(in:)``) and also by its calls (``joiningCalls(in:)``). The joined
+    /// ones are read also with the comments taken out first, in three ways: a text that is no program
     /// can have a quote that starts no literal, and a program can have a quote in a regular expression before a `//`
     /// in a literal, so one way takes out the `/*` comments only.
     ///
@@ -104,6 +110,7 @@ enum SecretNameReadings {
             decodingEscapes(in: removingCommentsOutsideLiterals(from: text)),
         ]
         return [text, decoded] + programs.map { program in joiningLiterals(in: program) }
+            + programs.map { program in joiningCalls(in: program) }
     }
 
     /// The names of a reading: each GraphQL name (ASCII letters, ASCII digits and `_`), and each two words that
@@ -185,14 +192,24 @@ enum SecretNameReadings {
         text.replacing(literalOrComment) { match in match.1.map(String.init) ?? " " }
     }
 
-    /// A text with the string literals that it joins as one: in a template literal, with `+` and with `.concat(`,
-    /// also with more than one argument.
+    /// A text with the string literals that it joins as one: in a template literal, with `+` and with `.concat(`.
     ///
     /// - Parameter text: The text.
     /// - Returns: The joined text.
     private static func joiningLiterals(in text: String) -> String {
-        text.replacing(literalInTemplate) { match in String(match.1) }
-            .replacing(concatCall) { match in String(match.output).replacing(argumentJoint, with: "") }
-            .replacing(literalJoint, with: "")
+        text.replacing(literalInTemplate) { match in String(match.1) }.replacing(literalJoint, with: "")
+    }
+
+    /// A text with the string literals that its calls of `.concat(` join as one: more than one argument of a call,
+    /// and a chain of calls. It is a reading of its own, because the join of two arguments can also hide a name that
+    /// one argument holds.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The joined text.
+    private static func joiningCalls(in text: String) -> String {
+        let arguments = text.replacing(concatCall) { match in
+            String(match.output).replacing(argumentJoint, with: "")
+        }
+        return joiningLiterals(in: arguments.replacing(endOfAChainedCall, with: ""))
     }
 }

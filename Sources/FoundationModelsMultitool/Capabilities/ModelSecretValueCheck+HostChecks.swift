@@ -34,6 +34,7 @@
 // host with no code of this package between them. Extras has no step of an
 // endpoint before the checks of the gate.
 
+import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
@@ -168,8 +169,9 @@ extension ModelSecretValueCheck {
         return givesSecretValue(toolArguments: variables) || documentTexts(in: variables).contains(where: names)
     }
 
-    /// Each text of a value, at any depth, that does not hold a JSON object or list: a text that can be a GraphQL
-    /// document.
+    /// Each text of a value, at any depth, that can be a GraphQL document: each text that is not a complete JSON
+    /// object or list. A text that is one is read for the texts in it. A text that only starts as one, which
+    /// `GeneratedContent` also reads, is a document text.
     ///
     /// - Parameter content: The value.
     /// - Returns: The texts.
@@ -180,10 +182,25 @@ extension ModelSecretValueCheck {
         case .array(let items):
             items.flatMap { item in documentTexts(in: item) }
         case .string(let text):
-            jsonContainer(in: text) == nil ? [text] : []
+            completeJSONContainer(in: text).map { value in documentTexts(in: value) } ?? [text]
         default:
             []
         }
+    }
+
+    /// The JSON object or list that a text holds as a whole, or `nil` for each other text, also for a text that is
+    /// not complete.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The value.
+    private static func completeJSONContainer(in text: String) -> GeneratedContent? {
+        // `jsonContainer` checks the depth first, so the strict reader gets no text that is too deep.
+        guard let container = jsonContainer(in: text),
+            (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
+        else {
+            return nil
+        }
+        return container
     }
 
     /// Tells if a document with its variables gives a secret value to a tool: as the model wrote it, also in an
