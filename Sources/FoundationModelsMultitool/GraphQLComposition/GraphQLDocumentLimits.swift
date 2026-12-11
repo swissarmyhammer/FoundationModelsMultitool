@@ -44,7 +44,9 @@
 //
 // A door that runs the engine also refuses a document in which a name selects
 // no one definition (``GraphQLDefinitionNameCheck``): the validation of GraphQL
-// 4.4.0 traps on equal operations.
+// 4.4.0 traps on equal operations. `ToolInvoker` refuses it for each tool that
+// takes `GraphQLArguments`, also a tool of a host with no endpoint, which can
+// run the gate or the engine itself.
 //
 // The check of a JSON text, which also refuses an object that gives one key two
 // times, is `JSONTextCheck`; its depth scan is here. A document with one name
@@ -211,7 +213,9 @@ enum GraphQLDocumentLimits {
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
-    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator.
+    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator. A name that selects no one
+    /// definition is refused for each such tool, with or without an endpoint
+    /// (``GraphQLDefinitionNameCheck``).
     ///
     /// - Parameters:
     ///   - tool: The tool of the call.
@@ -227,6 +231,9 @@ enum GraphQLDocumentLimits {
         }
         guard let call = try? GraphQLArguments(arguments) else {
             return nil
+        }
+        guard !GraphQLDefinitionNameCheck.hasUnclearName(query: call.query) else {
+            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
         }
         let endpoints = levels.flatMap { level in (level as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
         return endpoints.lazy.compactMap { endpoint in

@@ -3,6 +3,7 @@ import FoundationModels
 import FoundationModelsExtras
 import Graphiti
 import GraphQL
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -570,18 +571,20 @@ struct GraphQLGateBypassTests {
                 + #"mutation M { tags { add(input: {name: "forbidden"}) { name } } }"#, "M"),
     ]
 
-    @Test(
-        "two operations or two fragments with one name do not run a field that the rule did not read",
-        arguments: doubledNames)
+    /// The code of a document in which a name selects no one definition.
+    private static let doubledNameCode = "GRAPHQL_VALIDATION_FAILED"
+
+    @Test("two operations or two fragments with one name are refused, and no field runs", arguments: doubledNames)
     func aDoubledNameDoesNotHideAField(_ query: String, _ operationName: String?) async throws {
         let probe = CompositionProbe()
 
         let answer = try await Self.composed(query, operationName: operationName, probe: probe)
 
-        #expect(!probe.current.writes.contains("tags.add \(Self.forbidden)"), "answer: \(answer)")
+        #expect(answer.contains(Self.doubledNameCode), "answer: \(answer)")
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
     }
 
-    @Test("two fragments with one name do not run a field of a package endpoint that the rule did not read")
+    @Test("two fragments with one name are refused at a package endpoint, and no field runs")
     func aDoubledFragmentDoesNotHideAFieldOfAPackage() async throws {
         let setup = FilesGraphTests.Setup()
         let query =
@@ -591,7 +594,8 @@ struct GraphQLGateBypassTests {
 
         let answer = try await Self.files(setup, GraphQLArguments(query: query, variables: [:]))
 
-        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+        #expect(answer.contains(Self.doubledNameCode), "answer: \(answer)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: setup.root.path).isEmpty, "answer: \(answer)")
     }
 
     /// The number of equal definitions at which the validation of GraphQL 4.4.0 ends the process: it keys a
@@ -639,6 +643,23 @@ struct GraphQLGateBypassTests {
         #expect(answer.contains("GRAPHQL_VALIDATION_FAILED"), "answer: \(answer)")
     }
 
+    @Test(
+        "a host tool that takes a document and has no endpoint does not get equal definitions",
+        arguments: equalDocuments)
+    func equalDefinitionsDoNotReachAHostTool(_ query: String, _ operationName: String?) async throws {
+        let tool = DocumentRecordingTool()
+        let registry = try MultiTool.Builder(mode: .open).addTool(tool).buildRegistry()
+        let encoded = { (value: String) in String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
+        let operation = try operationName.map { name in ", operationName: \(try encoded(name))" } ?? ""
+        let call = "tools.\(tool.name)({query: \(try encoded(query))\(operation)})"
+
+        let answer = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(code: "try { return await \(call); } catch (error) { return String(error); }"))
+
+        #expect(tool.documents.withLock { documents in documents.isEmpty }, "answer: \(answer)")
+        #expect(answer.contains(Self.doubledNameCode), "answer: \(answer)")
+    }
+
     @Test("an invalid document whose fragments spread each other under many fields gets an error")
     func anInvalidFanOutOfFragmentsEnds() async throws {
         let fields = { (spread: String) in (0..<10).map { index in "a\(index) { ...\(spread) }" }.joined(separator: " ") }
@@ -648,6 +669,32 @@ struct GraphQLGateBypassTests {
         let answer = try await Self.composed(query, probe: CompositionProbe())
 
         #expect(answer.contains("\"errors\""), "answer: \(answer.prefix(500))")
+    }
+}
+
+// MARK: - The host tool of these cases
+
+/// A host tool that takes `GraphQLArguments` and gives no endpoint, so it runs the document by its own means. It
+/// records each document that it gets.
+final class DocumentRecordingTool: Tool {
+    /// The name of the tool.
+    let name = "hostDocument"
+
+    /// The description of the tool.
+    let description = "Runs one GraphQL document."
+
+    /// The schema of the arguments.
+    var parameters: GenerationSchema {
+        GraphQLArguments.generationSchema
+    }
+
+    /// The documents of the calls.
+    let documents = Mutex<[String]>([])
+
+    /// Records the document of one call.
+    func call(arguments: GraphQLArguments) async throws -> String {
+        documents.withLock { documents in documents.append(arguments.query) }
+        return "ran"
     }
 }
 
