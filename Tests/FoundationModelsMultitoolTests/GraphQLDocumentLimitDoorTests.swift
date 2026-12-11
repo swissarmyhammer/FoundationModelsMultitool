@@ -652,6 +652,49 @@ struct GraphQLDocumentLimitDoorTests {
         #expect(!hidden.text.contains("\"k\""), "text: \(hidden.text.prefix(200))")
     }
 
+    @Test("a text that the decoder reads as UTF-16, whose brackets the depth scan cannot count, is not read")
+    func aTextThatReadsAsUTF16IsNotRead() {
+        // The low byte of U+0122 is the byte of a quote, so a scan of the bytes takes the brackets for a string.
+        let json = "{\"k\":\"\u{0122}\",\"x\":\(Self.list(500))}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit & 0xFF), UInt8(unit >> 8)] }
+        let text = String(decoding: bytes, as: UTF8.self)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(!GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth))
+        #expect(redaction.value == .string(SecretArgumentPaths.mark))
+    }
+
+    /// A JSON text that gives a secret value, as UTF-16 with the high byte first: it starts with a zero byte, not
+    /// with a bracket, and no code that reads its characters finds the name of the field.
+    private static let secretAsUTF16: String = {
+        let json = "{\"headerSecrets\": \"\(MCPSecretValueRefusalTests.token)\"}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit >> 8), UInt8(unit & 0xFF)] }
+        return String(decoding: bytes, as: UTF8.self)
+    }()
+
+    @Test("a tool argument with a zero byte counts as a secret value, because the check cannot read it")
+    func aToolArgumentWithAZeroByteIsRefused() throws {
+        let arguments = try GeneratedContent(json: Self.json(["input": Self.secretAsUTF16]))
+
+        #expect(ModelSecretValueCheck.givesSecretValue(toolArguments: arguments))
+    }
+
+    @Test("a document with a zero byte gets the secret refusal, because the check cannot read it")
+    func aDocumentWithAZeroByteIsRefused() {
+        let refusal = ModelSecretValueCheck.refusal(query: Self.secretAsUTF16, variables: [:], viewer: nil)
+
+        #expect(refusal != nil)
+    }
+
+    @Test("the redaction of a text with a zero byte hides it, and says so")
+    func theRedactionOfATextWithAZeroByteHidesIt() {
+        let redaction = SecretArgumentPaths.redaction(of: .dictionary(["input": .string(Self.secretAsUTF16)]))
+
+        #expect(redaction.value == .dictionary(["input": .string(SecretArgumentPaths.mark)]))
+        #expect(redaction.hidesText)
+    }
+
     // MARK: - The documents of this package
 
     /// The depth of a value of an input type: one level for each list and each input object. An input object that

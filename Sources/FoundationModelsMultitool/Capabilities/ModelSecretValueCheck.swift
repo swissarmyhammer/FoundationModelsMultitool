@@ -78,9 +78,9 @@ enum ModelSecretValueCheck {
         case .array(let items):
             items.contains { item in givesSecretValue(toolArguments: item) }
         case .string(let text):
-            // A JSON text that is too deep to read gives one (fail closed): its keys can be escaped. Another text
-            // that deep gives one when it names such a field.
-            GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
+            // A JSON text that is too deep to read, or that gives one key of an object two times, gives one (fail
+            // closed): its keys can be escaped. Another text that cannot be read gives one when it names such a field.
+            JSONTextCheck.refusal(ofJSONText: text) == nil
                 ? jsonContainer(in: text).map { value in givesSecretValue(toolArguments: value) } ?? false
                 : SecretValueRedaction.looksLikeAContainer(text) || names(text)
         default:
@@ -88,15 +88,12 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that is deeper than
-    /// ``GraphQLDocumentLimits/mostJSONDepth``, which is not parsed.
+    /// The JSON object or list that a text holds, or `nil` for each other text.
     ///
-    /// - Parameter text: The text.
+    /// - Parameter text: The text, which the caller can read (``JSONTextCheck``).
     /// - Returns: The value.
     private static func jsonContainer(in text: String) -> GeneratedContent? {
-        guard GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth),
-            let content = try? GeneratedContent(json: text)
-        else {
+        guard let content = try? GeneratedContent(json: text) else {
             return nil
         }
         switch content.kind {
@@ -219,10 +216,13 @@ enum ModelSecretValueCheck {
     /// as it is written, and with its escapes decoded and its string literals joined (``SecretNameReadings``). The
     /// check reads a text that it cannot parse in this way.
     ///
+    /// A text with a zero byte counts as one that names such a field (fail closed): no reading here can read it. A
+    /// decoder of JSON reads such a text as UTF-16 or UTF-32, where a zero byte is between the letters of a name.
+    ///
     /// - Parameter text: The text.
-    /// - Returns: True when the text names such a field.
+    /// - Returns: True when the text names such a field, or holds a zero byte.
     static func names(_ text: String) -> Bool {
-        SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
+        text.utf8.contains(0) || SecretNameReadings.text(text, spellsANameThat: isSecretFieldName)
     }
 }
 
