@@ -142,6 +142,9 @@ public enum SecretArgumentPaths {
     /// - Parameter arguments: The arguments, as the caller sent them.
     /// - Returns: The arguments with ``mark`` in the place of each secret value.
     public static func redact(_ arguments: GraphQLArguments) -> GraphQLArguments {
+        guard arguments.variables.values.allSatisfy(SecretValueRedaction.isReadable) else {
+            return GraphQLArguments(query: mark)
+        }
         let redaction = SecretValueRedaction(scanning: [.string(arguments.query)] + arguments.variables.values)
         let variables = Dictionary(
             uniqueKeysWithValues: arguments.variables.map { name, value in
@@ -169,6 +172,9 @@ public enum SecretArgumentPaths {
     /// - Parameter value: The value, for example the raw arguments of a tool call, as an object or as JSON text.
     /// - Returns: The redacted value, and whether the mark hides a text (``SecretRedaction/hidesText``).
     public static func redaction(of value: Map) -> SecretRedaction {
+        guard SecretValueRedaction.isReadable(value) else {
+            return SecretRedaction(value: .string(mark), hidesText: true)
+        }
         let redaction = SecretValueRedaction(scanning: [value])
         return SecretRedaction(value: redaction.redact(value), hidesText: redaction.hidesText(of: value))
     }
@@ -199,8 +205,10 @@ struct SecretValueRedaction {
 
     /// True when the redaction cannot read a text of the call that can hold a secret value: then each text, number
     /// and Boolean becomes the mark. That is a text that names a field of a secret value and is neither JSON text
-    /// nor an executable document that parses, or a text that looks like JSON or a document but is neither, while a
-    /// document names a variable in a field of a secret value.
+    /// nor an executable document that parses, a text that looks like JSON or a document but is neither, while a
+    /// document names a variable in a field of a secret value, or a JSON text that is too deep to read
+    /// (``GraphQLDocumentLimits/mostJSONDepth``). A document over a limit (``GraphQLDocumentLimits``) is not
+    /// parsed, so it is a text that cannot be read.
     let failsClosed: Bool
 
     /// The mark as a GraphQL string literal.
@@ -219,16 +227,32 @@ struct SecretValueRedaction {
         var keys = SecretArgumentPaths.inputFieldNames
         var failsClosed = false
         var unread = false
-        var texts = values.flatMap { value in Self.texts(of: value) }
-        while let text = texts.popLast() {
-            if let json = Self.json(text) {
-                texts += Self.texts(of: json)
-            } else if let document = Self.executableDocument(text) {
-                keys.formUnion(
-                    Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
-            } else {
-                failsClosed = failsClosed || Self.names(text)
-                unread = unread || Self.looksLikeAContainer(text)
+        // Each value with the count of the containers around it, also through the texts that hold JSON: the
+        // redaction calls itself for each of them.
+        var pending = values.map { value in (value: value, outer: 0) }
+        while let (value, outer) = pending.popLast() {
+            switch value {
+            case .dictionary, .array:
+                guard outer < GraphQLDocumentLimits.mostJSONDepth else {
+                    failsClosed = true
+                    continue
+                }
+                let items = value.dictionary.map { fields in Array(fields.values) } ?? value.array ?? []
+                pending += items.map { item in (value: item, outer: outer + 1) }
+            case .string(let text):
+                if let json = Self.json(text) {
+                    pending.append((value: json, outer: outer))
+                } else if let document = Self.executableDocument(text) {
+                    keys.formUnion(
+                        Self.secretValues(in: document).flatMap { value in SecretFieldWalk.variableNames(of: value) })
+                } else {
+                    // A JSON text that is too deep is not read, and its keys can be escaped.
+                    let isTooDeep = Self.looksLikeAContainer(text) && !Self.isReadableJSON(text)
+                    failsClosed = failsClosed || isTooDeep || Self.names(text)
+                    unread = unread || Self.looksLikeAContainer(text)
+                }
+            case .undefined, .null, .bool, .number:
+                break
             }
         }
         self.keys = keys
@@ -475,46 +499,51 @@ struct SecretValueRedaction {
         return ModelSecretValueCheck.names(withoutReferences)
     }
 
+    /// Tells if the redaction can read a value: it is not deeper than ``GraphQLDocumentLimits/mostJSONDepth``.
+    ///
+    /// - Parameter value: The value.
+    /// - Returns: True when it can.
+    static func isReadable(_ value: Map) -> Bool {
+        GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
+    }
+
+    /// Tells if the redaction can read a JSON text: it is not deeper than ``GraphQLDocumentLimits/mostJSONDepth``.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: True when it can.
+    private static func isReadableJSON(_ text: String) -> Bool {
+        GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
+    }
+
     /// The executable document that a text holds: a document that parses and has only operations and fragments, as
-    /// the engine runs it. A document with a definition of a type cannot run, and the walk does not read it.
+    /// the engine runs it. A document with a definition of a type cannot run, and the walk does not read it. A text
+    /// over a limit (``GraphQLDocumentLimits``) is not parsed.
     ///
     /// - Parameter text: The text.
     /// - Returns: The document, or `nil`.
     private static func executableDocument(_ text: String) -> Document? {
-        guard let document = try? parse(source: text), SecretFieldWalk.isExecutable(document) else {
+        guard let document = try? GraphQLDocumentLimits.parse(text), SecretFieldWalk.isExecutable(document) else {
             return nil
         }
         return document
-    }
-
-    /// Each text of a value, at any depth.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: The texts.
-    private static func texts(of value: Map) -> [String] {
-        ModelSecretValueCheck.nestedValues(of: value).compactMap { nested in
-            if case .string(let text) = nested {
-                return text
-            }
-            return nil
-        }
     }
 
     /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence.
     ///
     /// - Parameter text: The text.
     /// - Returns: True when it starts so.
-    private static func looksLikeAContainer(_ text: String) -> Bool {
+    static func looksLikeAContainer(_ text: String) -> Bool {
         text.first { character in !character.isWhitespace }.map(containerStarts.contains) ?? false
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text. A text in a Markdown code fence is
-    /// decoded as Extras decodes a `variables` text (`GraphQLArguments`).
+    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that is too deep to
+    /// read, which is not parsed. A text in a Markdown code fence is decoded as Extras decodes a `variables` text
+    /// (`GraphQLArguments`).
     ///
     /// - Parameter text: The text.
     /// - Returns: The value.
     private static func json(_ text: String) -> Map? {
-        guard looksLikeAContainer(text) else {
+        guard looksLikeAContainer(text), isReadableJSON(text) else {
             return nil
         }
         if let value = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)), value.isContainer {

@@ -176,9 +176,10 @@ private struct SelectedFields {
     ///   names for one.
     init?(of arguments: GraphQLArguments, repairedFor schema: GraphQLSchema, by rules: GraphQLNameRules) {
         guard
-            let rewritten = try? DocumentRewriter(for: schema, rules: rules).rewrittenDocument(
-                from: arguments.query, variables: arguments.variables, operationName: arguments.operationName),
-            rewritten.ties.isEmpty, let document = try? parse(source: rewritten.text)
+            let rewritten = try? GraphQLDocumentLimits.rewrittenQuery(
+                by: DocumentRewriter(for: schema, rules: rules), from: arguments.query,
+                variables: arguments.variables, operationName: arguments.operationName),
+            rewritten.ties.isEmpty, let document = try? GraphQLDocumentLimits.parse(trusted: rewritten.text)
         else {
             return nil
         }

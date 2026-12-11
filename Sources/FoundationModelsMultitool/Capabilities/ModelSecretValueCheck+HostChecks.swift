@@ -64,7 +64,7 @@ extension ModelSecretValueCheck {
     ///
     /// - Parameter tool: The tool.
     /// - Returns: The tool first, then each tool that it wraps.
-    private static func decoratorLevels(of tool: any Tool) -> [any Tool] {
+    static func decoratorLevels(of tool: any Tool) -> [any Tool] {
         let beneath = (tool as? any ToolDecorator)?.wrapped as? any Tool
         return [tool] + (beneath.map { wrapped in decoratorLevels(of: wrapped) } ?? [])
     }
@@ -118,7 +118,10 @@ extension ModelSecretValueCheck {
         guard !isMCPServersTool(tool), case .structure(var properties, let keys) = content.kind else {
             return givesSecretValue(toolArguments: content)
         }
-        let arguments = try? GraphQLArguments(content)
+        // Arguments over a document limit are not decoded: each text of them is then read below, and a text over a
+        // limit is read for its names.
+        let arguments =
+            GraphQLDocumentLimits.refusal(ofArguments: content) == nil ? try? GraphQLArguments(content) : nil
         if let arguments {
             if arguments.variablesError != nil, case .string(let text)? = properties[variablesKey]?.kind, names(text) {
                 return true

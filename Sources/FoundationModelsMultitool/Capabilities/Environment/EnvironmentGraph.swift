@@ -126,7 +126,12 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
+        if let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, on: self)
+        {
+            return try limit.responseJSON()
+        }
+        return try await api().respond(
             to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: EnvironmentGraphContext())
     }
@@ -146,7 +151,12 @@ public struct EnvironmentGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
+        if let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, on: self)
+        {
+            return .single(try limit.responseJSON())
+        }
+        return try await api().subscribe(
             to: query, variables: variables, operationName: operationName, rules: nameRules,
             formattedWith: .sortedKeys, context: EnvironmentGraphContext())
     }

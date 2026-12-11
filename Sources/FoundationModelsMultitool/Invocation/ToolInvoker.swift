@@ -231,6 +231,8 @@ public enum ToolInvoker {
             arguments = try decodedArguments(of: tool, from: validated(content, for: tool).normalized)
         } catch let failure as ToolInvokerError {
             return ToolInvokerRefusal(failure).toolAnswer
+        } catch let limit as GraphQLDocumentRefusal {
+            return limit.toolAnswer
         }
         return try await callNatively(tool, arguments: arguments)
     }
@@ -308,7 +310,9 @@ public enum ToolInvoker {
     ///   value that was read as another value.
     /// - Throws: `ToolInvokerError` when the schema does not decode, when a
     ///   name of the call is an alias of two or more parameters, or when
-    ///   layer 1 refuses the arguments.
+    ///   layer 1 refuses the arguments. `GraphQLDocumentRefusal` when a tool
+    ///   that takes a GraphQL document gets one over a limit: before the
+    ///   check of the host, the decode and the tool read it.
     private static func validated<T: Tool>(
         _ content: GeneratedContent, for tool: T
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
@@ -319,6 +323,9 @@ public enum ToolInvoker {
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema, except: resolved)
         try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
+        if let limit = GraphQLDocumentLimits.refusal(ofCall: tool, arguments: normalized) {
+            throw limit
+        }
         return (normalized, notes)
     }
 

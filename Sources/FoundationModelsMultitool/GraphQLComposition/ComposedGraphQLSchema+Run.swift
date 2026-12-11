@@ -62,6 +62,10 @@ extension ComposedGraphQLSchema {
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
     ///
+    /// A document or a variable value over a limit of the package (at most 15,000 tokens with the comments,
+    /// selection sets at most 30 deep, values at most 10 deep) gets `DOCUMENT_LIMIT` before any parse, and no group
+    /// runs.
+    ///
     /// A call with no viewer, or with an `.external` viewer, that gives a secret value of an MCP server gets
     /// `SECRET_VALUE_REFUSED` first, and no group runs.
     ///
@@ -94,6 +98,12 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate = ComposedGraphQLGate(),
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
+        if let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, rules: nameRules,
+            schema: { schema })
+        {
+            return try limit.responseJSON()
+        }
         let groups: [GraphQLCatalogGroup]
         do {
             groups = try owner.openGroups()
@@ -115,8 +125,9 @@ extension ComposedGraphQLSchema {
         }
         let rewritten: RewrittenDocument
         do {
-            rewritten = try DocumentRewriter(for: schema, rules: rules)
-                .rewrittenDocument(from: query, variables: variables, operationName: operationName)
+            rewritten = try GraphQLDocumentLimits.rewrittenQuery(
+                by: DocumentRewriter(for: schema, rules: rules), from: query, variables: variables,
+                operationName: operationName)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], [], [])
         }
@@ -130,7 +141,7 @@ extension ComposedGraphQLSchema {
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            document = try parse(source: rewritten.text)
+            document = try GraphQLDocumentLimits.parse(trusted: rewritten.text)
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)

@@ -173,6 +173,11 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
+        if let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, on: self)
+        {
+            return try limit.responseJSON()
+        }
         let api = try api()
         if let secretRefusal = try ModelSecretValueCheck.refusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,
@@ -201,6 +206,11 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
+        if let limit = GraphQLDocumentLimits.refusal(
+            query: query, variables: variables, operationName: operationName, on: self)
+        {
+            return .single(try limit.responseJSON())
+        }
         let api = try api()
         if let secretRefusal = try ModelSecretValueCheck.refusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, schema: api.schema.schema,

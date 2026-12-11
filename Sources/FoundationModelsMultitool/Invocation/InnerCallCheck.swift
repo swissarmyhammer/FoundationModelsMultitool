@@ -396,8 +396,9 @@ enum InnerCallFacts {
 
     /// The facts of a call of a GraphQL tool: the facts of its queries
     /// (``GraphQLQueryFacts``) for a document with only queries, else
-    /// ``unknown``. A document that is not only queries, or that does not
-    /// parse, has each fact.
+    /// ``unknown``. A document that is not only queries, that does not parse,
+    /// or that is over a limit (``GraphQLDocumentLimits``, then it is not
+    /// parsed) has each fact.
     ///
     /// - Parameters:
     ///   - argumentsJSON: The arguments of the call as JSON.
@@ -407,9 +408,11 @@ enum InnerCallFacts {
     private static func graphQLFacts(
         of argumentsJSON: String, queryFacts: (GraphQLArguments) -> [OperationFact]
     ) -> [OperationFact] {
-        guard let content = try? GeneratedContent(json: argumentsJSON),
+        guard GraphQLDocumentLimits.isWithin(json: argumentsJSON, levels: GraphQLDocumentLimits.mostJSONDepth),
+            let content = try? GeneratedContent(json: argumentsJSON),
+            GraphQLDocumentLimits.refusal(ofArguments: content) == nil,
             let arguments = try? GraphQLArguments(content),
-            let parsed = try? parse(source: arguments.query)
+            let parsed = try? GraphQLDocumentLimits.parse(arguments.query)
         else {
             return unknown
         }
