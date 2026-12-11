@@ -134,7 +134,9 @@ extension MultiTool {
                         path: name, op: name, argumentsJSON: redaction.text, facts: [.read],
                         hidesText: redaction.hidesText)))
             do {
-                return try await ReadReach.asking(questions, during: run)
+                return try await SessionShowAccess.asking(check) {
+                    try await ReadReach.asking(questions, during: run)
+                }
             } catch let denied as InnerCallDenied {
                 return try GraphQLFieldDenial(code: denied.code, message: denied.message).responseJSON()
             } catch let refusal as ReadReachRefusal {
