@@ -6,6 +6,7 @@ import Logging
 import MCP
 import MCPTestServer
 import Synchronization
+import TelemetryTestSupport
 import Testing
 import ULID
 
@@ -14,15 +15,14 @@ import ULID
 
 /// Coverage for `MCPServer+Elicitation.swift` — the passthrough of a
 /// server-initiated `elicitation/create` to the one elicitation machinery of
-/// Router, and the bare-session handler beside it.
+/// Router.
 ///
 /// Ported from `ElicitationServerTests.swift`, `ElicitationCallContextTests.swift`
 /// and `ElicitationCompleteTests.swift` of
 /// `../FoundationModelsMCP/Tests/FoundationModelsMCPTests/`. The sibling
 /// routed every request to a stubbed `ElicitationCoordinator`; here the
-/// answerer is a bound `ToolContext` over a real `RunPlane`, the host's
-/// handler, or nothing at all, in that order. The cases of the source that
-/// are not here, and why:
+/// answerer is a bound `ToolContext` over a real `RunPlane`, or nothing at
+/// all. The cases of the source that are not here, and why:
 ///
 /// - the detached-call and deadline-suspension cases — a call never detaches,
 ///   and the engine of Router is the clock of a call made under a context;
@@ -87,12 +87,6 @@ struct MCPElicitationTests {
     /// The text the echo case sends after a completion, to prove the
     /// connection still answers.
     private static let echoText = "still alive"
-
-    /// How many calls one probe records when the context answers first.
-    private static let noHandlerCalls = 0
-
-    /// How many calls one probe records when it is the answerer.
-    private static let oneHandlerCall = 1
 
     /// How many calls stand in flight while an elicitation is held.
     private static let oneCallInFlight = 1
@@ -200,6 +194,13 @@ struct MCPElicitationTests {
     /// spelled out for the same reason.
     private static let runFailedReason = "the calling run failed to ask the question"
 
+    /// The reason of the cancel of a question that no run can answer,
+    /// spelled out for the same reason.
+    private static let noAnswererReason = "no run can answer the question"
+
+    /// A text that a user types as an answer. No log record may hold it.
+    private static let secretAnswer = "qzvSecretAnswerMarker"
+
     /// The name of the URL-mode tool whose `url` is not a valid URL.
     private static let invalidURLToolName = "elicitInvalidURL"
 
@@ -273,58 +274,6 @@ struct MCPElicitationTests {
     ]
 
     // MARK: - Helpers
-
-    /// A host handler that records every request it answers and answers each
-    /// one with a fixed response.
-    private actor HandlerProbe {
-        /// Every request the handler answered, in arrival order.
-        private(set) var requests: [ElicitationRequest] = []
-
-        /// The response every request is answered with.
-        private let response: ElicitationResponse
-
-        /// Creates a probe that answers `response`.
-        ///
-        /// - Parameter response: The response every request gets.
-        init(responding response: ElicitationResponse) {
-            self.response = response
-        }
-
-        /// Records `request` and answers it.
-        ///
-        /// - Parameter request: The request the server routed here.
-        /// - Returns: The fixed response.
-        func answer(_ request: ElicitationRequest) -> ElicitationResponse {
-            requests.append(request)
-            return response
-        }
-
-        /// The handler an `MCPServer` is constructed with.
-        nonisolated var handler: MCPServer.ElicitationHandler {
-            { request in await self.answer(request) }
-        }
-    }
-
-    /// A host handler that reports each call on ``call``, waits until the
-    /// test opens the release of ``call``, and then accepts the URL question.
-    /// Thus a test can act while the handler is busy with a question.
-    private struct HeldHandler {
-        /// The arrival and the release of each call of the handler.
-        let call = HeldCall()
-
-        /// The handler an `MCPServer` is constructed with. A cancel of the
-        /// wait for the release answers cancel, and not the accept.
-        var handler: MCPServer.ElicitationHandler {
-            { [call] _ in
-                do {
-                    try await call.pass()
-                } catch {
-                    return .cancel
-                }
-                return MCPElicitationTests.urlAccept
-            }
-        }
-    }
 
     /// A sink that records each post in ``recorded``, and holds each end of
     /// a question on ``heldEnd`` after it recorded that end. Thus a test can
@@ -400,7 +349,6 @@ struct MCPElicitationTests {
     ///
     /// - Parameters:
     ///   - kind: The transport to connect over.
-    ///   - elicitationHandler: The host's answerer, or `nil`.
     ///   - userPresence: Whether a person is present to answer an
     ///     elicitation. Defaults to `.interactive`, a test-only default: the
     ///     public initializer of `MCPServer` has none.
@@ -408,11 +356,9 @@ struct MCPElicitationTests {
     ///   connected server.
     /// - Throws: What the connect throws.
     private static func connected(
-        over kind: MCPTransportKind, elicitationHandler: MCPServer.ElicitationHandler? = nil,
-        userPresence: UserPresence = .interactive
+        over kind: MCPTransportKind, userPresence: UserPresence = .interactive
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
-        try await MCPTestSupport.connectedLoopbackMCPServer(
-            over: kind, name: serverName, elicitationHandler: elicitationHandler, userPresence: userPresence)
+        try await MCPTestSupport.connectedLoopbackMCPServer(over: kind, name: serverName, userPresence: userPresence)
     }
 
     /// A context over a headless run plane: no person is present, thus the
@@ -562,46 +508,6 @@ struct MCPElicitationTests {
     /// through it fails before it reaches a far end.
     private struct RefusedTransport: Error {}
 
-    /// Starts one URL-mode question on `server`, and waits until `server`
-    /// holds the accept of its handler.
-    ///
-    /// - Parameter server: The server, whose handler accepts the question.
-    /// - Returns: The task of the answer that `server` gives.
-    /// - Throws: When the answer ended before `server` held the flow.
-    private static func startHeldHostFlow(on server: MCPServer) async throws -> Task<CreateElicitation.Result, any Error> {
-        try await startHeldHostFlow(on: server) {
-            let generation = await server.connectGeneration
-            return await server.answerElicitation(parameters: urlElicitation, generation: generation)
-        }
-    }
-
-    /// Starts `work`, which makes `server` hold one URL-mode flow, and waits
-    /// until `server` holds that flow — see
-    /// ``EventRace/start(_:awaiting:cleaningUpOnThrow:)``. When no flow is held, the
-    /// test fails at once. When the wait throws, a held flow ends before the
-    /// throw, thus `work` does not stay open.
-    ///
-    /// - Parameters:
-    ///   - server: The server, whose handler accepts the question.
-    ///   - work: The work that makes `server` hold the flow.
-    /// - Returns: The task of `work`.
-    /// - Throws: When `work` ended before `server` held the flow, or when
-    ///   the task is cancelled first.
-    private static func startHeldHostFlow<Success: Sendable>(
-        on server: MCPServer, running work: @escaping @Sendable () async throws -> Success
-    ) async throws -> Task<Success, any Error> {
-        let flow = try await EventRace.start(
-            work,
-            awaiting: {
-                await server.waitUntilHostElicitationHeld(elicitationId: ScriptedServer.elicitURLElicitationId)
-            },
-            cleaningUpOnThrow: { _ in await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId) })
-        try #require(
-            await server.pendingHostElicitationIds == [ScriptedServer.elicitURLElicitationId],
-            "the work ended before the server held the URL flow")
-        return flow
-    }
-
     /// Delivers ``urlElicitation`` to `server` under `generation`, waits until
     /// `gate` opened, and fails the test at once when the answer ended first
     /// — see ``EventRace/watch(_:untilOpen:orFail:sourceLocation:)``.
@@ -731,7 +637,7 @@ struct MCPElicitationTests {
         return ContextURLQuestion(answer: answer, request: request)
     }
 
-    // MARK: - Case 1: a bound context answers
+    // MARK: - A bound context answers
 
     @Test("the answer the test delivers through the session reaches elicitEcho", arguments: transports)
     func theSessionAnswerReachesTheTool(kind: MCPTransportKind) async throws {
@@ -884,217 +790,7 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
-    // MARK: - Case 2: the host's handler answers a bare call
-
-    @Test("with no context bound, the handler's answer reaches elicitEcho and the rendered result")
-    func theHandlerAnswersABareCall() async throws {
-        let probe = HandlerProbe(responding: Self.scriptedAccept)
-        let (scripted, server) = try await Self.connected(over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitEchoToolName, on: server)
-
-            let output = try await Self.bareCall(tool)
-
-            #expect(output.contains(Self.scriptedAnswer))
-            #expect(output.contains(Self.acceptText))
-            let requests = await probe.requests
-            #expect(requests.count == Self.oneHandlerCall)
-            #expect(requests.first?.mode == .form)
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    @Test("with no context bound, a URL-mode accept of the handler ends on MCPServer.complete(elicitationId:)")
-    func theHandlerURLAcceptEndsOnComplete() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let (scripted, server) = try await Self.connected(over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitURLToolName, on: server)
-
-            let call = try await Self.startHeldHostFlow(on: server) { try await Self.bareCall(tool) }
-            #expect(await server.inFlightCalls.count == Self.oneCallInFlight)
-            await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-            let output = try await call.value
-
-            #expect(output.contains(Self.acceptText))
-            #expect(await server.pendingHostElicitationIds.isEmpty)
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    /// The held accept of the handler ends on a wire completion. The server
-    /// sends the completion and then drops the transport. The relay ends the
-    /// held flow before the drop reaches the client, thus no flow is held
-    /// when the drop ended the call. Before the relay, the handler held the
-    /// client loop, the completion did not reach
-    /// ``MCPServer/complete(elicitationId:)``, and the flow was still held
-    /// after the drop ended the call.
-    @Test("with no context bound, a wire completion ends the held URL accept of the handler before the drop")
-    func aWireCompletionEndsTheHeldHandlerAccept() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let (scripted, server) = try await Self.connected(over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitURLToolName, on: server)
-
-            let call = try await Self.startHeldHostFlow(on: server) { try await Self.bareCall(tool) }
-            try await scripted.sendElicitationCompleteThenDrop(elicitationId: ScriptedServer.elicitURLElicitationId)
-            _ = await call.result
-            let heldAfterTheCall = await server.pendingHostElicitationIds
-            // A flow that is still held ends here, thus no continuation stays.
-            await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-
-            #expect(heldAfterTheCall.isEmpty)
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    /// A held accept of the handler waits for a completion that only its
-    /// connection can carry. A disconnect ends that connection, thus it ends
-    /// the flow with a cancel and a reason, and the handler returns. Before
-    /// the fix, the flow stayed held after the disconnect, and the teardown
-    /// of the client then waited for ever on the handler.
-    ///
-    /// The order is fixed: the server holds the flow, the test disconnects,
-    /// and then the test reads the held flows before it waits for the answer.
-    /// Thus a flow that stays held fails the test, and no wait stays open.
-    @Test("with no context bound, a disconnect ends the held URL accept of the handler with cancel and a reason")
-    func aDisconnectEndsTheHeldHandlerAccept() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: probe.handler)
-        let answer = try await Self.startHeldHostFlow(on: server)
-
-        await server.disconnect()
-
-        let heldAfterTheDisconnect = await server.pendingHostElicitationIds
-        // A flow that is still held ends here, thus no continuation stays.
-        await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-        try #require(heldAfterTheDisconnect.isEmpty, "the disconnect left the URL flow held")
-        let result = try await answer.value
-        #expect(result.action == .cancel)
-        #expect(Self.reason(of: result) == .string(Self.connectionEndedReason))
-    }
-
-    /// A new connect replaces the connection of a held accept, thus it ends
-    /// the flow with a cancel and a reason, as a disconnect does. The new
-    /// connect then fails, because its factory makes no transport: the old
-    /// connection ended when the new connect started.
-    ///
-    /// The order is fixed, for the reason the disconnect case states.
-    @Test("with no context bound, a new connect ends the held URL accept of the handler with cancel and a reason")
-    func aNewConnectEndsTheHeldHandlerAccept() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: probe.handler)
-        let answer = try await Self.startHeldHostFlow(on: server)
-
-        await #expect(throws: RefusedTransport.self) {
-            try await server.connect(via: { throw RefusedTransport() })
-        }
-
-        let heldAfterTheConnect = await server.pendingHostElicitationIds
-        // A flow that is still held ends here, thus no continuation stays.
-        await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-        try #require(heldAfterTheConnect.isEmpty, "the new connect left the URL flow held")
-        let result = try await answer.value
-        #expect(result.action == .cancel)
-        #expect(Self.reason(of: result) == .string(Self.connectionEndedReason))
-    }
-
-    /// A URL accept of the handler that returns after a disconnect or a new
-    /// connect moved the connect generation belongs to a connection that
-    /// ended. The end of the connection ran before the accept, thus nothing
-    /// can end a flow that the server holds then. The accept ends at once
-    /// with a cancel and a reason, and the server does not hold the flow.
-    /// Before the fix, the server held the late flow under the new
-    /// generation, and it stayed held until the next end of a connection.
-    ///
-    /// The order is fixed. The question reaches the handler, and the test
-    /// waits for the first of two events: the handler was called, or the
-    /// answer ended — see ``startURLAnswer(on:generation:untilOpen:orFail:)``.
-    /// When the handler was not called, the test fails at once. Then the connection
-    /// ends. Then the test lets the handler return the accept, and waits for
-    /// the first of two events: the server holds the flow, or the answer
-    /// ended. The test reads the held flows before it waits for the answer,
-    /// and it completes a flow that is still held. Thus a flow that stays
-    /// held fails the test, and no wait stays open.
-    @Test(
-        "a URL accept of the handler after the end of its connection gets cancel with a reason, and is not held",
-        arguments: ConnectionEnd.allCases)
-    func aLateHandlerAcceptAfterTheEndOfItsConnectionCancels(end: ConnectionEnd) async throws {
-        let handler = HeldHandler()
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: handler.handler)
-        defer { handler.call.release.open() }
-        let generation = await server.connectGeneration
-        let answer = try await Self.startURLAnswer(
-            on: server, generation: generation, untilOpen: handler.call.arrival,
-            orFail: "the answer ended before the question reached the handler")
-
-        await Self.endConnection(of: server, with: end)
-        let lateAnswer = try await EventRace.start(
-            {
-                handler.call.release.open()
-                return try await answer.value
-            },
-            awaiting: {
-                await server.waitUntilHostElicitationHeld(elicitationId: ScriptedServer.elicitURLElicitationId)
-            })
-
-        let heldAfterTheAccept = await server.pendingHostElicitationIds
-        // A flow that is still held ends here, thus no continuation stays.
-        await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-        let result = try await lateAnswer.value
-        #expect(heldAfterTheAccept.isEmpty)
-        #expect(result.action == .cancel)
-        #expect(Self.reason(of: result) == .string(Self.connectionEndedReason))
-    }
-
-    /// A second URL flow of the handler under a wire id that this actor still
-    /// holds ends the earlier flow. The completion of the earlier flow never
-    /// came, thus the earlier flow sends cancel with a reason to the server,
-    /// and not accept. Before the fix, the earlier flow sent accept: the run
-    /// read a user accept that the user never gave.
-    ///
-    /// The order is fixed. The server holds the first flow. The test starts
-    /// the second flow, and waits for the first of two events: the first
-    /// flow ended, or the second flow ended. Each of the two events can
-    /// occur, thus the wait always ends. The first flow ends only in the
-    /// step of the actor that holds the second flow, thus after the wait one
-    /// flow is held. The test completes that flow, and then reads the two
-    /// answers. When the gate wait throws, the test ends each held flow
-    /// before the throw.
-    @Test("with no context bound, a second URL flow under a held wire id ends the earlier flow with cancel and a reason")
-    func aSecondFlowUnderAHeldWireIdCancelsTheEarlierFlow() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: probe.handler)
-        let first = try await Self.startHeldHostFlow(on: server)
-        let firstEvent = TestGate()
-        let second = Task {
-            defer { firstEvent.open() }
-            let generation = await server.connectGeneration
-            return await server.answerElicitation(parameters: Self.urlElicitation, generation: generation)
-        }
-        let firstEnded = Task {
-            _ = await first.result
-            firstEvent.open()
-        }
-        do {
-            try await firstEvent.wait()
-        } catch {
-            await server.disconnect()
-            await firstEnded.value
-            _ = await second.value
-            throw error
-        }
-
-        await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-
-        let firstResult = try await first.value
-        let secondResult = await second.value
-        await firstEnded.value
-        #expect(firstResult.action == .cancel)
-        #expect(Self.reason(of: firstResult) == .string(Self.replacedByNewerFlowReason))
-        #expect(secondResult.action == .accept)
-        #expect(await server.pendingHostElicitationIds.isEmpty)
-    }
+    // MARK: - The end of a URL flow
 
     /// An accepted URL flow of a bound context waits for a completion that
     /// only its connection can carry: a completion that an old connection
@@ -1212,8 +908,7 @@ struct MCPElicitationTests {
 
     /// A second URL question of a bound context under a wire id that an open
     /// question of a context already uses gets the entry of that id. The
-    /// earlier question ends at once with a cancel and a reason, the same
-    /// rule as the held flows of the handler. Thus a wire completion of the
+    /// earlier question ends at once with a cancel and a reason. Thus a wire completion of the
     /// id ends the newer question, and a disconnect can end it too, because
     /// its entry is in the map. Before the fix, the newer question got no
     /// entry: the wire completion went to the earlier question, and nothing
@@ -1270,113 +965,6 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
-    /// A URL question of a bound context under a wire id that a held flow of
-    /// the handler still uses ends that held flow, and gets the entry of the
-    /// id. The held flow sends cancel with a reason to the server, and a wire
-    /// completion of the id ends the question of the context. Before the
-    /// fix, the question replaced nothing: the completion ended the held flow
-    /// first, and the question of the context waited until the end of its
-    /// connection.
-    ///
-    /// The order is fixed. With no call in flight, the handler accepts the
-    /// flow, and the server holds it. Then a call under the context is in
-    /// flight, thus its run is the one run that a question can go to, and the
-    /// question reaches that run. The test reads the held flows before it
-    /// waits for an answer: when the flow is still held, the test fails at
-    /// once, and the disconnect ends each open flow. Then the run accepts
-    /// the question, the test relays a wire completion of the id, and it
-    /// reads the two answers.
-    @Test("a URL question of a context under the wire id of a held flow of the handler ends the held flow")
-    func aContextQuestionUnderAHeldWireIdReplacesTheHeldFlow() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let (scripted, server, held) = try await Self.connectedForTwoCalls(
-            over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let runPlane = RunPlane(userPresence: .interactive)
-            let sink = RecordingEventSink()
-            let context = Self.relayContext(on: runPlane, sink: sink)
-            let heldFlow = try await Self.startHeldHostFlow(on: server)
-            try await Self.whileHolding(held, under: context, on: server) {
-                let generation = await server.connectGeneration
-                let question = try await Self.startContextURLQuestion(on: server, sink: sink, after: [])
-                try #require(
-                    await server.pendingHostElicitationIds.isEmpty,
-                    "the question of the context did not end the held flow of the handler")
-                let delivery = await runPlane.respond(elicitationId: question.request.elicitationId, Self.urlAccept)
-                let entry = await server.pendingContextElicitations[ScriptedServer.elicitURLElicitationId]
-
-                await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId, generation: generation)
-
-                let heldResult = try await heldFlow.value
-                let questionResult = try await question.answer.value
-                #expect(delivery == .acceptedAwaitingCompletion)
-                #expect(entry?.id == question.request.elicitationId)
-                #expect(heldResult.action == .cancel)
-                #expect(Self.reason(of: heldResult) == .string(Self.replacedByNewerFlowReason))
-                #expect(questionResult.action == .accept)
-                #expect(await server.pendingContextElicitations.isEmpty)
-            }
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    /// A URL flow of the handler under a wire id that an open question of a
-    /// bound context still uses ends that question, and the server holds the
-    /// newer flow. The question of the context sends cancel with a reason to
-    /// the server, and a wire completion of the id ends the held flow. Before
-    /// the fix, the held flow replaced nothing: the completion ended the held
-    /// flow, and the question of the context waited until the end of its
-    /// connection.
-    ///
-    /// The order is fixed. A call under the context is in flight, thus its
-    /// run is the one run that a question can go to, and the question reaches
-    /// that run. Then the call ends, thus no call is in flight. The run
-    /// accepts the question, and then the handler accepts the newer flow
-    /// under the same wire id. The test reads the entries of the context
-    /// before it waits for an answer: when the question still has its entry,
-    /// the test fails at once, and the disconnect ends each open flow. Then
-    /// the test relays a wire completion of the id, and it reads the two
-    /// answers.
-    @Test("a held flow of the handler under the wire id of an open question of a context ends the question")
-    func aHeldFlowUnderTheWireIdOfAContextQuestionReplacesTheQuestion() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let (scripted, server, held) = try await Self.connectedForTwoCalls(
-            over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let runPlane = RunPlane(userPresence: .interactive)
-            let sink = RecordingEventSink()
-            let context = Self.relayContext(on: runPlane, sink: sink)
-            let generation = await server.connectGeneration
-            let question = try await Self.whileHolding(held, under: context, on: server) {
-                try await Self.startContextURLQuestion(on: server, sink: sink, after: [])
-            }
-            let delivery = await runPlane.respond(elicitationId: question.request.elicitationId, Self.urlAccept)
-            let heldFlow = try await Self.startHeldHostFlow(on: server)
-            try #require(
-                await server.pendingContextElicitations[ScriptedServer.elicitURLElicitationId] == nil,
-                "the held flow of the handler did not end the question of the context")
-            let endedAfterTheHold = await sink.endedElicitations
-
-            await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId, generation: generation)
-
-            let questionResult = try await question.answer.value
-            let heldResult = try await heldFlow.value
-            #expect(delivery == .acceptedAwaitingCompletion)
-            #expect(
-                endedAfterTheHold == [
-                    RecordingEventSink.EndedElicitation(
-                        elicitationId: question.request.elicitationId,
-                        response: .cancel(reason: Self.replacedByNewerFlowReason))
-                ])
-            #expect(questionResult.action == .cancel)
-            #expect(Self.reason(of: questionResult) == .string(Self.replacedByNewerFlowReason))
-            #expect(heldResult.action == .accept)
-            #expect(await server.pendingHostElicitationIds.isEmpty)
-            #expect(await server.pendingContextElicitations.isEmpty)
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
     /// A URL question that a client of an old connect delivers after a new
     /// connect moved the generation belongs to a connection that ended. It
     /// ends at once with a cancel and a reason, and it never opens a question
@@ -1413,96 +1001,10 @@ struct MCPElicitationTests {
         withExtendedLifetime((reconnected.earlier, reconnected.scripted)) {}
     }
 
-    /// A question that a client of an old connect delivers after a
-    /// disconnect or a new connect moved the generation gets the same answer
-    /// on the path of the host's handler: a cancel and a reason at once. The
-    /// handler is never called. Before the fix, the handler answered the
-    /// question of a connection that ended.
-    ///
-    /// The order is fixed: the connection ends, and then the test delivers
-    /// the question with the generation from before the end. The handler
-    /// declines at once, thus a question that reaches it ends with no step
-    /// of the test.
-    @Test(
-        "a question of an old client gets cancel with a reason, and never reaches the host's handler",
-        arguments: ConnectionEnd.allCases)
-    func aQuestionOfAnOldClientDoesNotReachTheHandler(end: ConnectionEnd) async throws {
-        let probe = HandlerProbe(responding: .decline)
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: probe.handler)
-        let earlierGeneration = await server.connectGeneration
+    // MARK: - No run can answer
 
-        await Self.endConnection(of: server, with: end)
-        let result = await server.answerElicitation(parameters: Self.urlElicitation, generation: earlierGeneration)
-
-        #expect(result.action == .cancel)
-        #expect(Self.reason(of: result) == .string(Self.oldConnectionQuestionReason))
-        #expect(await probe.requests.isEmpty)
-    }
-
-    /// A cancel ends a wait for the hold of a URL flow. Thus a helper that
-    /// cancels its wait when the flow ended with no hold leaves no
-    /// continuation open.
-    ///
-    /// The order is fixed. The wait starts on a task that is cancelled
-    /// already, thus the cancel comes before the hold. Then the server
-    /// holds a flow of the same id, so the wait also ends when the cancel
-    /// does not end it. The test reads which event ended the wait, and then
-    /// ends the flow.
-    @Test("a cancel ends a wait for the hold of a URL flow before the server holds the flow")
-    func aCancelEndsTheWaitForTheHold() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let server = MCPTestSupport.makeServer(name: Self.serverName, elicitationHandler: probe.handler)
-
-        let endedOnTheHold = try await withThrowingTaskGroup(of: Bool.self) { group in
-            group.cancelAll()
-            group.addTask {
-                await server.waitUntilHostElicitationHeld(elicitationId: ScriptedServer.elicitURLElicitationId)
-            }
-            let answer = try await Self.startHeldHostFlow(on: server)
-            let ended = try await group.next()
-            await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
-            _ = try await answer.value
-            return ended
-        }
-
-        #expect(endedOnTheHold == false)
-        #expect(await server.hostElicitationHeldWaiters.isEmpty)
-    }
-
-    /// A cancel that comes during a wait for the hold of a URL flow ends the
-    /// wait with `false`, and leaves no waiter.
-    ///
-    /// The order is fixed. The wait starts on a live task, and the server
-    /// holds no flow. The test waits for the first of two events: the server
-    /// recorded the wait, or the wait ended — see
-    /// ``EventRace/start(_:awaiting:cleaningUpOnThrow:)``. Each event can occur, thus
-    /// that wait always ends. Then the test cancels the wait and reads its
-    /// result. When the gate wait throws, the test ends the wait before the
-    /// throw.
-    @Test("a cancel during a wait for the hold of a URL flow ends the wait with false")
-    func aCancelDuringTheWaitEndsIt() async throws {
-        let server = MCPTestSupport.makeServer(name: Self.serverName)
-        let wait = try await EventRace.start(
-            { await server.waitUntilHostElicitationHeld(elicitationId: ScriptedServer.elicitURLElicitationId) },
-            awaiting: {
-                await server.waitUntilHostElicitationHeldWaitIsRecorded(
-                    elicitationId: ScriptedServer.elicitURLElicitationId)
-            },
-            cleaningUpOnThrow: EventRace.endWait)
-        let waitersBeforeTheCancel = await server.hostElicitationHeldWaiters.count
-
-        wait.cancel()
-        let endedOnTheHold = try await wait.value
-
-        #expect(waitersBeforeTheCancel == 1)
-        #expect(endedOnTheHold == false)
-        #expect(await server.hostElicitationHeldWaiters.isEmpty)
-    }
-
-    // MARK: - Case 3: nothing answers
-
-    @Test("with no context and no handler, elicitEcho gets cancel and the call returns without a throw")
-    func noContextAndNoHandlerCancels() async throws {
+    @Test("with no context, elicitEcho gets cancel with the reason, and the call returns without a throw")
+    func noContextCancels() async throws {
         let (scripted, server) = try await Self.connected(over: .inMemory)
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitEchoToolName, on: server)
@@ -1510,27 +1012,8 @@ struct MCPElicitationTests {
             let output = try await Self.bareCall(tool)
 
             #expect(output.contains(Self.cancelText))
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    // MARK: - Precedence
-
-    @Test("with both a context and a handler, the context answers and the handler is never called")
-    func theContextWinsOverTheHandler() async throws {
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let (scripted, server) = try await Self.connected(over: .inMemory, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            try await BoundRun.with { run in
-                let (call, request) = try await Self.startElicitingCall(
-                    ScriptedServer.elicitEchoToolName, on: server, in: run)
-                await run.session.respond(
-                    elicitationId: request.elicitationId.description, response: Self.scriptedAccept)
-                let result = try await call.value
-
-                #expect(Self.answer(in: result) == Self.scriptedAnswer)
-                #expect(await probe.requests.count == Self.noHandlerCalls)
-            }
+            let received = await scripted.receivedElicitationResults.last
+            #expect(Self.reason(of: received) == .string(Self.noAnswererReason))
         }
         withExtendedLifetime(scripted) {}
     }
@@ -1690,18 +1173,16 @@ struct MCPElicitationTests {
     ///
     /// - Parameters:
     ///   - kind: The transport to connect over.
-    ///   - elicitationHandler: The host's answerer, or `nil`.
     ///   - logger: The logger of the connected server.
     /// - Returns: The scripted server, which the test keeps alive, the
     ///   connected server, and the held tool.
     /// - Throws: What the connect throws.
     private static func connectedForTwoCalls(
-        over kind: MCPTransportKind, elicitationHandler: MCPServer.ElicitationHandler? = nil,
-        logger: Logger = MCPServer.defaultLogger
+        over kind: MCPTransportKind, logger: Logger = MCPServer.defaultLogger
     ) async throws -> (scripted: ScriptedServer, server: MCPServer, held: HeldScriptedTool) {
         let (scripted, held) = await scriptedForTwoCalls()
         let server = try await MCPTestSupport.connectedMCPServer(
-            to: scripted, over: kind, name: serverName, elicitationHandler: elicitationHandler, logger: logger)
+            to: scripted, over: kind, name: serverName, logger: logger)
         return (scripted, server, held)
     }
 
@@ -1912,7 +1393,7 @@ struct MCPElicitationTests {
     }
 
     @Test(
-        "with two calls in flight from two runs, no progress token and no handler, the question gets cancel with the reason",
+        "with two calls in flight from two runs, and no progress token, the question gets cancel with the reason",
         arguments: transports)
     func twoRunsWithNoLinkCancelWithTheReason(kind: MCPTransportKind) async throws {
         let recorded = RecordedLogMessages()
@@ -2038,10 +1519,10 @@ struct MCPElicitationTests {
     /// each question in a task of its own, thus the handler of the second
     /// question can run before the handler of the first one. The test
     /// therefore reads what reached the client from its receive stream, not
-    /// from the handler. When the second question came and the first one did
+    /// from the run. When the second question came and the first one did
     /// not, the first one is lost. The check then fails, and the disconnect
     /// ends the call: the test does not hang. When both came, the call ends
-    /// with the answer of both, and each handler ran.
+    /// with the answer of both, and the run got each question.
     @Test("a question that a server asks before the event stream of the client is open reaches the client")
     func aQuestionBeforeTheEventStreamReachesTheClient() async throws {
         let questions = (first: "before the event stream", second: "after the event stream")
@@ -2063,17 +1544,10 @@ struct MCPElicitationTests {
                 eventStreamRelease.open()
                 await loopback?.waitUntilServingEventStream()
             })
-        let probe = HandlerProbe(responding: Self.scriptedAccept)
-        let secondArrival = TestGate()
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: { request in
-                let response = await probe.answer(request)
-                if request.message == questions.second {
-                    secondArrival.open()
-                }
-                return response
-            })
+        let runPlane = RunPlane(userPresence: .interactive)
+        let sink = RecordingEventSink()
+        let context = Self.relayContext(on: runPlane, sink: sink)
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
         let transport = ReceiveRecordingTransport(
             wrapping: try await MCPTestSupport.clientTransport(over: loopback), recording: CreateElicitation.name)
         try await MCPTestSupport.closingOnFailure(transport) {
@@ -2081,73 +1555,92 @@ struct MCPElicitationTests {
         }
         try await MCPTestSupport.withConnection(of: server) {
             #expect(await !loopback.isServingEventStream)
-            let call = try await EventRace.watch(
-                { try await server.call(name: Self.twiceElicitingToolName, arguments: [:]) },
-                untilOpen: secondArrival, orFail: "the call ended before its second question arrived")
+            let call = try await EventRace.start(
+                { try await Self.callTool(Self.twiceElicitingToolName, on: server, under: context) },
+                awaiting: { await Self.waitForQuestions([questions.first, questions.second], in: sink) })
 
             let arrived = await transport.messages
             try #require(
                 arrived == [questions.first, questions.second],
                 "the question that the server asked before the event stream was open is lost")
-            let result = try await call.task.value
+            await Self.answerQuestions(of: sink, on: runPlane) { _ in Self.scriptedAccept }
+            let result = try await call.value
             #expect(Self.rendered(result).contains(Self.acceptText))
-            #expect(Set(await probe.requests.map(\.message)) == [questions.first, questions.second])
+            #expect(
+                Set(await sink.events.compactMap(\.elicitation).map(\.message)) == [questions.first, questions.second])
         }
         withExtendedLifetime(scripted) {}
+    }
+
+    /// Waits until `sink` got a question with each message of `messages`.
+    /// A cancel of the calling task ends the wait.
+    ///
+    /// - Parameters:
+    ///   - messages: The messages of the questions.
+    ///   - sink: The sink of the run.
+    private static func waitForQuestions(_ messages: [String], in sink: RecordingEventSink) async {
+        for message in messages {
+            await sink.waitUntilEvent { $0.elicitation?.message == message }
+        }
+    }
+
+    /// Answers each question that `sink` got, on `runPlane`.
+    ///
+    /// - Parameters:
+    ///   - sink: The sink of the run.
+    ///   - runPlane: The run plane of the run.
+    ///   - answer: The answer of one question.
+    private static func answerQuestions(
+        of sink: RecordingEventSink, on runPlane: RunPlane,
+        with answer: (ElicitationRequest) -> ElicitationResponse
+    ) async {
+        for question in await sink.events.compactMap(\.elicitation) {
+            _ = await runPlane.respond(elicitationId: question.elicitationId, answer(question))
+        }
     }
 
     /// The failure of the step before the second question of one call.
     private struct SecondQuestionFailure: Error {}
 
     /// The tool asks its first question, and the step of its second question
-    /// fails while the client holds the first one. The call must end, and the
+    /// fails while the run holds the first one. The call must end, and the
     /// first question must end with it: no task of the call stays behind.
     /// swift-sdk a8a0126 ends the wait of a question when its task is
     /// cancelled, and the tool asks the first question in an `async let`.
     @Test("a failed second question ends the call, and the first question ends with it")
     func aFailedSecondQuestionEndsTheCall() async throws {
         let scripted = ScriptedServer()
-        let firstArrival = TestGate()
-        let release = TestGate()
+        let sink = RecordingEventSink()
+        let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
         await scripted.addTwiceElicitingTool(
             named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
             requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
             beforeSecond: {
-                try await firstArrival.wait()
+                await Self.waitForQuestions(["held"], in: sink)
                 throw SecondQuestionFailure()
             })
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: { _ in
-                firstArrival.open()
-                try? await release.wait()
-                return Self.scriptedAccept
-            })
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
         let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
         try await server.connect(via: transport)
         try await MCPTestSupport.withConnection(of: server) {
-            _ = try? await server.call(name: Self.twiceElicitingToolName, arguments: [:])
+            _ = try? await Self.callTool(Self.twiceElicitingToolName, on: server, under: context)
 
             #expect(await scripted.endedQuestionCount == 1)
         }
-        release.open()
         withExtendedLifetime(scripted) {}
     }
 
-    /// The number of the questions that ``twoQuestionsReachTheHostAtTheSameTime(kind:)`` holds at the same time.
-    private static let heldQuestionCount = 2
-
-    /// Two calls of one server each ask a question, and the host holds each
-    /// question until both arrived. Then the host answers each question with
-    /// its own text. Each call must get the answer of its own question.
+    /// Two calls of one server each ask a question, and the test answers no
+    /// question until both arrived. Then it answers each question with its own
+    /// text. Each call must get the answer of its own question.
     ///
     /// swift-sdk 071ef76 runs each request of the server in a task of its own.
     /// Before, the message loop of the client waited for each handler, so the
     /// second question did not arrive while the host held the first one. The
     /// time limit of the suite ends the test in that case: each wait of the
-    /// test and of the handler ends on the cancel.
+    /// test ends on the cancel.
     @Test(
-        "two questions of one server reach the host at the same time, and each answer reaches its own call",
+        "two questions of one server reach the run at the same time, and each answer reaches its own call",
         arguments: transports)
     func twoQuestionsReachTheHostAtTheSameTime(kind: MCPTransportKind) async throws {
         let tools = (first: "askFirst", second: "askSecond")
@@ -2157,60 +1650,27 @@ struct MCPElicitationTests {
             named: tools.first, message: questions.first, requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
         await scripted.addElicitingTool(
             named: tools.second, message: questions.second, requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
-        let probe = HandlerProbe(responding: Self.scriptedAccept)
-        let allArrived = TestGate()
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: { request in
-                _ = await probe.answer(request)
-                if await probe.requests.count == Self.heldQuestionCount {
-                    allArrived.open()
-                }
-                do {
-                    try await allArrived.wait()
-                } catch {
-                    return .cancel
-                }
-                return .accept(content: [ScriptedServer.elicitEchoAnswerField: .string(request.message)])
-            })
+        let runPlane = RunPlane(userPresence: .interactive)
+        let sink = RecordingEventSink()
+        let context = Self.relayContext(on: runPlane, sink: sink)
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
         let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: kind)
         try await MCPTestSupport.closingOnFailure(transport) {
             try await server.connect(via: transport)
         }
         try await MCPTestSupport.withConnection(of: server) {
-            async let first = server.call(name: tools.first, arguments: [:])
-            async let second = server.call(name: tools.second, arguments: [:])
+            async let first = Self.callTool(tools.first, on: server, under: context)
+            async let second = Self.callTool(tools.second, on: server, under: context)
+            await Self.waitForQuestions([questions.first, questions.second], in: sink)
+            await Self.answerQuestions(of: sink, on: runPlane) { question in
+                .accept(content: [ScriptedServer.elicitEchoAnswerField: .string(question.message)])
+            }
             let results = try await (first: first, second: second)
 
             #expect(Self.answer(in: results.first) == questions.first)
             #expect(Self.answer(in: results.second) == questions.second)
         }
         withExtendedLifetime(scripted) {}
-    }
-
-    /// A host handler that holds each question until the test opens
-    /// `release`, and does not stop on a cancel: it waits in a task of its
-    /// own, which the cancel of the handler does not reach. It opens `arrival`
-    /// when a question arrives, and `cancelSeen` when its task is cancelled.
-    ///
-    /// - Parameters:
-    ///   - arrival: The gate that a question opens.
-    ///   - cancelSeen: The gate that the cancel of the handler opens.
-    ///   - release: The gate that ends the hold.
-    ///   - response: The answer after the hold.
-    /// - Returns: The handler.
-    private static func cancelIgnoringHandler(
-        arrival: TestGate, cancelSeen: TestGate, release: TestGate, answering response: ElicitationResponse
-    ) -> MCPServer.ElicitationHandler {
-        { _ in
-            arrival.open()
-            await withTaskCancellationHandler {
-                await Task { try? await release.wait() }.value
-            } onCancel: {
-                cancelSeen.open()
-            }
-            return response
-        }
     }
 
     /// A logger that opens `gate` when a record has the message of `event`.
@@ -2225,88 +1685,6 @@ struct MCPElicitationTests {
                 gate.open()
             }
         }
-    }
-
-    /// The host holds a question and does not stop on a cancel. The
-    /// disconnect of the client must end all the same: swift-sdk 071ef76
-    /// cancels each handler at the close of the client and waits for its
-    /// end, so `answerElicitation` must end on the cancel and not wait for
-    /// the host. The host gets the cancel.
-    ///
-    /// The time limit of the suite ends the test when the disconnect does not
-    /// end: the wait of the test ends on the cancel, and the release of the
-    /// host follows.
-    @Test("a disconnect of the client ends while the host holds a question")
-    func aDisconnectEndsWhileTheHostHoldsAQuestion() async throws {
-        let scripted = ScriptedServer()
-        let arrival = TestGate()
-        let cancelSeen = TestGate()
-        let release = TestGate()
-        let disconnected = TestGate()
-        defer { release.open() }
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: Self.cancelIgnoringHandler(
-                arrival: arrival, cancelSeen: cancelSeen, release: release, answering: Self.scriptedAccept))
-        let client = MCP.Client(
-            name: Self.serverName, version: MCPServer.defaultClientVersion,
-            capabilities: .init(elicitation: .init()))
-        await server.registerElicitationHandler(on: client, generation: await server.connectGeneration)
-        try await client.connect(transport: try await scripted.startOnInMemoryPair())
-        let asking = Task {
-            try await scripted.ask("held", requestedSchema: ScriptedServer.elicitEchoRequestedSchema)
-        }
-        try await arrival.wait()
-
-        let disconnecting = Task {
-            await client.disconnect()
-            disconnected.open()
-        }
-        defer { disconnecting.cancel() }
-        try await disconnected.wait()
-
-        #expect(cancelSeen.isOpen)
-        asking.cancel()
-        _ = await asking.result
-        withExtendedLifetime(scripted) {}
-    }
-
-    /// The server cancels a question that the host holds, and the host does
-    /// not stop on the cancel. The handler of the client must end all the
-    /// same, with its log record, and the host gets the cancel. The tool asks
-    /// its first question, and the step of its second question fails, so the
-    /// tool cancels the first question: swift-sdk sends
-    /// `notifications/cancelled` for it.
-    @Test("a cancel of the server ends the handler of a question that the host holds")
-    func aServerCancelEndsTheHandlerOfAHeldHostQuestion() async throws {
-        let scripted = ScriptedServer()
-        let arrival = TestGate()
-        let cancelSeen = TestGate()
-        let release = TestGate()
-        let handlerCancelled = TestGate()
-        defer { release.open() }
-        await scripted.addTwiceElicitingTool(
-            named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
-            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
-            beforeSecond: {
-                try await arrival.wait()
-                throw SecondQuestionFailure()
-            })
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: Self.cancelIgnoringHandler(
-                arrival: arrival, cancelSeen: cancelSeen, release: release, answering: Self.scriptedAccept),
-            logger: Self.logger(opening: handlerCancelled, on: .mcpElicitationHandlerCancelled))
-        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
-        try await server.connect(via: transport)
-        try await MCPTestSupport.withConnection(of: server) {
-            let call = EventRace.watch { try await server.call(name: Self.twiceElicitingToolName, arguments: [:]) }
-            try await handlerCancelled.wait()
-            _ = await call.task.result
-
-            #expect(cancelSeen.isOpen)
-        }
-        withExtendedLifetime(scripted) {}
     }
 
     /// The ways in which the client cancels the handler of a question that the
@@ -2366,6 +1744,60 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
+    /// The run does not end its question at once on the cancel when the sink
+    /// of the run holds the end post. The handler of the client must end all
+    /// the same: swift-sdk 071ef76 cancels each handler at the close of the
+    /// client and waits for its end, so `answerElicitation` must end on the
+    /// cancel and not wait for the run.
+    ///
+    /// The time limit of the suite ends the test when the handler does not
+    /// end: the wait of the test ends on the cancel, and the release of the
+    /// end post follows.
+    @Test(
+        "a cancel of the handler ends the handler while the sink of the run holds the end of the question",
+        arguments: HandlerCancel.allCases)
+    func aCancelEndsTheHandlerWhileTheRunHoldsTheEnd(cancel: HandlerCancel) async throws {
+        let scripted = ScriptedServer()
+        let sink = EndHoldingEventSink()
+        let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
+        let handlerCancelled = TestGate()
+        let secondStep = TestGate()
+        defer {
+            sink.heldEnd.release.open()
+            secondStep.open()
+        }
+        await scripted.addTwiceElicitingTool(
+            named: Self.twiceElicitingToolName, messages: (first: "held", second: "never asked"),
+            requestedSchema: ScriptedServer.elicitEchoRequestedSchema,
+            beforeSecond: {
+                await Self.waitForQuestions(["held"], in: sink.recorded)
+                if cancel == .serverCancel {
+                    throw SecondQuestionFailure()
+                }
+                try await secondStep.wait()
+            })
+        let server = MCPTestSupport.makeServer(
+            name: Self.serverName,
+            logger: Self.logger(opening: handlerCancelled, on: .mcpElicitationHandlerCancelled))
+        let transport = try await MCPTestSupport.clientTransport(serving: scripted, over: .inMemory)
+        try await server.connect(via: transport)
+        try await MCPTestSupport.withConnection(of: server) {
+            let call = try await EventRace.start(
+                { try await Self.callTool(Self.twiceElicitingToolName, on: server, under: context) },
+                awaiting: { await Self.waitForQuestions(["held"], in: sink.recorded) })
+            if cancel == .disconnect {
+                await server.disconnect()
+            }
+
+            try await handlerCancelled.wait()
+
+            #expect(!sink.heldEnd.release.isOpen)
+            sink.heldEnd.release.open()
+            _ = await call.result
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
     /// What a question of a bound run left behind when its task was cancelled
     /// just before the question went to the run.
     private struct CancelledBoundAsk {
@@ -2414,118 +1846,36 @@ struct MCPElicitationTests {
         #expect(await ask.sink.events.isEmpty)
     }
 
-    /// The host's handler accepts a URL-mode question, and the server holds
-    /// the flow. Then the client cancels the handler. The hold must end: the
-    /// flow leaves the held flows, a later completion of its wire id is
-    /// ignored, and a newer flow under the same wire id is held and completes
-    /// with no replacement of an earlier flow.
-    @Test("a cancel of the handler ends a URL flow that the server holds for the host")
-    func aCancelOfTheHandlerEndsAHeldURLFlow() async throws {
-        let holdCancelled = TestGate()
-        let recorded = RecordedLogMessages()
-        let logger = RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.url-hold") { message in
-            recorded.append(message)
-            if message == MultitoolTelemetry.LogMessage.mcpElicitationURLHoldCancelled.rawValue {
-                holdCancelled.open()
-            }
-        }
-        let wireId = ScriptedServer.elicitURLElicitationId
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName, elicitationHandler: { _ in Self.urlAccept }, logger: logger)
-        let generation = await server.connectGeneration
-        let first = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
-        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
-
-        first.cancel()
-        let cancelled = await first.value
-        try await holdCancelled.wait()
-        let heldAfterTheCancel = await server.pendingHostElicitationIds
-        await server.complete(elicitationId: wireId)
-        let newer = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
-        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
-        await server.complete(elicitationId: wireId)
-        let newerResult = await newer.value
-
-        #expect(cancelled.action == .cancel)
-        #expect(heldAfterTheCancel.isEmpty)
-        #expect(newerResult.action == .accept)
-        #expect(!recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationWireIdInUse.rawValue))
-    }
-
     /// The handler of the client is cancelled before its answer starts. No
-    /// answerer is asked, the answer is a cancel, and the log record of the
-    /// cancelled handler is written. The task waits on a gate that the test
-    /// never opens, thus only the cancel ends that wait, and the answer starts
-    /// in a cancelled task.
-    @Test("a handler that is cancelled before its answer starts asks no answerer, and writes its log record")
-    func aCancelledHandlerAsksNoAnswerer() async {
+    /// run is asked, the answer is a cancel, and the log record of the
+    /// cancelled handler is written. A call under the context is in flight,
+    /// thus its run is the run that the question would go to. The task waits
+    /// on a gate that the test never opens, thus only the cancel ends that
+    /// wait, and the answer starts in a cancelled task.
+    @Test("a handler that is cancelled before its answer starts asks no run, and writes its log record")
+    func aCancelledHandlerAsksNoRun() async throws {
         let recorded = RecordedLogMessages()
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName, elicitationHandler: probe.handler, logger: recorded.logger)
-        let generation = await server.connectGeneration
-        let neverOpened = TestGate()
-        let answer = Task {
-            try? await neverOpened.wait()
-            return await server.answerElicitation(parameters: Self.urlElicitation, generation: generation)
-        }
+        let (scripted, server, held) = try await Self.connectedForTwoCalls(over: .inMemory, logger: recorded.logger)
+        try await MCPTestSupport.withConnection(of: server) {
+            let sink = RecordingEventSink()
+            let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
 
-        answer.cancel()
-        let result = await answer.value
-
-        #expect(result.action == .cancel)
-        #expect(await probe.requests.isEmpty)
-        #expect(recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationHandlerCancelled.rawValue))
-    }
-
-    /// The server holds a URL flow of the host's handler. A second flow under
-    /// the same wire id gets the accept of the handler after the client
-    /// cancelled its handler. The second flow must not end the first one: it
-    /// is not held, it writes the log record of a cancelled hold, and it
-    /// writes no record of a wire id in use. The first flow then completes.
-    @Test("a URL flow whose handler is cancelled before its hold does not end an earlier flow with the same wire id")
-    func aCancelledURLFlowKeepsAnEarlierFlow() async throws {
-        let wireId = ScriptedServer.elicitURLElicitationId
-        let recorded = RecordedLogMessages()
-        let holdCancelled = TestGate()
-        let logger = RecordHookLogHandler.makeLogger(label: "mcp-elicitation-test.url-flows") { message in
-            recorded.append(message)
-            if message == MultitoolTelemetry.LogMessage.mcpElicitationURLHoldCancelled.rawValue {
-                holdCancelled.open()
-            }
-        }
-        let probe = HandlerProbe(responding: Self.urlAccept)
-        let secondArrival = TestGate()
-        let neverOpened = TestGate()
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName,
-            elicitationHandler: { request in
-                let response = await probe.answer(request)
-                if await probe.requests.count > 1 {
-                    // Only the cancel of the handler ends this wait.
-                    secondArrival.open()
+            let result = try await Self.whileHolding(held, under: context, on: server) {
+                let generation = await server.connectGeneration
+                let neverOpened = TestGate()
+                let answer = Task {
                     try? await neverOpened.wait()
+                    return await server.answerElicitation(parameters: Self.urlElicitation, generation: generation)
                 }
-                return response
-            },
-            logger: logger)
-        let generation = await server.connectGeneration
-        let first = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
-        await server.waitUntilHostElicitationHeld(elicitationId: wireId)
-        let second = Task { await server.answerElicitation(parameters: Self.urlElicitation, generation: generation) }
-        try await secondArrival.wait()
+                answer.cancel()
+                return await answer.value
+            }
 
-        second.cancel()
-        let secondResult = await second.value
-        try await holdCancelled.wait()
-        let heldAfterTheCancel = await server.pendingHostElicitationIds
-        await server.complete(elicitationId: wireId)
-        let firstResult = await first.value
-
-        #expect(secondResult.action == .cancel)
-        #expect(heldAfterTheCancel == [wireId])
-        #expect(!recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationWireIdInUse.rawValue))
-        #expect(firstResult.action == .accept)
+            #expect(result.action == .cancel)
+            #expect(await sink.events.isEmpty)
+            #expect(recorded.messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationHandlerCancelled.rawValue))
+        }
+        withExtendedLifetime(scripted) {}
     }
 
     // MARK: - decline and cancel
@@ -2573,11 +1923,9 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
-    @Test("a headless server cancels a bare elicitEcho with the reason, and never calls the handler")
-    func aHeadlessServerCancelsWithoutTheHandler() async throws {
-        let probe = HandlerProbe(responding: Self.scriptedAccept)
-        let (scripted, server) = try await Self.connected(
-            over: .inMemory, elicitationHandler: probe.handler, userPresence: .headless)
+    @Test("a headless server cancels a bare elicitEcho with the reason")
+    func aHeadlessServerCancelsABareCall() async throws {
+        let (scripted, server) = try await Self.connected(over: .inMemory, userPresence: .headless)
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitEchoToolName, on: server)
 
@@ -2587,16 +1935,13 @@ struct MCPElicitationTests {
             let received = await scripted.receivedElicitationResults.last
             #expect(received?.action == .cancel)
             #expect(Self.reason(of: received) == .string(RunPlane.noUserPresentReason))
-            #expect(await probe.requests.count == Self.noHandlerCalls)
         }
         withExtendedLifetime(scripted) {}
     }
 
     @Test("two elicitEcho calls in flight on a headless server each get cancel with the reason")
     func twoCallsOnAHeadlessServerEachCancelWithTheReason() async throws {
-        let probe = HandlerProbe(responding: Self.scriptedAccept)
-        let (scripted, server) = try await Self.connected(
-            over: .inMemory, elicitationHandler: probe.handler, userPresence: .headless)
+        let (scripted, server) = try await Self.connected(over: .inMemory, userPresence: .headless)
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.elicitEchoToolName, on: server)
 
@@ -2609,7 +1954,6 @@ struct MCPElicitationTests {
             #expect(received.count == Self.twoCalls)
             #expect(received.allSatisfy { $0.action == .cancel })
             #expect(received.allSatisfy { Self.reason(of: $0) == .string(RunPlane.noUserPresentReason) })
-            #expect(await probe.requests.count == Self.noHandlerCalls)
         }
         withExtendedLifetime(scripted) {}
     }
@@ -2746,21 +2090,18 @@ struct MCPElicitationTests {
     /// A fresh scripted server that serves ``invalidURLToolName`` with `url`,
     /// beside a server named ``serverName`` connected against it in memory.
     ///
-    /// - Parameters:
-    ///   - url: The `url` of the URL-mode request of the tool.
-    ///   - elicitationHandler: The host's answerer, or `nil`.
+    /// - Parameter url: The `url` of the URL-mode request of the tool.
     /// - Returns: The scripted server, which the test keeps alive, and the
     ///   connected server.
     /// - Throws: What the connect throws.
     private static func connected(
-        askingFor url: String, elicitationHandler: MCPServer.ElicitationHandler? = nil
+        askingFor url: String
     ) async throws -> (scripted: ScriptedServer, server: MCPServer) {
         let scripted = ScriptedServer()
         await scripted.addURLElicitingTool(
             named: invalidURLToolName, message: ScriptedServer.elicitURLMessage, url: url,
             elicitationId: ScriptedServer.elicitURLElicitationId)
-        let server = try await MCPTestSupport.connectedMCPServer(
-            to: scripted, over: .inMemory, name: serverName, elicitationHandler: elicitationHandler)
+        let server = try await MCPTestSupport.connectedMCPServer(to: scripted, over: .inMemory, name: serverName)
         return (scripted, server)
     }
 
@@ -2816,26 +2157,6 @@ struct MCPElicitationTests {
     }
 
     /// A `url` that is not an absolute `http` or `https` URL with a host
-    /// gets a decline with the reason, and the handler gets no request.
-    /// Before the fix, only `URL(string:)` checked the url, thus each such
-    /// url went on to the handler.
-    @Test("a URL-mode url that is not an absolute http or https URL is declined before the handler", arguments: notHTTPURLs)
-    func aNotHTTPURLIsDeclinedBeforeTheHandler(url: String) async throws {
-        let probe = HandlerProbe(responding: .decline)
-        let (scripted, server) = try await Self.connected(askingFor: url, elicitationHandler: probe.handler)
-        try await MCPTestSupport.withConnection(of: server) {
-            let tool = try await MCPTestSupport.tool(named: Self.invalidURLToolName, on: server)
-            _ = try await Self.bareCall(tool)
-
-            let received = await scripted.receivedElicitationResults.last
-            #expect(received?.action == .decline)
-            #expect(Self.reason(of: received) == .string(Self.invalidURLReason))
-            #expect(await probe.requests.count == Self.noHandlerCalls)
-        }
-        withExtendedLifetime(scripted) {}
-    }
-
-    /// A `url` that is not an absolute `http` or `https` URL with a host
     /// gets a decline with the reason, and the bound run gets no question.
     /// Before the fix, each such url went on to the run.
     @Test("a URL-mode url that is not an absolute http or https URL is declined before the run", arguments: notHTTPURLs)
@@ -2857,19 +2178,19 @@ struct MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
-    /// An absolute `https` URL with a host goes on to the handler as before,
-    /// also when its scheme is uppercase.
-    @Test("a URL-mode url that is an absolute https URL goes on to the handler", arguments: httpURLs)
-    func anHTTPURLGoesOnToTheHandler(url: String) async throws {
-        let probe = HandlerProbe(responding: .decline)
-        let (scripted, server) = try await Self.connected(askingFor: url, elicitationHandler: probe.handler)
+    /// An absolute `https` URL with a host goes on to the run, also when its
+    /// scheme is uppercase.
+    @Test("a URL-mode url that is an absolute https URL goes on to the run", arguments: httpURLs)
+    func anHTTPURLGoesOnToTheRun(url: String) async throws {
+        let (scripted, server) = try await Self.connected(askingFor: url)
         try await MCPTestSupport.withConnection(of: server) {
-            let tool = try await MCPTestSupport.tool(named: Self.invalidURLToolName, on: server)
-            _ = try await Self.bareCall(tool)
+            let runPlane = RunPlane(userPresence: .interactive)
+            let sink = AnsweringEventSink(answeringOn: runPlane, with: .decline)
 
-            let requests = await probe.requests
-            #expect(requests.count == Self.oneHandlerCall)
-            #expect(requests.first?.url?.absoluteString == url)
+            _ = try await Self.callTool(
+                Self.invalidURLToolName, on: server, under: Self.relayContext(on: runPlane, sink: sink))
+
+            #expect(await sink.questions.map { $0.url?.absoluteString } == [url])
             #expect(await scripted.receivedElicitationResults.last?.action == .decline)
         }
         withExtendedLifetime(scripted) {}
@@ -2925,6 +2246,105 @@ struct MCPElicitationTests {
         #expect(Self.reason(of: result) == .string(Self.runFailedReason))
     }
 
+    // MARK: - Needs Input
+
+    /// The server sends the completion and then drops the transport, as in
+    /// ``aWireCompletionUnderAContextCompletesTheFlow()``. Thus a flow that
+    /// does not complete ends with the drop, and no wait stays open.
+    @Test("a URL flow of an MCP server posts the question, and then its completion")
+    func aURLFlowPostsTheQuestionAndThenItsCompletion() async throws {
+        let (scripted, server) = try await Self.connected(over: .inMemory)
+        try await MCPTestSupport.withConnection(of: server) {
+            let sink = RecordingEventSink()
+            let flow = try await Self.startContextURLFlow(
+                on: server, runPlane: RunPlane(userPresence: .interactive), sink: sink)
+
+            try await scripted.sendElicitationCompleteThenDrop(elicitationId: ScriptedServer.elicitURLElicitationId)
+            _ = await flow.call.result
+            await sink.waitUntilElicitationSettled()
+
+            let id = flow.request.elicitationId
+            #expect(await sink.elicitationPosts == [.question(id), .completion(id)])
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
+    /// The MCP specification does not let a server ask for a secret in form
+    /// mode, thus the relay sets no secret flag on a question of a server.
+    @Test("a form question of an MCP server is not sensitive")
+    func aServerFormQuestionIsNotSensitive() async throws {
+        let sink = try await Self.answeringSinkAfterElicitEcho(
+            serverPresence: .interactive, contextPresence: .interactive)
+
+        #expect(await sink.questions.map(\.sensitive) == [false])
+    }
+
+    /// The answer of a user goes to the server only. A form accept and an
+    /// accept of a URL flow each carry ``secretAnswer``, and the capture fails
+    /// the case when a record holds that text. The check of the records proves
+    /// that the capture got the records of the server.
+    @Test("no log record of the server holds the content of an accepted answer")
+    func noLogRecordHoldsTheContentOfAnAnswer() async throws {
+        let answer = ElicitationResponse.accept(
+            content: [ScriptedServer.elicitEchoAnswerField: .string(Self.secretAnswer)])
+        let messages = try await TelemetryCapture.run(forbidding: [Self.secretAnswer]) { capture in
+            let scripted = ScriptedServer()
+            await scripted.addLoopbackTools()
+            let server = try await MCPTestSupport.connectedMCPServer(
+                to: scripted, over: .inMemory, name: Self.serverName, logger: capture.logger)
+            try await MCPTestSupport.withConnection(of: server) {
+                let runPlane = RunPlane(userPresence: .interactive)
+                let answering = AnsweringEventSink(answeringOn: runPlane, with: answer)
+                _ = try await Self.callTool(
+                    ScriptedServer.elicitEchoToolName, on: server,
+                    under: Self.relayContext(on: runPlane, sink: answering))
+                let sink = RecordingEventSink()
+                let context = Self.relayContext(on: runPlane, sink: sink)
+                let call = try await EventRace.start(
+                    { try await Self.callTool(ScriptedServer.elicitURLToolName, on: server, under: context) },
+                    awaiting: { await sink.waitUntilEvent { $0.kind == .elicitation } })
+                let request = try #require(await sink.events.compactMap(\.elicitation).first)
+                _ = await runPlane.respond(elicitationId: request.elicitationId, answer)
+                await server.complete(elicitationId: ScriptedServer.elicitURLElicitationId)
+                _ = try await call.value
+            }
+            let received = await scripted.receivedElicitationResults
+            #expect(received.allSatisfy { "\($0.content ?? [:])".contains(Self.secretAnswer) })
+            #expect(received.count == Self.twoCalls)
+            return capture.logRecords.map { "\($0.message)" }
+        }
+
+        #expect(messages.contains(MultitoolTelemetry.LogMessage.mcpElicitationCompletionRelayed.rawValue))
+    }
+
+    /// A cancel of the run of a question (`cancel(completionToken)`) ends the
+    /// question on the run plane: the sink gets the question and then its end,
+    /// and no completion.
+    @Test("a cancel of the run of a question posts the end of the question, and the server gets the cancel")
+    func aCancelOfTheRunEndsTheQuestion() async throws {
+        let (scripted, server) = try await Self.connected(over: .inMemory)
+        try await MCPTestSupport.withConnection(of: server) {
+            let sink = RecordingEventSink()
+            let context = Self.relayContext(on: RunPlane(userPresence: .interactive), sink: sink)
+            let call = try await EventRace.start(
+                { try await Self.callTool(ScriptedServer.elicitEchoToolName, on: server, under: context) },
+                awaiting: { await sink.waitUntilEvent { $0.kind == .elicitation } })
+            let request = try #require(await sink.events.compactMap(\.elicitation).first)
+
+            _ = await context.cancel(completionToken: Self.relayCompletionToken)
+            _ = try await call.value
+
+            let id = request.elicitationId
+            #expect(
+                await sink.elicitationPosts == [
+                    .question(id), .end(id, .cancel(reason: RunPlane.runCancelledReason)),
+                ])
+            let received = await scripted.receivedElicitationResults.last
+            #expect(Self.reason(of: received) == .string(RunPlane.runCancelledReason))
+        }
+        withExtendedLifetime(scripted) {}
+    }
+
     // MARK: - An unknown completion
 
     @Test("a completion for an id no flow was opened under is ignored, from the host and from the wire")
@@ -2938,7 +2358,7 @@ struct MCPElicitationTests {
                 arguments: [ScriptedServer.echoTextArgument: .string(Self.echoText)])
 
             #expect(Self.rendered(echoed).contains(Self.echoText))
-            #expect(await server.pendingHostElicitationIds.isEmpty)
+            #expect(await server.pendingContextElicitations.isEmpty)
         }
         withExtendedLifetime(scripted) {}
     }

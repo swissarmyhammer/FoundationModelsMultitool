@@ -26,8 +26,8 @@
 //   `DropObservingTransport.swift` is the transport the client connects
 //   over, which reports that drop.
 // - `MCPServer+Elicitation.swift` — the passthrough of a server-initiated
-//   `elicitation/create` to `ToolContext.elicit`, the host's handler for a
-//   bare session, and the relay of `notifications/elicitation/complete`.
+//   `elicitation/create` to `ToolContext.elicit`, and the relay of
+//   `notifications/elicitation/complete`.
 //
 // **What is not ported, for good.** The call path of the source — the soft
 // deadline, the call handle and the running-call snapshot, the retained call
@@ -85,11 +85,11 @@ import ULID
 /// `buildRegistry()`; `MCPCapability` then registers the tools of the
 /// connected server, through `MultiTool.Builder.withMCP(servers:)`.
 public actor MCPServer {
-    /// The version ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
+    /// The version ``init(name:version:clock:callTimeout:userPresence:logger:)``
     /// reports at `initialize` when the host names none.
     public static let defaultClientVersion = "1.0"
 
-    /// The logger ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
+    /// The logger ``init(name:version:clock:callTimeout:userPresence:logger:)``
     /// takes when the host supplies none: the swift-log logger of the library.
     ///
     /// A new logger for each read, not a stored value: a logger keeps the
@@ -179,12 +179,6 @@ public actor MCPServer {
     /// See `MCPServer+Call.swift`.
     public let callTimeout: Duration?
 
-    /// The host's answerer for a server-initiated elicitation that arrives
-    /// under no `ToolContext` — the bare-session path. `nil` answers such a
-    /// request with `cancel`. A Router host never sets it: a bound context
-    /// answers first. See `MCPServer+Elicitation.swift`.
-    let elicitationHandler: ElicitationHandler?
-
     /// Whether a person is present to answer an elicitation of this server.
     ///
     /// `.interactive` makes each client declare the elicitation capability.
@@ -196,7 +190,7 @@ public actor MCPServer {
     /// **The rule: when no person is present in a session, no question of
     /// that session opens.** No elicitation event goes out, and the Needs
     /// Input list gets no item. The host also does not mount the `ask` tool
-    /// (see ``AskTool``), and it gives no ``elicitationHandler``.
+    /// (see ``AskTool``).
     ///
     /// This value belongs to this server actor, not to the session. The host
     /// gives it at init. The session has its own user presence, on the run
@@ -207,8 +201,7 @@ public actor MCPServer {
     /// `RunPlane.noUserPresentReason` at once. The outcome is the same as the
     /// outcome of a headless server: the server gets the cancel with the
     /// reason, no event goes out, and no item opens. A question that no
-    /// context links goes to ``elicitationHandler``. When there is no
-    /// handler, it gets a cancel with ``noAnswererReason`` or with
+    /// context links gets a cancel with ``noAnswererReason`` or with
     /// ``notLinkedReason(callCount:)``.
     let userPresence: UserPresence
 
@@ -447,17 +440,6 @@ public actor MCPServer {
     /// code waits here.
     var connectionHookWaitRecordedWaiters = TestHookWaiters<Void, Void>()
 
-    /// Every URL-mode elicitation the host's ``elicitationHandler`` accepted
-    /// and this actor still holds open, keyed by the wire `elicitationId` —
-    /// resumed with `nil` by `complete(elicitationId:)`, and with a cancel by
-    /// `endHeldHostElicitations()` when the connection ends, or by
-    /// `replaceEarlierURLFlows(under:generation:)` when a newer URL flow uses
-    /// the same wire id, or when the client cancels the handler of the flow.
-    /// Each entry holds the id of the question of the flow, which tells it
-    /// from a newer flow under the same wire id. See `MCPServer+Elicitation.swift`.
-    var pendingHostElicitations: [String: (id: ULID, continuation: CheckedContinuation<ElicitationResponse?, Never>)] =
-        [:]
-
     /// Every URL-mode elicitation that a bound `ToolContext` answers and that
     /// is still open, keyed by the wire `elicitationId`. Each entry holds the
     /// context, the `ToolContext` elicitation id that this actor chose for
@@ -468,21 +450,6 @@ public actor MCPServer {
     /// `replaceEarlierURLFlows(under:generation:)` ends and takes out the entry of a
     /// wire id that a newer URL flow uses. See `MCPServer+Elicitation.swift`.
     var pendingContextElicitations: [String: (context: ToolContext, id: ULID, generation: Int)] = [:]
-
-    /// Each caller of `waitUntilHostElicitationHeld(elicitationId:)` that
-    /// waits until this actor holds the URL-mode flow of that wire id, by the
-    /// id of its wait — resumed with `true` by `awaitHostCompletion(of:generation:)`,
-    /// or with `false` when the task of the wait is cancelled. A test hook:
-    /// no product code waits here.
-    var hostElicitationHeldWaiters = TestHookWaiters<Bool, String>()
-
-    /// Each caller of `waitUntilHostElicitationHeldWaitIsRecorded(elicitationId:)`
-    /// that waits until ``hostElicitationHeldWaiters`` records a wait for that
-    /// wire id, by the id of its wait — resumed by
-    /// `waitUntilHostElicitationHeld(elicitationId:)` when it records its
-    /// wait, or when the task of the wait is cancelled. A test hook: no
-    /// product code waits here.
-    var hostElicitationHeldWaitRecordedWaiters = TestHookWaiters<Void, String>()
 
     /// Creates a server that makes a new `MCP.Client` named `name` for each
     /// connect attempt.
@@ -505,9 +472,6 @@ public actor MCPServer {
     ///     timeout win at once against an attempt in flight.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext` — see ``callTimeout``. Defaults to `nil`, no bound.
-    ///   - elicitationHandler: The host's answerer for a server-initiated
-    ///     elicitation that arrives under no `ToolContext` — see
-    ///     ``elicitationHandler``. Defaults to `nil`, which answers `cancel`.
     ///   - userPresence: Whether a person is present to answer an
     ///     elicitation — see ``userPresence``. Required, with no default: a
     ///     headless host that forgot the value would declare the elicitation
@@ -521,7 +485,6 @@ public actor MCPServer {
         version: String = MCPServer.defaultClientVersion,
         clock: any Clock<Duration> = ContinuousClock(),
         callTimeout: Duration? = nil,
-        elicitationHandler: ElicitationHandler? = nil,
         userPresence: UserPresence,
         logger: Logger = MCPServer.defaultLogger
     ) {
@@ -532,7 +495,6 @@ public actor MCPServer {
             connectAttemptClock: ContinuousClock(),
             callTimeoutClock: ContinuousClock(),
             callTimeout: callTimeout,
-            elicitationHandler: elicitationHandler,
             userPresence: userPresence,
             logger: logger)
     }
@@ -554,7 +516,6 @@ public actor MCPServer {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on —
     ///     see ``callTimeoutClock``.
     ///   - callTimeout: See the public initializer.
-    ///   - elicitationHandler: See the public initializer.
     ///   - userPresence: See the public initializer.
     ///   - logger: See the public initializer.
     init(
@@ -564,7 +525,6 @@ public actor MCPServer {
         connectAttemptClock: any Clock<Duration>,
         callTimeoutClock: any Clock<Duration>,
         callTimeout: Duration?,
-        elicitationHandler: ElicitationHandler?,
         userPresence: UserPresence,
         logger: Logger
     ) {
@@ -574,7 +534,6 @@ public actor MCPServer {
         self.connectAttemptClock = connectAttemptClock
         self.callTimeoutClock = callTimeoutClock
         self.callTimeout = callTimeout
-        self.elicitationHandler = elicitationHandler
         self.userPresence = userPresence
         self.logger = logger
         (self.catalogUpdates, self.catalogContinuation) = AsyncStream.makeStream()

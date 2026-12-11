@@ -549,14 +549,12 @@ enum MultitoolTelemetry {
         /// The record holds the delivery. Level: `debug`.
         case mcpElicitationCompletionRelayed = "mcp elicitation completion relayed to the run"
 
-        /// A URL-mode elicitation came with a wire id that an earlier URL
-        /// flow still uses: an open elicitation of a bound `ToolContext`, or
-        /// a flow that the host's handler accepted and the server still
-        /// holds. The newer flow can be of either kind too. The earlier flow
-        /// ends with `cancel` and the reason, because its completion can no
-        /// longer be told apart from the completion of the newer flow, and
-        /// the newer flow gets the wire id. Thus a completion of that wire id
-        /// reaches the newer one. Level: `warning`.
+        /// A URL-mode elicitation came with a wire id that an open URL
+        /// elicitation still uses. The earlier one ends with `cancel` and the
+        /// reason, because its completion can no longer be told apart from
+        /// the completion of the newer one, and the newer one gets the wire
+        /// id. Thus a completion of that wire id reaches the newer one.
+        /// Level: `warning`.
         case mcpElicitationWireIdInUse = "mcp url elicitation wire id already in use"
 
         /// An elicitation came in a headless session, and the answer is
@@ -574,33 +572,26 @@ enum MultitoolTelemetry {
         /// handler is a cancel, and swift-sdk sends no response. Level: `debug`.
         case mcpElicitationHandlerCancelled = "mcp elicitation cancelled: the client cancelled its handler"
 
-        /// The client cancelled the handler of a URL-mode elicitation that the
-        /// host's handler accepted. The server ended its hold of the flow, or
-        /// did not start it, and a later completion of the wire id is ignored.
-        /// The record holds the wire id. Level: `debug`.
-        case mcpElicitationURLHoldCancelled = "mcp url elicitation hold ended: the client cancelled its handler"
-
         /// A URL-mode elicitation came on a connection that was current, but
         /// a disconnect or a newer connect ended that connection before the
-        /// server could hold its flow: the handler of the host accepted it
-        /// late, or the end of an earlier flow under the same wire id
+        /// question opened: the end of an earlier flow under the same wire id
         /// suspended. The end of the connection ran already, thus nothing
         /// could end the flow. The answer is `cancel` with the reason, and
-        /// the server does not hold the flow or open the question. The record
-        /// holds the wire id. Level: `debug`.
-        case mcpElicitationURLFlowAfterConnectionEnd = "mcp url elicitation cancelled: its connection ended before the hold"
+        /// the question does not open. The record holds the wire id. Level:
+        /// `debug`.
+        case mcpElicitationURLFlowAfterConnectionEnd =
+            "mcp url elicitation cancelled: its connection ended before the question opened"
 
         /// An elicitation came while two or more calls from different runs
         /// were in flight, and its `_meta` named none of them by its progress
-        /// token. The host has no handler, and the answer is `cancel` with
-        /// the reason. The record holds the count of calls in flight. Level:
+        /// token. The answer is `cancel` with the reason. The record holds the count of calls in flight. Level:
         /// `warning`.
         case mcpElicitationNotLinked = "mcp elicitation cancelled: the question cannot be linked to one tool call"
 
-        /// An elicitation came with no call of a run to answer it, and the
-        /// host has no handler. The answer is `cancel` with the reason. The
+        /// An elicitation came with no call of a run to answer it. The answer
+        /// is `cancel` with the reason. The
         /// record holds the count of calls in flight. Level: `warning`.
-        case mcpElicitationNoAnswerer = "mcp elicitation cancelled: no run and no handler can answer"
+        case mcpElicitationNoAnswerer = "mcp elicitation cancelled: no run can answer"
 
         /// A form-mode elicitation was declined because its schema is outside
         /// the restricted subset. Level: `warning`.

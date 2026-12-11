@@ -118,41 +118,6 @@ struct ConnectFailureOrderTests {
     /// The error of a connect whose connection ended.
     private static let ended = exhausted(MCPError.connectionClosed, .connectionEnded)
 
-    /// A question of the server. The client of the SDK reads no later frame
-    /// until the host answered it.
-    private static let question = Data(
-        #"""
-        {"jsonrpc":"2.0","id":"question","method":"elicitation/create","params":{"mode":"form","message":"?",
-        "requestedSchema":{"type":"object","properties":{"name":{"type":"string"}}}}}
-        """#.utf8)
-
-    /// Makes an elicitation handler that holds the message loop of the client.
-    ///
-    /// - Parameter held: The gates of the hold.
-    /// - Returns: The handler.
-    private static func holdingHandler(_ held: HeldCall) -> MCPServer.ElicitationHandler {
-        { _ in
-            try? await held.pass()
-            return .cancel(reason: "held")
-        }
-    }
-
-    /// Holds the message loop of the client.
-    ///
-    /// - Parameters:
-    ///   - held: The gates of the elicitation handler of the server.
-    ///   - wire: The far end.
-    ///   - connecting: The connect.
-    /// - Throws: When the connect ended before the loop held.
-    private static func holdClient(
-        with held: HeldCall, over wire: WireTransport, during connecting: EventRace.Watched<Void>
-    ) async throws {
-        await wire.deliver(question)
-        try await EventRace.requireOpen(
-            held.arrival, orFirstOf: { await connecting.waitForEnd() },
-            orFail: "the connect ended before the client held its loop")
-    }
-
     /// Waits until the attempt closes its transport: the attempt has its
     /// failure then.
     ///
@@ -170,27 +135,23 @@ struct ConnectFailureOrderTests {
 
     // MARK: - The answer, the drop and the thrown error
 
-    /// The client holds its loop. Thus the drop tears the client down before
-    /// the client reads the answer, and the client throws the error of the
-    /// teardown.
+    /// The far end ends the connection just after its answer. Thus the drop
+    /// can tear the client down before the client reads the answer, and the
+    /// client then throws the error of the teardown. The cause is the answer
+    /// in each order, because the wrapper of the transport recorded it.
     @Test(
-        "an error answer that the client did not read before the teardown is the cause",
+        "an error answer just before the end of the connection is the cause",
         arguments: RequestStep.allCases, [false, true])
-    func theTeardownBeforeTheClientReadsTheAnswer(_ step: RequestStep, isBatched: Bool) async throws {
+    func theAnswerJustBeforeTheDrop(_ step: RequestStep, isBatched: Bool) async throws {
         let wire = WireTransport(expectedRequests: step.requestCount)
-        let held = HeldCall()
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName, elicitationHandler: Self.holdingHandler(held))
+        let server = MCPTestSupport.makeServer(name: Self.serverName)
 
-        try await ensuring({ held.release.open() }) {
-            let connecting = try await Self.startConnect(of: server, to: wire, over: wire, until: step)
-            try await Self.holdClient(with: held, over: wire, during: connecting)
-            try await wire.refuse(step.rawValue, code: Self.refusalCode, isBatched: isBatched)
-            await wire.finish()
-            let outcome = await connecting.task.result
+        let connecting = try await Self.startConnect(of: server, to: wire, over: wire, until: step)
+        try await wire.refuse(step.rawValue, code: Self.refusalCode, isBatched: isBatched)
+        await wire.finish()
+        let outcome = await connecting.task.result
 
-            #expect(throws: Self.refused) { try outcome.get() }
-        }
+        #expect(throws: Self.refused) { try outcome.get() }
     }
 
     /// The attempt closes its transport only after the client read the answer.
@@ -447,7 +408,6 @@ struct ConnectFailureOrderTests {
     func theTimeLimitBeforeTheClientThrows(isRefused: Bool) async throws {
         let step = RequestStep.toolsList
         let wire = WireTransport(expectedRequests: step.requestCount)
-        let held = HeldCall()
         let expiring = Mutex<MCPServer?>(nil)
         let logger = RecordHookLogHandler.makeLogger(label: "failure-order-test") { message in
             guard message == MultitoolTelemetry.LogMessage.mcpTransportDropped.rawValue else { return }
@@ -457,16 +417,11 @@ struct ConnectFailureOrderTests {
                 }
             }
         }
-        let server = MCPTestSupport.makeServer(
-            name: Self.serverName, elicitationHandler: Self.holdingHandler(held), logger: logger)
+        let server = MCPTestSupport.makeServer(name: Self.serverName, logger: logger)
         expiring.withLock { $0 = server }
 
-        try await ensuring({
-            held.release.open()
-            expiring.withLock { $0 = nil }
-        }) {
+        try await ensuring({ expiring.withLock { $0 = nil } }) {
             let connecting = try await Self.startConnect(of: server, to: wire, over: wire, until: step)
-            try await Self.holdClient(with: held, over: wire, during: connecting)
             if isRefused {
                 try await wire.refuse(step.rawValue, code: Self.refusalCode)
             }

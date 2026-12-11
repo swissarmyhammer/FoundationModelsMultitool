@@ -70,6 +70,18 @@ actor RecordingEventSink: OperationEventSink {
         let response: ElicitationResponse
     }
 
+    /// One post of a question: the question, its completion, or its end.
+    enum ElicitationPost: Equatable {
+        /// The elicitation event of the question.
+        case question(ULID)
+
+        /// The completion of the URL flow of the question.
+        case completion(ULID)
+
+        /// The end of the question with a decline or a cancel.
+        case end(ULID, ElicitationResponse)
+    }
+
     /// What one wait of this sink waits for.
     private enum AwaitedPost: Sendable {
         /// An event that the test accepts — a wait of
@@ -91,6 +103,10 @@ actor RecordingEventSink: OperationEventSink {
     /// Each question that the run plane ended, in arrival order.
     private(set) var endedElicitations: [EndedElicitation] = []
 
+    /// Each post of a question to this sink, in arrival order: the order of
+    /// the question, its completion and its end.
+    private(set) var elicitationPosts: [ElicitationPost] = []
+
     /// Every display event posted to this sink, in arrival order.
     private(set) var displayEvents: [ToolDisplayEvent] = []
 
@@ -100,6 +116,9 @@ actor RecordingEventSink: OperationEventSink {
 
     func post(event: OperationEvent) async {
         events.append(event)
+        if let question = event.elicitation {
+            elicitationPosts.append(.question(question.elicitationId))
+        }
         waiters.resume { awaited in
             guard case .event(let isMet) = awaited else { return false }
             return isMet(event)
@@ -112,11 +131,13 @@ actor RecordingEventSink: OperationEventSink {
 
     func post(elicitationEnded elicitationId: ULID, response: ElicitationResponse) async {
         endedElicitations.append(EndedElicitation(elicitationId: elicitationId, response: response))
+        elicitationPosts.append(.end(elicitationId, response))
         resumeSettleWaiters()
     }
 
     func post(elicitationCompleted elicitationId: ULID) async {
         completedElicitationIds.append(elicitationId)
+        elicitationPosts.append(.completion(elicitationId))
         resumeSettleWaiters()
     }
 
