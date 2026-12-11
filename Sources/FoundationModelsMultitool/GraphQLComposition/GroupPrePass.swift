@@ -40,7 +40,8 @@ struct GroupPrePass {
     /// - Parameter plans: The plan of each group selection, in the order of the document.
     /// - Returns: The delegation of each selection, by the response key of its group.
     /// - Throws: The first denial: a ``GraphQLFieldDenial`` of the folder hook, a ``ComposedGraphQLRefusal`` of the
-    ///   scope of a group, or a ``GraphQLFieldDenial`` of the gate of a package document.
+    ///   scope of a group, or a ``GraphQLFieldDenial`` of the gate of a package document; the error of
+    ///   ``gatedEndpoint(_:of:)``.
     func delegations(of plans: [GroupSelectionPlan]) async throws -> [String: GroupDelegation] {
         if let denial = await folderDenial(of: plans.map(\.group.name)) {
             throw denial
@@ -49,7 +50,8 @@ struct GroupPrePass {
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
             if case .package(let document, let endpoint, let reads) = delegation,
-                let denial = await gateDenial(of: document, on: endpoint, in: plan, reads: reads)
+                let denial = await gateDenial(
+                    of: document, on: endpoint, gatedBy: try gatedEndpoint(endpoint, of: plan), in: plan, reads: reads)
             {
                 throw denial
             }
@@ -64,6 +66,31 @@ struct GroupPrePass {
     /// - Returns: The error.
     static func responseError(of denial: any CodedError) -> GraphQLError {
         GraphQLError(message: denial.message, originalError: denial).codedAsResultError()
+    }
+
+    /// Gives the endpoint whose marks the gate reads for one group selection: the endpoint of the package, and for a
+    /// mutation, with the marks of the objects that the mutations return (``MutationReturnReads``).
+    ///
+    /// - Parameters:
+    ///   - endpoint: The endpoint of the package.
+    ///   - plan: The plan of the selection.
+    /// - Returns: The endpoint for the gate.
+    /// - Throws: `INTERNAL` for a mutation of a group with no package schema in ``packageSchemas``: the gate fails
+    ///   closed. That is a fault of the code: it is logged, and a debug build stops. The error of a type whose fields
+    ///   do not build.
+    private func gatedEndpoint(
+        _ endpoint: any GraphQLEndpoint, of plan: GroupSelectionPlan
+    ) throws -> any GraphQLEndpoint {
+        guard plan.operation == .mutation else {
+            return endpoint
+        }
+        guard let schema = packageSchemas[plan.group.name] else {
+            let message = "The composed schema has no package schema of the group \(plan.group.name)."
+            MultitoolTelemetry.logger.error("\(message)")
+            assertionFailure(message)
+            throw GraphQLToolkitError.internalFailure(detail: message)
+        }
+        return try MutationReturnReads.gating(endpoint, of: plan.group.name, schema: schema)
     }
 
     /// Checks the scope of one group selection.
@@ -99,20 +126,22 @@ struct GroupPrePass {
     /// name another item than the one that the nested field reads.
     ///
     /// The gate reads the marks of the endpoint (``GraphQLEndpoint/fieldMarks``), not the `fieldMarks` of the group.
-    /// A group must give the same marks as the endpoint of its package.
+    /// A group must give the same marks as the endpoint of its package. For a mutation, the gate reads the marks of
+    /// `gatedBy`, which has the reads of the objects that the mutations return too.
     ///
     /// - Parameters:
     ///   - document: The package document.
-    ///   - endpoint: The endpoint of the package, whose marks the gate reads.
+    ///   - endpoint: The endpoint of the package, which the run sends the document to.
+    ///   - gatedBy: The endpoint whose marks the gate reads (``gatedEndpoint(_:of:)``).
     ///   - plan: The plan of the group selection.
     ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The denial, or `nil` when the document can run.
     private func gateDenial(
-        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
-        reads: ReadQuestions?
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, gatedBy: any GraphQLEndpoint,
+        in plan: GroupSelectionPlan, reads: ReadQuestions?
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
-            query: document.text, variables: document.variables, operationName: nil, endpoint: endpoint,
+            query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,
             viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun)

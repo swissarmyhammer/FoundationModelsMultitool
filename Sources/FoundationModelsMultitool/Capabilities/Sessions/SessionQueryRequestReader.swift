@@ -55,8 +55,10 @@ extension SessionsVisibility {
         let query = try Self.parsedQuery(of: text, timeZone: timeZone)
         let candidates = try await nameCandidates(for: query.expression)
         let expression = query.expression
-        let terms = try zip(expression.terms, expression.termsBelowNot).map { term, isExcluded in
-            try resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates)
+        var terms: [SearchQuery.Term] = []
+        for (term, isExcluded) in zip(expression.terms, expression.termsBelowNot) {
+            terms.append(
+                try await resolved(term, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates))
         }
         return SearchQuery(expression: expression.replacingTerms(with: terms), timeZone: timeZone)
     }
@@ -105,7 +107,7 @@ extension SessionsVisibility {
     /// - Throws: What ``query(of:callerFolder:timeZone:)`` throws, but the parse.
     private func resolved(
         _ term: SearchQuery.Term, callerFolder: URL?, isExcluded: Bool, among candidates: [SessionSummary]
-    ) throws(SessionsRefusal) -> SearchQuery.Term {
+    ) async throws(SessionsRefusal) -> SearchQuery.Term {
         switch term.test {
         case .field(key: SearchQuery.Term.folderKey, value: let path):
             let folder = try Self.requestFolder(
@@ -113,7 +115,7 @@ extension SessionsVisibility {
                 parameter: SessionsToolText.folderToken, kind: .invalidQuery)
             return .folder(folder)
         case .reference(let name):
-            let id = try sessionID(
+            let id = try await sessionID(
                 named: name, callerFolder: callerFolder, isExcluded: isExcluded, among: candidates
             ).ulidString
             return .reference(to: id)
@@ -136,10 +138,10 @@ extension SessionsVisibility {
     ///   than one session.
     private func sessionID(
         named name: String, callerFolder: URL?, isExcluded: Bool, among candidates: [SessionSummary]
-    ) throws(SessionsRefusal) -> ULID {
+    ) async throws(SessionsRefusal) -> ULID {
         let reference = "@\(name)"
         do {
-            return try Self.sessionID(
+            return try await Self.sessionID(
                 referencedBy: reference, lookupFolder: callerFolder, among: candidates,
                 outcome: SessionsToolText.searchNotRunSentence)
         } catch {

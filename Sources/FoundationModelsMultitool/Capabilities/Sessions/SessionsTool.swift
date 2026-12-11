@@ -238,7 +238,20 @@ public struct SessionsTool: Tool, OperationDescribing {
         if let denial = try await contentReadDenial(of: payload, writtenAs: arguments) {
             return denial
         }
-        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
+        guard let contentReadCheck else {
+            return try await answer(to: payload)
+        }
+        return try await SessionShowAccess.asking(contentReadCheck) { try await answer(to: payload) }
+    }
+
+    /// Runs the operation of a payload.
+    ///
+    /// - Parameter payload: The payload that the operation tool runs.
+    /// - Returns: The plain-text answer of the operation, or a corrective
+    ///   text.
+    /// - Throws: The error of `OperationTool.call(arguments:)`.
+    private func answer(to payload: GeneratedContent) async throws -> String {
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.

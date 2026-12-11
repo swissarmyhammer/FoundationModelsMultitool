@@ -29,6 +29,8 @@ struct NestedFieldProof: Sendable {
     /// gives, or the item that holds each part of its answer, by the
     /// coordinate of the root field. A root field that makes a new item, for
     /// example `forkSession`, is not here: its argument names the source. The
+    /// share of a session has the id of the session, so the `id` of each
+    /// mutation of a share names the item that it gives. The
     /// `id` of `message` and of `updateMessage` names a message, and a read of
     /// a session takes `id` as a session, so only their `sessionId` is here.
     static let namingArguments: [String: String] = [
@@ -43,6 +45,9 @@ struct NestedFieldProof: Sendable {
         "Mutation.trashSession": "id",
         "Mutation.restoreSession": "id",
         "Mutation.updateMessage": "sessionId",
+        "Mutation.addShare": "id",
+        "Mutation.updateShare": "id",
+        "Mutation.removeShare": "id",
         "Query.file": "id",
         "Mutation.updateFile": "id",
         "Mutation.trashFile": "id",
@@ -54,11 +59,12 @@ struct NestedFieldProof: Sendable {
 
     /// The fields whose value is a part of the item that holds them, or that
     /// item itself: the pages of a transcript, of the messages to a session
-    /// and of the hits of a search of one session. A field that is not here
+    /// and of the hits of a search of one session, and the share that a remove
+    /// gives. A field that is not here
     /// can give another item, for example `Session.parent`.
     static let partFields: Set<String> = [
         "Session.messages", "TranscriptMessagePage.messages", "MessagePage.items", "SessionSearchConnection.results",
-        "SessionSearchResult.session", "SessionSearchResult.hits",
+        "SessionSearchResult.session", "SessionSearchResult.hits", "RemoveSharePayload.share",
     ]
 
     /// One nested field below the root fields of one group path.

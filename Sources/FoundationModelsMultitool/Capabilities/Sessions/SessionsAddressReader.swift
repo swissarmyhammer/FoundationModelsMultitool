@@ -186,7 +186,7 @@ extension SessionsVisibility {
             SessionsToolInput.isAtReference(text)
             ? try await resolution(of: text, lookupFolder: lookupFolder, scope: scope)
             : try await shortIDResolution(of: text, lookupFolder: lookupFolder, scope: scope)
-        return try Self.sessionID(of: resolution, referencedBy: text, scope: scope, outcome: outcome)
+        return try await Self.sessionID(of: resolution, referencedBy: text, scope: scope, outcome: outcome)
     }
 
     /// The session id that a reference with `@` names among given sessions, with
@@ -206,12 +206,12 @@ extension SessionsVisibility {
     ///   than one session.
     static func sessionID(
         referencedBy text: String, lookupFolder: URL?, among candidates: [SessionSummary], outcome: String
-    ) throws(SessionsRefusal) -> ULID {
+    ) async throws(SessionsRefusal) -> ULID {
         if let id = SessionsToolInput.fullSessionID(text) {
             return id
         }
         let scope = SessionsReferenceScope.outsideTrash
-        return try sessionID(
+        return try await sessionID(
             of: scope.resolve(text, lookupFolder: lookupFolder, among: candidates), referencedBy: text, scope: scope,
             outcome: outcome)
     }
@@ -230,12 +230,12 @@ extension SessionsVisibility {
     private static func sessionID(
         of resolution: SessionReferenceResolution, referencedBy text: String, scope: SessionsReferenceScope,
         outcome: String
-    ) throws(SessionsRefusal) -> ULID {
+    ) async throws(SessionsRefusal) -> ULID {
         switch resolution {
         case .session(let summary):
             return summary.id
         case .ambiguous(let matches):
-            throw ambiguity(of: text, among: matches, outcome: outcome)
+            throw await ambiguity(of: text, among: matches, outcome: outcome)
         case .none:
             throw SessionsRefusal(.notFound, scope.noMatch(text))
         }
@@ -300,7 +300,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return summary
         case .ambiguous(let matches):
-            throw Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw await Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             return nil
         }
@@ -387,7 +387,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return .session(summary.id)
         case .ambiguous(let matches):
-            throw Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw await Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             throw SessionsRefusal(.invalidAddress, SessionsToolText.notAShortID(written))
         }
@@ -419,7 +419,9 @@ extension SessionsVisibility {
     }
 
     /// The refusal of a reference that names more than one session: the call
-    /// does nothing, and the corrective lists each match.
+    /// does nothing, and the corrective lists each match. It shows the title
+    /// and the folder of a match only when the call can run `show session` of
+    /// it (``SessionShowAccess``).
     ///
     /// - Parameters:
     ///   - reference: The reference, as written.
@@ -428,8 +430,15 @@ extension SessionsVisibility {
     /// - Returns: The refusal.
     private static func ambiguity(
         of reference: String, among matches: [SessionSummary], outcome: String
-    ) -> SessionsRefusal {
-        SessionsRefusal(
-            .ambiguousReference, SessionsToolText.ambiguousReference(reference, matches: matches, outcome: outcome))
+    ) async -> SessionsRefusal {
+        var shown: Set<ULID> = []
+        for match in matches {
+            if await SessionShowAccess.canShow(match.id) {
+                shown.insert(match.id)
+            }
+        }
+        return SessionsRefusal(
+            .ambiguousReference,
+            SessionsToolText.ambiguousReference(reference, matches: matches, showing: shown, outcome: outcome))
     }
 }
