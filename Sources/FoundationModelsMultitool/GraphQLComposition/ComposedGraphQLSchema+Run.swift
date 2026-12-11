@@ -85,6 +85,10 @@ extension ComposedGraphQLSchema {
     /// them. An error of the planning run, for example a package document that the composer cannot write, also refuses
     /// the whole call: no group runs, also when the other groups have no error.
     ///
+    /// An answer of the run can be about sessions that no argument names, for example the matches of an ambiguous
+    /// reference. It shows the title and the folder of such a session only when each check of the gate allows
+    /// `show session` of it (``SessionShowAccess``).
+    ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables of the document.
@@ -101,6 +105,31 @@ extension ComposedGraphQLSchema {
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
+    ) async throws -> String {
+        try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
+            try await executeAsking(
+                query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
+                gate: gate, formattedWith: formatting)
+        }
+    }
+
+    /// Runs one document as ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)`` does,
+    /// inside the questions that it bound. The search of a group of the root field `search` is a run of this form:
+    /// it is inside the questions of its call, so a second binding would ask each check two times.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    ///   - session: The session of the call, or `nil`.
+    ///   - gate: The gate of the call.
+    ///   - formatting: The formatting of the JSON text.
+    /// - Returns: The response as JSON text.
+    /// - Throws: An error that is not a GraphQL error.
+    func executeAsking(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?, session: String?,
+        gate: ComposedGraphQLGate, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
     ) async throws -> String {
         if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
             return try limit.responseJSON()
@@ -149,23 +178,22 @@ extension ComposedGraphQLSchema {
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
-        let run: GroupRunContext
+        let searches: [String: UnifiedSearchOutcome]
+        do {
+            searches = try await searchOutcomes(
+                of: searchRequests,
+                in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
+        } catch {
+            return try refusal([GroupPrePass.responseError(of: error)])
+        }
+        let run = GroupRunContext(
+            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
+            searches: searches)
         let engineResult: GraphQLResult
         do {
-            // The searches of the root and the resolvers of the groups can answer about sessions that no argument
-            // names, so they ask the checks of the gate about each one.
-            (run, engineResult) = try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
-                let searches = try await searchOutcomes(
-                    of: searchRequests, in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
-                let run = GroupRunContext(
-                    viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
-                    searches: searches)
-                return (run, try await self.engineResult(of: request, in: run))
-            }
+            engineResult = try await self.engineResult(of: request, in: run)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()])
-        } catch let searchRefusal as UnifiedSearchRefusal {
-            return try refusal([GroupPrePass.responseError(of: searchRefusal)])
         }
         let collected = run.collected(inOrderOf: engineResult.data?.dictionary.map { data in Array(data.keys) } ?? [])
         let result = coded(

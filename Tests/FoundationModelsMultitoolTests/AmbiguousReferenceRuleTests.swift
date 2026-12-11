@@ -11,6 +11,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import Synchronization
 import Testing
 import ULID
 
@@ -202,6 +203,40 @@ struct AmbiguousReferenceRuleTests {
 
             #expect(json.contains("AMBIGUOUS_REFERENCE"), "response: \(json)")
             Self.expectOnlyIDs(json, of: world)
+        }
+    }
+
+    /// A field check that allows each field, and counts the questions about
+    /// `show session`.
+    private final class ShowCounter: GraphQLFieldCheck {
+        /// The number of the questions.
+        private let count = Mutex(0)
+
+        /// The number of the questions until now.
+        var questions: Int { count.withLock { $0 } }
+
+        /// Counts a question about `show session`, and allows the field.
+        ///
+        /// - Parameter work: The field.
+        /// - Returns: `nil`.
+        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
+            if work.operation.op == "show session" {
+                count.withLock { $0 += 1 }
+            }
+            return nil
+        }
+    }
+
+    @Test("the root search asks each check about each match one time")
+    func theRootSearchAsksOneTime() async throws {
+        try await Self.inWorld { world in
+            let counter = ShowCounter()
+
+            _ = try await Self.response(
+                to: #"{ search(query: "@heliotrope-plan") { sections { error { code } } } }"#,
+                checkedBy: { $0.withGraphQLFieldChecks([counter]) }, in: world)
+
+            #expect(counter.questions == [world.first, world.second].count)
         }
     }
 

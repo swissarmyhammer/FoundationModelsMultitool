@@ -176,9 +176,9 @@ extension ComposedGraphQLSchema {
         of group: UnifiedSearchGroup, for request: UnifiedSearchRequest, in call: UnifiedSearchCall
     ) async -> UnifiedSearchSectionRun {
         do {
-            let json = try await execute(
-                query: sectionDocument(of: group), variables: request.variables, viewer: call.viewer,
-                session: call.session, gate: call.gate)
+            let json = try await executeAsking(
+                query: sectionDocument(of: group), variables: request.variables, operationName: nil,
+                viewer: call.viewer, session: call.session, gate: call.gate, formattedWith: [])
             return try Self.sectionRun(of: group, json: json)
         } catch {
             let message = "The search of the group \(group.name) gave a response that cannot be read: \(error)"
