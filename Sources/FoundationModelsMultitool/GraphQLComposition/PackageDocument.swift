@@ -165,6 +165,10 @@ private struct Writing {
     /// The names of the fragments that the document holds.
     private var writtenFragments: Set<String> = []
 
+    /// The names of the fragments on a group type that ask nothing of the package. A spread of one is not walked
+    /// again, so that fragments that spread each other many times cost one walk of each.
+    private var emptyFragments: Set<String> = []
+
     /// The field of the group of each root field of the document, by its response key.
     private var groupFields: [String: String] = [:]
 
@@ -186,7 +190,7 @@ private struct Writing {
     func document(operation: OperationDefinition, body: String, variables: [String: Map]) throws -> PackageDocument {
         let keyword = operation.operation.rawValue
         let fragments = fragmentTexts.map { fragment in " " + fragment }.joined()
-        let parsed = try parse(source: keyword + " " + body + fragments)
+        let parsed = try GraphQLDocumentLimits.parse(trusted: keyword + " " + body + fragments)
         let readNames = Set(
             parsed.definitions.compactMap { definition in definition as? OperationDefinition }
                 .flatMap { readOperation in VariableReads.variables(readBy: readOperation, in: parsed) }
@@ -237,11 +241,12 @@ private struct Writing {
     /// - Returns: The text, or `nil` when the fragment asks nothing of the package.
     private mutating func groupSpreadText(of spread: FragmentSpread, in group: GroupSelection) -> String? {
         let name = spread.name.value
-        guard let fragment = writer.fragments[name] else {
+        guard let fragment = writer.fragments[name], !emptyFragments.contains(name) else {
             return nil
         }
         if !writtenFragments.contains(name) {
             guard let set = groupSetText(of: fragment.selectionSet, in: group) else {
+                emptyFragments.insert(name)
                 return nil
             }
             writtenFragments.insert(name)

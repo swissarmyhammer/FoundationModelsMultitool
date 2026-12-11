@@ -63,10 +63,16 @@ public struct UnifiedGraphQLTool: Tool {
 
     /// Runs the document of the arguments on the composed endpoint of the session.
     ///
+    /// A document or a variable value over a limit of the package gives `DOCUMENT_LIMIT` before any parse
+    /// (``GraphQLDocumentLimits``): the check of a subscription below parses the document.
+    ///
     /// - Parameter arguments: The decoded arguments of the call.
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example an error from the JSON encoder.
     public func call(arguments: GraphQLArguments) async throws -> String {
+        if let limit = GraphQLDocumentLimits.refusal(query: arguments.query, variables: arguments.variables) {
+            return try limit.responseJSON()
+        }
         let surface = holder.current.graphQL
         return try await GraphQLTool.answer(arguments) { query, variables, operationName in
             try await surface.execute(query: query, variables: variables, operationName: operationName)
