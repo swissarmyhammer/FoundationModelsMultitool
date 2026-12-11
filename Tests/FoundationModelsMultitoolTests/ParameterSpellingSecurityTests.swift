@@ -153,6 +153,25 @@ struct ParameterSpellingSecurityTests {
             "seen: \(seen), output: \(output)")
     }
 
+    /// `sessionId` is an alias of the `id` that `read session` declares.
+    /// `abc` is no session id, so the check gets it as `sessionReference`, not
+    /// as the `id` of a session (card ^rcafsch). The first question is the one
+    /// about the read: the check denies it, so it gets no other.
+    @Test("the check of the host gets a name that is no session id as sessionReference")
+    func theCheckGetsANameThatIsNoIDAsAReference() async throws {
+        let builder = MultiTool.Builder(mode: .open)
+            .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
+
+        let (output, seen) = try await Self.run(
+            #"return await tools.sessions.read({ sessionId: "abc" });"#, in: builder
+        ) { _ in true }
+
+        let questions = try Self.fields(of: seen)
+        #expect(
+            questions.map { $0 as? [String: String] } == [["sessionReference": "abc"]],
+            "seen: \(seen), output: \(output)")
+    }
+
     /// A search reads files that its arguments do not name, so the check gets
     /// the call a second time, with those files (`ReadReach`). The two
     /// questions have the names of the parameters.

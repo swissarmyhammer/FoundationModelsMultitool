@@ -12,9 +12,8 @@
 //
 // Each case uses `PersonRule`, as the rule gate of a host selects a call, on
 // the real tool and on the model tool `graphql` over the real group
-// `sessions`. An operation that is in GraphQL only has no verb in a snippet,
-// so its cases of the tool run only as a direct call, and the model reaches
-// its content through `graphql`.
+// `sessions`. The tool refuses an operation that is in GraphQL only, so the
+// model reaches its content through `graphql` and no other way.
 
 import Foundation
 import FoundationModels
@@ -525,6 +524,7 @@ struct SessionsSecondDoorRuleTests {
         Guarded(opString: "show session", selection: #"messages(sessionId: "$caller") { items { to { title } } }"#),
         Guarded(opString: "read inbox", selection: #"show(id: "$open") { unreadCount }"#),
         Guarded(opString: "read session", selection: #"search(query: "a", session: "$open") { total }"#),
+        Guarded(opString: "read session", selection: #"show(id: "$open") { recap }"#),
     ]
 
     @Test("a rule of another session lets a read of the named session run", arguments: provenSelections)
@@ -561,76 +561,43 @@ struct SessionsSecondDoorRuleTests {
             call: Call(op: "search sessions", verb: "search", arguments: ["query": "heliotrope"])),
     ]
 
-    /// Each call of an operation that is in GraphQL only whose answer has the
-    /// content of another read.
-    static let guardedGraphQLOnlyCalls = [
-        GuardedCall(opString: "read session", call: Call(op: "show session", verb: "show", arguments: ["id": "$secret"])),
-        GuardedCall(opString: "read session", call: Call(op: "list sessions", verb: "list")),
-        GuardedCall(opString: "read inbox", call: Call(op: "show session", verb: "show", arguments: ["id": "$secret"])),
-        GuardedCall(
-            opString: "read external session", call: Call(op: "list external sessions", verb: "listExternalSessions")),
-        GuardedCall(opString: "read session", call: Call(op: "fork session", verb: "fork", arguments: ["id": "$secret"])),
-        GuardedCall(opString: "read message", call: Call(op: "fork session", verb: "fork", arguments: ["id": "$secret"])),
-        GuardedCall(
-            opString: "read external session",
-            call: Call(
-                op: "continue external session", verb: "continueExternalSession",
-                arguments: ["source": "claude-code", "id": "a1b2c3"])),
-        GuardedCall(opString: "show share", call: Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"])),
-        GuardedCall(opString: "show share", call: Call(op: "edit share", verb: "editShare", arguments: ["id": "$secret"])),
+    /// A direct call of each operation that is in GraphQL only whose answer
+    /// would have the content of another read.
+    static let graphQLOnlyCalls = [
+        Call(op: "show session", verb: "show", arguments: ["id": "$secret"]),
+        Call(op: "show session", verb: "show"),
+        Call(op: "list sessions", verb: "list"),
+        Call(op: "list external sessions", verb: "listExternalSessions"),
+        Call(op: "fork session", verb: "fork", arguments: ["id": "$secret"]),
+        Call(
+            op: "continue external session", verb: "continueExternalSession",
+            arguments: ["source": "claude-code", "id": "a1b2c3"]),
+        Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"]),
+        Call(op: "edit share", verb: "editShare", arguments: ["id": "$secret"]),
     ]
 
-    @Test("a list sessions rule refuses show session with no id, which gives the list")
-    func showWithNoIDRunsTheList() async throws {
+    /// The words of the refusal of an operation that is in GraphQL only.
+    private static let graphQLOnlyRefusal = "is in GraphQL only"
+
+    @Test("a direct call of a GraphQL-only operation gives no content, with no rule", arguments: graphQLOnlyCalls)
+    func aDirectCallOfAGraphQLOnlyOperationGivesNoContent(_ call: Call) async throws {
         try await Self.inWorld { world in
-            let rule = PersonRule(commands: ["list sessions"])
+            let answer = try await Self.answer(to: call, on: .direct, checkedBy: { _ in .allow }, in: world)
 
-            let answer = try await Self.answer(
-                to: Call(op: "show session", verb: "show"), on: .direct, checkedBy: rule.check, in: world)
-
-            #expect(answer.contains(PersonRule.deniedCode), "answer: \(answer)")
+            #expect(answer.contains(Self.graphQLOnlyRefusal), "answer: \(answer)")
+            #expect(!answer.contains(Self.secret) && !answer.contains(Self.secretTitle), "answer: \(answer)")
         }
     }
 
     @Test("a rule on a read refuses each call that gives its content", arguments: guardedCalls, Path.allCases)
     func aRuleRefusesTheCall(_ guarded: GuardedCall, on path: Path) async throws {
-        try await Self.expectDenial(of: guarded, on: path)
-    }
-
-    @Test(
-        "a rule on a read refuses a direct call of a GraphQL-only operation that gives its content",
-        arguments: guardedGraphQLOnlyCalls)
-    func aRuleRefusesTheDirectCall(_ guarded: GuardedCall) async throws {
-        try await Self.expectDenial(of: guarded, on: .direct)
-    }
-
-    /// Checks that a rule on the read of a call refuses the call, and that the
-    /// answer has no content of the protected session.
-    ///
-    /// - Parameters:
-    ///   - guarded: The call and the operation of the rule.
-    ///   - path: The path of the call.
-    /// - Throws: A fault of the mount or of the call.
-    private static func expectDenial(of guarded: GuardedCall, on path: Path) async throws {
-        try await inWorld { world in
+        try await Self.inWorld { world in
             let rule = PersonRule(commands: [guarded.opString])
 
-            let answer = try await answer(to: guarded.call, on: path, checkedBy: rule.check, in: world)
+            let answer = try await Self.answer(to: guarded.call, on: path, checkedBy: rule.check, in: world)
 
             #expect(answer.contains(PersonRule.deniedCode), "answer: \(answer)")
-            #expect(!answer.contains(secret) && !answer.contains(secretTitle), "answer: \(answer)")
-        }
-    }
-
-    @Test("a rule of one session lets show session of another one run")
-    func showSessionOfAnotherSessionRuns() async throws {
-        try await Self.inWorld { world in
-            let rule = PersonRule(commands: ["read session"], sessions: [world.secret.id.ulidString])
-            let call = Call(op: "show session", verb: "show", arguments: ["id": "$open"])
-
-            let answer = try await Self.answer(to: call, on: .direct, checkedBy: rule.check, in: world)
-
-            #expect(!answer.contains(PersonRule.deniedCode), "answer: \(answer)")
+            #expect(!answer.contains(Self.secret) && !answer.contains(Self.secretTitle), "answer: \(answer)")
         }
     }
 
@@ -643,5 +610,16 @@ struct SessionsSecondDoorRuleTests {
 
             #expect(try Self.firstCode(of: json) == nil, "response: \(json)")
         }
+    }
+
+    @Test("the tool tells the unread count of show session as a read, not as a change of the inbox")
+    func theToolTellsTheUnreadCountAsARead() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory(now: { SessionsToolFixtures.fixedDate }))
+        let show = try #require(tool.operationDescriptors.first { $0.opString == "show session" })
+
+        let reads = tool.contentReads(of: show, argumentsJSON: "{}", caller: nil)
+
+        let inbox = try #require(reads.first { $0.operation.opString == "read inbox" })
+        #expect(inbox.facts == [.read])
     }
 }
