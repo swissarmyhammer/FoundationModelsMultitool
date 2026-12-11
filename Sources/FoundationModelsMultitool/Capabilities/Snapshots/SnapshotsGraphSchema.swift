@@ -352,8 +352,9 @@ struct SnapshotsGraphResolver: Sendable {
         let owner = await liveOwner(of: sessionId)
         // Before the change, so that a denied change does not occur.
         try await store.requireReadsOfTimeline(sessionKey: key)
-        try await context.requireCaller()
         try await requireAvailable(sessionId)
+        // The last check: the state of a caller can change during each check before it.
+        try await context.requireCaller()
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil

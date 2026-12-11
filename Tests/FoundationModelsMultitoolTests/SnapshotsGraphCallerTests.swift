@@ -534,6 +534,34 @@ struct SnapshotsGraphCallerTests {
         #expect(Self.isRefusal(reply) && count == Self.checkpointCount, "codes: \(reply.codes), count: \(count)")
     }
 
+    @Test(
+        "a caller that is not available after the check of the named session makes no change",
+        arguments: [NamedCall.take, .rollbackTimeline])
+    func aCallerThatFailsDuringTheCheckOfTheNamedSessionIsRefused(_ call: NamedCall) async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await Base.makeTwoCheckpoints(in: fixture)
+        let store = fixture.store
+        try await store.open(
+            sessionKey: Base.sessionKey, owner: Self.caller, workingDirectory: fixture.repository.workDirectory)
+        try fixture.repository.write("new\n", to: Self.newFile)
+        // The change asks for the host session of the named session when it checks that session.
+        let graph = SnapshotsGraph(
+            store: store, sessionKey: { _ in Base.sessionKey },
+            hostSession: { owner in
+                if owner == Base.sessionId {
+                    try? await Self.failTheOpen(of: Self.caller, on: store)
+                }
+                return nil
+            })
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId),
+            on: graph.catalogGroup.endpoint(Self.caller))
+
+        let count = try await store.timelineCheckpoints(sessionKey: Base.sessionKey).count
+        #expect(Self.isRefusal(reply) && count == Self.checkpointCount, "codes: \(reply.codes), count: \(count)")
+    }
+
     // MARK: - A person is not a caller
 
     @Test(

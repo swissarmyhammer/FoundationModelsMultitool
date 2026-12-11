@@ -734,7 +734,7 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `SECRET_VALUE_REFUSED` | A call with no viewer (a model) or with an `external` viewer gave a value in `headerSecrets` or `envSecrets`. Only a person gives a secret value. |
+| `SECRET_VALUE_REFUSED` | A call with no viewer (a model) or with an `external` viewer gave a value in `headerSecrets` or `envSecrets`. Only a person gives a secret value. The same code refuses such a call with no secret value when the host has a field check and an argument has a text that the redaction hides, for example a text that names `envSecrets`: the check cannot read what is hidden. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
