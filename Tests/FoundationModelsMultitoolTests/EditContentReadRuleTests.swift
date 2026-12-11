@@ -138,17 +138,13 @@ struct EditContentReadRuleTests {
             -> [String]
         {
             let registry = try MultiTool.Builder(mode: .open)
-                .withFiles(
-                    root: root, allowSymlinks: allowSymlinks, recordsChanges: true, deniedPaths: .none,
-                    folderWatch: .testProcessWatcher)
+                .withFiles(root: root, allowSymlinks: allowSymlinks, recordsChanges: true)
                 .withInnerCallCheck(rule.check)
                 .buildRegistry()
             let sink = RecordingEventSink()
             let context = ToolContext(
                 sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: sink, tool: "test",
-                op: "test", completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
-                inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
-                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: root)
+                op: "test", completionToken: ToolContext.makeCompletionToken(), isCancelled: { false })
             _ = try await runSnippet("return await \(call);", over: registry, under: context)
             return await sink.events.filter { $0.kind == .progress }.map(\.detail)
         }
@@ -169,7 +165,7 @@ struct EditContentReadRuleTests {
         /// The builder of a registry with the files capability of the folder.
         var builder: MultiTool.Builder {
             MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withFiles(root: root)
         }
 
         /// Runs one call in a snippet under a rule that is the inner-call
@@ -182,7 +178,7 @@ struct EditContentReadRuleTests {
         /// - Throws: An error of the build or of the snippet.
         func snippet(_ call: String, under rule: PersonRule) async throws -> String {
             let tool = MultiTool(registry: try builder.withInnerCallCheck(rule.check).buildRegistry())
-            return try await asRootModel {
+            return try await ToolContext.$current.withValue(LeasedSession().context) {
                 try await tool.call(
                     arguments: RunCodeArguments(
                         code: "try { return JSON.stringify(await \(call)); } catch (error) { return String(error); }"))
@@ -199,7 +195,9 @@ struct EditContentReadRuleTests {
         func graphQL(_ document: String, of registry: MultiTool.Registry) async throws -> String {
             let tool = try #require(
                 try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
-            return try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: document)) }
+            return try await ToolContext.$current.withValue(LeasedSession().context) {
+                try await tool.call(arguments: GraphQLArguments(query: document))
+            }
         }
 
         /// Runs one `edit file` of the `files` tool with the check of a rule.
@@ -212,7 +210,7 @@ struct EditContentReadRuleTests {
         func direct(_ fields: [String: any ConvertibleToGeneratedContent], under rule: PersonRule) async throws
             -> String
         {
-            let tool = try FilesTool(root: root, deniedPaths: .none).checkingContentReads(with: rule.check)
+            let tool = try FilesTool(root: root).checkingContentReads(with: rule.check)
             var properties = fields
             properties["op"] = "edit file"
             let payload = GeneratedContent(
