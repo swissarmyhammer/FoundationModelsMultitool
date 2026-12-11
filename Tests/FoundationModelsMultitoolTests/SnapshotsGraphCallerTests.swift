@@ -349,7 +349,7 @@ struct SnapshotsGraphCallerTests {
         let registry = try MultiTool.Builder(mode: .open)
             .withCapability(SnapshotsCapability(store: fixture.store))
             .buildRegistry()
-        return try await withOuterRunContext { context in
+        return try await withOuterRunContext(workingDirectory: fixture.repository.workDirectory) { context in
             let session = context.sessionID.ulidString
             try await fixture.store.open(
                 sessionKey: session, owner: Self.replacement, workingDirectory: fixture.repository.workDirectory)
