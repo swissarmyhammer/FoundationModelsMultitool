@@ -155,6 +155,10 @@ struct DuplicateKeySecretTests {
             "{\"headerSecrets\"\u{0C}:null,\(second)}",
             "{\"headerSecrets\"\u{A0}:null,\(second)}",
             "{\(first)],\(second)}",
+            "{\(first) \(second)}",
+            "{\(first),\u{A0}\(second)}",
+            "{\(first),\u{FEFF}\(second)}",
+            "{\(first),\u{2028}\(second)}",
             "\u{FEFF}{\(first),\(second)}",
             "{headerSecrets:null,headerSecrets:\"\(token)\"}",
             "{'headerSecrets':null,'headerSecrets':'\(token)'}",
@@ -233,6 +237,13 @@ struct DuplicateKeySecretTests {
     @Test("the check of a JSON text takes a text with no duplicate key", arguments: textsWithNoDuplicate)
     func theCheckTakesATextWithNoDuplicate(_ text: String) {
         #expect(JSONTextCheck.refusal(ofJSONText: text) == nil)
+    }
+
+    @Test(
+        "the check of a JSON text refuses a key that follows another byte than a ?",
+        arguments: ["{\"a\":null \"a\":1}", "{\"a\":null,\u{A0}\"a\":1}"])
+    func aKeyAfterAnotherByteCounts(_ text: String) {
+        #expect(JSONTextCheck.refusal(ofJSONText: text) == .duplicateKey)
     }
 
     @Test(

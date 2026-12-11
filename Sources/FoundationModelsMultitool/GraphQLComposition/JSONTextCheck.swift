@@ -52,7 +52,7 @@ public enum JSONTextRefusal: CodedError, Equatable, Sendable {
     public var correction: String? {
         switch self {
         case .overLimit: "Send JSON text with less nesting and with no zero byte."
-        case .duplicateKey: "Give each key of an object one time, then send the call again."
+        case .duplicateKey: "Give each key of an object one time, as a valid string, then send the call again."
         }
     }
 }
@@ -89,12 +89,10 @@ public enum JSONTextCheck {
         return repeatsAKey(text) ? .duplicateKey : nil
     }
 
-    /// The bytes after which a key of an object starts: the `{` of the object, and the `,` after a member.
-    private static let bytesBeforeAKey: Set<UInt8> = [UInt8(ascii: "{"), UInt8(ascii: ",")]
-
-    /// Tells if an object of a JSON text gives one key two times. A key is a string in an object that comes after a
-    /// `{` or a `,`, and that a `:` follows. So a string of a program between `?` and `:` is not a key. A key that
-    /// does not decode counts as given two times (fail closed).
+    /// Tells if an object of a JSON text gives one key two times. A key is a string in an object that a `:` follows,
+    /// but not a string after a `?`: that is a string of a program, between `?` and `:`. Each other byte before a
+    /// string leaves it a key, so that a text that a loose decoder reads is not missed. A key that does not decode
+    /// counts as given two times (fail closed).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when an object gives a key two times.
@@ -116,7 +114,7 @@ public enum JSONTextCheck {
                 _ = open.popLast()
             case UInt8(ascii: "\""):
                 let end = endOfString(in: bytes, from: index)
-                if let innermost = open.indices.last, open[innermost] != nil, bytesBeforeAKey.contains(previous),
+                if let innermost = open.indices.last, open[innermost] != nil, previous != UInt8(ascii: "?"),
                     isColon(next: end, in: bytes)
                 {
                     guard let key = string(of: bytes[index..<end]), open[innermost]?.insert(key).inserted == true
