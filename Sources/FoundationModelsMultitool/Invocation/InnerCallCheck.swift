@@ -229,7 +229,7 @@ struct InnerCallGate: Sendable {
         // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
         let redaction =
             InnerCallFacts.takesNoSecretValue(tool)
-            ? (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked), hidesText: false)
+            ? SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
             : SecretArgumentPaths.redaction(ofJSONText: checked)
         try await pass(facts: facts, operation: operation, redacted: redaction)
         if let operation {

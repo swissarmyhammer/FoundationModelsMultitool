@@ -216,22 +216,29 @@ public enum SecretArgumentPaths {
     /// with the name of a field of a secret value, in any spelling. No built-in verb has such a parameter, so no
     /// value that the verb reads changes, and no text of the arguments is rewritten.
     ///
+    /// A text deeper than ``GraphQLDocumentLimits/mostJSONDepth`` is not decoded: the check gets no part of it, and
+    /// the result says that it hides the arguments (fail closed).
+    ///
     /// - Parameter text: The JSON text of the arguments.
-    /// - Returns: The text with ``mark`` at each such key, or `text` when it has none.
-    static func markingSecretKeys(ofBuiltInArguments text: String) -> String {
-        guard case .dictionary(var fields)? = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)) else {
-            return text
+    /// - Returns: The text with ``mark`` at each such key, or `text` when it has none, and whether the text is hidden
+    ///   because it cannot be read.
+    static func markingSecretKeys(ofBuiltInArguments text: String) -> (text: String, hidesText: Bool) {
+        guard GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth) else {
+            return (hiddenArgumentsJSON, true)
+        }
+        guard case .dictionary(var fields)? = try? Map.decodingJSON(Data(text.utf8)) else {
+            return (text, false)
         }
         let secretKeys = fields.filter { name, value in
             ModelSecretValueCheck.isSecretFieldName(name) && ModelSecretValueCheck.isGiven(value)
         }.keys
         guard !secretKeys.isEmpty else {
-            return text
+            return (text, false)
         }
         for name in secretKeys {
             fields[name] = .string(mark)
         }
-        return SecretValueRedaction.jsonText(.dictionary(fields))
+        return (SecretValueRedaction.jsonText(.dictionary(fields)), false)
     }
 }
 
@@ -605,7 +612,7 @@ struct SecretValueRedaction {
         guard looksLikeAContainer(text), isReadableJSON(text) else {
             return nil
         }
-        if let value = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)), value.isContainer {
+        if let value = try? Map.decodingJSON(Data(text.utf8)), value.isContainer {
             return value
         }
         return fencedVariables(text)

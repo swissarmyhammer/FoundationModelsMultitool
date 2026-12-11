@@ -352,7 +352,7 @@ extension FilesGraphResolver {
     /// - Returns: The result.
     /// - Throws: The decode error of the text.
     private func clientFileResult(_ text: String) throws -> Map {
-        var result = try JSONDecoder().decode(Map.self, from: Data(text.utf8))
+        var result = try Map.decodingJSON(Data(text.utf8))
         for name in ["path", "movedTo"] {
             if let path = result[name].string {
                 result[name] = .string(clientPath(of: URL(fileURLWithPath: path)))

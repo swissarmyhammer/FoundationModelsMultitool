@@ -435,7 +435,7 @@ struct FieldNamedValue: Sendable {
     /// - Parameter value: The value, for example a ``SearchResult``.
     /// - Throws: An error of the JSON encoder or decoder.
     init(encoding value: some Encodable) throws {
-        fields = try JSONDecoder().decode(Map.self, from: JSONEncoder().encode(value))
+        fields = try Map.decodingJSON(JSONEncoder().encode(value))
     }
 
     /// Makes the value of some fields.

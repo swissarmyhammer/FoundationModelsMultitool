@@ -79,7 +79,7 @@ struct PackageResponse: Sendable {
     /// - Throws: An error of the JSON decoder when the text is not a JSON object, or when its `extensions.notice` is
     ///   not a list of notices.
     init(json: String) throws {
-        let response = try JSONDecoder().decode(Map.self, from: Data(json.utf8))
+        let response = try Map.decodingJSON(Data(json.utf8))
         let extensions = response[Key.extensions]
         data = Self.present(response[Key.data])
         errors = (response[Key.errors].array ?? []).map(Self.error(of:))
