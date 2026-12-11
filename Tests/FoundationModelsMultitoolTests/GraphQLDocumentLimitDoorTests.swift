@@ -600,6 +600,58 @@ struct GraphQLDocumentLimitDoorTests {
         #expect(refusal?.code == MCPServersRefusal.secretValueRefused.code)
     }
 
+    // MARK: - The decode of JSON
+
+    /// A JSON object that is `depth` levels deep.
+    private static func jsonObject(_ depth: Int) -> String {
+        String(repeating: "{\"k\":", count: depth) + "1" + String(repeating: "}", count: depth)
+    }
+
+    /// A JSON text of each kind of value, with the value that it holds.
+    private static let jsonTexts: [(String, Map)] = [
+        ("null", .null), ("true", .bool(true)), ("2", .number(2)), ("\"a\"", .string("a")),
+        ("[1, [false, null]]", .array([.number(1), .array([.bool(false), .null])])),
+        ("{\"a\": {\"b\": [\"c\"]}}", .dictionary(["a": .dictionary(["b": .array([.string("c")])])])),
+        ("{}", [:]), ("[]", .array([])),
+    ]
+
+    @Test("a JSON text decodes to the value that it holds", arguments: jsonTexts)
+    func aJSONTextDecodes(_ text: String, _ value: Map) throws {
+        #expect(try Map.decodingJSON(Data(text.utf8)) == value)
+    }
+
+    /// With the decoder of GraphQL, an object 30 levels deep takes about a billion decodes, so this case does not end.
+    @Test("the redaction of a JSON object at the depth bound ends")
+    func theRedactionOfADeepObjectEnds() {
+        let text = Self.jsonObject(Self.mostSelectionDepth)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(redaction.value == .string(text))
+    }
+
+    @Test("the arguments of a built-in verb at the depth bound are read, and its secret key is marked")
+    func theArgumentsOfABuiltInVerbAreMarked() {
+        let deep = Self.jsonObject(Self.mostSelectionDepth - 1)
+        let token = MCPSecretValueRefusalTests.token
+
+        let marked = SecretArgumentPaths.markingSecretKeys(
+            ofBuiltInArguments: "{\"headerSecrets\": \"\(token)\", \"x\": \(deep)}")
+
+        #expect(!marked.text.contains(token) && marked.text.contains(SecretArgumentPaths.mark))
+        #expect(!marked.hidesText)
+    }
+
+    @Test(
+        "the arguments of a built-in verb that are too deep are hidden, and say so",
+        arguments: [mostSelectionDepth + 1, 100_000])
+    func tooDeepArgumentsOfABuiltInVerbAreHidden(_ depth: Int) {
+        let hidden = SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: Self.jsonObject(depth))
+
+        #expect(hidden.hidesText)
+        #expect(!hidden.text.contains("\"k\""), "text: \(hidden.text.prefix(200))")
+    }
+
     // MARK: - The documents of this package
 
     /// The depth of a value of an input type: one level for each list and each input object. An input object that
@@ -730,10 +782,15 @@ struct GraphQLDocumentLimitDoorTests {
     /// The one file that parses a document.
     private static let limitsFile = "GraphQLDocumentLimits.swift"
 
-    @Test(
-        "only the file of the limits calls the parser, so each new parse takes the check",
-        arguments: ["parse(source:"])
-    func onlyTheLimitsFileParses(_ call: String) throws {
+    /// A call that the sources may hold, with the only files that may hold it.
+    private static let guardedCalls: [(String, [String])] = [
+        ("parse(source:", [limitsFile]),
+        // The decoder of GraphQL takes 2 to the power of the depth (`Map.decodingJSON`).
+        ("decode(Map.self", []),
+    ]
+
+    @Test("only one file calls the parser, and no code decodes a Map with the decoder of GraphQL", arguments: guardedCalls)
+    func onlyTheLimitsFileParses(_ call: String, _ allowed: [String]) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Sources")
         let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
@@ -747,6 +804,6 @@ struct GraphQLDocumentLimitDoorTests {
             }
         }.map(\.lastPathComponent)
 
-        #expect(callers == [Self.limitsFile])
+        #expect(callers == allowed)
     }
 }

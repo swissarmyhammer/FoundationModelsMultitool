@@ -230,7 +230,7 @@ struct InnerCallGate: Sendable {
         let redaction =
             InnerCallFacts.builtInFacts(of: tool) == nil
             ? SecretArgumentPaths.redaction(ofJSONText: checked)
-            : (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked), hidesText: false)
+            : SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
         try await pass(facts: facts, operation: operation, redacted: redaction)
         if let operation {
             try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)

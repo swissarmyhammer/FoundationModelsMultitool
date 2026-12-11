@@ -79,7 +79,7 @@ struct SandboxGlobalGate: Sendable {
             facts: global.facts, operation: nil,
             // A global takes no secret value of this package, as a built-in verb does not, so its texts stay
             // for the rule.
-            redacted: (SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), false))
+            redacted: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON))
     }
 
     /// Asks the check about one call of a global with no argument, and gives
