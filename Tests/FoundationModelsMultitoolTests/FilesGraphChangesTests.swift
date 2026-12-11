@@ -353,6 +353,20 @@ struct FilesGraphChangesTests {
         #expect(await watch.graph.changes.isWatchingTheDisk)
     }
 
+    /// `FolderWatcher.watch(_:)` throws `FolderWatchError.cancelled` in a
+    /// cancelled task. The start of the feed is not such a task.
+    @Test("a first call whose task is cancelled still starts the watch of the disk")
+    func aCancelledFirstCallStillStartsTheWatch() async throws {
+        let watch = GivenWatch()
+
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = await watch.graph.changes.readyLog
+        }.value
+
+        #expect(await watch.graph.changes.isWatchingTheDisk)
+    }
+
     @Test("the change feed with no watch starts no stream")
     func noWatchStartsNoStream() async throws {
         let graph = try FilesCapability(root: FilesGraphTests.Setup().root, deniedPaths: .none, folderWatch: .none).graph
