@@ -59,6 +59,24 @@ enum SecretKeyForms {
         // Joined string literals with a comment between them.
         #"({["head" /*a*/ + "erSecrets"]: "\#(token)"})"#,
         "({[\"head\" + // a\n \"erSecrets\"]: \"\(token)\"})",
+        // A comment on a line that ends with a carriage return.
+        "({[\"head\" + // a\r\n \"erSecrets\"]: \"\(token)\"})",
+        // A `//` or a `/*` in a string literal, which starts no comment.
+        #"const u = "http://x"; const o = {["head" /*a*/ + "erSecrets"]: "\#(token)"}"#,
+        #"const g = "src/*"; const o = {["head" /*a*/ + "erSecrets"]: "\#(token)"}"#,
+        // A quote in ordinary text before a comment.
+        #"it's: {["head" /*a*/ + "erSecrets"]: "\#(token)"}"#,
+        // A dotted name that an index, a member or an assignment follows.
+        #"env.secrets["API_KEY"] = "\#(token)""#,
+        #"env.secrets.push({value: "\#(token)"})"#,
+        #"$header.secrets["Authorization"] = "Bearer \#(token)""#,
+        #"env.secrets ??= "\#(token)""#,
+        #"env.secrets.api.key = "\#(token)""#,
+        // A `$` variable that an assignment follows, after an operator or on the next line.
+        #"$env_secrets ||= "\#(token)""#,
+        "$env_secrets\n= \"\(token)\"",
+        "$env_secrets\n  ||= \"\(token)\"",
+        #"($env_secrets)["K"] = "\#(token)""#,
         // A document that does not parse.
         #"mutation { addMCPServer(input: {id: "x", HeaderSecrets,: [{value: "\#(token)"}]"#,
         "mutation { addMCPServer(input: {header_secrets #c\n : [{value: \"\(token)\"}]",

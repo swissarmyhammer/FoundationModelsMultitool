@@ -192,6 +192,12 @@ struct SecretRedactionHiddenTextTests {
             ["command": "source .env; secrets list"],
             ["code": "const key = process.env.SECRET"],
             ["code": "export default { env: secrets }"],
+            ["command": "cat config/env/secrets.yml"],
+            ["path": "src/env/secret.test.ts"],
+            ["command": "echo \"$env_secrets\" > out.txt"],
+            ["command": "echo $env_secrets | cat"],
+            ["command": "echo $env_secrets\necho done"],
+            ["command": "(test -n $env_secrets) && echo set"],
         ] as [Map])
     func redactionKeepsAValueWithNoSecret(_ value: Map) {
 

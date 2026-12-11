@@ -64,8 +64,9 @@
 // joined string literals (`SecretNameReadings`). So each text that a door
 // refuses for its name is hidden. One thing is not read: a bare shell variable
 // reference of the whole name in another spelling than the exact one
-// (`echo $ENV_SECRET`), after which comes only the end of the text, a `;` or
-// another reference. It gives no value.
+// (`echo $ENV_SECRET`), after which no value, member or index can come: only
+// the end of the text or of the line, another reference, or an operator of the
+// shell. It gives no value.
 //
 // A limit: the redaction reads text, it does not run code. A `runCode` snippet
 // that makes the name of a field of a secret value when it runs (a join of a
@@ -482,11 +483,26 @@ struct SecretValueRedaction {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// A bare shell variable reference (`$name` or `${name}`): after it comes only the end of the text, a `;` or
-    /// another reference, with one quote before that or not. So no `=`, `:`, member, index or comment follows it,
-    /// and it takes no value. The pattern is made at each use, because a `Regex` is not `Sendable`.
+    /// A bare shell variable reference (`$name` or `${name}`), which takes no value. After it, with one quote or not,
+    /// comes only:
+    /// - the end of the text, a `;`, or another reference;
+    /// - an operator of the shell (`|`, `&`, `<`, `>`, `)`) that no `=`, `:`, `.` or `[` follows, so `||=` and
+    ///   `($name)["A"]` are not bare;
+    /// - the end of the line, when the next line does not start with an operator, a `.` or a `[`.
+    ///
+    /// The pattern is made at each use, because a `Regex` is not `Sendable`.
     private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
-        /\$(?:\{([A-Za-z0-9_]+)\}|([A-Za-z0-9_]+))(?=["']?(?:\s*$|\s+\$|;))/
+        #/
+        \$ (?: \{ ([A-Za-z0-9_]+) \} | ([A-Za-z0-9_]+) )
+        (?= ["']?
+            (?: \s*$                                            # The end of the text.
+              | \s+\$                                           # Another reference.
+              | ;
+              | \h* [|&<>)]+ (?! [|&<>)] | \s*[=:.\[] )         # An operator of the shell.
+              | \h* \R (?! \s*[=:.\[?|&+\-*/] )                 # The end of the line.
+            )
+        )
+        /#
     }
 
     /// Tells if a text that cannot be read names a field of a secret value: as the doors read such a text

@@ -9,9 +9,11 @@
 // A name is one GraphQL name, or two words that follow each other
 // (`header-secrets`, `env secrets`). Two words are not one name when a `:` or
 // an `=` stands between them (`{ env: secrets }`). Two words with a full stop,
-// a `;` or the end of a line between them are one name only as a key
-// (`env.secrets: ...`) or alone in quotes (`"env.secrets"`): else they are
-// ordinary text (`process.env.SECRET`, `the header. Secrets are...`).
+// a `;`, a `/` or the end of a line between them are one name only when they
+// take a value or give a member (`env.secrets: ...`, `env.secrets["A"]`,
+// `env.secrets.push(...)`), or stand alone in quotes (`"env.secrets"`): else
+// they are ordinary text (`process.env.SECRET`, `config/env/secrets.yml`,
+// `the header. Secrets are...`).
 
 /// The names that a text that cannot be parsed spells.
 enum SecretNameReadings {
@@ -28,7 +30,7 @@ enum SecretNameReadings {
     private static let keySigns: Set<Character> = [":", "="]
 
     /// The signs that end a sentence, a statement or a part of a path. The end of a line does too.
-    private static let boundarySigns: Set<Character> = [".", ";"]
+    private static let boundarySigns: Set<Character> = [".", ";", "/"]
 
     /// The quotes of a string literal.
     private static let quotes: Set<Character> = ["\"", "'", "`"]
@@ -42,7 +44,23 @@ enum SecretNameReadings {
     /// A comment of a program: from `/*` to `*/` or to the end of the text, or from `//` to the end of the line. A
     /// comment with no end takes the rest of the text, so the search reads each character one time.
     private static var comment: Regex<Substring> {
-        /(?s)\/\*.*?(?:\*\/|$)|\/\/[^\n]*/
+        /(?s)\/\*.*?(?:\*\/|$)|\/\/[^\r\n]*/
+    }
+
+    /// A string literal, which the capture gives, or a comment (``comment``), so that a `//` or a `/*` in a literal
+    /// starts no comment. A literal with no end takes the rest of its line, and a template literal the rest of the
+    /// text.
+    private static var literalOrComment: Regex<(Substring, Substring?)> {
+        #/
+        (?s)
+        (                                   # A string literal, in each of the three quotes.
+              "(?:\\.|[^"\\\r\n])*"?
+            | '(?:\\.|[^'\\\r\n])*'?
+            | `(?:\\.|[^`\\])*`?
+        )
+        | /\*.*?(?:\*/|$)                   # A comment with an end sign.
+        | //[^\r\n]*                        # A comment to the end of the line.
+        /#
     }
 
     /// A string literal in a place of a template literal: `${"er"}`.
@@ -56,20 +74,41 @@ enum SecretNameReadings {
         /["'`]\s*(?:\+|\.\s*concat\s*\()\s*["'`]/
     }
 
-    /// The rest of a text after a key: quotes, then a `:` or an `=`.
-    private static var keySignAfterAKey: Regex<Substring> {
-        /["'`]*\s*[:=]/
+    /// The rest of a text after a name that takes a value or gives a member: quotes, then a `:`, an `=` (also after
+    /// an operator, as in `??=`) or an index; or a chain of members, then such an `=`, an index or a call.
+    private static var useOfAName: Regex<Substring> {
+        #/
+          ["'`]* \s*
+          (?: (?:\?\?|\|\||&&|[+\-*/|&])? [:=]                  # A value, also with an operator.
+            | \[ )                                              # An index.
+        | (?:\??\.[A-Za-z0-9_$]+)+ \s*                          # A chain of members, then:
+          (?: [\[(]                                             # an index or a call,
+            | (?:\?\?|\|\||&&|[+\-*/|&])? = )                   # or a value.
+        /#
     }
 
-    /// Each name that a text spells, in each of its readings: as it is written, with each escape decoded, with the
-    /// string literals that it joins as one, and so with its comments taken out first.
+    /// Each name that a text spells, in each of its readings (``readings(of:)``).
     ///
     /// - Parameter text: The text.
     /// - Returns: The names. A name can occur more than one time.
     static func names(in text: String) -> [String] {
+        readings(of: text).flatMap { reading in graphQLNames(in: reading) + namesOfTwoWords(in: reading) }
+    }
+
+    /// The readings of a text: as it is written, with each escape decoded, and with the string literals that it joins
+    /// as one. The last one is read also with the comments taken out first, in two ways: a text that is no program
+    /// can have a quote that starts no literal.
+    ///
+    /// - Parameter text: The text.
+    /// - Returns: The readings.
+    private static func readings(of text: String) -> [String] {
         let decoded = decodingEscapes(in: text)
-        let readings = [text, decoded, joiningLiterals(in: decoded), joiningLiterals(in: removingComments(from: decoded))]
-        return readings.flatMap { reading in graphQLNames(in: reading) + namesOfTwoWords(in: reading) }
+        let programs = [
+            decoded,
+            decoded.replacing(comment, with: " "),
+            decodingEscapes(in: removingCommentsOutsideLiterals(from: text)),
+        ]
+        return [text, decoded] + programs.map { program in joiningLiterals(in: program) }
     }
 
     /// Each GraphQL name of a reading: ASCII letters, ASCII digits and `_`.
@@ -98,8 +137,8 @@ enum SecretNameReadings {
     ///   - first: The first word.
     ///   - second: The second word.
     ///   - reading: The reading that holds them.
-    /// - Returns: False when a key sign stands between them. With a boundary between them, true only for a key or
-    ///   for the two words alone in quotes. Else true.
+    /// - Returns: False when a key sign stands between them. With a boundary between them, true only for a name that
+    ///   takes a value or gives a member (``useOfAName``), or for the two words alone in quotes. Else true.
     private static func areOneName(_ first: Substring, _ second: Substring, in reading: String) -> Bool {
         let between = reading[first.endIndex..<second.startIndex]
         if between.contains(where: keySigns.contains) {
@@ -109,10 +148,10 @@ enum SecretNameReadings {
             return true
         }
         let rest = reading[second.endIndex...]
-        let isKey = rest.prefixMatch(of: keySignAfterAKey) != nil
+        let isUsed = rest.prefixMatch(of: useOfAName) != nil
         let isQuoted =
             reading[..<first.startIndex].last.map(quotes.contains) == true && rest.first.map(quotes.contains) == true
-        return isKey || isQuoted
+        return isUsed || isQuoted
     }
 
     /// Tells if a character is a character of a word: an ASCII letter or an ASCII digit.
@@ -154,12 +193,12 @@ enum SecretNameReadings {
         UInt32(digits, radix: radix).flatMap(Unicode.Scalar.init).map { scalar in String(Character(scalar)) }
     }
 
-    /// A text with a space in the place of each comment.
+    /// A program with a space in the place of each comment that is in no string literal.
     ///
-    /// - Parameter text: The text.
-    /// - Returns: The text with no comment.
-    private static func removingComments(from text: String) -> String {
-        text.replacing(comment, with: " ")
+    /// - Parameter text: The program, as it is written.
+    /// - Returns: The program with no comment.
+    private static func removingCommentsOutsideLiterals(from text: String) -> String {
+        text.replacing(literalOrComment) { match in match.1.map(String.init) ?? " " }
     }
 
     /// A text with the string literals that it joins as one: in a template literal, with `+` and with `.concat(`.
