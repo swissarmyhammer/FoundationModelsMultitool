@@ -20,13 +20,13 @@ import Testing
 @Suite(.ownsTemporaryDirectories) struct GroupAliasBindingTests {
 
     /// Runs `code` on a surface with the files capability and a `web` group
-    /// whose one verb is `search`, over a root with `a.txt`.
+    /// whose one verb is `search`, which reads, over a root with `a.txt`.
     private static func run(_ code: String) async throws -> String {
         let root = TestSupport.makeTemporaryDirectory(named: "GroupAliasBindingTests")
         try Data("hello\nlabel = 1\n".utf8).write(to: root.appendingPathComponent("a.txt"))
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .addGroup(named: "web", [CatalogEntryTool(name: "search", description: "Searches the web.")])
+            .addGroup(named: "web", [StandInCodeContextTool(name: "search")])
             .addGroup(named: "code", [CatalogEntryTool(name: "search", description: "Searches the code.")])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))

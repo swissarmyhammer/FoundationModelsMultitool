@@ -3,7 +3,8 @@
 //
 // SWE-bench run noturn24 (Multitool bf89e39):
 // 1. django__django-13964 seq 3488: `tools.code.run({ command: "git log …" })`,
-//    a made-up group with a shell verb.
+//    a made-up group with a shell verb. It gets the correction that names
+//    `tools.shell.run`.
 // 2. django__django-14608 seq 8613, django__django-14730 seq 10369:
 //    `tools.docs("globals")`, `tools.docs("files")`; the hint sent the model
 //    to `tools.web.search`.
@@ -63,21 +64,17 @@ struct NoTurnGrepCodeTool: Tool {
 
     // MARK: 1. A shell verb on a made-up group
 
-    @Test("the snippet of seq 3488: tools.code.run with a command runs it in the shell")
-    func aMadeUpGroupRunsTheShell() async throws {
-        let output = try await Self.run(
-            #"const r = await tools.code.run({ command: "echo hi && echo there" }); return r.stdout;"#)
+    // A made-up name runs no verb that changes something (card ^52me0f9), so
+    // the answer names `tools.shell.run`, and the model calls it.
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "hi\nthere", "output was: \(output)")
-    }
-
-    @Test("a shell verb on a made-up group or a real group runs in the shell", arguments: [
-        "tools.bash.exec", "tools.terminal.execute", "tools.code.exec", "tools.files.runCommand",
+    @Test("a shell verb on a made-up group or another group runs nothing, and names tools.shell.run", arguments: [
+        "tools.code.run", "tools.bash.exec", "tools.terminal.execute", "tools.code.exec", "tools.files.runCommand",
     ])
-    func aShellVerbAnywhereRunsTheShell(path: String) async throws {
+    func aShellVerbAnywhereNamesTheShell(path: String) async throws {
         let output = try await Self.run(#"const r = await \#(path)({ command: "echo hi" }); return r.stdout;"#)
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "hi", "output was: \(output)")
+        #expect(output.contains("\(path) is not a verb."), "output was: \(output)")
+        #expect(output.contains("Near verbs: tools.shell.run."), "output was: \(output)")
     }
 
     @Test("a made-up group's other verb still fails and is hinted")

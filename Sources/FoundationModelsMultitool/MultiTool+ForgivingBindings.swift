@@ -61,7 +61,8 @@
 //    their list too (django__django-14752: `refs.map(...)`). A list verb
 //    that answers a corrective text acts as an empty list with that text as
 //    `correction`, and still serializes as the text.
-// 2. **A name that is not there finds the verb it means.** `tools` and each
+// 2. **A name that is not there finds the verb it means.** A made-up name
+//    runs only a verb that reads (see 3). `tools` and each
 //    group are `Proxy` objects: a missing name is read in any letter case
 //    with `_` and `-` ignored, then through ``VerbSynonyms`` (`files.find`
 //    → `files.search`; the verbs that each catalog noun has, such as
@@ -73,10 +74,10 @@
 //    is the name pattern of `glob` and the text pattern of `grep`. In a
 //    group, a made-up name that holds the name of one verb that reads
 //    (`listEntries` ⊃ `list`) calls it (see `containedVerbPaths`).
-//    A shell verb (`run`, `exec`, ...) under any group, or under a group a
-//    model makes up for running code (`tools.code.run`, noturn24
-//    django__django-13964), is `shell.run`; `docs` and `help` at the top
-//    are the `docs` global, and in a group give the docs of the group
+//    A shell verb (`run`, `exec`, ...) under another group, or under a
+//    group a model makes up for running code (`tools.code.run`, noturn24
+//    django__django-13964), gets the correction that names `shell.run`;
+//    `docs` and `help` at the top are the `docs` global, and in a group give the docs of the group
 //    (noturn24 django__django-14730: `tools.docs("files")`). `files.exists`,
 //    `isFile`, `isDir` answer `true` or `false`, and `files.stat` answers
 //    `{ path, exists, isFile, isDirectory }`, read from `files.list` of the
@@ -92,8 +93,8 @@
 //    name that holds a verb of its own group calls that verb first
 //    (`tools.web.readPage` is `web.read`, not `files.read`), except the
 //    long form, the verb and the name of the group (`readSession` in
-//    `sessions`), which is no alias. A verb
-//    under a made-up group calls the verb its name means:
+//    `sessions`), which is no alias. A verb that reads,
+//    under a made-up group, calls the verb its name means:
 //    `tools.search.grep` is `files.search`, not
 //    `web.search` (dotask24 django__django-14534). A verb that two groups
 //    have (`search` of `files` and of `web`) is no function at the top: its
@@ -108,11 +109,25 @@
 //    different values give the same conflict.
 //    A name that nothing answers is still `undefined`, thus the
 //    snippet fails the way it did before and `UnknownToolHint` answers it.
+// 3. **A made-up name never runs a verb that changes something** (card
+//    ^52me0f9). The names that run each verb are its own name in any letter
+//    case, with `_` and `-` ignored, its own name at the top when one group
+//    holds it, and its declared names (``VerbSynonyms``, and the command
+//    table of the shell in `tools.shell` and at the top). Each other name
+//    that the rules of 2 resolve is made up: a name that holds a verb, a
+//    shell word in another group, a made-up group, a group under a group, a
+//    verb under a verb. It runs the verb only when the verb reads (its
+//    operation declares that it is read-only). Else it is a function that
+//    throws a correction that names the near verb, and nothing runs. A
+//    declared name of a verb that moves to the Trash (`delete`, `rm`) calls
+//    the binding of the verb that has the fact `delete` (see
+//    `DeleteAliases.swift`).
 //
 // The line is one line on purpose: each preamble line moves the line numbers
 // of the snippet that the model reads (see `makePreamble`).
 
 import Foundation
+import FoundationModelsExtras
 import Operations
 
 extension MultiTool {
@@ -258,13 +273,56 @@ extension MultiTool {
         return jsonSource(of: table, fallback: "{}")
     }
 
+    /// The paths of the verbs that read: each operation that declares that
+    /// it is read-only, and the search of the tools (``searchToolsPath``) when
+    /// no tool of the host has that path. A made-up name calls only these. A
+    /// tool that is no operation does not tell what it does, so it is not
+    /// here.
+    ///
+    /// - Parameter registry: The registry of the verbs of the run.
+    /// - Returns: The paths, in order.
+    private static func readPaths(in registry: Registry) -> [String] {
+        let operations = registry.tools.filter { _, tool in
+            (tool as? any SingleOperationTool)?.operation.isReadOnly == true
+        }
+        let search = registry.tools[searchToolsPath] == nil ? [searchToolsPath] : []
+        return (Array(operations.keys) + search).sorted()
+    }
+
+    /// The JS object, as source, that maps the path of each verb with a
+    /// binding for its names that say delete (``LiveTool/servesDeleteNames``)
+    /// to the host function of that binding.
+    ///
+    /// - Parameter deleteBindings: The bindings.
+    /// - Returns: The source.
+    private static func deleteBindingsSource(_ deleteBindings: [LiveTool]) -> String {
+        "{" + deleteBindings.map { "\"\($0.path)\": \($0.hostFunctionName)" }.joined(separator: ", ") + "}"
+    }
+
+    /// The JS array, as source, of the names of the command table of the shell
+    /// for the verb that runs a command, in the form that the JS compares:
+    /// declared names, which run the command in `tools.shell` and with no
+    /// group.
+    private static var commandNamesSource: String {
+        let names = ShellNames.command.verbs[ShellNames.executeVerb] ?? []
+        return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
+    }
+
     /// The preamble line of the forgiving bindings — see the file comment.
     ///
     /// It must run after every `tools.*` assignment, because it wraps the
     /// verbs that are there and puts a `Proxy` in front of each group.
-    static var forgivingBindingsLine: String {
+    ///
+    /// - Parameter registry: The registry of the verbs of the run.
+    /// - Returns: The line.
+    static func forgivingBindingsLine(for registry: Registry) -> String {
+        let deleteBindings = makeLiveTools(for: registry).filter(\.servesDeleteNames)
+        let forgetDeleteHosts = deleteBindings.map { "delete globalThis.\($0.hostFunctionName);" }.joined(separator: " ")
         return """
             (function () { \
+            const deleting = \(deleteBindingsSource(deleteBindings)); \(forgetDeleteHosts) \
+            const reading = new Set(\(jsonSource(of: readPaths(in: registry), fallback: "[]"))); \
+            const commandNames = \(commandNamesSource); \
             const synonyms = \(synonymTableSource(of: \.verbs)); \
             const groupSynonyms = \(synonymTableSource(of: \.groupVerbs)); const shapes = \(jsonSource(of: resultShapes, fallback: "{}")); const contained = \(containedTableSource); \
             const norm = (k) => String(k).toLowerCase().replace(/[_-]/g, ""); \
@@ -393,12 +451,25 @@ extension MultiTool {
             const shellGroupNames = ["code", "console", "os", "process", "subprocess", "cli", "runtime", "sandbox", "workspace"]; \
             const base = tools; \
             const groupAliases = \(jsonSource(of: groupAliases, fallback: "{}")); \
-            const groupNamed = (n) => { const g = groups.find((x) => norm(x) === n) || groupAliases[n]; return g && isGroup(base[g]) ? base[g] : undefined; }; \
+            const groupNamed = (n) => { const g = groups.find((x) => norm(x) === n) || groupAliases[n]; return g && isGroup(base[g]) ? g : undefined; }; \
             const readers = ["read", "list", "search"]; \
             const shellExecute = () => (isGroup(base.shell) && Reflect.has(base.shell, "run") && typeof base.shell.run === "function" ? base.shell.run : undefined); \
-            const docsOf = (name) => (n) => globalThis.docs(n === undefined ? name : n); \
+            const readFns = new WeakSet(); const refusals = new WeakSet(); const pathOfFn = new WeakMap(); \
+            const marked = (f) => { readFns.add(f); return f; }; \
+            const bound = (f, path) => { pathOfFn.set(f, path); if (reading.has(path)) { readFns.add(f); } }; \
+            for (const name of Object.keys(tools)) { if (typeof tools[name] === "function") { bound(tools[name], name); } } \
+            for (const g of groups) { for (const verb of Object.getOwnPropertyNames(tools[g])) { if (typeof tools[g][verb] === "function") { bound(tools[g][verb], g + "." + verb); } } } \
+            if (tools.files && typeof tools.files.search === "function") { for (const name of ["glob", "grep"]) { bound(tools.files[name], "files.search"); } } \
+            for (const path of Object.keys(deleting)) { pathOfFn.set(deleting[path], path); } \
+            if (typeof globalThis.docs === "function") { marked(globalThis.docs); } \
+            const refused = (name, near) => { const f = () => { throw new TypeError(`tools.${name} is not a verb. A made-up name runs only a verb that reads, thus nothing ran. Near verbs: ${near.map((p) => "tools." + p).join(", ")}. Call one of them by its name.`); }; refusals.add(f); return f; }; \
+            const onlyReading = (name, f) => (readFns.has(f) || refusals.has(f) ? f : refused(name, [pathOfFn.get(f)])); \
+            const refusedShell = (name) => refused(name, ["shell.run"]); \
+            const readView = (name, group) => new Proxy(group, { get(target, k) { const v = Reflect.get(target, k); \
+            return typeof k === "string" && typeof v === "function" && !(k in Object.prototype) ? onlyReading(name + "." + k, v) : v; } }); \
+            const docsOf = (name) => marked((n) => globalThis.docs(n === undefined ? name : n)); \
             const statNames = { exists: "exists", fileexists: "exists", pathexists: "exists", isfile: "isFile", isdir: "isDirectory", isdirectory: "isDirectory", isfolder: "isDirectory", stat: "stat", lstat: "stat" }; \
-            const statVerb = (files, kind) => async function (a) { \
+            const statVerb = (files, kind) => marked(async function (a) { \
             const p = typeof a === "string" ? a : isArguments(a) ? readArguments("files.list", a).path : undefined; \
             if (typeof p !== "string") { throw new TypeError(`tools.files.${kind} needs a path: tools.files.${kind}({ path: "..." })`); } \
             const clean = p.replace(/\\/+$/, ""); const cut = clean.lastIndexOf("/"); \
@@ -409,53 +480,55 @@ extension MultiTool {
             isDirectory = e.includes(name + "/"); isFile = e.includes(name); \
             if (!r || typeof r.nextCursor !== "string") { break; } cursor = r.nextCursor; } \
             const s = { path: p, exists: isFile || isDirectory, isFile, isDirectory }; \
-            return kind === "stat" ? s : s[kind]; }; \
+            return kind === "stat" ? s : s[kind]; }); \
             for (const g of groups) { tools[g] = new Proxy(tools[g], { get(target, k) { \
             if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
             const n = norm(k); const same = Object.keys(target).find((verb) => norm(verb) === n); if (same) { return target[same]; } \
             const inGroup = (paths) => (paths || []).filter((p) => p.startsWith(g + ".") && typeof target[p.slice(g.length + 1)] === "function"); \
-            const path = inGroup(synonyms[n])[0] || inGroup(groupSynonyms[n])[0]; if (path) { return target[path.slice(g.length + 1)]; } \
+            const path = inGroup(synonyms[n])[0] || inGroup(groupSynonyms[n])[0]; if (path) { return deleting[path] || target[path.slice(g.length + 1)]; } \
             if (g === "files" && statNames[n] && typeof target.list === "function") { return statVerb(target, statNames[n]); } \
-            if (shellVerbs.includes(n) && shellExecute()) { return shellExecute(); } \
+            if (shellVerbs.includes(n) && shellExecute()) { return g === "shell" && commandNames.includes(n) ? shellExecute() : refusedShell(g + "." + k); } \
             if (docNames.includes(n) && typeof globalThis.docs === "function") { return docsOf(g); } \
             const held = Object.keys(contained).filter((c) => n.includes(c) && inGroup(contained[c]).length > 0); \
             const longest = Math.max(0, ...held.map((c) => c.length)); \
             const meant = [...new Set(held.filter((c) => c.length === longest).flatMap((c) => inGroup(contained[c])))]; \
-            if (meant.length === 1) { return target[meant[0].slice(g.length + 1)]; } \
+            if (meant.length === 1) { return onlyReading(g + "." + k, target[meant[0].slice(g.length + 1)]); } \
             const longForm = (verb) => { const v = norm(verb); const rest = n.slice(v.length); return n.startsWith(v) && rest.length > 0 && norm(g).startsWith(rest); }; \
             const ownHeld = Object.keys(target).filter((verb) => typeof target[verb] === "function" && norm(verb).length >= \(VerbSynonyms.containedVerbMinimumLength) && n.includes(norm(verb)) && !longForm(verb)); \
             const ownLongest = Math.max(0, ...ownHeld.map((verb) => norm(verb).length)); \
             const ownMeant = ownHeld.filter((verb) => norm(verb).length === ownLongest); \
-            if (ownMeant.length === 1) { return target[ownMeant[0]]; } \
-            const other = groupNamed(n); if (other) { return other; } \
+            if (ownMeant.length === 1) { return onlyReading(g + "." + k, target[ownMeant[0]]); } \
+            const other = groupNamed(n); if (other) { return readView(g + "." + k, base[other]); } \
             const files = g !== "files" && isGroup(base.files) ? base.files : undefined; \
             const heldReaders = Object.keys(contained).filter((c) => n.includes(c) && (contained[c] || []).some((p) => p.startsWith("files."))); \
             const longestReader = Math.max(0, ...heldReaders.map((c) => c.length)); \
             const meantReaders = [...new Set(heldReaders.filter((c) => c.length === longestReader).flatMap((c) => contained[c].filter((p) => p.startsWith("files."))))]; \
             const reader = files && readers.find((verb) => typeof files[verb] === "function" && (norm(verb) === n || (synonyms[n] || []).includes("files." + verb) || (ownHeld.length === 0 && !Object.keys(target).some(longForm) && meantReaders.length === 1 && meantReaders[0] === "files." + verb))); \
-            if (reader) { return files[reader]; } \
+            if (reader) { return onlyReading(g + "." + k, files[reader]); } \
             return undefined; } }); } \
-            const verbGroup = (f) => (typeof f !== "function" ? f : new Proxy(f, { get(t, verb) { \
+            const verbGroup = (name, f) => { if (typeof f !== "function") { return f; } \
+            const proxy = new Proxy(f, { get(t, verb) { \
             if (typeof verb !== "string" || Reflect.has(t, verb)) { return Reflect.get(t, verb); } \
-            const sh = shellExecute(); if (f === sh && shellVerbs.includes(norm(verb))) { return t; } \
-            const meant = globalThis.tools[verb]; return typeof meant === "function" ? meant : undefined; } })); \
+            const meant = globalThis.tools[verb]; return typeof meant === "function" ? onlyReading(`${name}.${verb}`, meant) : undefined; } }); \
+            if (readFns.has(f)) { readFns.add(proxy); } if (refusals.has(f)) { refusals.add(proxy); } if (pathOfFn.has(f)) { pathOfFn.set(proxy, pathOfFn.get(f)); } \
+            return proxy; }; \
             globalThis.tools = new Proxy(tools, { get(target, k) { \
             if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
             const n = norm(k); \
             const top = Object.keys(target).find((name) => !isGroup(target[name]) && norm(name) === n); if (top) { return target[top]; } \
-            const alias = groupAliases[n]; if (alias && isGroup(target[alias])) { return target[alias]; } \
+            const alias = groupAliases[n]; if (alias && isGroup(target[alias])) { return readView(k, target[alias]); } \
             const owners = groups.filter((g) => Object.keys(target[g]).some((verb) => norm(verb) === n)); \
-            if (owners.length === 1) { return verbGroup(target[owners[0]][k]); } \
-            if (owners.length > 1) { return verbGroup(() => { throw new TypeError(`tools.${k} is a verb of ${owners.join(" and ")}: call tools.${owners[0]}.${k}`); }); } \
+            if (owners.length === 1) { return verbGroup(k, target[owners[0]][k]); } \
+            if (owners.length > 1) { return verbGroup(k, () => { throw new TypeError(`tools.${k} is a verb of ${owners.join(" and ")}: call tools.${owners[0]}.${k}`); }); } \
             const path = (synonyms[n] || []).find((p) => { const [g, verb] = p.split("."); return isGroup(target[g]) && typeof target[g][verb] === "function"; }); \
             const sh = shellExecute(); \
-            if (path) { const [g, verb] = path.split("."); return verbGroup(target[g][verb]); } \
+            if (path) { const [g, verb] = path.split("."); return verbGroup(k, deleting[path] || target[g][verb]); } \
             if (statNames[n] && isGroup(target.files) && typeof target.files.list === "function") { return statVerb(target.files, statNames[n]); } \
             if (docNames.includes(n) && typeof globalThis.docs === "function") { return globalThis.docs; } \
-            if (shellVerbs.includes(n) && sh) { return verbGroup(sh); } \
+            if (shellVerbs.includes(n) && sh) { return verbGroup(k, commandNames.includes(n) ? sh : refusedShell(k)); } \
             if (!shellGroupNames.includes(n) || !sh) { return undefined; } \
             return new Proxy({}, { get(_, verb) { if (typeof verb !== "string") { return undefined; } const m = norm(verb); \
-            if (shellVerbs.includes(m)) { return sh; } \
+            if (shellVerbs.includes(m)) { return refusedShell(`${k}.${verb}`); } \
             if (docNames.includes(m) && typeof globalThis.docs === "function") { return globalThis.docs; } \
             return undefined; } }); } }); \
             })();

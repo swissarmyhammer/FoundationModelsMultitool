@@ -1267,6 +1267,11 @@ whole snippet. With no check, each call runs as before.
   object that the tool runs with: after the merge of positional values, the
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
+- A call by a name that says delete has the fact `delete`, also when it moves
+  an item to the Trash: `tools.files.rm`, `tools.delete` and a `files` call
+  with `op: "delete file"` have `read`, `change` and `delete`, and so does an
+  `mcpServers` call with `op: "delete mcp server"`. `tools.files.trash` has
+  `read` and `change`.
 - The facts: `searchTools` reads; an operation verb has the facts of its
   `@Operation` (`trash file` has `read` and `change`, `read web` has `read`,
   `network` and `send`, `run shell` has each fact, `send message` has `change`,
@@ -1675,7 +1680,20 @@ Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
 each one keeps the verb and the noun. Another spelling of the name is not an
 alias: `tools.sessions.readSession` and `tools.files.listFiles` get the
 unknown-name answer, which names the search. A verb synonym of the noun table
-stays a name of its verb: `tools.files.cat` is `tools.files.read`. Only the
+stays a name of its verb: `tools.files.cat` is `tools.files.read`, and
+`tools.files.rm` is `tools.files.trash`.
+
+The sandbox also guesses the verb of some made-up names, for example
+`tools.files.listEntries`. A made-up name runs only a verb that reads (its
+operation declares that it is read-only). It never runs a verb that changes
+something: `tools.files.untrash`, `tools.fs.write` and `tools.os.system` run
+nothing, and their call throws a correction that names the near verb
+(`tools.files.trash`, `tools.files.write`, `tools.shell.run`). The names that
+run a verb that changes something are its own name in any letter case, with `_`
+and `-` ignored, its own name with no group when one group holds it, and its
+declared names: the verb synonyms of the noun table, and the command names of
+the shell (`tools.shell.command`, `tools.runCommand`). A tool of a host that is
+no operation does not tell that it reads, so no made-up name runs it. Only the
 model view of a tool (each operation with tool exposure) becomes verbs: a
 GraphQL-only operation, for example `list sessions`, is no verb, and the model
 reaches it through the tool `graphql`. The notes fixture in

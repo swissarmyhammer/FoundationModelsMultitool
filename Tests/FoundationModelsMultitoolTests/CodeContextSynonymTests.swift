@@ -11,6 +11,7 @@
 
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -25,10 +26,20 @@ struct StandInCodeContextArguments {
     var pattern: String?
 }
 
-/// A stand-in `code` verb that answers its own name and argument.
-struct StandInCodeContextTool: Tool {
+/// A stand-in `code` verb that answers its own name and argument. It reads,
+/// as each snippet verb of the real `code` tool does, so a made-up name can
+/// call it.
+struct StandInCodeContextTool: SingleOperationTool {
     let name: String
     let description = "A code verb."
+
+    /// The one operation of the verb, which is read-only.
+    var operation: OperationDescriptor {
+        OperationDescriptor(
+            verb: name, noun: "code", opString: "\(name) code", description: description, parameters: [],
+            isReadOnly: true)
+    }
+
     func call(arguments: StandInCodeContextArguments) async throws -> String {
         "\(name) \(arguments.query ?? arguments.pattern ?? "")"
     }

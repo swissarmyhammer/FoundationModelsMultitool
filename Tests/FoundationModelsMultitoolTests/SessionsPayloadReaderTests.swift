@@ -151,7 +151,7 @@ struct SessionsPayloadReaderTests {
 
         let json = #"{"op": "tag session", "id": "\#(Self.targetID.ulidString)", "tags": [], "Tags": ["new"]}"#
         let conflict = ParameterConflict(parameter: "tags", keys: ["Tags", "tags"])
-        try await Fixtures.asCaller(in: directory) { _ in
+        _ = try await Fixtures.asCaller(in: directory) { _ in
             await #expect(throws: OperationError.conflictingParameter(conflict)) {
                 try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
             }
@@ -168,7 +168,7 @@ struct SessionsPayloadReaderTests {
         directory.register(Fixtures.summary(id: Self.targetID, title: "build fix"))
 
         let conflict = ParameterConflict(parameter: "title", keys: ["name", "title"])
-        try await Fixtures.asCaller(in: directory) { _ in
+        _ = try await Fixtures.asCaller(in: directory) { _ in
             await #expect(throws: OperationError.conflictingParameter(conflict)) {
                 try await SessionsTool(directory: directory).perform(GeneratedContent(json: json))
             }
