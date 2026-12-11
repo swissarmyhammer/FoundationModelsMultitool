@@ -361,9 +361,27 @@ struct PathGuard: Sendable {
         for operation: FileOperation,
         absentFolders: AbsentFolderRule = .refused
     ) -> Result<URL, PathViolation> {
-        validatePath(path, absentFolders: absentFolders).flatMap { url in
-            checkPermission(url, for: operation).map { url }
+        // The operation uses the place that the check of the host got (``realPlace(of:actingOnLink:)``): a path
+        // with nothing at its end resolves through the links of its folders too.
+        validatePath(path, absentFolders: absentFolders)
+            .map { URL(fileURLWithPath: reachedPath($0.path)) }
+            .flatMap { url in checkPermission(url, for: operation).map { url } }
+    }
+
+    /// The place that a call at a path touches: each symbolic link of its
+    /// folders followed, also when nothing is there.
+    ///
+    /// - Parameters:
+    ///   - path: the raw path string (absolute or relative to ``root``).
+    ///   - actingOnLink: `true` for an operation that acts on a final symbolic
+    ///     link itself, a removal: the place is then the link, not its target.
+    /// - Returns: the absolute path of the place.
+    func realPlace(of path: String, actingOnLink: Bool = false) -> String {
+        let written = Self.trimmingTrailingSlashes(absolutePath(of: path))
+        guard actingOnLink, isSymlink(written), let parent = Self.parentPath(written) else {
+            return reachedPath(written)
         }
+        return Self.join(reachedPath(parent), URL(fileURLWithPath: written).lastPathComponent)
     }
 
     /// Validate a path string, and return the resolved absolute URL to operate on.

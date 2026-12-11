@@ -91,7 +91,7 @@ struct ParameterSpellingSecurityTests {
     func theCheckReadsThePathOfTheTool(_ arguments: String) async throws {
         let (output, seen) = try await Self.run("return await tools.files.read(\(arguments));")
 
-        #expect(seen == [#"{"path": "denied.txt"}"#], "seen: \(seen)")
+        #expect(try Self.writtenFields(of: seen) == [["path": "denied.txt"] as NSDictionary], "seen: \(seen)")
         #expect(output.contains("RULE_DENIED"), "output: \(output)")
         #expect(!output.contains(Self.deniedText), "output: \(output)")
     }
@@ -117,7 +117,7 @@ struct ParameterSpellingSecurityTests {
             #"return String(await tools.files.exists({ path: "", file: "open.txt" }));"#)
 
         #expect(output.contains("true"), "output: \(output)")
-        #expect(seen.first == #"{"path": "."}"#, "seen: \(seen)")
+        #expect(try Self.writtenFields(of: seen).first == ["path": "."] as NSDictionary, "seen: \(seen)")
     }
 
     // MARK: - An alias of a parameter of an operation
@@ -131,6 +131,18 @@ struct ParameterSpellingSecurityTests {
     private static func fields(of seen: [String]) throws -> [[String: Any]] {
         try seen.map { json in
             try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }
+    }
+
+    /// The arguments of each question as the caller wrote them: with no list of the files that the call touches
+    /// (`ReadReach.pathsKey`).
+    ///
+    /// - Parameter seen: The arguments that the check got, as JSON.
+    /// - Returns: For each question, its fields.
+    /// - Throws: When the arguments of a question are no JSON object.
+    private static func writtenFields(of seen: [String]) throws -> [NSDictionary] {
+        try fields(of: seen).map { question in
+            question.filter { $0.key != ReadReach.pathsKey } as NSDictionary
         }
     }
 
@@ -174,7 +186,8 @@ struct ParameterSpellingSecurityTests {
 
     /// A search reads files that its arguments do not name, so the check gets
     /// the call a second time, with those files (`ReadReach`). The two
-    /// questions have the names of the parameters.
+    /// questions have the names of the parameters, and the files under
+    /// `readPaths`: the first one the folder that the call names.
     @Test("each of the two questions about a read of an operation has the names of its parameters")
     func theSecondQuestionHasTheNamesOfTheParameters() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "spelling-reach"))
@@ -188,7 +201,8 @@ struct ParameterSpellingSecurityTests {
 
         let questions = try Self.fields(of: seen)
         #expect(
-            questions.map { Set($0.keys) } == [["pattern", "path"], ["pattern", "path", ReadReach.pathsKey]],
+            questions.map { Set($0.keys) }
+                == Array(repeating: ["pattern", "path", ReadReach.pathsKey], count: 2),
             "seen: \(seen), output: \(output)")
     }
 

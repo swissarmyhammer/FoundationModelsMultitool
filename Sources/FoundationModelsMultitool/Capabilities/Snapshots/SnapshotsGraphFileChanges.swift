@@ -24,8 +24,12 @@ struct SnapshotsGraphFileChange: Codable, Sendable {
     let path: String
 
     /// The unified diff of the file, from the tree before the snapshot to
-    /// the tree after it.
+    /// the tree after it, or ``hiddenDiff``.
     let diff: String
+
+    /// The text in the place of the diff of a file that the caller cannot
+    /// read.
+    static let hiddenDiff = "The diff is not shown: you cannot read this file."
 }
 
 extension SnapshotsGraphSnapshot {
@@ -51,7 +55,8 @@ extension SnapshotsGraphSnapshot {
     ///     and the resolver with the owner check.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the snapshot changed, or
-    ///   `nil` for the baseline, which is no change.
+    ///   `nil` for the baseline, which is no change. The diff of a file that
+    ///   the caller cannot read is ``SnapshotsGraphFileChange/hiddenDiff``.
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
     ///   session whose snapshots are not available, a
     ///   ``SnapshotsGraphError`` for each store error, and
@@ -65,7 +70,10 @@ extension SnapshotsGraphSnapshot {
         try await context.requireCaller()
         try await context.resolver.requireAvailable(sessionId, key: sessionKey)
         try await context.resolver.requireAvailable(sessionId)
-        return changes
+        guard let changes else {
+            return nil
+        }
+        return await context.resolver.store.hidingUnreadableDiffs(of: changes, sessionKey: sessionKey)
     }
 
     /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
@@ -125,7 +133,8 @@ extension SnapshotsGraphAPI {
             Field("diff", at: \.diff)
                 .description(
                     "The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a "
-                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line.")
+                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line. A file "
+                        + "that you cannot read gives a line that says so, with no content.")
         }
         .description("One file that a snapshot changed, with its diff.")
     }

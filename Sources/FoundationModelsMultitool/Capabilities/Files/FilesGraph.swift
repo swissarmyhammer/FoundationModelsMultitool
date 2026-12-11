@@ -228,6 +228,13 @@ public struct FilesGraph: GraphQLEndpoint {
     }
 }
 
+extension FilesGraph: FileTouching {
+    /// The guard of the files of the endpoint.
+    var touchedPathGuard: PathGuard {
+        resolver.context.pathGuard
+    }
+}
+
 /// The coded errors of the `files` endpoint, each with an `UPPER_SNAKE` code
 /// in `extensions.code`.
 enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {

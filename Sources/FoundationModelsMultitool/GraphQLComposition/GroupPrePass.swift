@@ -212,10 +212,11 @@ struct GroupPrePass {
         of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
         reads: ReadQuestions?
     ) -> [any GraphQLFieldCheck] {
-        let hostChecks: [any GraphQLFieldCheck] =
+        // A check of a field of a file group gets the files that the field touches, before it runs.
+        let hostChecks = endpoint.declaringTouchedPaths(
             ModelSecretValueCheck.takesSecretValue(endpoint)
-            ? gate.checks.map { check in SecretFreeArgumentsCheck(hostCheck: check) }
-            : gate.checks
+                ? gate.checks.map { check in SecretFreeArgumentsCheck(hostCheck: check) }
+                : gate.checks)
         guard let reads, let packageSchema = packageSchemas[plan.group.name] else {
             return hostChecks
         }

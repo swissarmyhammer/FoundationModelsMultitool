@@ -7,6 +7,7 @@
 // boundary. A call reads the surface of the bundle that is current at its
 // start.
 
+import Foundation
 import FoundationModelsExtras
 import GraphQL
 import ULID
@@ -25,6 +26,9 @@ extension MultiTool {
         /// The groups that the session has: the groups of the registry.
         let sessionGroups: Set<String>
 
+        /// The guard of each group that touches files, by the name of the group.
+        let fileGuards: [String: PathGuard]
+
         /// The field checks of the host, for example the deny rules.
         let checks: [any GraphQLFieldCheck]
 
@@ -40,6 +44,7 @@ extension MultiTool {
             description = UnifiedGraphQLTool.description(of: groups)
             endpoint = Self.endpoint(of: groups)
             sessionGroups = Set(groups.map(\.name))
+            fileGuards = InnerCallPaths.guards(of: groups)
             checks = registry.graphQLFieldChecks
             innerCallCheck = registry.innerCallCheck
         }
@@ -105,21 +110,25 @@ extension MultiTool {
             guard checks.isEmpty, !ReadReach.isOpen, let innerCallCheck else {
                 return try await run()
             }
-            return try await Self.asking(innerCallCheck, aboutTheReadsOf: query, during: run)
+            return try await Self.asking(
+                innerCallCheck, about: query, variables: variables, guards: fileGuards, during: run)
         }
 
-        /// Runs a direct call of the model tool, and asks the inner-call check about the files that it reaches,
-        /// as the call `graphql` that reads.
+        /// Runs a direct call of the model tool, and asks the inner-call check about its files: before the call
+        /// about the files that the document names (``TouchedPaths``), and after it about the files that it reached,
+        /// as the call `graphql`.
         ///
         /// - Parameters:
         ///   - check: The inner-call check of the host.
         ///   - query: The document of the call.
+        ///   - variables: The values of the variables of the document.
+        ///   - guards: The guard of each group that touches files.
         ///   - run: The call.
         /// - Returns: The response of the call, or the response with the refusal of its reads.
         /// - Throws: An error that is not a GraphQL error.
         private static func asking(
-            _ check: @escaping InnerCallCheck, aboutTheReadsOf query: String,
-            during run: @Sendable () async throws -> String
+            _ check: @escaping InnerCallCheck, about query: String, variables: [String: Map],
+            guards: [String: PathGuard], during run: @Sendable () async throws -> String
         ) async throws -> String {
             let name = MultiTool.graphQLPath
             let gate = InnerCallGate(
@@ -127,13 +136,24 @@ extension MultiTool {
                 logger: MultitoolTelemetry.Scope.current.logger)
             let redaction = SecretArgumentPaths.redaction(
                 ofJSONText: ArgumentsObject.json([queryArgument: query]))
+            // A mutation can change what each rule is about, so it has each fact.
+            let facts = InnerCallFacts.graphQLFacts(of: ArgumentsObject.json([queryArgument: query])) { _ in [.read] }
             let questions = ReadQuestions()
-            questions.add(
-                gate.question(
-                    about: InnerCall(
-                        path: name, op: name, argumentsJSON: redaction.text, facts: [.read],
-                        hidesText: redaction.hidesText)))
+            let paths: [String]
             do {
+                paths = try TouchedPaths.paths(
+                    ofDocument: query, variables: Self.json(of: variables), groups: guards)
+            } catch {
+                return try GraphQLFieldDenial(code: UnreadablePaths.code, message: error.message).responseJSON()
+            }
+            let call = InnerCall(
+                path: name, op: name, argumentsJSON: ArgumentsObject.json(redaction.text, reading: paths),
+                facts: facts, hidesText: redaction.hidesText)
+            questions.add(gate.question(about: call))
+            do {
+                if !paths.isEmpty {
+                    try await gate.ask(call)
+                }
                 return try await ReadAccess.asking(check) {
                     try await ReadReach.asking(questions, during: run)
                 }
@@ -142,6 +162,16 @@ extension MultiTool {
             } catch let refusal as ReadReachRefusal {
                 return try refusal.responseJSON()
             }
+        }
+
+        /// The values of the variables as decoded JSON values.
+        ///
+        /// - Parameter variables: The values.
+        /// - Returns: The decoded values.
+        private static func json(of variables: [String: Map]) -> [String: Any] {
+            (try? JSONEncoder().encode(variables)).flatMap { data in
+                try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            } ?? [:]
         }
     }
 }
