@@ -192,6 +192,7 @@ same path guard and the same change journal:
   | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
+  | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. The verbs give the same code at the start of their `correction`. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
   | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |

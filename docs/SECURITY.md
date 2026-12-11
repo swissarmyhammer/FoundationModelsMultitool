@@ -389,18 +389,32 @@ These give no second question:
 - a tool that is not a part of this package, for example a tool of an MCP
   server or a tool of the host.
 
-## The content in the answer of a change
+## An edit of a file that the caller cannot read
 
-An edit and a patch also show content of their files: an edit that did not
-apply gives the lines near its find text, and an edit that applied gives the
-whole file. Before the answer shows it, the verb asks each check of the host
-about `read file`, with the absolute path of each file, as the caller wrote it
-and as it resolves, in `readPaths`. On a denial the change still runs. The
-answer keeps the status and the line numbers, and has no text of the file and
-nothing that comes from its text: no hash, size, encoding or line ending. This
-holds for `tools.files.edit` and `tools.files.patch` in a snippet, for
-`updateFile` and `patchFiles` of GraphQL, and for `edit file` of the `files`
-tool.
+An edit by content answers a question about the text of its file: a find
+applies, or it does not, or it has two matches. Each answer is one fact about
+the text, so many answers are the text. So before such an edit, the verb asks
+each check of the host about `read file`, with the absolute path of the file, as
+the caller wrote it and as it resolves, in `readPaths`. On a denial the call is
+refused with the code `FILE_EDIT_NEEDS_READ` before the verb looks at the file.
+The refusal is the same text for each file and each find, also for a file that
+is not there, is not text or is empty. Nothing changes. This holds for
+`tools.files.edit` and `tools.files.patch` in a snippet, for `updateFile` and
+`patchFiles` of GraphQL, and for `edit file` of the `files` tool.
+
+| Operation | With `read file` denied |
+|---|---|
+| `edit`, `edit file`, `updateFile` with `find` and `replace`, also with `replacesAll` or `occurrence` | Refused |
+| `edit`, `edit file`, `updateFile` with no `content`, or with `content` and an argument of the pairs | Refused |
+| `patch`, `patchFiles` with an Update section, a move with no find included | The whole patch is refused |
+| `edit`, `edit file`, `updateFile` with only `content` | Runs |
+| `write`, `write file`, `addFile` | Runs |
+| `patch`, `patchFiles` with only Add and Delete sections | Runs |
+| `delete`, `removeDirectory`, `trash file`, `removeFile`, `removeFolder`, `trashFile` | Runs |
+
+Each one that runs still needs its own permission to change the file. Its answer
+comes from the input of the call, and not from the old content. There is no verb
+that appends to a file.
 
 A session that records changes also gives the model a progress event with the
 old and the new text of each change: of a write, an edit, a patch, a delete and
@@ -411,14 +425,15 @@ display diff and the attached record go only to the host, and keep it.
   `FilesTool.checkingContentReads(with:)`. Without it the tool asks nothing.
   `FilesTool.perform(_:)` asks nothing, and so do the verbs of
   `FilesCapability.tools` that a host mounts itself.
-- **The status and the line numbers still tell about the text.** A caller that
-  can change a file and cannot read it can find its text with many edits that
-  do not apply: each answer tells if a text is in the file, and where. To stop
-  that, deny the change.
+- **An answer still tells if something is at a path.** An Add and `addFile`
+  refuse a path that has a file. A write of the whole content with `edit` or
+  `updateFile`, and each delete, refuse a path that has none. The progress event
+  of a write says if it added or changed the file. A delete of a folder gives the
+  number of its files. To stop these, deny the change.
 - The question is about `read file`. A rule on that one operation does not stop
-  another read of the same text in a snippet (`grep`, `git show`, a shell
-  command), and a patch that moves a file does not read it. A rule on each read
-  of a folder stops those that name or reach a file of the folder.
+  another read of the same text: `grep`, `search files`, the diffs of the
+  `files` endpoint, `git show` or a shell command. A rule on each read of a
+  folder stops those that name or reach a file of the folder.
 
 ## What is NOT guaranteed
 
