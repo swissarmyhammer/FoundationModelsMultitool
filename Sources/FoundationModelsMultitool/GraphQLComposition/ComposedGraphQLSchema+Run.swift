@@ -73,9 +73,6 @@ extension ComposedGraphQLSchema {
     /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
     /// host, so no error text and no check holds the value.
     ///
-    /// A document in which a name selects no one definition (``GraphQLDocumentLimits/nameRefusal(of:)``) gets
-    /// `GRAPHQL_VALIDATION_FAILED` before the engine validates it, and no group runs.
-    ///
     /// A document whose response key has two meanings (``ResponseKeyConflict``) gets `GRAPHQL_VALIDATION_FAILED`,
     /// and no group runs and no check of the host sees it: the engine would run it with other arguments than the
     /// ones that the checks see.
@@ -156,9 +153,6 @@ extension ComposedGraphQLSchema {
         let planningRun: GroupRunContext
         do {
             document = try GraphQLDocumentLimits.parse(query)
-            if let nameRefusal = GraphQLDocumentLimits.nameRefusal(of: document) {
-                return try refusal([GroupPrePass.responseError(of: nameRefusal)])
-            }
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)

@@ -353,43 +353,6 @@ enum GraphQLDocumentLimits {
         return true
     }
 
-    // MARK: - The names of the definitions
-
-    /// Refuses a document in which a name selects no one definition: two operations or two fragments with one name,
-    /// or an operation with no name beside another one.
-    ///
-    /// The composed doors run the engine themselves, so they ask this before it. Two equal definitions end the process
-    /// in `validate` of GraphQL 4.4.0, which keys its dictionaries by a definition that has a structural `==` and a
-    /// hash of its identity. The engine also runs the LAST definition of a name, so a reader of the first one would
-    /// see other work. The refusals are those of the door of Extras, which each package endpoint has through its gate:
-    /// Extras gives no public form of the check by itself.
-    ///
-    /// - Parameter document: The parsed document.
-    /// - Returns: The refusal, or `nil` when each name selects one definition.
-    static func nameRefusal(of document: Document) -> FoundationModelsExtras.GraphQLDocumentRefusal? {
-        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
-        let operationNames = operations.compactMap { operation in operation.name?.value }
-        guard operations.count == 1 || operationNames.count == operations.count else {
-            return .anonymousOperationNotAlone
-        }
-        if let name = firstRepeated(of: operationNames) {
-            return .duplicateOperationName(name)
-        }
-        let fragmentNames = document.definitions.compactMap { definition in
-            (definition as? FragmentDefinition)?.name.value
-        }
-        return firstRepeated(of: fragmentNames).map { name in .duplicateFragmentName(name) }
-    }
-
-    /// Gives the first name that is two times in a list.
-    ///
-    /// - Parameter names: The names.
-    /// - Returns: The name, or `nil` when each name is one time in the list.
-    private static func firstRepeated(of names: [String]) -> String? {
-        var seen: Set<String> = []
-        return names.first { name in !seen.insert(name).inserted }
-    }
-
     // MARK: - The parse
 
     /// Parses a document of a model or of a client, after the check of its text.

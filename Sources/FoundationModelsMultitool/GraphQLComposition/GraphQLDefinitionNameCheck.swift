@@ -6,8 +6,10 @@
 // example ten times `query M { a }`, end the process. Two definitions are
 // equal only when they have one name, or both have none.
 //
-// Remove this file when this package takes a FoundationModelsExtras that
-// refuses such a document before the engine reads it.
+// FoundationModelsExtras refuses such a document at its own doors. This
+// package still needs its own check: the composed doors run the engine
+// themselves, and a tool of a host with no endpoint can run it too. Extras
+// gives no public form of its check.
 
 import GraphQL
 
