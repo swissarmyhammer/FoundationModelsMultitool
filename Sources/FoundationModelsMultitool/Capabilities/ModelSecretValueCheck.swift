@@ -78,9 +78,9 @@ enum ModelSecretValueCheck {
         case .array(let items):
             items.contains { item in givesSecretValue(toolArguments: item) }
         case .string(let text):
-            // A JSON text that is too deep to read gives one (fail closed): its keys can be escaped. Another text
-            // that deep gives one when it names such a field.
-            GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth)
+            // A JSON text that is too deep to read, or that gives one key of an object two times, gives one (fail
+            // closed): its keys can be escaped. Another text that cannot be read gives one when it names such a field.
+            JSONTextCheck.refusal(ofJSONText: text) == nil
                 ? jsonContainer(in: text).map { value in givesSecretValue(toolArguments: value) } ?? false
                 : SecretValueRedaction.looksLikeAContainer(text) || names(text)
         default:
@@ -88,15 +88,12 @@ enum ModelSecretValueCheck {
         }
     }
 
-    /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that is deeper than
-    /// ``GraphQLDocumentLimits/mostJSONDepth``, which is not parsed.
+    /// The JSON object or list that a text holds, or `nil` for each other text.
     ///
-    /// - Parameter text: The text.
+    /// - Parameter text: The text, which the caller can read (``JSONTextCheck``).
     /// - Returns: The value.
     private static func jsonContainer(in text: String) -> GeneratedContent? {
-        guard GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth),
-            let content = try? GeneratedContent(json: text)
-        else {
+        guard let content = try? GeneratedContent(json: text) else {
             return nil
         }
         switch content.kind {

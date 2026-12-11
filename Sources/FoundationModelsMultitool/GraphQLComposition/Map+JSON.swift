@@ -7,7 +7,7 @@
 // time. Do not decode a `Map` in another way.
 //
 // It calls itself for each level of the JSON. A caller of a text of a model or
-// of a client checks its depth first (`GraphQLDocumentLimits`).
+// of a client checks the text first (`JSONTextCheck`).
 
 import Foundation
 import GraphQL
@@ -15,10 +15,15 @@ import GraphQL
 extension Map {
     /// Decodes JSON in a time that grows with its size, not with 2 to the power of its depth.
     ///
+    /// It calls itself for each level of the JSON, and it keeps one of two values of a duplicate key. So check a
+    /// text of a model or of a client first (``JSONTextCheck``).
+    ///
+    /// This moves to FoundationModelsExtras; it is removed here then.
+    ///
     /// - Parameter data: The JSON, as UTF-8.
     /// - Returns: The value. The keys of an object are in the order that the decoder of JSON gives them.
     /// - Throws: The error of the JSON decoder.
-    static func decodingJSON(_ data: Data) throws -> Map {
+    public static func decodingJSON(_ data: Data) throws -> Map {
         try JSONDecoder().decode(OnceDecodedJSON.self, from: data).value
     }
 }
