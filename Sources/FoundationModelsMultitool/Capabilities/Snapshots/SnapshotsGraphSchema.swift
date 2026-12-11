@@ -18,6 +18,12 @@
 // store, so the check runs again after the read of a timeline or of a diff,
 // and at each change of a subscription: a state that changed in between gives
 // the same refusal, and not what the read gave.
+//
+// The same check runs on the CALLER of a call, for each session that the call
+// names: a caller that the store does not trust acts on nothing (card
+// ^rvcqyr5). The caller is the session of the call, the session of the tool
+// context and the session of the hooks. A call with none of them, as the call
+// of a person, has no caller to check.
 
 import Foundation
 import FoundationModelsExtras
@@ -156,9 +162,49 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// `sessionId` reads its timeline.
     let callSession: String?
 
+    /// Each session that makes the call: ``callSession``, the session of the
+    /// tool context and the session of the hooks. Empty for a call with no
+    /// caller session, as the call of a person.
+    let callers: Set<String>
+
+    /// The session of the hooks of the call, or `nil` for none. Its own key
+    /// and id are the values that the verbs of the capability give the store,
+    /// so the check reads them also when the host maps its id to another key,
+    /// or to none.
+    let hookSession: HookSession?
+
     /// The resolver of the endpoint, whose owner check a field of a type
     /// runs: such a field has no resolver of its own.
     let resolver: SnapshotsGraphResolver
+
+    /// Refuses a call whose caller has snapshots that are not available. Each
+    /// field runs it, whatever session the field names.
+    ///
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
+    ///   of each other error of the check.
+    func requireCaller() async throws {
+        if let hookSession {
+            try await resolver.requireAvailable(
+                owner: hookSession.sessionID, key: hookSession.sessionKey, sessionId: hookSession.sessionID)
+        }
+        for caller in callers {
+            try await resolver.requireAvailableCaller(caller)
+        }
+    }
+
+    /// Runs a read for the caller, with the check of the caller before and
+    /// after it (``requireCaller()``): a caller that is not available after
+    /// the read does not get what the read gave.
+    ///
+    /// - Parameter read: The read.
+    /// - Returns: What the read gives.
+    /// - Throws: The errors of ``requireCaller()`` and of the read.
+    func readingForCaller<Value>(_ read: () async throws -> Value) async throws -> Value {
+        try await requireCaller()
+        let value = try await read()
+        try await requireCaller()
+        return value
+    }
 }
 
 /// The root resolver of the `snapshots` endpoint over the store.
@@ -194,31 +240,35 @@ struct SnapshotsGraphResolver: Sendable {
     /// Resolves `Query.checkpoints`.
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The query does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The session ID.
     /// - Returns: The snapshots, oldest first, of an open or a closed
     ///   session key. No snapshot for a session that the host does not
     ///   know, or whose session key has no timeline.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    ///   ``SnapshotsGraphError`` for each other store error.
     func checkpoints(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotsArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotsArguments
     ) async throws -> [SnapshotsGraphSnapshot] {
-        try await timeline(of: arguments.sessionId.text) ?? []
+        try await context.readingForCaller { try await timeline(of: arguments.sessionId.text) ?? [] }
     }
 
     /// Resolves `Query.checkpoint`.
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The query does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The session ID and the index.
     /// - Returns: The snapshot, or `nil` when the timeline has no snapshot
     ///   with the index, or when ``checkpoints(context:arguments:)`` gives no
     ///   snapshot.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    ///   ``SnapshotsGraphError`` for each other store error.
     func checkpoint(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphSnapshotArguments
     ) async throws -> SnapshotsGraphSnapshot? {
-        try await checkpoint(arguments.index, of: arguments.sessionId.text)
+        try await context.readingForCaller {
+            try await checkpoint(arguments.index, of: arguments.sessionId.text)
+        }
     }
 
     /// Resolves `Mutation.rollbackTimeline` (D95): the work tree becomes the
@@ -226,17 +276,19 @@ struct SnapshotsGraphResolver: Sendable {
     /// end of the timeline.
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The mutation does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The session ID and the index of the snapshot.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot: then the store adds no snapshot.
-    /// - Throws: `NOT_FOUND` of the toolkit for a session that the host does
-    ///   not know, or that has its session key not open; a ``SnapshotsGraphError`` for each other store
-    ///   error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller; `NOT_FOUND` of
+    ///   the toolkit for a session that the host does not know, or that has
+    ///   its session key not open; a ``SnapshotsGraphError`` for each other
+    ///   store error.
     func rollbackTimeline(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackArguments
     ) async throws -> SnapshotsGraphSnapshot? {
-        try await rollback(arguments.input.sessionId.text, to: arguments.input.index)
+        try await context.requireCaller()
+        return try await rollback(arguments.input.sessionId.text, to: arguments.input.index, for: context)
     }
 
     /// Rolls the work tree of a session back to a snapshot: the work of
@@ -245,11 +297,14 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Parameters:
     ///   - sessionId: The session.
     ///   - index: The index of the snapshot to restore. 0 is the baseline.
+    ///   - context: The context of the call, which gives the callers.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot.
-    /// - Throws: The errors of ``changeTimeline(of:change:)``.
-    func rollback(_ sessionId: String, to index: Int) async throws -> SnapshotsGraphSnapshot? {
-        try await changeTimeline(of: sessionId) { key, owner in
+    /// - Throws: The errors of ``changeTimeline(of:for:change:)``.
+    func rollback(
+        _ sessionId: String, to index: Int, for context: SnapshotsGraphContext
+    ) async throws -> SnapshotsGraphSnapshot? {
+        try await changeTimeline(of: sessionId, for: context) { key, owner in
             try await store.rollback(sessionKey: key, owner: owner, to: index)
         }
     }
@@ -258,15 +313,20 @@ struct SnapshotsGraphResolver: Sendable {
     ///
     /// - Parameters:
     ///   - sessionId: The session.
+    ///   - context: The context of the call, which gives the callers. They
+    ///     are checked again just before the change: their state can change
+    ///     while the call asks the host and the read checks.
     ///   - change: The change, over the session key and the owner of the
     ///     store. It gives the new snapshot, or `nil` when the store adds
     ///     none.
     /// - Returns: The new snapshot, or `nil` when the store adds none.
-    /// - Throws: `NOT_FOUND` of the toolkit for a session that the host does
-    ///   not know, or that has its session key not open; a
-    ///   ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller; `NOT_FOUND` of
+    ///   the toolkit for a session that the host does not know, or that has
+    ///   its session key not open; a ``SnapshotsGraphError`` for each other
+    ///   store error.
     func changeTimeline(
-        of sessionId: String, change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
+        of sessionId: String, for context: SnapshotsGraphContext,
+        change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
     ) async throws -> SnapshotsGraphSnapshot? {
         guard let key = await sessionKey(sessionId) else {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
@@ -274,6 +334,7 @@ struct SnapshotsGraphResolver: Sendable {
         let owner = await liveOwner(of: sessionId)
         // Before the change, so that a denied change does not occur.
         try await store.requireReadsOfTimeline(sessionKey: key)
+        try await context.requireCaller()
         do {
             guard let checkpoint = try await change(key, owner) else {
                 return nil
@@ -313,8 +374,20 @@ struct SnapshotsGraphResolver: Sendable {
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
     func requireAvailable(_ sessionId: String, key: String) async throws {
+        try await requireAvailable(owner: await liveOwner(of: sessionId), key: key, sessionId: sessionId)
+    }
+
+    /// The owner check of the store for one owner and one key:
+    /// ``requireAvailable(_:key:)`` runs it for the live owner of a session.
+    ///
+    /// - Parameters:
+    ///   - owner: The owner of the store.
+    ///   - key: The session key.
+    ///   - sessionId: The session of the coded error.
+    /// - Throws: The errors of ``requireAvailable(_:key:)``.
+    func requireAvailable(owner: String, key: String, sessionId: String) async throws {
         do {
-            _ = try await store.checkpoints(sessionKey: key, owner: await liveOwner(of: sessionId))
+            _ = try await store.checkpoints(sessionKey: key, owner: owner)
         } catch SnapshotError.unavailable {
             return
         } catch {
@@ -339,6 +412,26 @@ struct SnapshotsGraphResolver: Sendable {
             return
         }
         try await requireAvailable(session, key: key)
+    }
+
+    /// Refuses a caller whose snapshots are not available.
+    ///
+    /// The check reads the caller itself as the owner, under each key that it
+    /// can have: its own key and the key of its host session. Then it reads
+    /// the live owner of the host session (``requireAvailable(_:)``). A caller
+    /// can be a Router session that a switch of the model replaced: the host
+    /// then gives it another live owner, and its own failed open counts too.
+    ///
+    /// - Parameter caller: The session that makes the call.
+    /// - Throws: The errors of ``requireAvailable(_:key:)``.
+    func requireAvailableCaller(_ caller: String) async throws {
+        let host = await hostSession(caller) ?? caller
+        for session in Set([caller, host]) {
+            if let key = await sessionKey(session) {
+                try await requireAvailable(owner: caller, key: key, sessionId: caller)
+            }
+        }
+        try await requireAvailable(caller)
     }
 
     /// One snapshot of a session.
