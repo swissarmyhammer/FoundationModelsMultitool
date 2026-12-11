@@ -224,8 +224,8 @@ struct SessionQueryRequestTests {
         let tool = try SessionsTool(directory: directory, searcher: searcher)
 
         _ = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(
-                arguments: Fixtures.payload(
+            try await tool.run(
+                Fixtures.payload(
                     "search sessions", [("query", Self.word), ("folder", "."), ("limit", Self.callLimit)]))
         }
 
@@ -714,8 +714,8 @@ struct SessionQueryRequestTests {
     func aQuotedLineBreakGivesOneLine() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: RecordingQuerySearcher())
 
-        let answer = try await tool.call(
-            arguments: Fixtures.payload("search sessions", [("query", "after:\"2026\n-13\"")]))
+        let answer = try await tool.run(
+            Fixtures.payload("search sessions", [("query", "after:\"2026\n-13\"")]))
 
         #expect(answer.hasPrefix("\(SearchQueryError.code): "), "answer: \(answer)")
         #expect(!answer.contains("\n"), "answer: \(answer)")
@@ -893,7 +893,7 @@ struct SessionQueryRequestTests {
         let (page, sessions) = try Self.groupedPage(in: directory)
         let tool = try SessionsTool(directory: directory, searcher: RecordingQuerySearcher(page: page))
 
-        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", Self.word)]))
+        let answer = try await tool.run(Fixtures.payload("search sessions", [("query", Self.word)]))
 
         let names = sessions.compactMap(\.title) + page.externalSessions.map(\.session.sourceID)
         let places = names.compactMap { answer.range(of: $0)?.lowerBound }
@@ -939,7 +939,7 @@ struct SessionQueryRequestTests {
         let searcher = RecordingQuerySearcher(page: Self.pageWithOneHit(entryID: entryID, in: directory))
         let tool = try SessionsTool(directory: directory, searcher: searcher)
 
-        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", "plan")]))
+        let answer = try await tool.run(Fixtures.payload("search sessions", [("query", "plan")]))
 
         let line = try #require(answer.split(separator: "\n").first { $0.contains("the plan") }, "answer: \(answer)")
         #expect(line.contains("message 2"))
@@ -951,7 +951,7 @@ struct SessionQueryRequestTests {
         let searcher = RecordingQuerySearcher(page: Self.page(unknownKeys: ["error", "a\nb", "trace"]))
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: searcher)
 
-        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", "error:x trace:y")]))
+        let answer = try await tool.run(Fixtures.payload("search sessions", [("query", "error:x trace:y")]))
 
         let lines = answer.split(separator: "\n").filter { $0.contains("these keys of the query") }
         #expect(lines.count == 1, "answer: \(answer)")
@@ -977,7 +977,7 @@ struct SessionQueryRequestTests {
     func theToolHasNoLineForNoKey() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), searcher: RecordingQuerySearcher())
 
-        let answer = try await tool.call(arguments: Fixtures.payload("search sessions", [("query", Self.word)]))
+        let answer = try await tool.run(Fixtures.payload("search sessions", [("query", Self.word)]))
 
         #expect(!answer.contains("these keys of the query"))
     }

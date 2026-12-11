@@ -1,4 +1,4 @@
-// `Diff` — the `tools.git.diff` verb.
+// `Diff` — an engine of the `git` GraphQL group.
 //
 // git.md § "The source", Layer 1, item 2: a port of the `get diff` operation
 // of the sah MCP tool `git` (`diff/mod.rs` in
@@ -77,7 +77,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.git.diff`: the two texts of the inline mode, the
+/// The arguments of `diff` of the group `git`: the two texts of the inline mode, the
 /// two files of the file mode, or none for the automatic mode.
 @Generable
 internal struct DiffArguments {
@@ -112,7 +112,7 @@ internal struct DiffArguments {
     var language: String?
 }
 
-/// The counts of the changes of `tools.git.diff`.
+/// The counts of the changes of `diff` of the group `git`.
 @Generable(description: "the counts of the changes of the diff.")
 internal struct DiffSummary {
 
@@ -142,7 +142,7 @@ internal struct DiffSummary {
     var renamed: Int
 }
 
-/// One change to one entity of `tools.git.diff`.
+/// One change to one entity of `diff` of the group `git`.
 ///
 /// The fields keep the order of the source: what changed, where, and how,
 /// then the content.
@@ -205,7 +205,7 @@ internal struct DiffChange {
     var isContentCapped: Bool
 }
 
-/// The result of `tools.git.diff`: the counts and the changes, or the
+/// The result of `diff` of the group `git`: the counts and the changes, or the
 /// correction that says why there are none.
 ///
 /// `correction` and the changes are exclusive. A diff that answers changes
@@ -629,7 +629,7 @@ extension Diff {
     }
 }
 
-/// The mode of one call of `tools.git.diff`, from its arguments.
+/// The mode of one call of `diff` of the group `git`, from its arguments.
 internal enum DiffMode {
 
     /// Two texts and a language.
@@ -660,11 +660,6 @@ internal enum DiffMode {
 /// Gives the entity-level diff of two texts, of two files, or of the changed
 /// files of the work folder.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const diff = await tools.git.diff({ left: "Sources/App/main.swift@HEAD~1", right: "Sources/App/main.swift" });
-/// ```
-///
 /// The contract: the counts of the changes and one row for each changed
 /// entity (function, class, key, or other entity) and for each run of
 /// changed lines that no entity holds (``UncoveredLines``), with its kind,
@@ -678,7 +673,7 @@ internal enum DiffMode {
 internal struct Diff: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.diff`.
+    /// `diff` of the group `git`.
     let name = "diff"
 
     /// The usage instructions, as the model reads them.

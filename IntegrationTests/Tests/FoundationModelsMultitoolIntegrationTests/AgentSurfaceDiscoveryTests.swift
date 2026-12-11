@@ -44,7 +44,7 @@ private let agentSurfaceScenarioName = "agentSurfaceDiscovery"
 let agentSurfaceQueries = [
     GradedDiscoveryQuery(
         task: "Search the astropy codebase for files, read code, and run tests",
-        correctPaths: ["files.glob", "files.grep", "files.read", "shell.execute"]),
+        correctPaths: ["files.glob", "files.grep", "files.read", "shell.run"]),
     GradedDiscoveryQuery(
         task: "list files and read file contents",
         correctPaths: ["files.glob", "files.read"]),
@@ -53,7 +53,7 @@ let agentSurfaceQueries = [
         correctPaths: ["files.grep"]),
     GradedDiscoveryQuery(
         task: "run a shell command or python script, execute code",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
     GradedDiscoveryQuery(
         task: "write file, edit file, create file",
         correctPaths: ["files.write", "files.edit", "files.patch"]),
@@ -62,7 +62,7 @@ let agentSurfaceQueries = [
         correctPaths: ["files.edit", "files.patch"]),
     GradedDiscoveryQuery(
         task: "file operations: create, write, append, delete, move",
-        correctPaths: ["files.write", "files.edit", "files.patch", "shell.execute"]),
+        correctPaths: ["files.write", "files.edit", "files.patch", "shell.run"]),
     GradedDiscoveryQuery(
         task: "create a new text file with given content on disk",
         correctPaths: ["files.write", "files.patch"]),

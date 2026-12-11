@@ -1,5 +1,5 @@
 // `LineRange` — the range of lines of one read, from `start` to `end`, which
-// `read shell`, `tools.shell.getLines` and `read file` share.
+// `read shell`, `tools.shell.read` and `read file` share.
 //
 // The three reads take the same two parameters, with the same texts and the
 // same rule for a range that reads nothing. Thus the model reads one rule on

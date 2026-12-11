@@ -168,8 +168,10 @@ struct EditContentReadRuleTests {
 
         /// The builder of a registry with the files capability of the folder.
         var builder: MultiTool.Builder {
-            MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            get throws {
+                try MultiTool.Builder(mode: .open)
+                    .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            }
         }
 
         /// Runs one call in a snippet under a rule that is the inner-call

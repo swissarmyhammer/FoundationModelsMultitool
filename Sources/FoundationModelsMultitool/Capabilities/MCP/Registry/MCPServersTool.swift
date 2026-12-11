@@ -3,6 +3,8 @@
 // a time (D100: the agent can do what the UI can). It is an operation tool over the
 // same `MCPServerRegistry` as the `mcpServers` GraphQL endpoint, and it gives
 // that endpoint in its `graphQLEndpoints` and its group in `graphQLGroups`.
+// This package reads the group; a host reads the endpoint, for example the
+// GraphQL tunnel of FoundationModelsACPAgent.
 //
 // Two rules keep the user in control:
 //
@@ -154,10 +156,14 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// `arguments`: the answer of the operation tool, which reads the short
     /// form, the verb synonyms and the verb families.
     ///
+    /// An op that names `trash mcp server` by a word that says delete, for
+    /// example `delete mcp server`, has the fact `delete` too, so a rule
+    /// about a delete sees the call.
+    ///
     /// - Parameter arguments: The payload of the model call.
     /// - Returns: The descriptor, or `nil` when the call runs no operation.
     public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
-        operationTool.operationDescriptor(for: arguments)
+        operationTool.operationDescriptorByItsOp(for: arguments)
     }
 
     /// Resolves `arguments` to one operation and dispatches it.

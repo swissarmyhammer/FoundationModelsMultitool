@@ -15,7 +15,8 @@ import Testing
 /// answered `code_context.listFiles` with `code_context.listSymbols`, and
 /// `files.find` with `files.read`. The alias table names the verb that does
 /// the work. See the type documentation of ``UnknownToolHint`` for the
-/// measurements and the decisions.
+/// measurements and the decisions. The group is now `code`, the group of the
+/// `code` tool of FoundationModelsCodeContext.
 ///
 /// The bundle has no embedder, so the reading costs no model.
 @Suite("VerbAliasHintTests")
@@ -33,31 +34,26 @@ struct VerbAliasHintTests {
     private static let shellStoreDirectoryName = ".shell"
 
     /// The group of the code-intelligence verbs that the SWE-bench agent had.
-    private static let codeContextGroup = "code_context"
+    private static let codeContextGroup = "code"
 
-    /// The path that finds files by name.
-    private static let globPath = "files.glob"
+    /// The path that finds files by name or by text.
+    private static let searchPath = "files.search"
 
     /// The path that runs one command.
-    private static let executePath = "shell.execute"
+    private static let executePath = "shell.run"
 
-    /// The path that makes a directory.
-    private static let makeDirectoryPath = "files.makeDirectory"
+    /// The path that moves a file or a directory to the Trash.
+    private static let trashPath = "files.trash"
 
-    /// The path that removes a directory.
-    private static let removeDirectoryPath = "files.removeDirectory"
-
-    /// The code-intelligence verbs of the SWE-bench agent, in a short form.
-    ///
-    /// `listSymbols` is the verb that a ranking named for `listFiles`, because the
-    /// two share the `code_context.list` prefix.
+    /// The snippet verbs of the `code` tool of FoundationModelsCodeContext,
+    /// the group that was `code_context` in the SWE-bench run.
     ///
     /// - Returns: the tools to add under ``codeContextGroup``.
     private static func codeContextTools() -> [any Tool] {
         [
-            CatalogEntryTool(name: "getSymbol", description: "Jumps to the definition of a symbol."),
-            CatalogEntryTool(name: "listSymbols", description: "Lists the symbols that one source file declares."),
-            CatalogEntryTool(name: "grepCode", description: "Searches the indexed code with a regular expression."),
+            CatalogEntryTool(name: "search", description: "Searches the indexed code."),
+            CatalogEntryTool(name: "searchSymbols", description: "Searches the symbols of the code."),
+            CatalogEntryTool(name: "detectProjects", description: "Detects the projects of the folder."),
         ]
     }
 
@@ -73,7 +69,7 @@ struct VerbAliasHintTests {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let builder = MultiTool.Builder(mode: .open)
         if includesFiles {
-            builder.withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            try builder.withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
         }
         if includesWeb {
             builder.addGroup(
@@ -110,12 +106,12 @@ struct VerbAliasHintTests {
         )
     }
 
-    @Test("dotask24 14534 seq 9451: search.grep is answered by its verb, files.grep, and not by its group, web.search")
+    @Test("dotask24 14534 seq 9451: search.grep is answered by its verb, files.search, and not by its group, web.search")
     func aVerbUnderAMadeUpGroupIsAnsweredByTheVerb() async throws {
         let resolution = try await resolve("search.grep", includesWeb: true)
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == ["files.grep"], "text was: \(resolution.text)")
+        #expect(resolution.suggestedPaths == [Self.searchPath], "text was: \(resolution.text)")
     }
 
     @Test("fs.readFile and fs.listDir are answered with files.read and files.list")
@@ -134,72 +130,78 @@ struct VerbAliasHintTests {
         #expect(!resolution.text.contains("snapshots"), "text was: \(resolution.text)")
     }
 
-    @Test("a made-up listFiles verb in a real group is answered with files.glob")
-    func listFilesInARealGroupIsAnsweredWithGlob() async throws {
-        let resolution = try await resolve("\(Self.codeContextGroup).listFiles")
+    /// The run had `listFiles`; that name is now the long form of `list
+    /// file`, and a long form is no alias (the coordinator, 2026-12-08). Thus
+    /// the case holds `findFiles`, a name of `files.search`.
+    @Test("a made-up findFiles verb in a real group is answered with files.search")
+    func findFilesInARealGroupIsAnsweredWithSearch() async throws {
+        let resolution = try await resolve("\(Self.codeContextGroup).findFiles")
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.globPath])
-        #expect(resolution.text.contains("declare function glob("), "text was: \(resolution.text)")
-        #expect(resolution.text.contains("Call tools.\(Self.globPath) instead."), "text was: \(resolution.text)")
+        #expect(resolution.suggestedPaths == [Self.searchPath])
+        #expect(resolution.text.contains("declare function search("), "text was: \(resolution.text)")
+        #expect(resolution.text.contains("Call tools.\(Self.searchPath) instead."), "text was: \(resolution.text)")
         #expect(resolution.directive == .repairSnippet)
     }
 
-    @Test("files.find is answered with files.glob alone")
-    func filesFindIsAnsweredWithGlob() async throws {
+    @Test("files.find is answered with files.search alone")
+    func filesFindIsAnsweredWithSearch() async throws {
         let resolution = try await resolve("files.find")
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.globPath])
+        #expect(resolution.suggestedPaths == [Self.searchPath])
     }
 
-    @Test("shell.run is answered with shell.execute alone")
-    func shellRunIsAnsweredWithExecute() async throws {
-        let resolution = try await resolve("shell.run")
+    @Test("shell.exec is answered with shell.run alone")
+    func shellExecIsAnsweredWithRun() async throws {
+        let resolution = try await resolve("shell.exec")
 
         #expect(resolution.tier == .verbAlias)
         #expect(resolution.suggestedPaths == [Self.executePath])
     }
 
-    @Test("files.mkdir is answered with files.makeDirectory alone")
-    func filesMkdirIsAnsweredWithMakeDirectory() async throws {
+    /// The names of a new folder have no verb of `tools.files`: a folder is
+    /// made by the `addFolder` field of the `files` group of `graphql`.
+    @Test("files.mkdir gets no verb alias, and the answer names graphql")
+    func filesMkdirGetsNoVerbAlias() async throws {
         let resolution = try await resolve("files.mkdir")
 
-        #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.makeDirectoryPath])
-        #expect(resolution.text.contains("tools.\(Self.makeDirectoryPath)"), "text was: \(resolution.text)")
+        #expect(resolution.tier != .verbAlias)
+        #expect(resolution.suggestedPaths.isEmpty, "text was: \(resolution.text)")
+        #expect(resolution.text.contains("graphql"), "text was: \(resolution.text)")
     }
 
-    @Test("files.rmdir is answered with files.removeDirectory alone")
-    func filesRmdirIsAnsweredWithRemoveDirectory() async throws {
+    @Test("files.MkDir gets no verb alias")
+    func filesMkDirInMixedCaseGetsNoVerbAlias() async throws {
+        let resolution = try await resolve("files.MkDir")
+
+        #expect(resolution.tier != .verbAlias, "text was: \(resolution.text)")
+    }
+
+    @Test("files.rmdir is answered with files.trash alone")
+    func filesRmdirIsAnsweredWithTrash() async throws {
         let resolution = try await resolve("files.rmdir")
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.removeDirectoryPath])
-        #expect(resolution.text.contains("tools.\(Self.removeDirectoryPath)"), "text was: \(resolution.text)")
-    }
-
-    @Test("files.MkDir gets the same answer as files.mkdir")
-    func filesMkDirInMixedCaseIsAnsweredWithMakeDirectory() async throws {
-        let resolution = try await resolve("files.MkDir")
-
-        #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.makeDirectoryPath])
+        #expect(resolution.suggestedPaths == [Self.trashPath])
+        #expect(resolution.text.contains("tools.\(Self.trashPath)"), "text was: \(resolution.text)")
     }
 
     @Test("an alias matches the verb in any letter case")
     func anAliasMatchesTheVerbInAnyLetterCase() async throws {
         let resolution = try await resolve("files.Find")
 
-        #expect(resolution.suggestedPaths == [Self.globPath])
+        #expect(resolution.suggestedPaths == [Self.searchPath])
     }
 
     @Test("an alias whose path is not in the surface does not answer")
     func anAliasWhosePathIsAbsentDoesNotAnswer() async throws {
-        let resolution = try await resolve("\(Self.codeContextGroup).listFiles", includesFiles: false)
+        // `globFiles` is a name of `files.search` only; `findFiles` holds
+        // `find`, a name of `code.searchSymbols` too.
+        let resolution = try await resolve("\(Self.codeContextGroup).globFiles", includesFiles: false)
 
         #expect(resolution.tier != .verbAlias)
-        #expect(!resolution.suggestedPaths.contains(Self.globPath))
+        #expect(!resolution.suggestedPaths.contains(Self.searchPath))
     }
 
     @Test("an alias verb under a group that does not exist is read as its bare verb")
@@ -217,18 +219,18 @@ struct VerbAliasHintTests {
 
         #expect(
             ImaginedToolLogRecord(metadata: resolution.logMetadata)
-                == ImaginedToolLogRecord(imagined: guess, tier: "alias", suggested: [Self.globPath])
+                == ImaginedToolLogRecord(imagined: guess, tier: "alias", suggested: [Self.searchPath])
         )
     }
 
     // MARK: - Meaning before name distance (SWE-bench run bench24-1023b)
 
-    @Test("files.search is answered with files.grep, not with web.search")
-    func filesSearchIsAnsweredWithGrep() async throws {
-        let resolution = try await resolve("files.search", includesWeb: true)
+    @Test("files.grep is answered with files.search, not with web.search")
+    func filesGrepIsAnsweredWithSearch() async throws {
+        let resolution = try await resolve("files.grep", includesWeb: true)
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == ["files.grep"])
+        #expect(resolution.suggestedPaths == [Self.searchPath])
     }
 
     @Test("a bare ls is answered with files.list")
@@ -252,24 +254,24 @@ struct VerbAliasHintTests {
         let resolution = try await resolve("execute", includesWeb: true)
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == ["shell.execute"])
+        #expect(resolution.suggestedPaths == ["shell.run"])
     }
 
     // MARK: - A delete-like name (SWE-bench run bench24-1023b, django__django-13933)
 
-    @Test("a delete-like verb is answered with files.delete, never files.read", arguments: ["files.erase", "files.Remove", "unlink"])
-    func aDeleteLikeVerbIsAnsweredWithDelete(guess: String) async throws {
+    @Test("a delete-like verb is answered with files.trash, never files.read", arguments: ["files.erase", "files.Remove", "unlink"])
+    func aDeleteLikeVerbIsAnsweredWithTrash(guess: String) async throws {
         let resolution = try await resolve(guess, includesWeb: true)
 
         #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == ["files.delete"])
+        #expect(resolution.suggestedPaths == [Self.trashPath])
     }
 
-    @Test("a made-up delete name the table does not hold names files.delete first")
-    func aMadeUpDeleteNameNamesDeleteFirst() async throws {
+    @Test("a made-up delete name the table does not hold names files.trash first")
+    func aMadeUpDeleteNameNamesTrashFirst() async throws {
         let resolution = try await resolve("files.deleteFiles", includesWeb: true)
 
-        #expect(resolution.suggestedPaths.first == "files.delete")
+        #expect(resolution.suggestedPaths.first == Self.trashPath)
         #expect(!resolution.suggestedPaths.contains("files.read"))
     }
 }

@@ -80,9 +80,11 @@ struct AmbiguousReferenceRuleTests {
         }
     }
 
-    /// The edit of the title of the session that the reference names.
-    private static let edit = SessionsSecondDoorRuleTests.Call(
-        op: "edit session", verb: "edit", arguments: ["id": reference, "title": newTitle])
+    /// A message to the session that the reference names. `send message` is an
+    /// operation of the tool and of code mode; `edit session` is in GraphQL
+    /// only.
+    private static let send = SessionsSecondDoorRuleTests.Call(
+        op: "send message", verb: "sendMessage", arguments: ["to": reference, "message": "hi"])
 
     /// The documents whose reference names the two sessions.
     static let documents = [
@@ -130,7 +132,7 @@ struct AmbiguousReferenceRuleTests {
     func theToolHidesTheTitles(_ path: SessionsSecondDoorRuleTests.Path) async throws {
         try await Self.inWorld { world in
             let answer = try await SessionsSecondDoorRuleTests.answer(
-                to: Self.edit, on: path, checkedBy: Self.showRule.check, of: world.tool)
+                to: Self.send, on: path, checkedBy: Self.showRule.check, of: world.tool)
 
             Self.expectOnlyIDs(answer, of: world)
             #expect(try await world.titles() == [Self.title, Self.title])
@@ -145,7 +147,7 @@ struct AmbiguousReferenceRuleTests {
             let rule = PersonRule(commands: ["empty trash"])
 
             let answer = try await SessionsSecondDoorRuleTests.answer(
-                to: Self.edit, on: path, checkedBy: rule.check, of: world.tool)
+                to: Self.send, on: path, checkedBy: rule.check, of: world.tool)
 
             #expect(answer.contains(Self.countWords), "answer: \(answer)")
             #expect(answer.contains(Self.title), "answer: \(answer)")
@@ -158,7 +160,7 @@ struct AmbiguousReferenceRuleTests {
             let rule = PersonRule(commands: ["show session"], sessions: [world.first.id.ulidString])
 
             let answer = try await SessionsSecondDoorRuleTests.answer(
-                to: Self.edit, on: .direct, checkedBy: rule.check, of: world.tool)
+                to: Self.send, on: .direct, checkedBy: rule.check, of: world.tool)
 
             #expect(!answer.contains(world.first.workingDirectory.path), "answer: \(answer)")
             #expect(answer.contains(world.second.workingDirectory.path), "answer: \(answer)")

@@ -131,7 +131,7 @@ struct SessionsToolMessageTests {
     private static func sendMessage(
         to address: String, _ text: String = messageText, with tool: SessionsTool
     ) async throws -> String {
-        try await tool.call(arguments: Fixtures.payload("send message", [("to", address), ("message", text)]))
+        try await tool.run(Fixtures.payload("send message", [("to", address), ("message", text)]))
     }
 
     /// Calls `reply message` as the caller of the current context.
@@ -142,8 +142,8 @@ struct SessionsToolMessageTests {
     /// - Returns: The answer.
     /// - Throws: What the tool throws.
     private static func replyMessage(to inReplyTo: String, with tool: SessionsTool) async throws -> String {
-        try await tool.call(
-            arguments: Fixtures.payload("reply message", [("inReplyTo", inReplyTo), ("message", replyText)]))
+        try await tool.run(
+            Fixtures.payload("reply message", [("inReplyTo", inReplyTo), ("message", replyText)]))
     }
 
     /// Calls `send message` to `address` as a caller that the call
@@ -578,11 +578,11 @@ struct SessionsToolMessageTests {
         let (questionID, senderInbox) = try await Fixtures.asCaller(in: directory) { senderID in
             let questionID = try await Fixtures.asCaller(in: directory) { callerID in
                 let questionID = try await Self.ask(from: .session(senderID), to: callerID, in: directory)
-                _ = try await tool.call(arguments: Fixtures.payload("read inbox"))
+                _ = try await tool.run(Fixtures.payload("read inbox"))
                 _ = try await Self.replyMessage(to: questionID.description, with: tool)
                 return questionID
             }
-            return (questionID, try await tool.call(arguments: Fixtures.payload("read inbox")))
+            return (questionID, try await tool.run(Fixtures.payload("read inbox")))
         }
 
         #expect(senderInbox.contains(Self.replyText), "inbox was: \(senderInbox)")
@@ -599,7 +599,7 @@ struct SessionsToolMessageTests {
 
         let (questionID, output) = try await Fixtures.asCaller(in: directory) { callerID in
             let questionID = try await Self.ask(from: .session(sender.id), to: callerID, in: directory)
-            _ = try await readingTool.call(arguments: Fixtures.payload("read inbox"))
+            _ = try await readingTool.run(Fixtures.payload("read inbox"))
             return (questionID, try await Self.replyMessage(to: questionID.description, with: replyingTool))
         }
 

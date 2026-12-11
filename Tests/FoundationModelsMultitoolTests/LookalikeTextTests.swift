@@ -143,7 +143,7 @@ struct LookalikeTextTests {
             query: document, viewer: ComposedGraphQLPrePassTests.person, session: nil,
             gate: .rootRun(checks: [check]))
 
-        #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentsJSON)), response: \(response)")
+        #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentTexts)), response: \(response)")
     }
 
     // MARK: - The files that a call reaches

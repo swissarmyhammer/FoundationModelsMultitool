@@ -20,7 +20,7 @@
 // as "not yet blamable", and this layer keeps that contract. Any other
 // failure is a `LibGit2Error`; the verb changes it into one correction.
 //
-// A blame at a revision (the `rev` argument of `tools.git.blame`) has one
+// A blame at a revision (the `rev` argument of `blame` of the group `git`) has one
 // step only: `git_blame_file` with `newest_commit` set to the commit of the
 // revision. libgit2 then reads the blob of that commit, not the work folder,
 // thus no buffer layer runs. Both kinds of blame read their hunks through one

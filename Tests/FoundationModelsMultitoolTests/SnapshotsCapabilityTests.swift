@@ -31,14 +31,12 @@ struct SnapshotsCapabilityTests {
     /// The session key of the second session of a test.
     private static let secondKey = "lineage-two"
 
-    /// The path of each verb of the capability, in render order.
-    private static let snapshotPaths = ["list", "take", "rollback"].map { "snapshots.\($0)" }
-
-    /// The path of the rollback verb.
-    private static let rollbackPath = "snapshots.rollback"
+    /// The path of each verb of the capability, in render order: the model
+    /// view of the `snapshots` tool.
+    private static let snapshotPaths = ["snapshots.take"]
 
     /// The plain-language goal of the discovery search.
-    private static let discoveryTask = "roll back the work tree to an earlier checkpoint"
+    private static let discoveryTask = "take a snapshot of the work tree before a risky change"
 
     /// The tool name of the `runCode` trigger that `SnapshotHook` records on
     /// `PostToolUse`.
@@ -206,19 +204,40 @@ struct SnapshotsCapabilityTests {
         try await fixture.store.checkpoints(sessionKey: fixture.session.sessionKey, owner: fixture.session.sessionID)
     }
 
-    /// Calls `list` under `session` with `context`.
+    /// The snapshots of the bound session, or the correction that says why
+    /// there are none: what the field `list` of the `snapshots` group reads.
+    struct Listed {
+        /// The snapshots, oldest first. Empty on a correction.
+        var checkpoints: [SnapshotRecord] = []
+
+        /// Why there are no snapshots, or `nil`.
+        var correction: String?
+    }
+
+    /// Reads the snapshots of the bound session through `context`.
+    ///
+    /// - Parameter context: The context of the capability.
+    /// - Returns: The snapshots, or the correction.
+    /// - Throws: `CancellationError` when the task is cancelled.
+    private static func listed(with context: SnapshotsContext) async throws -> Listed {
+        let result = try await context.perform { store, sessionKey, owner in
+            await context.modelCheckpoints(try await store.checkpoints(sessionKey: sessionKey, owner: owner))
+        }
+        switch result {
+        case .success(let checkpoints): return Listed(checkpoints: checkpoints)
+        case .failure(let rejection): return Listed(correction: rejection.correctiveMessage)
+        }
+    }
+
+    /// Reads the snapshots under `session` with `context`.
     ///
     /// - Parameters:
     ///   - session: The session that is bound for the call.
-    ///   - context: The context of the verb.
-    /// - Returns: The result of the verb.
-    /// - Throws: What the verb throws.
-    private static func list(as session: HookSession, with context: SnapshotsContext) async throws
-        -> ListSnapshotsResult
-    {
-        try await HookSession.$current.withValue(session) {
-            try await ListSnapshots(context: context).call(arguments: ListSnapshotsArguments())
-        }
+    ///   - context: The context of the capability.
+    /// - Returns: The snapshots, or the correction.
+    /// - Throws: `CancellationError` when the task is cancelled.
+    private static func list(as session: HookSession, with context: SnapshotsContext) async throws -> Listed {
+        try await HookSession.$current.withValue(session) { try await listed(with: context) }
     }
 
     /// Reads the text of the file at `path` in the work tree of `repository`.
@@ -258,30 +277,46 @@ struct SnapshotsCapabilityTests {
     /// - Throws: What the verb throws.
     private static func rollback(to index: Int, in fixture: Fixture) async throws -> RollbackSnapshotResult {
         try await HookSession.$current.withValue(fixture.session) {
-            try await RollbackSnapshot(context: fixture.context).call(arguments: RollbackSnapshotArguments(index: index))
+            try await fixture.context.rollback(to: index)
         }
     }
 
-    /// Runs `code` as a `runCode` snippet under the session of `fixture`, over
-    /// a surface with the files and the snapshots capabilities, and then takes
-    /// the `PostToolUse` snapshot of that call, as `SnapshotHook` does.
+    /// Runs one `runCode` call under the session of `fixture`: each step in
+    /// order, where a step is a snippet over a surface with the files and the
+    /// snapshots capabilities, or a rollback with the work of the rollback
+    /// mutation of the `snapshots` group. Then it takes the `PostToolUse`
+    /// snapshot of that call, as `SnapshotHook` does.
     ///
     /// - Parameters:
-    ///   - code: The snippet.
+    ///   - steps: The steps of the call.
     ///   - fixture: The fixture whose session is bound.
-    /// - Returns: The output of the snippet.
     /// - Throws: What the surface, the snippet or the store throws.
-    private static func runSnippetThenTake(_ code: String, in fixture: Fixture) async throws -> String {
+    private static func runCallThenTake(_ steps: [CallStep], in fixture: Fixture) async throws {
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: fixture.repository.workDirectory, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .withCapability(SnapshotsCapability(store: fixture.store))
+            .withFiles(
+                root: fixture.repository.workDirectory, readOnly: false, deniedPaths: .none,
+                folderWatch: .testProcessWatcher)
+            .withCapability(try SnapshotsCapability(store: fixture.store))
             .buildRegistry()
         let multiTool = MultiTool(registry: registry)
-        let output = try await HookSession.$current.withValue(fixture.session) {
-            try await multiTool.call(arguments: RunCodeArguments(code: code))
+        try await HookSession.$current.withValue(fixture.session) {
+            for step in steps {
+                switch step {
+                case .snippet(let code): _ = try await multiTool.call(arguments: RunCodeArguments(code: code))
+                case .rollback(let index): #expect(try await fixture.context.rollback(to: index).correction == nil)
+                }
+            }
         }
         try await take(.toolUse(toolCallID: "call-run", toolName: runCodeToolName), in: fixture)
-        return output
+    }
+
+    /// One step of a `runCode` call of ``runCallThenTake(_:in:)``.
+    private enum CallStep {
+        /// A snippet.
+        case snippet(String)
+
+        /// A rollback to the snapshot of the index.
+        case rollback(Int)
     }
 
     /// The correction that each verb gives when no snapshot is available.
@@ -302,7 +337,7 @@ struct SnapshotsCapabilityTests {
         try await Self.take(label: "second", in: fixture)
 
         let result = try await HookSession.$current.withValue(fixture.session) {
-            try await ListSnapshots(context: fixture.context).call(arguments: ListSnapshotsArguments())
+            try await Self.listed(with: fixture.context)
         }
 
         #expect(result.correction == nil)
@@ -322,8 +357,7 @@ struct SnapshotsCapabilityTests {
         try fixture.repository.write("changed\n", to: Self.baseFile)
 
         let result = try await HookSession.$current.withValue(fixture.session) {
-            try await TakeSnapshot(context: fixture.context).call(
-                arguments: TakeSnapshotArguments(label: "before refactor"))
+            try await fixture.context.take(label: "before refactor")
         }
 
         #expect(result.correction == nil)
@@ -341,7 +375,7 @@ struct SnapshotsCapabilityTests {
         let fixture = try await Self.makeFixture()
 
         let result = try await HookSession.$current.withValue(fixture.session) {
-            try await TakeSnapshot(context: fixture.context).call(arguments: TakeSnapshotArguments(label: nil))
+            try await fixture.context.take(label: nil)
         }
 
         #expect(result.correction == nil)
@@ -378,7 +412,7 @@ struct SnapshotsCapabilityTests {
         _ = try await Self.rollback(to: 1, in: fixture)
 
         let list = try await HookSession.$current.withValue(fixture.session) {
-            try await ListSnapshots(context: fixture.context).call(arguments: ListSnapshotsArguments())
+            try await Self.listed(with: fixture.context)
         }
 
         #expect(list.correction == nil)
@@ -448,15 +482,15 @@ struct SnapshotsCapabilityTests {
     }
 
     /// The `invalidCheckpoint` correction tells the valid range and tells the
-    /// model to call `list`.
-    @Test("the invalidCheckpoint correction tells the valid range and names tools.snapshots.list")
+    /// model to read the field `list` of the `snapshots` group.
+    @Test("the invalidCheckpoint correction tells the valid range and names the snapshots group")
     func invalidCheckpointCorrectionTellsTheRange() {
         let message = SnapshotError.invalidCheckpoint(index: 9).correctiveMessage
 
         #expect(message.contains("There is no checkpoint 9."), "message was: \(message)")
         #expect(message.contains("from 0"), "message was: \(message)")
         #expect(message.contains("count of checkpoints"), "message was: \(message)")
-        #expect(message.contains("tools.snapshots.list"), "message was: \(message)")
+        #expect(message.contains("{ snapshots { list"), "message was: \(message)")
     }
 
     /// A rollback to a point that is equal to the work tree makes no
@@ -477,18 +511,15 @@ struct SnapshotsCapabilityTests {
 
     // MARK: - rollback inside runCode
 
-    /// A snippet that only rolls back, and the `PostToolUse` snapshot after
-    /// it, add exactly one checkpoint: the rollback checkpoint.
-    @Test("a snippet that only rolls back adds exactly one checkpoint, the rollback")
+    /// A call that only rolls back, and the `PostToolUse` snapshot after it,
+    /// add exactly one checkpoint: the rollback checkpoint.
+    @Test("a call that only rolls back adds exactly one checkpoint, the rollback")
     func aSnippetThatOnlyRollsBackAddsOneCheckpoint() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeThreeCheckpoints(in: fixture)
 
-        let output = try await Self.runSnippetThenTake(
-            "return await tools.snapshots.rollback({ index: 1 });", in: fixture)
+        try await Self.runCallThenTake([.rollback(1)], in: fixture)
 
-        let result = try RunOutput.decoded(SnippetCheckpointResult.self, from: output)
-        #expect(result.correction == nil)
         let checkpoints = try await Self.checkpoints(of: fixture)
         #expect(checkpoints.count == Self.threeCheckpointCount + 1)
         #expect(checkpoints.last?.trigger == .rollback(to: 1))
@@ -497,16 +528,16 @@ struct SnapshotsCapabilityTests {
 
     /// A change in the snippet before the rollback goes into a `pending`
     /// checkpoint, and the `PostToolUse` snapshot finds no change.
-    @Test("a snippet that writes a file and then rolls back gives pending, then the rollback, and no PostToolUse")
+    @Test("a call that writes a file and then rolls back gives pending, then the rollback, and no PostToolUse")
     func aSnippetThatWritesThenRollsBackGivesPendingThenRollback() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeThreeCheckpoints(in: fixture)
 
-        _ = try await Self.runSnippetThenTake(
-            """
-            await tools.files.write({ path: "\(Self.laterFile)", content: "later" });
-            return await tools.snapshots.rollback({ index: 1 });
-            """, in: fixture)
+        try await Self.runCallThenTake(
+            [
+                .snippet("return await tools.files.write({ path: \"\(Self.laterFile)\", content: \"later\" });"),
+                .rollback(1),
+            ], in: fixture)
 
         let checkpoints = try await Self.checkpoints(of: fixture)
         #expect(checkpoints.dropFirst(Self.threeCheckpointCount).map(\.trigger) == [.pending, .rollback(to: 1)])
@@ -516,16 +547,16 @@ struct SnapshotsCapabilityTests {
 
     /// A change in the snippet after the rollback goes into the `PostToolUse`
     /// checkpoint, with only that file.
-    @Test("a snippet that rolls back and then writes a file gives the rollback, then PostToolUse with that file")
+    @Test("a call that rolls back and then writes a file gives the rollback, then PostToolUse with that file")
     func aSnippetThatRollsBackThenWritesGivesRollbackThenPostToolUse() async throws {
         let fixture = try await Self.makeFixture()
         try await Self.makeThreeCheckpoints(in: fixture)
 
-        _ = try await Self.runSnippetThenTake(
-            """
-            await tools.snapshots.rollback({ index: 1 });
-            return await tools.files.write({ path: "\(Self.laterFile)", content: "later" });
-            """, in: fixture)
+        try await Self.runCallThenTake(
+            [
+                .rollback(1),
+                .snippet("return await tools.files.write({ path: \"\(Self.laterFile)\", content: \"later\" });"),
+            ], in: fixture)
 
         let checkpoints = try await Self.checkpoints(of: fixture)
         let added = Array(checkpoints.dropFirst(Self.threeCheckpointCount))
@@ -566,8 +597,7 @@ struct SnapshotsCapabilityTests {
         let reopened = try await Self.openSecondStore(on: fixture, owner: fixture.session.sessionID)
 
         let result = try await HookSession.$current.withValue(fixture.session) {
-            try await ListSnapshots(context: SnapshotsContext(store: reopened)).call(
-                arguments: ListSnapshotsArguments())
+            try await Self.listed(with: SnapshotsContext(store: reopened))
         }
 
         #expect(result.correction == nil)
@@ -636,7 +666,7 @@ struct SnapshotsCapabilityTests {
     /// - Throws: What the verb throws.
     private static func takeSnapshot(in fixture: Fixture) async throws -> TakeSnapshotResult {
         try await HookSession.$current.withValue(fixture.session) {
-            try await TakeSnapshot(context: fixture.context).call(arguments: TakeSnapshotArguments(label: nil))
+            try await fixture.context.take(label: nil)
         }
     }
 
@@ -701,9 +731,10 @@ struct SnapshotsCapabilityTests {
     }
 
     /// The correction of each store error that FoundationModelsHooks added
-    /// tells the model what to do next with `tools.snapshots`.
+    /// tells the model what to do next with the snapshots: the tool or the
+    /// group `snapshots`.
     @Test(
-        "the correction of each new store error names tools.snapshots",
+        "the correction of each new store error names the snapshots",
         arguments: [
             SnapshotError.timelineConflict, .unreadableTimeline, .sessionKeyOpen, .invalidSessionKey, .noTimeline,
             .notAvailable(cause: .workingDirectoryMismatch), .notAvailable(cause: .timelineConflict),
@@ -712,7 +743,7 @@ struct SnapshotsCapabilityTests {
     func eachNewStoreErrorCorrectionNamesTheNextStep(error: SnapshotError) {
         let message = error.correctiveMessage
 
-        #expect(message.contains("tools.snapshots"), "message was: \(message)")
+        #expect(message.contains("snapshots"), "message was: \(message)")
     }
 
     // MARK: - Not available for this session
@@ -866,12 +897,9 @@ struct SnapshotsCapabilityTests {
     /// the one shared `corrective(_:)` of `SnapshotsVerbResult`.
     @Test("each result type builds a correction-only result through the shared builder")
     func eachResultTypeBuildsACorrectionOnlyResult() {
-        let list = ListSnapshotsResult.corrective(Self.sharedCorrection)
         let take = TakeSnapshotResult.corrective(Self.sharedCorrection)
         let rollback = RollbackSnapshotResult.corrective(Self.sharedCorrection)
 
-        #expect(list.correction == Self.sharedCorrection)
-        #expect(list.checkpoints.isEmpty)
         #expect(take.correction == Self.sharedCorrection)
         #expect(take.checkpoint == nil)
         #expect(!take.isUnchanged)
@@ -902,10 +930,9 @@ struct SnapshotsCapabilityTests {
     func eachVerbWithNoBoundSessionGivesUnavailable() async throws {
         let fixture = try await Self.makeFixture()
 
-        let list = try await ListSnapshots(context: fixture.context).call(arguments: ListSnapshotsArguments())
-        let take = try await TakeSnapshot(context: fixture.context).call(arguments: TakeSnapshotArguments(label: nil))
-        let rollback = try await RollbackSnapshot(context: fixture.context).call(
-            arguments: RollbackSnapshotArguments(index: 0))
+        let list = try await Self.listed(with: fixture.context)
+        let take = try await fixture.context.take(label: nil)
+        let rollback = try await fixture.context.rollback(to: 0)
 
         #expect(list.correction == Self.unavailableCorrection)
         #expect(take.correction == Self.unavailableCorrection)
@@ -924,7 +951,7 @@ struct SnapshotsCapabilityTests {
         let context = SnapshotsContext(store: store)
 
         let result = try await HookSession.$current.withValue(session) {
-            try await TakeSnapshot(context: context).call(arguments: TakeSnapshotArguments(label: nil))
+            try await context.take(label: nil)
         }
 
         #expect(result.correction == Self.unavailableCorrection)
@@ -945,22 +972,20 @@ struct SnapshotsCapabilityTests {
         try await first.store.open(
             sessionKey: Self.secondKey, owner: secondSession.sessionID,
             workingDirectory: secondRepository.workDirectory)
-        let take = TakeSnapshot(context: first.context)
-        let list = ListSnapshots(context: first.context)
 
         try first.repository.write("first change\n", to: Self.baseFile)
         try secondRepository.write("second change\n", to: "other.txt")
         _ = try await HookSession.$current.withValue(first.session) {
-            try await take.call(arguments: TakeSnapshotArguments(label: "first"))
+            try await first.context.take(label: "first")
         }
         _ = try await HookSession.$current.withValue(secondSession) {
-            try await take.call(arguments: TakeSnapshotArguments(label: "second"))
+            try await first.context.take(label: "second")
         }
         let firstList = try await HookSession.$current.withValue(first.session) {
-            try await list.call(arguments: ListSnapshotsArguments())
+            try await Self.listed(with: first.context)
         }
         let secondList = try await HookSession.$current.withValue(secondSession) {
-            try await list.call(arguments: ListSnapshotsArguments())
+            try await Self.listed(with: first.context)
         }
 
         #expect(firstList.checkpoints.map(\.trigger) == ["label first"])
@@ -986,13 +1011,12 @@ struct SnapshotsCapabilityTests {
         try secondRepository.write("second change\n", to: "other.txt")
         _ = try await first.store.take(
             sessionKey: Self.secondKey, owner: secondSession.sessionID, trigger: .manual(label: "second"))
-        let rollback = RollbackSnapshot(context: first.context)
 
         let firstResult = try await HookSession.$current.withValue(first.session) {
-            try await rollback.call(arguments: RollbackSnapshotArguments(index: 0))
+            try await first.context.rollback(to: 0)
         }
         let secondResult = try await HookSession.$current.withValue(secondSession) {
-            try await rollback.call(arguments: RollbackSnapshotArguments(index: 0))
+            try await first.context.rollback(to: 0)
         }
 
         #expect(firstResult.checkpoint?.files == [Self.baseFile])
@@ -1009,7 +1033,7 @@ struct SnapshotsCapabilityTests {
         let fixture = try await Self.makeFixture()
         try fixture.repository.write("changed\n", to: Self.baseFile)
         let multiTool = MultiTool(
-            registry: try MultiTool.Builder(mode: .open).withCapability(SnapshotsCapability(store: fixture.store))
+            registry: try MultiTool.Builder(mode: .open).withCapability(try SnapshotsCapability(store: fixture.store))
                 .buildRegistry())
 
         let output = try await HookSession.$current.withValue(fixture.session) {
@@ -1025,11 +1049,11 @@ struct SnapshotsCapabilityTests {
 
     // MARK: - Discovery
 
-    /// `searchTools` finds each of the three verbs of the capability.
-    @Test("searchTools finds the three snapshots verbs")
-    func searchToolsFindsTheThreeSnapshotsVerbs() async throws {
+    /// `searchTools` finds the one verb of the capability.
+    @Test("searchTools finds the snapshots verb")
+    func searchToolsFindsTheSnapshotsVerb() async throws {
         let fixture = try await Self.makeFixture()
-        let surface = try MultiTool.Builder(mode: .open).withCapability(SnapshotsCapability(store: fixture.store)).build()
+        let surface = try MultiTool.Builder(mode: .open).withCapability(try SnapshotsCapability(store: fixture.store)).build()
 
         let feedback = try await CapabilityDiscoveryProbe.searchToolsFeedback(
             over: surface, selecting: Self.snapshotPaths, task: Self.discoveryTask)
@@ -1039,29 +1063,6 @@ struct SnapshotsCapabilityTests {
             let entry = try #require(surface.entries.first { $0.path == path })
             #expect(feedback.contains(entry.block), "feedback was: \(feedback)")
         }
-    }
-
-    /// The verb names `reset` and `rewind` in the snapshots group are
-    /// answered with the rollback verb, through the verb alias table.
-    @Test("snapshots.reset and snapshots.rewind are answered with snapshots.rollback", arguments: ["reset", "rewind"])
-    func resetAndRewindAreAnsweredWithRollback(verb: String) async throws {
-        let fixture = try await Self.makeFixture()
-        let registry = try MultiTool.Builder(mode: .open).withCapability(SnapshotsCapability(store: fixture.store))
-            .buildRegistry()
-        let shape = MultiTool.RegistryBundleShape(bindsSearchTools: false, discovery: .none, embedder: nil)
-        let bundle = MultiTool.RegistryBundle(registry: registry, shape: shape)
-        let guess = "snapshots.\(verb)"
-
-        let resolution = try #require(
-            await UnknownToolHint.hint(
-                message: "TypeError: tools.\(guess) is not a function",
-                surface: registry.surface,
-                searcher: bundle.hintSearcher,
-                hasDiscovery: registry.supportsSearchTools))
-
-        #expect(resolution.tier == .verbAlias)
-        #expect(resolution.suggestedPaths == [Self.rollbackPath])
-        #expect(resolution.text.contains("Call tools.\(Self.rollbackPath) instead."), "text was: \(resolution.text)")
     }
 
     // MARK: - The owner of each checkpoint
@@ -1079,14 +1080,13 @@ struct SnapshotsCapabilityTests {
 
         try fixture.repository.write("one\n", to: Self.firstFile)
         let taken = try await HookSession.$current.withValue(fixture.session) {
-            try await TakeSnapshot(context: fixture.context).call(arguments: TakeSnapshotArguments(label: nil))
+            try await fixture.context.take(label: nil)
         }
         try fixture.repository.write("two\n", to: Self.secondFile)
         _ = try await fixture.store.take(
             sessionKey: other.sessionKey, owner: other.sessionID, trigger: .manual(label: nil))
         let rolledBack = try await HookSession.$current.withValue(other) {
-            try await RollbackSnapshot(context: fixture.context).call(
-                arguments: RollbackSnapshotArguments(index: Self.firstIndexOfTimeline))
+            try await fixture.context.rollback(to: Self.firstIndexOfTimeline)
         }
 
         #expect(taken.checkpoint?.owner == fixture.session.sessionID)
@@ -1110,10 +1110,10 @@ struct SnapshotsCapabilityTests {
 
         try fixture.repository.write("one\n", to: Self.firstFile)
         let taken = try await HookSession.$current.withValue(fixture.session) {
-            try await TakeSnapshot(context: context).call(arguments: TakeSnapshotArguments(label: nil))
+            try await context.take(label: nil)
         }
         let rolledBack = try await HookSession.$current.withValue(fixture.session) {
-            try await RollbackSnapshot(context: context).call(arguments: RollbackSnapshotArguments(index: 0))
+            try await context.rollback(to: 0)
         }
         let listed = try await Self.list(as: fixture.session, with: context)
 

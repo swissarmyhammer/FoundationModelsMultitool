@@ -7,8 +7,9 @@
 //
 // The id of a snapshot is the id of its snapshot, `<sessionId>:<index>`. A
 // caller treats it as opaque: it reads the session and the index from the
-// fields `sessionId` and `index`. The root fields of before (`checkpoints`,
-// `checkpoint` and `rollbackTimeline`) stay beside these until step 5.
+// fields `sessionId` and `index`. The list gives the baseline of the
+// timeline (index 0) as its last item, of kind `BASELINE`, so a caller rolls
+// back to the baseline with its id. Each other item is of kind `CHECKPOINT`.
 
 import FoundationModelsExtras
 import FoundationModelsHooks
@@ -112,10 +113,14 @@ struct SnapshotMetadata: SearchableMetadata {
     /// The key of the files that the snapshot changed.
     static let filesKey = "files"
 
+    /// The key of the kind of the snapshot.
+    static let kindKey = "kind"
+
     /// The id of the snapshot.
     let id: String
 
-    /// The metadata of the snapshot: its trigger as its name, and its files.
+    /// The metadata of the snapshot: its trigger as its name, its files and
+    /// its kind. The baseline has no trigger and no files.
     let searchMetadata: SearchMetadata
 
     /// The snapshot.
@@ -127,17 +132,19 @@ struct SnapshotMetadata: SearchableMetadata {
     init(_ snapshot: SnapshotsGraphSnapshot) {
         self.snapshot = snapshot
         id = snapshot.id.text
-        searchMetadata = SearchMetadata([
-            SearchMetadata.Key.name: .text(snapshot.trigger),
-            Self.filesKey: .list(snapshot.files.map(MetadataValue.text)),
-        ])
+        var values: [String: MetadataValue] = [Self.kindKey: .text(snapshot.kind.filterValue)]
+        values[SearchMetadata.Key.name] = snapshot.trigger.map(MetadataValue.text)
+        values[Self.filesKey] = snapshot.files.map { files in .list(files.map(MetadataValue.text)) }
+        searchMetadata = SearchMetadata(values)
     }
 
-    /// The text of the snapshot for the index: its trigger and its files.
+    /// The text of the snapshot for the index: its kind, its trigger and its
+    /// files.
     ///
     /// - Returns: The text.
     func renderBlock() -> String {
-        ([snapshot.trigger] + snapshot.files).joined(separator: "\n")
+        ([snapshot.kind.filterValue] + [snapshot.trigger].compactMap(\.self) + (snapshot.files ?? []))
+            .joined(separator: "\n")
     }
 }
 
@@ -152,7 +159,8 @@ extension SnapshotsGraphResolver {
     static let snapshotKind = "snapshot"
 
     /// Resolves `Query.snapshots`: one page of the snapshots of a session,
-    /// newest first.
+    /// newest first. The baseline is the oldest, so it is the last item of
+    /// the last page.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the session of the
@@ -189,7 +197,8 @@ extension SnapshotsGraphResolver {
     /// - Parameters:
     ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The id of the snapshot.
-    /// - Returns: The snapshot, or `nil` for an id that names no snapshot.
+    /// - Returns: The snapshot, the baseline too, or `nil` for an id that
+    ///   names no snapshot.
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
     ///   session whose snapshots are not available, and a
     ///   ``SnapshotsGraphError`` for each other store error.
@@ -200,7 +209,7 @@ extension SnapshotsGraphResolver {
             guard let parts = SnapshotsGraphSnapshot.parts(of: arguments.id.text) else {
                 return nil
             }
-            return try await checkpoint(parts.index, of: parts.sessionId)
+            return try await timelineWithBaseline(of: parts.sessionId)?.first { $0.index == parts.index }
         }
     }
 
@@ -223,8 +232,8 @@ extension SnapshotsGraphResolver {
         }
     }
 
-    /// Resolves `Mutation.rollbackSnapshot`: as `rollbackTimeline`, to the
-    /// snapshot of the id.
+    /// Resolves `Mutation.rollbackSnapshot`: rolls the work tree back to the
+    /// snapshot of the id, the baseline too (``rollback(_:to:for:)``).
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the callers.
@@ -232,7 +241,7 @@ extension SnapshotsGraphResolver {
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot.
     /// - Throws: `NOT_FOUND` of the toolkit for an id that holds no session
-    ///   and no index, and the errors of `rollbackTimeline`.
+    ///   and no index, and the errors of ``rollback(_:to:for:)``.
     func rollbackSnapshot(
         context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackSnapshotArguments
     ) async throws -> SnapshotsGraphSnapshot? {
@@ -244,11 +253,11 @@ extension SnapshotsGraphResolver {
         return try await rollback(parts.sessionId, to: parts.index, for: context)
     }
 
-    /// The snapshots of a session, newest first.
+    /// The snapshots of a session, newest first, with the baseline last.
     ///
     /// - Parameter sessionId: The session, or `nil` for none.
     /// - Returns: The snapshots, or none for no session and for each
-    ///   session that ``timeline(of:)`` gives no timeline.
+    ///   session that ``timelineWithBaseline(of:)`` gives no timeline.
     /// - Throws: A ``SnapshotsGraphError`` for each other store error.
     private func newestFirst(of sessionId: String?) async throws
         -> [SnapshotsGraphSnapshot]
@@ -256,7 +265,7 @@ extension SnapshotsGraphResolver {
         guard let sessionId else {
             return []
         }
-        return (try await timeline(of: sessionId) ?? []).reversed()
+        return (try await timelineWithBaseline(of: sessionId) ?? []).reversed()
     }
 }
 
@@ -267,9 +276,11 @@ extension SnapshotsGraphAPI {
     /// keys of ``SnapshotMetadata``.
     static let filterText =
         "Optional. Only the snapshots that match this query; none gives each snapshot. `name` is the trigger of "
-        + "the snapshot, and `files` is each file that it changed. " + CatalogListFilter.refusalText
+        + "the snapshot, `files` is each file that it changed, and `kind` is "
+        + SnapshotsGraphKind.allCases.map(\.filterValue).joined(separator: " or ") + ". "
+        + CatalogListFilter.refusalText
         + FoundationModelsMetadataRegistry.SearchQuery.syntaxText(keys: [
-            SearchMetadata.Key.name, SnapshotMetadata.filesKey,
+            SearchMetadata.Key.name, SnapshotMetadata.filesKey, SnapshotMetadata.kindKey,
         ])
 
     /// The `SnapshotPage` type.
@@ -277,7 +288,8 @@ extension SnapshotsGraphAPI {
     /// - Returns: The type.
     static func pageType() -> SchemaType {
         Type(SnapshotsGraphPage.self, as: "SnapshotPage") {
-            Field("items", at: \.items).description("The snapshots of the page, newest first.")
+            Field("items", at: \.items)
+                .description("The snapshots of the page, newest first. The baseline is the last item of the last page.")
             Field("nextCursor", at: \.nextCursor).description("The cursor of the next page, or null on the last page.")
             Field(GraphQLPage.unknownKeysField, at: \.unknownKeys)
                 .description("The keys of the filter that no snapshot has. Show them when the page is empty.")
@@ -320,8 +332,9 @@ extension SnapshotsGraphAPI {
             Argument(PageList.filterArgument, at: \.filter).description(filterText)
         }
         .description(
-            "One page of the snapshots of a session, newest first. With no sessionId and no session of the call, "
-                + "an empty page. An unknown session gives none.")
+            "One page of the snapshots of a session, newest first. The last item of the last page is the baseline, "
+                + "the state when the session opened: roll back to it with its id. With no sessionId and no session "
+                + "of the call, an empty page. An unknown session gives none.")
     }
 
     /// The `Query.snapshot` field.
@@ -354,8 +367,10 @@ extension SnapshotsGraphAPI {
             Argument("input", at: \.input).description("The snapshot to restore.")
         }
         .description(
-            "Makes the work tree of the session of a snapshot equal to the tree after it. The rollback is a new "
-                + "snapshot at the end of the timeline, which this gives, and the later snapshots stay. Null when "
-                + "the work tree already equals that snapshot. An unknown id gives NOT_FOUND.")
+            "Makes the work tree of the session of a snapshot equal to the tree after it. The id of the baseline "
+                + "gives the state when the session opened. The rollback is a new snapshot at the end of the "
+                + "timeline, which this gives, and the later snapshots stay. Null when the work tree already equals "
+                + "that snapshot. An id of an unknown session gives NOT_FOUND. An id of an unknown index gives "
+                + "INVALID_CHECKPOINT.")
     }
 }

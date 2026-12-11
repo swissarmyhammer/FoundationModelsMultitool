@@ -19,7 +19,7 @@ struct RegistryGraphQLGroupsTests {
 
     /// The endpoint of each test group: a struct, so that two copies have no
     /// identity in common.
-    typealias StubEndpoint = MultiToolGraphQLEndpointsTests.StubEndpoint
+    typealias StubEndpoint = ComposedGraphQLSchemaFixtures.StubEndpoint
 
     /// An endpoint with an identity, as the sessions endpoint is: one
     /// instance for each directory.

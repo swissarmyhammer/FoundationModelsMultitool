@@ -234,9 +234,9 @@ import Testing
     /// The capability initializer gives the patterns to its verbs.
     @Test func capabilityGivesThePatternsToItsVerbs() async throws {
         let root = try Self.makeAgentTree()
-        let capability = FilesCapability(
+        let capability = try FilesCapability(
             root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
-        let glob = try #require(capability.tools.compactMap { $0 as? Glob }.first)
+        let glob = Glob(context: capability.context)
         let result = try await glob.call(arguments: GlobArguments(pattern: Self.jsonLinesPattern))
         #expect(result.files == [Self.notesPath])
     }

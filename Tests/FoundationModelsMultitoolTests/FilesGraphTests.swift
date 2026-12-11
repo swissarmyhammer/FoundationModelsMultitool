@@ -733,18 +733,5 @@ struct FilesGraphTests {
 
         #expect(reply.codes == ["PATH_REFUSED"])
     }
-
-    // MARK: - The endpoint of runCode
-
-    @Test("runCode gives the files endpoint of its files capability")
-    func runCodeGivesTheFilesEndpoint() throws {
-        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-            .buildRegistry()
-
-        let tool: any Tool = MultiTool(registry: registry)
-
-        #expect(
-            (tool as? any GraphQLEndpointTool)?.graphQLEndpoints.map(\.endpointDescription.name) == ["files"])
-    }
 }
+

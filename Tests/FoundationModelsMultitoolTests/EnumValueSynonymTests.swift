@@ -4,9 +4,9 @@
 // accept).
 //
 // noqueue24 django__django-14017 seq 6837:
-// `tools.code_context.searchSymbol({ query, kind: "class" })` failed with
+// `tools.code_context.searchSymbols({ query, kind: "class" })` failed with
 // `argument "kind" must be one of "function", "method", "type", "other"; got
-// "class"`. The check is `ToolInvoker`'s, thus the mapping holds for every
+// "class"` (the verb is now `tools.code.searchSymbols`). The check is `ToolInvoker`'s, thus the mapping holds for every
 // verb with a string enum.
 
 import FoundationModels
@@ -17,7 +17,7 @@ import Testing
 @testable import MultitoolTestSupport
 
 /// The arguments of ``SymbolKindTool``: the `kind` enum of
-/// `code_context.searchSymbol`.
+/// `code.searchSymbols`.
 @Generable
 struct SymbolKindToolArguments {
     @Guide(description: "The name to search for.")
@@ -33,9 +33,9 @@ struct SymbolKindToolOutput {
     var kind: String
 }
 
-/// A stub `searchSymbol` that answers the `kind` it received.
+/// A stub `searchSymbols` that answers the `kind` it received.
 struct SymbolKindTool: Tool {
-    let name = "searchSymbol"
+    let name = "searchSymbols"
     let description = "Answers the kind it received."
 
     func call(arguments: SymbolKindToolArguments) async throws -> SymbolKindToolOutput {
@@ -51,14 +51,14 @@ struct SymbolKindTool: Tool {
         let notes: [String]?
     }
 
-    /// Runs `tools.code_context.searchSymbol({ query: "X", kind })`.
+    /// Runs `tools.code.searchSymbols({ query: "X", kind })`.
     private static func call(kind: String) async throws -> String {
         let registry = try MultiTool.Builder(mode: .open)
-            .addGroup(named: "code_context", [SymbolKindTool()])
+            .addGroup(named: "code", [SymbolKindTool()])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(
-                code: #"return await tools.code_context.searchSymbol({ query: "X", kind: "\#(kind)" });"#))
+                code: #"return await tools.code.searchSymbols({ query: "X", kind: "\#(kind)" });"#))
     }
 
     @Test(

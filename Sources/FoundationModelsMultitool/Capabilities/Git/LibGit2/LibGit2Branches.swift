@@ -116,7 +116,7 @@ extension LibGit2Repository {
     ///
     /// A port of `main_branch` of the source. The source gives an error for
     /// none; this function gives `nil`, because a repository with no such
-    /// branch is a fact, not a mistake. `tools.git.branches` and the merge
+    /// branch is a fact, not a mistake. `branches` of the group `git` and the merge
     /// target (`LibGit2MergeTarget.swift`) both read this one choice.
     ///
     /// - Parameter names: The names of the local branches.

@@ -60,9 +60,6 @@ struct SnapshotsGraphNotAvailableTests {
     /// The `snapshot` query of one id, with the diff of each file.
     private static let showQuery = "query($id: ID!) { snapshot(id: $id) { index files changes { path diff } } }"
 
-    /// The old root query `checkpoints` of a session.
-    private static let checkpointsQuery = "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) \(selection) }"
-
     /// The `rollbackSnapshot` mutation.
     private static let rollbackMutation =
         "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) \(selection) }"
@@ -281,17 +278,6 @@ struct SnapshotsGraphNotAvailableTests {
 
         let reply = try await GraphQLReply.run(
             Self.showQuery, variables: ["id": .string(setup.id(of: Base.firstIndex))], on: setup.groupEndpoint)
-
-        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
-    }
-
-    /// The old root query `checkpoints` of the session gives the refusal.
-    @Test("checkpoints of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
-    func theOldCheckpointsQueryIsRefused(cause: SnapshotUnavailableCause) async throws {
-        let setup = try await Self.setup(cause)
-
-        let reply = try await GraphQLReply.run(
-            Self.checkpointsQuery, variables: ["sessionId": .string(setup.session)], on: setup.fixture.graph)
 
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }

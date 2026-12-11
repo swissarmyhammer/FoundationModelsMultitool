@@ -2,9 +2,9 @@
 // file at one ref, or the correction that says why there is none.
 //
 // git.md § "Decisions", item 6: each verb that reads a file at a ref reads the
-// blob through libgit2. `tools.git.show` reads through this reader,
-// `tools.git.diff` reads each `path@ref` side through it too, and
-// `tools.git.blame` reads the file at its `rev` through it. Thus the path
+// blob through libgit2. `show` of the group `git` reads through this reader,
+// `diff` of the group `git` reads each `path@ref` side through it too, and
+// `blame` of the group `git` reads the file at its `rev` through it. Thus the path
 // rules, the binary rule, and the text of each correction are the same in the
 // three verbs.
 //
@@ -25,7 +25,7 @@
 // failure of another kind comes back as a correction with the libgit2 text,
 // the same as a failed blame.
 //
-// `tools.git.log` and `tools.git.commit` do not read a file, but each reads
+// `log` of the group `git` and `commit` of the group `git` do not read a file, but each reads
 // at one ref through `read(at:in:failedDescription:_:)` here. Thus the
 // correction for an unknown ref has the same text in each verb.
 
@@ -128,7 +128,7 @@ extension GitContext {
     /// Opens the repository of the root, and runs one read at a ref through
     /// the `LibGit2` layer.
     ///
-    /// `tools.git.log` and `tools.git.commit` each read at one ref, and each
+    /// `log` of the group `git` and `commit` of the group `git` each read at one ref, and each
     /// read has the same two failures. Thus the two corrections have the same
     /// text in each verb.
     ///
@@ -162,7 +162,7 @@ extension GitContext {
 
     /// Reads the blob at a repository path through the `LibGit2` layer.
     ///
-    /// `tools.git.blame` with a `rev` calls this step directly, after
+    /// `blame` of the group `git` with a `rev` calls this step directly, after
     /// ``repositoryPath(of:in:)``, because it needs the repository path for
     /// its blame too.
     ///

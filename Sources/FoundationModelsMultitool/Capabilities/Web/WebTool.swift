@@ -3,15 +3,13 @@
 // `SessionsTool` (the unified namespace of Extras docs/SHARED-SURFACES.md,
 // part 2).
 //
-// The tool is BESIDE the web capability. It makes no new search and no new
-// read: each operation calls the `search` verb or the `fetch` verb of
-// `WebCapability` over one `WebContext`. The pages are the standard pages of
-// Extras `ListPaging`: `limit` and `cursor` in place of `count`, `offset` and
-// `maxCharacters`.
+// The web capability mounts this tool as its one tool
+// (`MultiTool.Builder.withWeb(configuration:sessionConfiguration:)`). The
+// tool makes no new search and no new read: each operation calls the engine
+// `Search` or the engine `Fetch` over one `WebContext`. The pages are the
+// standard pages of Extras `ListPaging`: `limit` and `cursor`.
 //
-// No host mounts the tool yet, and `tools.web.search` and `tools.web.fetch`
-// do not change. Each operation states `exposure: .tool`: the web has no
-// GraphQL group.
+// Each operation states `exposure: .tool`: the web has no GraphQL group.
 
 import Foundation
 import FoundationModels

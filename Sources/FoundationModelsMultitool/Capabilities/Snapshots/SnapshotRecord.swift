@@ -24,7 +24,7 @@ struct SnapshotRecord: Equatable, Encodable {
     @Guide(
         description:
             "What took the snapshot: 'tool <name> (call <id>)' for a tool call, 'label <text>' or 'manual' for "
-            + "tools.snapshots.take, 'rollback to <index>' for tools.snapshots.rollback, 'pending' for a "
+            + "tools.snapshots.take, 'rollback to <index>' for a rollback, 'pending' for a "
             + "change that a rollback recorded first, or 'changed while closed' for a change that occurred "
             + "while the app was not running.")
     var trigger: String

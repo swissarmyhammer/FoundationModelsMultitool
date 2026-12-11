@@ -75,10 +75,10 @@ struct GraphQLGraphGroupTests {
         #expect(testCase.capability.graphQLGroups.map(\.name) == [testCase.rawValue])
     }
 
-    /// The capability gives the group only: it gives no GraphQL endpoint.
-    @Test("the capability still gives no GraphQL endpoint", arguments: Case.allCases)
-    func theCapabilityGivesNoEndpoint(_ testCase: Case) {
-        #expect(testCase.capability.graphQLEndpoints.isEmpty)
+    /// The capability gives the group only: it gives no tool.
+    @Test("the capability gives no tool", arguments: Case.allCases)
+    func theCapabilityGivesNoTool(_ testCase: Case) {
+        #expect(testCase.capability.tools.isEmpty)
     }
 
     /// The group has a field of the same name for each root query field of its

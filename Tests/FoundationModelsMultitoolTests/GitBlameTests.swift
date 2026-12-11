@@ -221,22 +221,6 @@ struct GitBlameTests {
         #expect(!result.isCapped)
     }
 
-    /// A call in the form of `tools.files.read`, with `offset` and `limit`,
-    /// blames that window: `offset` is a name of `startLine`.
-    @Test("offset is a name of startLine")
-    func offsetIsANameOfStartLine() async throws {
-        let repository = try TemporaryGitRepository()
-        try Self.commitTwice(in: repository)
-        let registry = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).buildRegistry()
-
-        let output = try await MultiTool(registry: registry).call(
-            arguments: RunCodeArguments(
-                code: #"return await tools.git.blame({ path: "\#(Self.filePath)", offset: 2, limit: 1 });"#))
-
-        let value = try RunOutput.decoded(BlameValue.self, from: output)
-        #expect(value.lines.map(\.line) == [2], "output was: \(output)")
-    }
-
     /// A limit below 1 is a correction, the same rule as `tools.files.read`.
     @Test("a limit below 1 is a correction")
     func aLimitBelowOneIsACorrection() async throws {

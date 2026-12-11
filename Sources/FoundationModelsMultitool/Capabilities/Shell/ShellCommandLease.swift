@@ -5,7 +5,7 @@ import FoundationModelsExtras
 ///
 /// **The work.** A command can live past the call that started it: a mounted
 /// call goes to the background after its settle period, and the model reads
-/// the output later with `tools.shell.getLines`. The lease begins one
+/// the output later with `tools.shell.read`. The lease begins one
 /// ``FoundationModelsExtras/BackgroundWork`` of the kind
 /// ``FoundationModelsExtras/WorkKind/shellCommand`` in the work registry of
 /// the session of the context, under the completion token of the command. In

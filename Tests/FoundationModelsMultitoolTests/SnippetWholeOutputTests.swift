@@ -1,5 +1,5 @@
 // `SnippetWholeOutputTests` — inside a snippet, the result of
-// `tools.shell.execute` holds the whole output, not the 32-line tail
+// `tools.shell.run` holds the whole output, not the 32-line tail
 // ("Postel's rule": be liberal in what you accept).
 //
 // checked24 django__django-13710, session 01M77V76GMQNDW5HVXDF4RCQ5K, seq
@@ -60,7 +60,7 @@ struct SnippetWholeOutputTests {
     @Test("checked24 13710: filtering r.output for a header finds a line before the tail")
     func filteringOutputFindsAnEarlyLine() async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: \#(Self.jsString(Self.hundredLines)) }); "#
+            #"const r = await tools.shell.run({ command: \#(Self.jsString(Self.hundredLines)) }); "#
                 + #"return r.output.filter(l => /^FAIL:/.test(l));"#)
 
         #expect(output.hasPrefix(#"["FAIL: test_x"]"#), "output was: \(output)")
@@ -69,7 +69,7 @@ struct SnippetWholeOutputTests {
     @Test("r.lines holds every line, numbered")
     func linesHoldsEveryLineNumbered() async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: \#(Self.jsString(Self.hundredLines)) }); "#
+            #"const r = await tools.shell.run({ command: \#(Self.jsString(Self.hundredLines)) }); "#
                 + #"return [r.lines.length, r.lines[9], r.output.length, r.text.split("\n").length];"#)
 
         #expect(output.hasPrefix(#"[100,"10: FAIL: test_x",100,100]"#), "output was: \(output)")
@@ -79,7 +79,7 @@ struct SnippetWholeOutputTests {
     @Test("a snippet gets each line of a long output, from the first line")
     func aLongOutputKeepsItsFirstLine() async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: "seq 1 20001" }); "#
+            #"const r = await tools.shell.run({ command: "seq 1 20001" }); "#
                 + #"return [r.lineCount, r.output.length, r.output[0], r.lines[0]];"#)
 
         #expect(output.hasPrefix(#"[20001,20001,"1","1: 1"]"#), "output was: \(output)")
@@ -95,7 +95,7 @@ struct SnippetWholeOutputTests {
     @Test("a snippet gets each field of a report that is too long for a model")
     func aLongReportKeepsItsNote() async throws {
         let output = try await Self.run { root in
-            "const r = await tools.shell.execute({ command: \(Self.jsString(Self.longLine)), "
+            "const r = await tools.shell.run({ command: \(Self.jsString(Self.longLine)), "
                 + "workingDirectory: \(Self.jsString(root.lastPathComponent)) }); "
                 + "return [r.exitCode, r.output[0].length, typeof r.note];"
         }
@@ -180,7 +180,7 @@ struct SnippetWholeOutputTests {
     @Test("a snippet that returns r still gets the 32-line tail")
     func returningTheReportKeepsTheTail() async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: \#(Self.jsString(Self.hundredLines)) }); return r;"#)
+            #"const r = await tools.shell.run({ command: \#(Self.jsString(Self.hundredLines)) }); return r;"#)
 
         #expect(output.contains(#""lineCount":100"#), "output was: \(output)")
         #expect(output.contains(#""100: line 100""#), "output was: \(output)")
@@ -191,7 +191,7 @@ struct SnippetWholeOutputTests {
     @Test("checked24 13710: maxOutputChars is not an argument, and the result says so")
     func aMaxOutputArgumentGetsANote() async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: "echo hi", maxOutputChars: 200000 }); return r;"#)
+            #"const r = await tools.shell.run({ command: "echo hi", maxOutputChars: 200000 }); return r;"#)
 
         #expect(output.contains("maxOutputChars"), "output was: \(output)")
         #expect(output.contains("whole output"), "output was: \(output)")

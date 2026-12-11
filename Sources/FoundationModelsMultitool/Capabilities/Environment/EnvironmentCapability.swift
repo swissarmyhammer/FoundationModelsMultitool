@@ -1,34 +1,36 @@
-// `EnvironmentCapability` — the `environment` noun, and the verbs that render
-// under it.
+// `EnvironmentCapability` — the `environment` noun, and the `environment`
+// GraphQL group.
 //
 // The capability is built the same way as `GitCapability`. The type holds no
 // logic of its own. It names the noun one time, it holds the one
-// `EnvironmentContext` of the session, and it composes the verbs over that
-// context.
+// `EnvironmentContext` of the session, and it gives the group of the
+// `EnvironmentGraph` endpoint over that context.
 //
-// **Each verb task adds its verb.** The verbs so far are `variables`
-// (`Variables.swift`), `os` (`OperatingSystem.swift`), and `now`
-// (`Now.swift`).
+// **The environment is a GraphQL group only** (the user, 2026-12-08:
+// "ENVIRONMENT: GraphQL only (a small group)"). The capability gives no
+// tool, so the registry renders no `tools.environment.*` verb and no search
+// entry. The model reads the variables, the operating system and the date
+// through the tool `graphql`, in the group `environment`. The engines of the
+// group (`Variables`, `OperatingSystem`, `Now`) stay in this folder.
 //
 // **The capability is off by default**, and nothing here makes it otherwise.
 // eventplan.md § "The capability contract": "The modules are opt-in ... They
 // are off by default." A host that never calls
-// `MultiTool.Builder.withEnvironment()` renders no `tools.environment`
-// namespace at all.
+// `MultiTool.Builder.withEnvironment()` gives no `environment` group.
 //
-// **The capability is read-only.** No verb changes the environment of the
+// **The capability is read-only.** No field changes the environment of the
 // process.
 
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The environment capability: one noun, and the read verbs of the process
-/// that runs the session.
+/// The environment capability: one noun, and the `environment` GraphQL group
+/// that reads the process that runs the session.
 ///
 /// ```swift
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withEnvironment()        // tools.environment.*
+///     .withEnvironment()        // the group `environment`
 ///     .build()
 /// ```
 ///
@@ -37,29 +39,25 @@ import FoundationModelsExtras
 /// where a host builds the capability one time and hands it on.
 public struct EnvironmentCapability: Capability {
 
-    /// The one namespace each verb of this capability renders under — the
-    /// first segment of `tools.environment.<verb>`.
+    /// The noun of the capability.
     ///
     /// The capability OWNS this noun: `MultiTool.Builder.withCapability(_:)`
     /// claims the whole `tools.environment` namespace, so a second
     /// registration under it fails loudly at `buildRegistry()` rather than
-    /// quietly at dispatch.
+    /// quietly at dispatch. The claim holds with no verb.
     public let noun = "environment"
 
-    /// The verbs of the environment capability, in the order they render.
-    /// Each verb task adds its verb here.
-    ///
-    /// Each one supplies its own second segment through `Tool.name`, so this
-    /// array and the noun above are the whole of what the surface needs.
-    public let tools: [any Tool]
+    /// The tools of the capability: none. The environment is a GraphQL group
+    /// only.
+    public let tools: [any Tool] = []
 
-    /// The one context of the session: the inputs that each verb reads.
+    /// The one context of the session: the inputs that each field of the
+    /// group reads.
     let context: EnvironmentContext
 
     /// The GraphQL catalog groups of the capability: the group `environment`
     /// of the `environment` endpoint over ``context``
-    /// (``EnvironmentGraph/catalogGroup``). The capability gives the endpoint
-    /// as a group only, and its `graphQLEndpoints` stay empty.
+    /// (``EnvironmentGraph/catalogGroup``).
     public var graphQLGroups: [GraphQLCatalogGroup] {
         [EnvironmentGraph(context: context).catalogGroup]
     }
@@ -74,9 +72,8 @@ public struct EnvironmentCapability: Capability {
     /// Makes the environment capability over a context that the caller
     /// gives. A test uses this initializer to inject each input.
     ///
-    /// - Parameter context: The inputs that each verb reads.
+    /// - Parameter context: The inputs that each field of the group reads.
     init(context: EnvironmentContext) {
         self.context = context
-        tools = [Variables(context: context), OperatingSystem(context: context), Now(context: context)]
     }
 }

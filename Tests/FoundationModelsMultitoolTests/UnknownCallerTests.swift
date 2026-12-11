@@ -253,8 +253,8 @@ struct UnknownCallerTests {
         let reply = try await GraphQLReply.runAsUnknownCaller(
             #"mutation { trashSession(input: {id: "\#(target.id.ulidString)"}) { id } }"#,
             on: SessionsGraph.endpoint(of: directory))
-        let answer = try await SessionsTool(directory: directory).call(
-            arguments: SessionsToolFixtures.payload(TrashSession.opString, [("id", target.id.ulidString)]))
+        let answer = try await SessionsTool(directory: directory).run(
+            SessionsToolFixtures.payload(TrashSession.opString, [("id", target.id.ulidString)]))
 
         #expect(reply.codes == [Self.unknownCaller])
         #expect(answer == SessionsToolText.noCallerSession(TrashSession.opString))

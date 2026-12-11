@@ -74,7 +74,7 @@ struct SessionsToolShareTests {
     ) async throws -> String {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 
@@ -98,7 +98,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
         return try await Fixtures.asCaller(in: directory) { callerID in
             _ = try await sharer.share(callerID, options: options)
-            return (callerID, try await tool.call(arguments: Fixtures.payload(op, fields)))
+            return (callerID, try await tool.run(Fixtures.payload(op, fields)))
         }
     }
 
@@ -111,7 +111,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
 
         let callerID = try await Fixtures.asCaller(in: directory) { callerID in
-            _ = try await tool.call(arguments: Fixtures.payload(Self.shareOp))
+            _ = try await tool.run(Fixtures.payload(Self.shareOp))
             return callerID
         }
 
@@ -439,7 +439,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: failed.sharer(failing: failure))
 
         let (callerID, output) = try await Fixtures.asCaller(in: directory) { callerID in
-            (callerID, try await tool.call(arguments: Fixtures.payload(failed.op)))
+            (callerID, try await tool.run(Fixtures.payload(failed.op)))
         }
 
         #expect(output == SessionsToolText.shareFailed(callerID, step: failed.step, error: failure))
@@ -468,7 +468,7 @@ struct SessionsToolShareTests {
         let sharer = RecordingSessionSharer()
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), sharer: sharer)
 
-        _ = try await tool.call(arguments: Fixtures.payload(Self.shareOp))
+        _ = try await tool.run(Fixtures.payload(Self.shareOp))
 
         #expect(await sharer.calls.isEmpty)
     }

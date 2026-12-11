@@ -16,6 +16,7 @@
 // no return value and in no console output.
 
 import Foundation
+import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -72,13 +73,15 @@ struct WebRun {
     }
 
     /// The URL of the `braveAPI` search request of ``query``, as the adapter
-    /// makes it.
+    /// makes it for the first page of `tools.web.search`: the page of
+    /// `ListPaging.defaultSize` hits.
     ///
     /// - Returns: The absolute URL text. It holds no key: the key goes in a
     ///   header.
     /// - Throws: When the adapter cannot make the request.
     static func searchURL() throws -> String {
-        let request = try KeyedProviderCase.braveAPI.adapter.request(for: WebSearchQuery(text: query), key: testKey)
+        let request = try KeyedProviderCase.braveAPI.adapter.request(
+            for: WebSearchQuery(text: query, count: ListPaging.defaultSize), key: testKey)
         return try #require(request.url?.absoluteString)
     }
 

@@ -53,34 +53,19 @@ public protocol Capability: Sendable {
     /// `MultiTool.Builder.withCapability(_:)` gives the noun to each one.
     var tools: [any Tool] { get }
 
-    /// The GraphQL endpoints of this capability, in the order of its tools.
-    ///
-    /// The registry flattens a capability into verb tools and keeps no
-    /// capability, so `buildRegistry()` reads this list before the
-    /// expansion, and `MultiTool` gives the endpoints of every capability as
-    /// one `GraphQLEndpointTool` (EXTRAS-7 / D82). The default collects the
-    /// endpoints of each tool of ``tools`` that is a `GraphQLEndpointTool`.
-    var graphQLEndpoints: [any GraphQLEndpoint] { get }
-
     /// The GraphQL catalog groups of this capability, in the order of its
     /// tools.
     ///
     /// A group is one field of the root `Query` and of the root `Mutation`
     /// of the one GraphQL namespace of the host (Extras SHARED-SURFACES,
-    /// "The unified namespace"). As for ``graphQLEndpoints``,
-    /// `buildRegistry()` reads this list before the expansion into verbs.
-    /// The default collects the groups of each tool of ``tools`` that is
+    /// "The unified namespace"). The registry flattens a capability into
+    /// verb tools and keeps no capability, so `buildRegistry()` reads this
+    /// list before the expansion into verbs. The default collects the groups of each tool of ``tools`` that is
     /// `GraphQLCatalogGroupProviding`.
     var graphQLGroups: [GraphQLCatalogGroup] { get }
 }
 
 extension Capability {
-    /// The endpoints of each tool of ``tools`` that is a
-    /// `GraphQLEndpointTool`, in tool order.
-    public var graphQLEndpoints: [any GraphQLEndpoint] {
-        tools.flatMap { tool in (tool as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
-    }
-
     /// The groups of each tool of ``tools`` that is
     /// `GraphQLCatalogGroupProviding`, in tool order.
     public var graphQLGroups: [GraphQLCatalogGroup] {

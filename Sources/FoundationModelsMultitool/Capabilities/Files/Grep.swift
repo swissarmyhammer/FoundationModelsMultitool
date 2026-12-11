@@ -1,4 +1,4 @@
-// `Grep` — the `tools.files.grep` verb.
+// `Grep` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // Operations/GrepFiles.swift`. The sibling is an `@Operation` that takes a
@@ -12,9 +12,8 @@
 // place, and the engine's per-line `GrepMatch` maps onto the `@Generable`
 // `GrepLine` here.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `grep` and the
-// surface path renders as `tools.files.grep`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A search the engine cannot make stays IN BAND, as a `correction` beside
 // zero counts. It is never thrown: a bad regular expression, a bad `glob`
@@ -24,7 +23,7 @@
 
 import FoundationModels
 
-/// The arguments of `tools.files.grep`: the pattern to search for, where to
+/// The arguments of `tools.files.search`: the pattern to search for, where to
 /// search, and how to shape the answer.
 @Generable
 struct GrepArguments {
@@ -80,7 +79,7 @@ struct GrepArguments {
     var outputMode: String?
 }
 
-/// One line of `tools.files.grep`'s `content` mode: matched, or carried as
+/// One line of `tools.files.search`'s `content` mode: matched, or carried as
 /// context.
 @Generable(description: "one matched or context line of the searched files.")
 struct GrepLine {
@@ -99,7 +98,7 @@ struct GrepLine {
     var isMatch: Bool
 }
 
-/// One file that `tools.files.grep` did not search, and why.
+/// One file that `tools.files.search` did not search, and why.
 ///
 /// `Codable`, thus a page of `search files` and the `files` endpoint can
 /// carry it as it is.
@@ -114,7 +113,7 @@ struct GrepSkippedFile: Codable, Equatable {
     var reason: String
 }
 
-/// The files that `tools.files.grep` did not search: their count, and each
+/// The files that `tools.files.search` did not search: their count, and each
 /// one with its reason.
 ///
 /// A cut of the search is never silent, and this list has no cut: the names
@@ -142,7 +141,7 @@ struct GrepSkipped: Codable, Equatable {
     }
 }
 
-/// The result of `tools.files.grep`: the mode-shaped matches, or the
+/// The result of `tools.files.search`: the mode-shaped matches, or the
 /// correction that says why there are none.
 ///
 /// `correction` and the matches are exclusive. A search that answers carries
@@ -254,11 +253,6 @@ extension Grep {
 /// Searches file contents for a regular expression, git-aware and shaped by
 /// output mode.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const hits = await tools.files.grep({ pattern: "TODO", path: "Sources", type: "swift" });
-/// ```
-///
 /// The contract: the search target resolves through the session's
 /// ``PathGuard`` — a single file short-circuits the walk, and a directory is
 /// enumerated through the git-aware ``FileWalker``, thus a gitignored
@@ -280,8 +274,8 @@ extension Grep {
 /// each verb of one capability answers for the same session.
 struct Grep: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.grep`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.search`.
     let name = "grep"
 
     /// The usage instructions, as the model reads them.
@@ -289,7 +283,7 @@ struct Grep: Tool {
         grep finds where a word stands inside files — a function name, a message, an identifier \
         — when you know what to look for and not which file holds it. It searches file contents \
         for a regular expression, line by line. It reads what a file holds now and never what \
-        you have changed: run git status through tools.shell.execute for that. A path that \
+        you have changed: run git status through tools.shell.run for that. A path that \
         names a \
         file searches that file; a path that names a directory walks it git-aware, thus \
         gitignored directories are never searched. A file that grep cannot search is not \

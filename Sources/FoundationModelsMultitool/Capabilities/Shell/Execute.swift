@@ -1,4 +1,4 @@
-// `Execute` — the `tools.shell.execute` verb.
+// `Execute` — an engine of the `shell` noun tool.
 //
 // A behavioral port of `../FoundationModelsShelltool/Sources/ShellTool/
 // Operations/ExecuteCommand.swift`. The sibling is an `@Operation` that takes a
@@ -13,7 +13,7 @@
 // holds no supervisor.
 //
 // **This verb is the RUN plane. Its two siblings are the content plane.**
-// `tools.shell.getLines` and `tools.shell.grepHistory` read what a run wrote;
+// `tools.shell.read` and `tools.shell.search` read what a run wrote;
 // this verb starts one. The join between the two planes is one string:
 // eventplan.md states that "the `commandID` of a shell run is its
 // `correlationID` is its `completionToken` — one string, two planes." Mounted
@@ -50,7 +50,7 @@
 // run plane therefore has one available output type. The answer is the JSON of
 // `ResultRenderer`, exactly as `runCode` gives its own, thus the model reads
 // one format for both. A snippet does not read that text: the verb is a
-// `SnippetOutputShaping` tool, so an inner `tools.shell.execute` call gives the
+// `SnippetOutputShaping` tool, so an inner `tools.shell.run` call gives the
 // snippet an object (`commandID`, `exitCode`, `durationMs`, `lineCount`, and the
 // output tail as both `output` and `lines`).
 // An inner call runs to completion and never gives the snippet a pending
@@ -74,7 +74,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.shell.execute`: what to run, where, under what
+/// The arguments of `tools.shell.run`: what to run, where, under what
 /// environment, and for how long.
 @Generable
 struct ExecuteArguments {
@@ -178,7 +178,7 @@ extension Execute: BackgroundTool {
     /// names this description and the commandID — the completion token, the
     /// string the mail of the settled run names it by — and asks for a
     /// plain-text status when no other work is left (task `^1dzf1za`). It
-    /// sends the model to no `wait` tool and to no `tools.shell.getLines`: a
+    /// sends the model to no `wait` tool and to no `tools.shell.read`: a
     /// wait inside a submission holds the model for every session on it, and
     /// Router delivers the terminal event of the run to the session as mail
     /// (`generation-queue.md` §5.5 rule 1).
@@ -194,7 +194,7 @@ extension Execute: BackgroundTool {
 
 extension Execute: SnippetOutputShaping {
 
-    /// The value an inner `tools.shell.execute` call gives a snippet: the
+    /// The value an inner `tools.shell.run` call gives a snippet: the
     /// report as an object, or a correction as an object. An inner call runs
     /// to completion, so the report is the report of a command that ended
     /// (see `RunToCompletionInnerTool`).
@@ -280,7 +280,7 @@ extension Execute {
 
     /// How many trailing stored lines the answer echoes back, so that the
     /// ordinary "run a command, read its tail" case takes one round trip. The
-    /// whole output stays in the store, where `tools.shell.getLines` reads it.
+    /// whole output stays in the store, where `tools.shell.read` reads it.
     private static let tailLineCount = 32
 
     /// The exit code of a command that ended with success.
@@ -611,11 +611,11 @@ extension Execute {
     ///
     /// The tail is read back out of the store rather than kept from the run,
     /// because the store is the one place the output of a run lives and
-    /// `tools.shell.getLines` reads it from there too. Thus the tail this verb
+    /// `tools.shell.read` reads it from there too. Thus the tail this verb
     /// answers and the lines that verb answers can never disagree.
     ///
     /// `output` and `lines` hold the same tail, each line as "N: text". In
-    /// `tools.shell.getLines` and `tools.files.read`, `lines` is an array of
+    /// `tools.shell.read` and `tools.files.read`, `lines` is an array of
     /// line texts too, so a model that reads `r.lines` gets the lines and not
     /// a number (task `^pnqab9e`). `lineCount` is the count of lines the store
     /// holds for the run, beside `exitCode` and `durationMs`.
@@ -728,7 +728,7 @@ extension Execute {
     ///   - total: How many lines the store holds.
     /// - Returns: The note.
     private static func tailNote(shown: Int, of total: Int) -> String {
-        "Showing the last \(shown) of \(total) lines. Call tools.shell.getLines with this "
+        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this "
             + "commandID to read the rest."
     }
 
@@ -765,7 +765,7 @@ extension Execute {
     ) async throws -> String {
         try await ModelTextRoom.fit(ResultRenderer.serialize(value), in: budget) { _ in
             (hasLoss ? ShellOutputLoss.shortNote + " " : "")
-                + "Call getLines with the commandID \(completionToken) to read the output."
+                + "Call read shell with the commandID \(completionToken) to read the output."
         }
     }
 }
@@ -939,17 +939,12 @@ extension Execute {
 /// Runs one shell command in the background, and reports the tail of its
 /// output when it ends.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const run = await tools.shell.execute({ command: "swift build" });
-/// ```
-///
 /// The store it records into is the store the capability owns, thus each verb
 /// of one capability answers for the same session.
 struct Execute: Tool {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
-    /// `tools.shell.execute`.
+    /// `tools.shell.run`.
     let name = "execute"
 
     /// The usage instructions, as the model reads them.
@@ -974,8 +969,8 @@ struct Execute: Tool {
         r.outputNote tells why; the command did run. \
         A pending result is {pending: true, commandID}. \
         commandID is the run's completion token: \
-        pass it to tools.shell.getLines to read everything the command printed so far, and to \
-        tools.shell.grepHistory to search it. Give timeout to bound the command, \
+        pass it to tools.shell.read to read everything the command printed so far, and to \
+        tools.shell.search to search it. Give timeout to bound the command, \
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
         values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value \

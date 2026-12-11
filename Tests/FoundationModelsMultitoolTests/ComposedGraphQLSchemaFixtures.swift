@@ -10,8 +10,45 @@ import GraphQL
 /// The static cases read only the SDL of a group, so the endpoint of each
 /// group is a stub that runs no document.
 enum ComposedGraphQLSchemaFixtures {
-    /// The endpoint of each static group: it runs no document.
-    typealias StubEndpoint = MultiToolGraphQLEndpointsTests.StubEndpoint
+    /// The endpoint of each static group: a `GraphQLEndpoint` that only
+    /// describes itself. No case runs a document, so each run gives an empty
+    /// response.
+    struct StubEndpoint: GraphQLEndpoint {
+        /// The name of the endpoint.
+        let name: String
+
+        /// The version of the schema of the endpoint.
+        let version: String
+
+        /// The scope of the endpoint.
+        let scope: GraphQLEndpointScope
+
+        /// The schema of the endpoint in SDL.
+        let schema = "type Query { ping: String }"
+
+        /// The name hints of the endpoint: none.
+        let nameHints: [String: String] = [:]
+
+        /// Gives an empty response: no case runs a document.
+        func execute(
+            query _: String,
+            variables _: [String: Map],
+            operationName _: String?,
+            viewer _: GraphQLViewer?
+        ) async throws -> String {
+            "{}"
+        }
+
+        /// Gives a stream that ends at once: no case subscribes.
+        func subscribe(
+            query _: String,
+            variables _: [String: Map],
+            operationName _: String?,
+            viewer _: GraphQLViewer?
+        ) async throws -> AsyncThrowingStream<String, Error> {
+            AsyncThrowingStream { continuation in continuation.finish() }
+        }
+    }
 
     /// The description of the package root field `notes`.
     static let notesFieldDescription = "The notes, page by page."

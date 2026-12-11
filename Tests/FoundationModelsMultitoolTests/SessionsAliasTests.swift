@@ -62,7 +62,7 @@ struct SessionsAliasTests {
         /// - Returns: The answer.
         /// - Throws: What the tool throws.
         func call(_ op: String, _ fields: [(String, any ConvertibleToGeneratedContent)]) async throws -> String {
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
 
         /// Runs a document on the endpoint as ``clientViewer``.
@@ -282,7 +282,7 @@ struct SessionsAliasTests {
         let setup = try Setup()
         let payload = GeneratedContent(properties: fields, uniquingKeysWith: { _, new in new })
         let answer = try await Fixtures.asCaller(in: setup.directory) { _ in
-            try await setup.tool.call(arguments: payload)
+            try await setup.tool.run(payload)
         }
         return String(answer.prefix { !$0.isNumber })
     }

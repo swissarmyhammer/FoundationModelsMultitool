@@ -1,10 +1,9 @@
-// `Search` — the `tools.web.search` verb (web.md § "The surface" and
+// `Search` — an engine of the `web` noun tool (web.md § "The surface" and
 // § "Corrections, not throws").
 //
-// The verb is a plain `FoundationModels.Tool` that holds the `WebContext` of
-// the web capability, in the pattern of `Capabilities/Files/Read.swift`. The
-// capability supplies the noun, thus the verb's `name` is the bare `search`
-// and the surface path renders as `tools.web.search`.
+// The engine is a plain `FoundationModels.Tool` that holds the `WebContext` of
+// the web capability, in the pattern of `Capabilities/Files/Read.swift`. No
+// registry mounts it as a verb: the `web` noun tool calls it.web.search`.
 //
 // The verb checks its arguments, then gives one query to the search chain of
 // the context. It never fetches a page (web.md § "Decisions", item 2). It is
@@ -214,11 +213,6 @@ extension Search {
 
 /// Searches the web, and gives ranked hits: rank, title, URL, and snippet.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const found = await tools.web.search({ query: "swift concurrency", count: 3 });
-/// ```
-///
 /// The verb never fetches a page. The search chain of the context tries the
 /// providers in order, and the first provider that gives hits wins. A bad
 /// argument and a failed search each come back as a `correction`, not as an
@@ -233,9 +227,9 @@ struct Search: Tool {
     let description = """
         search finds pages on the web. Use it when the answer is not in the files or in what you \
         know, or to find the URL of a page. It gives ranked hits: rank, title, url, and snippet. It \
-        never fetches a page. The normal pattern is tools.web.search then tools.web.fetch in one \
-        snippet: search, keep the best hits, and fetch them. Promise.all fetches pages in parallel, \
-        for example await Promise.all(found.results.map(hit => tools.web.fetch({ url: hit.url }))). \
+        never fetches a page. The normal pattern is tools.web.search then tools.web.read in one \
+        snippet: search, keep the best hits, and read them. Promise.all reads pages in parallel, \
+        for example await Promise.all(found.items.map(hit => tools.web.read({ url: hit.url }))). \
         count is 1 or more; omit it to get the default number of the provider. freshness is day, week, \
         month, or year. site limits the hits to one host name, for example developer.apple.com. notes tell \
         which providers were skipped, which arguments were ignored, and when count is more than the \

@@ -31,22 +31,13 @@ extension MultiTool {
         /// default, surfaces `searchTools` as well — see ``directMode()``.
         public let isDirectMode: Bool
 
-        /// The GraphQL endpoints of the capabilities of this registry, in
-        /// capability order, with one endpoint for each name and scope.
-        ///
-        /// `buildRegistry()` reads them from the capabilities before it
-        /// flattens each one into verb tools, because `tools` keeps no
-        /// capability. `MultiTool` gives them as its own
-        /// `graphQLEndpoints` (EXTRAS-7 / D82).
-        public let graphQLEndpoints: [any GraphQLEndpoint]
-
         /// The GraphQL catalog groups of the capabilities of this registry,
         /// in capability order, with one group for each name.
         ///
-        /// `buildRegistry()` reads them from the capabilities beside
-        /// ``graphQLEndpoints``, before it flattens each capability into verb
-        /// tools. It refuses two groups of one name, except when the two
-        /// give one endpoint instance: those are one group. A host composes
+        /// `buildRegistry()` reads them from the capabilities before it
+        /// flattens each capability into verb tools. It refuses two groups of
+        /// one name, except when the two give one endpoint instance: those are
+        /// one group. A host composes
         /// the one GraphQL namespace from these groups.
         public let graphQLGroups: [GraphQLCatalogGroup]
 
@@ -76,8 +67,6 @@ extension MultiTool {
         ///     see `makePreamble(for:bindsSearchTools:)`.
         ///   - isDirectMode: whether this registry is in direct mode
         ///     (`runCode` only). Defaults to `false`.
-        ///   - graphQLEndpoints: the GraphQL endpoints of the capabilities of
-        ///     this registry. Defaults to `[]`.
         ///   - graphQLGroups: the GraphQL catalog groups of the capabilities
         ///     of this registry. Defaults to `[]`.
         ///   - graphQLFieldChecks: the checks of the host on each root field
@@ -88,7 +77,6 @@ extension MultiTool {
             surface: APISurface,
             tools: [String: any Tool],
             isDirectMode: Bool = false,
-            graphQLEndpoints: [any GraphQLEndpoint] = [],
             graphQLGroups: [GraphQLCatalogGroup] = [],
             graphQLFieldChecks: [any GraphQLFieldCheck] = [],
             innerCallCheck: InnerCallCheck? = nil
@@ -96,7 +84,6 @@ extension MultiTool {
             self.surface = surface
             self.tools = tools
             self.isDirectMode = isDirectMode
-            self.graphQLEndpoints = graphQLEndpoints
             self.graphQLGroups = graphQLGroups
             self.graphQLFieldChecks = graphQLFieldChecks
             self.innerCallCheck = innerCallCheck
@@ -110,14 +97,14 @@ extension MultiTool {
         /// Direct mode takes discovery away and nothing else. Every mounted
         /// `runCode` call still goes to the background, and a settled run
         /// still comes back to the session as mail. The executable surface
-        /// itself (`surface`/`tools`), the `graphQLEndpoints`, the
-        /// `graphQLGroups` and the `graphQLFieldChecks` are unchanged — only the
-        /// affordance metadata (`isDirectMode`, `affordances`,
-        /// `supportsSearchTools`) flips. The model tool `graphql` stays.
+        /// itself (`surface`/`tools`), the `graphQLGroups` and the
+        /// `graphQLFieldChecks` are unchanged — only the affordance metadata
+        /// (`isDirectMode`, `affordances`, `supportsSearchTools`) flips. The
+        /// model tool `graphql` stays.
         public func directMode() -> Registry {
             Registry(
-                surface: surface, tools: tools, isDirectMode: true, graphQLEndpoints: graphQLEndpoints,
-                graphQLGroups: graphQLGroups, graphQLFieldChecks: graphQLFieldChecks, innerCallCheck: innerCallCheck)
+                surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,
+                graphQLFieldChecks: graphQLFieldChecks, innerCallCheck: innerCallCheck)
         }
 
         /// The session-facing operations this registry surfaces —
@@ -386,23 +373,9 @@ public struct RunCodeArguments {
 /// Each `tools.X(...)` call is an `AsyncHostFunction`, which the interpreter's
 /// own promise pump installs as a JS function returning a `Promise` — see
 /// `invokeAsync` for the full dispatch.
-///
-/// `runCode` is a `GraphQLEndpointTool` (EXTRAS-7 / D82): a host reads
-/// endpoints only from its top-level tools, and the registry flattens each
-/// capability into verbs, so `runCode` gives the endpoints of every
-/// capability of its current registry.
-public struct MultiTool: GraphQLEndpointTool {
+public struct MultiTool: Tool {
     /// This tool's `Tool`-protocol name, always `"runCode"`.
     public let name = "runCode"
-
-    /// The GraphQL endpoints of the capabilities of the current registry.
-    ///
-    /// Read from the holder at each read, so a registry swapped in at a
-    /// submission boundary — an MCP rebuild, for example — changes the list
-    /// too.
-    public var graphQLEndpoints: [any GraphQLEndpoint] {
-        holder.current.registry.graphQLEndpoints
-    }
 
     /// The registry that this `runCode` reads now: the registry from build
     /// time, or the newest staged registry that a submission boundary has
@@ -764,7 +737,7 @@ public struct MultiTool: GraphQLEndpointTool {
             // A snippet that does not parse and is plainly Python runs with
             // python3, through the shell verb of this surface (see
             // `PythonSnippet`).
-            if bundle.registry.surface.entries.contains(where: { $0.path == "shell.execute" }),
+            if bundle.registry.surface.entries.contains(where: { $0.path == "shell.run" }),
                 PythonSnippet.looksLikePython(arguments.code),
                 (try? interpreter.checkSyntax(of: arguments.code)) == nil
             {
@@ -921,18 +894,24 @@ public struct MultiTool: GraphQLEndpointTool {
         let journalOp: String?
 
         /// The entry's fully-qualified snippet call path, for example
-        /// `"shell.execute"` — the path a notice of ``PendingInnerCalls``
+        /// `"shell.run"` — the path a notice of ``PendingInnerCalls``
         /// names.
         let path: String
 
+        /// `true` for the second binding of an entry, which the names of the
+        /// verb that say delete call. Its ``tool`` has the fact `delete`
+        /// (``OperationVerbTool/calledByADeleteName``).
+        var servesDeleteNames = false
+
         /// The name of this binding, as a notice of ``PendingInnerCalls``
         /// states it. A tool registered under no noun journals its own name
-        /// as its `op`. Only `Execute` gives a field that identifies its run:
-        /// the `commandID` under which the shell store keeps the output.
+        /// as its `op`. Only a run of a shell command (the verb `shell.run`)
+        /// gives a field that identifies its run: the `commandID` under which
+        /// the shell store keeps the output.
         var callName: InnerCallName {
             InnerCallName(
                 path: path, tool: tool.name, op: journalOp ?? tool.name,
-                identifierField: tool is Execute ? Execute.commandIDField : nil)
+                identifierField: ShellTool.runsCommands(tool) ? Execute.commandIDField : nil)
         }
     }
 
@@ -944,25 +923,41 @@ public struct MultiTool: GraphQLEndpointTool {
         "__tool\(index)"
     }
 
+    /// The end of the host-function name of the binding that the names of a
+    /// verb that say delete call.
+    private static let deleteNamesHostSuffix = "Delete"
+
     /// Pairs every registry entry that has a live tool with the flat
     /// host-function name it installs under.
     ///
     /// One pairing per entry with a matching `registry.tools[path]`, in the
-    /// same order as `registry.surface.entries`.
+    /// same order as `registry.surface.entries`. A verb that moves to the
+    /// Trash has a second pairing, for its names that say delete
+    /// (``LiveTool/servesDeleteNames``).
     ///
     /// Internal, not `private`: `RegistryBundle.init` builds the list.
     static func makeLiveTools(for registry: Registry) -> [LiveTool] {
         var liveTools: [LiveTool] = []
         for (index, entry) in registry.surface.entries.enumerated() {
             guard let tool = registry.tools[entry.path] else { continue }
-            liveTools.append(
-                LiveTool(
-                    hostFunctionName: hostFunctionName(at: index),
-                    tool: tool,
-                    journalOp: entry.journalOp,
-                    path: entry.path
-                )
+            let liveTool = LiveTool(
+                hostFunctionName: hostFunctionName(at: index),
+                tool: tool,
+                journalOp: entry.journalOp,
+                path: entry.path
             )
+            liveTools.append(liveTool)
+            if let marked = (tool as? OperationVerbTool)?.calledByADeleteName {
+                liveTools.append(
+                    LiveTool(
+                        hostFunctionName: liveTool.hostFunctionName + deleteNamesHostSuffix,
+                        tool: marked,
+                        journalOp: entry.journalOp,
+                        path: entry.path,
+                        servesDeleteNames: true
+                    )
+                )
+            }
         }
         return liveTools
     }
@@ -1378,7 +1373,7 @@ public struct MultiTool: GraphQLEndpointTool {
         }
         // Last, because it wraps the bindings above (see
         // `MultiTool+ForgivingBindings.swift`).
-        lines.append(forgivingBindingsLine)
+        lines.append(forgivingBindingsLine(for: registry))
         return lines.joined(separator: "\n")
     }
 

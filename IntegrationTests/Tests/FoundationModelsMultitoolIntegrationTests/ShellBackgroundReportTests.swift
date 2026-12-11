@@ -17,7 +17,7 @@ struct ShellBackgroundReportTests {
     /// The completion token of the outer `runCode` run.
     private static let outerRunToken = "01M4GA0Y38HZK62EFTZBCCQ39D"
 
-    /// The completion token of the inner `tools.shell.execute` run.
+    /// The completion token of the inner `tools.shell.run` run.
     private static let executeRunToken = "01M4GA0YA5WBXH5TQ3T6GPK18Q"
 
     /// The completion token of a different background run of the same

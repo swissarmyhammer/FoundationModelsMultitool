@@ -1,11 +1,12 @@
-// `FilesDeleteTests` — the behavioral suite of the `tools.files.delete` verb.
+// `FilesDeleteTests` — the behavioral suite of the `Delete` engine: the
+// checks that `trash file` of `tools.files` and the `removeFile` mutation run
+// before a file goes.
 //
 // SWE-bench run bench24-1023b, django__django-13933 seq 4183: the model
 // called `tools.files.delete({ path })` to remove a scratch test file it had
-// made. There was no such verb, and the failure took the rest of the snippet
-// (a test run) down with it, so seq 4186 ran the same tests again. Each test
-// here runs a snippet through `MultiTool.call(arguments:)`, the path that
-// snippet took.
+// made. That name is now an alias of `tools.files.trash` (`FileNamesTests`).
+// Each test here calls the engine directly with a removal that deletes, thus
+// no test moves a file to the Trash of the user.
 
 import Foundation
 import Testing
@@ -21,12 +22,6 @@ import Testing
 
     /// The scratch test file the model made and then deleted.
     private static let scratchPath = "tests/admin_widgets/test_debug_response.py"
-
-    /// The part of a delete result these tests read.
-    private struct DeleteValue: Decodable {
-        let deleted: Bool
-        let correction: String?
-    }
 
     /// A session root that holds the scratch test file.
     private static func makeRoot() throws -> URL {
@@ -48,64 +43,41 @@ import Testing
         FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
     }
 
-    /// Runs one snippet against a surface with the files and shell
-    /// capabilities, both rooted at `root`.
-    private static func run(
-        _ code: String, root: URL, readOnly: Bool = false, excludePatterns: [String] = []
-    ) async throws -> String {
-        let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
-        let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(
-                root: root, readOnly: readOnly, excludePatterns: excludePatterns, deniedPaths: .none, folderWatch: .testProcessWatcher
-            )
-            .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
-            .buildRegistry()
-        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
-    }
-
-    /// Runs one `tools.files.delete` call and decodes its result.
+    /// Runs one call of the `Delete` engine over a session rooted at `root`.
+    ///
+    /// - Parameters:
+    ///   - path: The `path` argument.
+    ///   - root: The session root.
+    ///   - readOnly: Whether the session is read-only.
+    ///   - excludePatterns: The exclude patterns of the host.
+    /// - Returns: The result of the engine.
+    /// - Throws: What the engine throws.
     private static func delete(
-        _ call: String, root: URL, readOnly: Bool = false, excludePatterns: [String] = []
-    ) async throws -> DeleteValue {
-        let output = try await run(
-            "const d = await tools.files.delete(\(call)); return { deleted: d.deleted, correction: d.correction ?? null };",
-            root: root, readOnly: readOnly, excludePatterns: excludePatterns)
-        return try RunOutput.decoded(DeleteValue.self, from: output)
+        _ path: String, root: URL, readOnly: Bool = false, excludePatterns: [String] = []
+    ) async throws -> DeleteResult {
+        let context = FileContext(
+            root: root, readOnly: readOnly, excludePatterns: excludePatterns, deniedPaths: .none)
+        return try await Delete(context: context).call(arguments: DeleteArguments(path: path))
     }
 
-    // MARK: - The snippet of the run
-
-    /// The value of the delete-then-run snippet.
-    private struct SnippetValue: Decodable {
-        let deleted: Bool
-        let ran: [String]
-    }
-
-    @Test("the snippet of the run deletes the scratch file and goes on to its test run")
-    func theSnippetOfTheRunDeletesAndGoesOn() async throws {
+    @Test("the scratch file of the run is deleted")
+    func theScratchFileIsDeleted() async throws {
         let root = try Self.makeRoot()
 
-        let output = try await Self.run(
-            #"""
-            const d = await tools.files.delete({ path: "tests/admin_widgets/test_debug_response.py" });
-            const run = await tools.shell.execute({ command: "test ! -e tests/admin_widgets/test_debug_response.py && echo gone" });
-            return { deleted: d.deleted, ran: run.output };
-            """#, root: root)
+        let value = try await Self.delete(Self.scratchPath, root: root)
 
-        #expect(!output.contains("is not a function"), "output was: \(output)")
-        let value = try RunOutput.decoded(SnippetValue.self, from: output)
-        #expect(value.deleted)
-        #expect(value.ran.contains { $0.hasSuffix("gone") }, "output was: \(output)")
+        #expect(value.deleted, "\(value)")
+        #expect(value.correction == nil)
         #expect(!Self.exists(Self.scratchPath, in: root))
     }
 
     // MARK: - Corrections
 
-    @Test("a missing path answers a correction, and the snippet goes on")
+    @Test("a missing path answers a correction")
     func aMissingPathIsCorrective() async throws {
         let root = try Self.makeRoot()
 
-        let value = try await Self.delete(#"{ path: "no/such/file.py" }"#, root: root)
+        let value = try await Self.delete("no/such/file.py", root: root)
 
         #expect(!value.deleted)
         #expect(value.correction != nil)
@@ -117,8 +89,7 @@ import Testing
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName + "-outside")
         try Self.write("keep\n", to: "keep.txt", in: outside)
 
-        let value = try await Self.delete(
-            "{ path: \"\(outside.appendingPathComponent("keep.txt").path)\" }", root: root)
+        let value = try await Self.delete(outside.appendingPathComponent("keep.txt").path, root: root)
 
         #expect(!value.deleted)
         #expect(value.correction != nil)
@@ -130,7 +101,7 @@ import Testing
         let root = try Self.makeRoot()
         try Self.write("[core]\n", to: ".git/config", in: root)
 
-        let value = try await Self.delete(#"{ path: ".git/config" }"#, root: root)
+        let value = try await Self.delete(".git/config", root: root)
 
         #expect(!value.deleted)
         #expect(value.correction != nil)
@@ -142,8 +113,7 @@ import Testing
         let root = try Self.makeRoot()
         try Self.write("{}\n", to: ".acp-agent/state.json", in: root)
 
-        let value = try await Self.delete(
-            #"{ path: ".acp-agent/state.json" }"#, root: root, excludePatterns: [".acp-agent/"])
+        let value = try await Self.delete(".acp-agent/state.json", root: root, excludePatterns: [".acp-agent/"])
 
         #expect(!value.deleted)
         #expect(value.correction != nil)
@@ -154,7 +124,7 @@ import Testing
     func aReadOnlySessionIsCorrective() async throws {
         let root = try Self.makeRoot()
 
-        let value = try await Self.delete("{ path: \"\(Self.scratchPath)\" }", root: root, readOnly: true)
+        let value = try await Self.delete(Self.scratchPath, root: root, readOnly: true)
 
         #expect(!value.deleted)
         #expect(value.correction != nil)
@@ -163,43 +133,16 @@ import Testing
 
     // MARK: - Directories
 
-    @Test("a directory is never deleted, and the correction names removeDirectory")
+    @Test("a directory is never deleted, and the correction names removeFolder")
     func aDirectoryIsNeverDeleted() async throws {
         let root = try Self.makeRoot()
         try FileManager.default.createDirectory(
             at: root.appendingPathComponent("empty"), withIntermediateDirectories: false)
 
-        let empty = try await Self.delete(#"{ path: "empty" }"#, root: root)
+        let empty = try await Self.delete("empty", root: root)
 
         #expect(!empty.deleted)
-        #expect(empty.correction?.contains("tools.files.removeDirectory") == true, "\(String(describing: empty))")
+        #expect(empty.correction?.contains("removeFolder of the files group") == true, "\(String(describing: empty))")
         #expect(Self.exists("empty", in: root))
-    }
-
-    // MARK: - Synonyms
-
-    @Test(
-        "each usual other name of a delete deletes the file",
-        arguments: ["files.remove", "files.rm", "files.unlink", "files.del", "files.deleteFile", "rm", "delete"])
-    func eachSynonymDeletes(name: String) async throws {
-        let root = try Self.makeRoot()
-
-        let output = try await Self.run(
-            "const d = await tools.\(name)({ path: \"\(Self.scratchPath)\" }); return d.deleted;", root: root)
-
-        #expect(output == "true", "output was: \(output)")
-        #expect(!Self.exists(Self.scratchPath, in: root))
-    }
-
-    @Test("files.rmdir removes an empty directory")
-    func rmdirRemovesAnEmptyDirectory() async throws {
-        let root = try Self.makeRoot()
-        try FileManager.default.createDirectory(
-            at: root.appendingPathComponent("empty"), withIntermediateDirectories: false)
-
-        let output = try await Self.run(#"return (await tools.files.rmdir({ path: "empty" })).removed;"#, root: root)
-
-        #expect(output == "true", "output was: \(output)")
-        #expect(!Self.exists("empty", in: root))
     }
 }

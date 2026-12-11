@@ -8,7 +8,7 @@
 // directory stay per capability, thus per session; only the store is shared.
 //
 // Every capability on one store reaches the one `ShellState` actor, thus
-// `tools.shell.getLines` and `tools.shell.grepHistory` of each session see
+// `tools.shell.read` and `tools.shell.search` of each session see
 // every command of the store. The command ids need no partition: each one is
 // the completion token the run plane mints, a ULID no other run shares.
 

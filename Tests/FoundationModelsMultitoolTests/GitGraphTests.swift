@@ -113,13 +113,13 @@ struct GitGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// The git capability does not give the endpoint: it gives it only as
-    /// the group `git` (`GraphQLGraphGroupTests`).
-    @Test("the git capability gives no GraphQL endpoint")
-    func theGitCapabilityGivesNoEndpoint() throws {
+    /// Git is a GraphQL group only: the capability gives no tool, so no
+    /// `tools.git.*` verb renders (`GraphQLGraphGroupTests` checks the group).
+    @Test("the git capability gives no tool")
+    func theGitCapabilityGivesNoTool() throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        #expect(GitCapability(root: repository.workDirectory, deniedPaths: .none).graphQLEndpoints.isEmpty)
+        #expect(GitCapability(root: repository.workDirectory, deniedPaths: .none).tools.isEmpty)
     }
 
     // MARK: - Commits

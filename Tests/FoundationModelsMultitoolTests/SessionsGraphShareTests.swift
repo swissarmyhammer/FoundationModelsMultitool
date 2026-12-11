@@ -315,7 +315,7 @@ struct SessionsGraphShareTests {
         let tool = try SessionsTool(directory: setup.directory)
 
         let answer = try await Fixtures.asCaller(in: setup.directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(call.op, [("id", setup.session.id.ulidString)]))
+            try await tool.run(Fixtures.payload(call.op, [("id", setup.session.id.ulidString)]))
         }
         let reply = try await setup.run(call.mutation)
 
@@ -430,8 +430,8 @@ struct SessionsGraphShareTests {
         var subscription = try await setup.subscribe()
 
         let callerID = try await Fixtures.asCaller(in: setup.directory) { callerID in
-            _ = try await tool.call(
-                arguments: Fixtures.payload("add share", [("id", setup.session.id.ulidString)]))
+            _ = try await tool.run(
+                Fixtures.payload("add share", [("id", setup.session.id.ulidString)]))
             return callerID
         }
         try await setup.mark()

@@ -8,11 +8,11 @@ import FoundationModelsExtras
 /// writes the recorded registrations directly, so the storage of the builder
 /// stays `private` in `MultiToolBuilder.swift`.
 extension MultiTool.Builder {
-    /// Queues the three verbs of the shell capability —
-    /// `tools.shell.execute`, `tools.shell.getLines` and
-    /// `tools.shell.grepHistory` — under the noun `shell`. It is a short
-    /// form of `withCapability(ShellCapability(...))`, so the verbs render
-    /// and the noun is owned as any other capability's are.
+    /// Queues the shell capability under the noun `shell`: its one tool,
+    /// the `shell` noun tool, renders as `tools.shell.run`,
+    /// `tools.shell.read` and `tools.shell.search`. It is a short form of
+    /// `withCapability(try ShellCapability(...))`, so the verbs render and
+    /// the noun is owned as any other capability's are.
     ///
     /// **The shell is OFF by default.** A builder that never calls this
     /// renders no `tools.shell` namespace at all.
@@ -25,54 +25,57 @@ extension MultiTool.Builder {
     ///     `ShellStore.init(storeDirectory:)`.
     ///   - outputChunkStream: the live view of the output a subscribed host
     ///     reads. Defaults to teeing nothing.
-    ///   - defaultWorkingDirectory: the directory a `tools.shell.execute`
-    ///     call runs in when it omits `workingDirectory`. Defaults to the
+    ///   - defaultWorkingDirectory: the directory a `tools.shell.run` call
+    ///     runs in when it omits `workingDirectory`. Defaults to the
     ///     current directory of this process. A host with a session root
     ///     passes that root.
     /// - Throws: what `ShellStore.init(storeDirectory:)` throws when the
-    ///   store cannot prepare.
+    ///   store cannot prepare, and the error of `OperationTool.init` when the
+    ///   schema of the operations of `ShellTool` cannot be fused.
     @discardableResult
     public func withShell(
         storeDirectory: URL? = nil,
         outputChunkStream: ShellOutputChunkStream? = nil,
         defaultWorkingDirectory: URL? = nil
     ) throws -> Self {
-        withShell(
+        try withShell(
             store: try ShellStore(storeDirectory: storeDirectory),
             outputChunkStream: outputChunkStream,
             defaultWorkingDirectory: defaultWorkingDirectory)
     }
 
-    /// Queues the three verbs of the shell capability over a store that other
-    /// capabilities may share — the short form of
-    /// `withCapability(ShellCapability(store:...))`.
+    /// Queues the shell capability over a store that other capabilities may
+    /// share — the short form of
+    /// `withCapability(try ShellCapability(store:...))`.
     ///
     /// A host that runs several sessions in one working directory hands each
     /// session's builder the one `ShellStore` of that directory, thus each
     /// session reads the history of every other.
     ///
     /// - Parameters:
-    ///   - store: the history and output store the verbs record into.
-    ///   - sessionID: the session the verbs run commands for, read each time
-    ///     a command runs, which each result names as its `sessionID`.
+    ///   - store: the history and output store the operations record into.
+    ///   - sessionID: the session the operations run commands for, read each
+    ///     time a command runs, which each result names as its `sessionID`.
     ///     Defaults to none.
     ///   - outputChunkStream: the live view of the output a subscribed host
     ///     reads. Defaults to teeing nothing.
-    ///   - defaultWorkingDirectory: the directory a `tools.shell.execute`
-    ///     call runs in when it omits `workingDirectory`. Defaults to the
+    ///   - defaultWorkingDirectory: the directory a `tools.shell.run` call
+    ///     runs in when it omits `workingDirectory`. Defaults to the
     ///     current directory of this process.
+    /// - Throws: the error of `OperationTool.init` when the schema of the
+    ///   operations of `ShellTool` cannot be fused.
     @discardableResult
     public func withShell(
         store: ShellStore,
         sessionID: @escaping @Sendable () -> String? = { nil },
         outputChunkStream: ShellOutputChunkStream? = nil,
         defaultWorkingDirectory: URL? = nil
-    ) -> Self {
+    ) throws -> Self {
         // The spawn observer of this builder, when a test gave one, sees
         // each spawn of the shell.
         let observer = spawnObserver
         return withCapability(
-            ShellCapability(
+            try ShellCapability(
                 store: store,
                 sessionID: sessionID,
                 outputChunkStream: outputChunkStream,
@@ -80,59 +83,61 @@ extension MultiTool.Builder {
                 runWillSpawn: { _ in observer?() }))
     }
 
-    /// Queues the ten verbs of the files capability — `tools.files.read`,
-    /// `tools.files.write`, `tools.files.makeDirectory`, `tools.files.removeDirectory`, `tools.files.delete`,
-    /// `tools.files.edit`, `tools.files.patch`, `tools.files.list`, `tools.files.glob` and
-    /// `tools.files.grep` — under the noun `files`,
-    /// through `withCapability(_:)`.
+    /// Queues the files capability under the noun `files`, through
+    /// `withCapability(_:)`: its one tool, the `files` noun tool, renders as
+    /// `tools.files.search`, `tools.files.read`, `tools.files.write`,
+    /// `tools.files.edit`, `tools.files.list` and `tools.files.trash`, and
+    /// its `files` GraphQL group has the other operations on the files.
     ///
     /// **Files is OFF by default.** A builder that never calls this
     /// renders no `tools.files` namespace at all.
     ///
-    /// Unlike `withShell(...)`, this method does not throw. The files
-    /// capability acquires no resource at construction: the session
-    /// context validates nothing up front, and every path question is
-    /// answered per call, as a correction in the verb's own result.
+    /// The files capability acquires no resource at construction: the
+    /// session context examines nothing at the start, and each path question
+    /// gets its answer at each call, as a correction in the result of the
+    /// operation. The method throws only when the schema of the operations
+    /// of `FilesTool` cannot be fused.
     ///
     /// - Parameters:
     ///   - root: the session working directory: the boundary every path
     ///     is confined to, and the base a relative path resolves against.
     ///   - additionalRoots: extra workspace boundaries paths may also
     ///     resolve within, alongside `root`. Defaults to none.
-    ///   - readOnly: whether the session forbids the mutating verbs.
-    ///     Defaults to letting them run.
+    ///   - readOnly: whether the session forbids the writes. Defaults to
+    ///     letting them run.
     ///   - allowSymlinks: whether the path guard resolves symlinks rather
     ///     than rejecting them. Defaults to rejecting them.
-    ///   - recordsChanges: whether the mutating verbs record what they
-    ///     changed. When `true`, each `write`, `removeDirectory`, `edit` and
-    ///     `patch` call that lands delivers its changes to the session as one
-    ///     `.progress` `OperationEvent` whose `detail` is the
-    ///     `fileChanges` envelope; a host reads it with
-    ///     `FileChangeSet.init(operationEventDetail:)`. A verb called
-    ///     with no session keeps them in the change journal for a drain.
-    ///     Defaults to recording nothing.
+    ///   - recordsChanges: whether the writes record what they changed. When
+    ///     `true`, each `write`, `edit` and `trash` call that lands delivers
+    ///     its changes to the session as one `.progress` `OperationEvent`
+    ///     whose `detail` is the `fileChanges` envelope; a host reads it with
+    ///     `FileChangeSet.init(operationEventDetail:)`. A call with no
+    ///     session keeps them in the change journal for a drain. Defaults to
+    ///     recording nothing.
     ///   - excludePatterns: the host exclude patterns, in gitignore syntax
     ///     (for example `.acp-agent/`, `*.log`, `!keep.log`), relative to
-    ///     `root`. `tools.files.glob` and `tools.files.grep` skip each file
-    ///     that the patterns exclude when they walk a folder tree. A call
-    ///     with an explicit path does not change. The patterns stay on when
+    ///     `root`. `tools.files.search` skips each file that the patterns
+    ///     exclude when it walks a folder tree. A call with an explicit path
+    ///     does not change. The patterns stay on when
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
     ///   - deniedPaths: the paths that the capability refuses, with each
     ///     path below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). The verbs, the `files` GraphQL endpoint
-    ///     (code `PATH_DENIED`) and its change feed refuse them, and
-    ///     `tools.files.glob` and `tools.files.grep` skip them and say so. No
-    ///     default: a host that denies nothing gives `.none`.
+    ///     (``FilesDeniedPaths``). The operations, the `files` GraphQL
+    ///     endpoint (code `PATH_DENIED`) and its change feed refuse them, and
+    ///     `tools.files.search` skips them and says so. No default: a host
+    ///     that denies nothing gives `.none`.
     ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
     ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
     ///     of the host process: each watcher has its own FSEvents stream, and
     ///     the system can refuse a stream when there are too many. Give
     ///     `.none` for no watch of the disk: the feed then starts no FSEvents
-    ///     stream, and it gives only the changes that the verbs and the
+    ///     stream, and it gives only the changes that the operations and the
     ///     mutations of the session make. No default: the package makes no
     ///     watcher.
+    /// - Throws: the error of `OperationTool.init` when the schema of the
+    ///   operations of `FilesTool` cannot be fused.
     @discardableResult
     public func withFiles(
         root: URL,
@@ -143,9 +148,9 @@ extension MultiTool.Builder {
         excludePatterns: [String] = [],
         deniedPaths: FilesDeniedPaths,
         folderWatch: FilesFolderWatch
-    ) -> Self {
+    ) throws -> Self {
         withCapability(
-            FilesCapability(
+            try FilesCapability(
                 root: root,
                 additionalRoots: additionalRoots,
                 readOnly: readOnly,
@@ -159,54 +164,50 @@ extension MultiTool.Builder {
     }
 
     /// Queues the git capability under the noun `git`, through
-    /// `withCapability(_:)`. Each verb task of git.md adds its verb to the
-    /// capability, as `tools.git.<verb>`.
+    /// `withCapability(_:)`. Git is a GraphQL group only: the capability
+    /// gives the group `git` and no tool, so no `tools.git.*` verb renders.
     ///
-    /// **Git is OFF by default.** A builder that never calls this renders
-    /// no `tools.git` namespace at all.
+    /// **Git is OFF by default.** A builder that never calls this gives no
+    /// `git` group at all.
     ///
-    /// Like `withFiles(...)`, this method does not throw. The git
-    /// capability acquires no resource that can fail at construction: a
-    /// root in no repository is not an error here, and each verb answers it
-    /// as a correction in its own result.
+    /// This method does not throw. The git capability acquires no resource
+    /// that can fail at construction: a root in no repository is not an
+    /// error here, and each field of the group answers it with an error of
+    /// its own.
     ///
     /// A second call is a second claim on the noun `git`, and
-    /// `buildRegistry()` fails. `buildRegistry()` examines the verb paths
-    /// before the nouns, and the verbs of the second call collide path by
-    /// path. Thus the failure is `.duplicateName`, and it names the first
-    /// verb.
+    /// `buildRegistry()` fails with `.duplicateNoun`.
     ///
     /// - Parameters:
     ///   - root: the session working directory: the boundary every path is
     ///     confined to, and the base a relative path resolves against. It can
     ///     be a subfolder of the repository.
-    ///   - deniedPaths: the paths whose content no verb gives, with each path
-    ///     below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). A path argument in one gets the refusal of
-    ///     the host, each list leaves it out, and each patch leaves out its
-    ///     section; the `git` GraphQL endpoint gives `PATH_DENIED`. The
-    ///     capability has no verb that writes. No default: a host that denies
-    ///     nothing gives `.none`.
+    ///   - deniedPaths: the paths whose content no field gives, with each
+    ///     path below a denied folder, whatever path of a call leads to them
+    ///     (``FilesDeniedPaths``). A path argument in one gets the code
+    ///     `PATH_DENIED`, each list leaves it out, and each patch leaves out
+    ///     its section. The group has no field that writes. No default: a
+    ///     host that denies nothing gives `.none`.
     @discardableResult
     public func withGit(root: URL, deniedPaths: FilesDeniedPaths) -> Self {
         withCapability(GitCapability(root: root, deniedPaths: deniedPaths))
     }
 
     /// Queues the environment capability under the noun `environment`,
-    /// through `withCapability(_:)`. Each verb task adds its verb to the
-    /// capability, as `tools.environment.<verb>`.
+    /// through `withCapability(_:)`. The environment is a GraphQL group
+    /// only: the capability gives the group `environment` and no tool, so no
+    /// `tools.environment.*` verb renders.
     ///
     /// **Environment is OFF by default.** A builder that never calls this
-    /// renders no `tools.environment` namespace at all.
+    /// gives no `environment` group at all.
     ///
-    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The capability
-    /// gets no resource at construction: each verb reads the process at the
-    /// time of each call.
+    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The
+    /// capability gets no resource at construction: each field reads the
+    /// process at the time of each call.
     ///
     /// A second call is a second claim on the noun `environment`, and
-    /// `buildRegistry()` fails, the same as for a second `withGit(root:deniedPaths:)`:
-    /// the verbs collide path by path first, thus the failure is
-    /// `.duplicateName`, and it names the first verb.
+    /// `buildRegistry()` fails with `.duplicateNoun`, the same as for a
+    /// second `withGit(root:deniedPaths:)`.
     @discardableResult
     public func withEnvironment() -> Self {
         withCapability(EnvironmentCapability())
@@ -215,24 +216,24 @@ extension MultiTool.Builder {
     /// Queues the environment capability over a context that the caller
     /// gives. The rules of `withEnvironment()` apply.
     ///
-    /// - Parameter context: The inputs that each verb reads. A test gives
-    ///   its own inputs, thus no verb reads the real process.
+    /// - Parameter context: The inputs that each field reads. A test gives
+    ///   its own inputs, thus no field reads the real process.
     @discardableResult
     func withEnvironment(context: EnvironmentContext) -> Self {
         withCapability(EnvironmentCapability(context: context))
     }
 
-    /// Queues the two verbs of the web capability — `tools.web.search`
-    /// and `tools.web.fetch` — under the noun `web`, through
-    /// `withCapability(_:)`.
+    /// Queues the web capability under the noun `web`, through
+    /// `withCapability(_:)`: its one tool, the `web` noun tool, renders as
+    /// `tools.web.search` and `tools.web.read`.
     ///
     /// **Web is OFF by default.** A builder that never calls this renders
     /// no `tools.web` namespace.
     ///
-    /// Like `withFiles(...)`, this method does not throw. The web
-    /// capability gets no resource at construction: it sends no request,
-    /// and each network question is answered per call, as a correction in
-    /// the verb's own result.
+    /// The web capability gets no resource at construction: it sends no
+    /// request, and each network question is answered per call, as a
+    /// correction in the result of the operation. The method throws only
+    /// when the schema of the operations of `WebTool` cannot be fused.
     ///
     /// **The last call wins.** The builder holds at most one web
     /// capability. A second call replaces the earlier web capability at
@@ -251,12 +252,14 @@ extension MultiTool.Builder {
     ///     no environment read gives `.keyless` or its own list.
     ///   - sessionConfiguration: the configuration of the one
     ///     `URLSession` of the capability. Defaults to `.ephemeral`.
+    /// - Throws: the error of `OperationTool.init` when the schema of the
+    ///   operations of `WebTool` cannot be fused.
     @discardableResult
     public func withWeb(
         configuration: WebConfiguration = .fromEnvironment(),
         sessionConfiguration: URLSessionConfiguration = .ephemeral
-    ) -> Self {
-        withWeb(
+    ) throws -> Self {
+        try withWeb(
             configuration: configuration, sessionConfiguration: sessionConfiguration,
             resolver: SystemHostResolver())
     }
@@ -271,13 +274,15 @@ extension MultiTool.Builder {
     ///     of the capability.
     ///   - resolver: the resolver of the address guard. A test gives a
     ///     stub, thus no lookup goes to the network.
+    /// - Throws: the error of `OperationTool.init` when the schema of the
+    ///   operations of `WebTool` cannot be fused.
     @discardableResult
     func withWeb(
         configuration: WebConfiguration,
         sessionConfiguration: URLSessionConfiguration,
         resolver: any HostResolver
-    ) -> Self {
-        let capability = WebCapability(
+    ) throws -> Self {
+        let capability = try WebCapability(
             configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
         return withCapability(capability, replacing: { $0 is WebCapability })
     }

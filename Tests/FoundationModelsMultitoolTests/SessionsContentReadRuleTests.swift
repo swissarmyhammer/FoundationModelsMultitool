@@ -383,11 +383,12 @@ struct SessionsContentReadRuleTests {
     func aCallWithNoContentAsksNoRead(_ path: Path) async throws {
         let rule = Rule(denying: nil)
 
-        let count = ContentCall(op: "count external sessions", verb: "countExternalSessions", arguments: [:])
+        let send = ContentCall(
+            op: "send message", verb: "sendMessage", arguments: ["to": Self.callerPlaceholder, "message": "hello"])
 
-        _ = try await Self.run(count, on: path, under: rule)
+        _ = try await Self.run(send, on: path, under: rule)
 
         // The check of a direct call asks only for the reads of its content: the host checks the call itself.
-        #expect(rule.seen.map { $0.operation?.opString } == (path == .snippet ? ["count external sessions"] : []))
+        #expect(rule.seen.map { $0.operation?.opString } == (path == .snippet ? ["send message"] : []))
     }
 }

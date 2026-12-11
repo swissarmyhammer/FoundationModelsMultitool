@@ -2,8 +2,8 @@
 // coordinator, 2026-12-08; Extras SHARED-SURFACES part 4, rule 5).
 //
 // The long form of a field of a group (`pinNote` for `pin`) and the long form
-// of a verb of `tools.sessions` (`tools.sessions.listSessions` for
-// `tools.sessions.list`) get the ordinary unknown-name answer. A verb synonym
+// of a verb of `tools.sessions` (`tools.sessions.readSession` for
+// `tools.sessions.read`) get the ordinary unknown-name answer. A verb synonym
 // of the noun table stays a name of its verb.
 
 import Foundation
@@ -84,7 +84,7 @@ struct LongFormNameTests {
 
     @Test(
         "the long form of a verb of tools.sessions is an unknown name",
-        arguments: ["listSessions", "showSession", "tagSession", "forkSession", "searchSessions"])
+        arguments: ["readSession", "searchSessions"])
     func longFormOfASessionsVerbIsUnknown(_ name: String) async throws {
         let output = try await Self.runSessions("return await tools.sessions.\(name)({});")
 
@@ -93,7 +93,7 @@ struct LongFormNameTests {
 
     @Test(
         "a verb synonym of the session table calls its verb in tools.sessions",
-        arguments: ["allSessions", "checkSession", "findSessions"])
+        arguments: ["findSessions"])
     func verbSynonymOfASessionsVerbIsCalled(_ name: String) async throws {
         let output = try await Self.runSessions("return await tools.sessions.\(name)({});")
 

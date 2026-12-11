@@ -63,7 +63,7 @@ struct SessionsToolPinTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
+            try await tool.run(Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
         }
 
         #expect(output.contains(Self.pinnedWords), "output was: \(output)")
@@ -77,7 +77,7 @@ struct SessionsToolPinTests {
         let tool = try SessionsTool(directory: directory)
 
         let callerID = try await Fixtures.asCaller(in: directory) { callerID in
-            _ = try await tool.call(arguments: Fixtures.payload("edit session", [("pinned", true)]))
+            _ = try await tool.run(Fixtures.payload("edit session", [("pinned", true)]))
             return callerID
         }
 
@@ -90,7 +90,7 @@ struct SessionsToolPinTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]))
+            try await tool.run(Fixtures.payload("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]))
         }
 
         #expect(output.contains(Self.absentID.ulidString), "output was: \(output)")
@@ -104,7 +104,7 @@ struct SessionsToolPinTests {
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
+        let output = try await tool.run(Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", true)]))
 
         #expect(output.contains("session"), "output was: \(output)")
         #expect(try await SessionsToolFixtures.summary(of: other.id, in: directory).isPinned == false)
@@ -120,7 +120,7 @@ struct SessionsToolPinTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", false)]))
+            try await tool.run(Fixtures.payload("edit session", [("id", other.id.ulidString), ("pinned", false)]))
         }
 
         #expect(output.contains(Self.unpinnedWords), "output was: \(output)")
@@ -138,7 +138,7 @@ struct SessionsToolPinTests {
         let tool = try SessionsTool(directory: directory)
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload("list sessions"))
+            try await tool.run(Fixtures.payload("list sessions"))
         }
 
         let line = output.split(separator: "\n").first { $0.contains(pinned.id.ulidString) }

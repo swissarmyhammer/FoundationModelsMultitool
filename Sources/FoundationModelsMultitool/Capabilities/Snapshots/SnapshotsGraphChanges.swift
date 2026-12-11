@@ -133,7 +133,7 @@ final class SnapshotsGraphChangeFeed: Sendable {
     /// sessions of one host session (one before a switch of the model, one
     /// after) give one change. The maker of the snapshot maps the same way.
     /// A session that the host does not know gives no change, as
-    /// `checkpoints` gives no snapshot of a session that the host does not
+    /// `snapshots` gives no snapshot of a session that the host does not
     /// know.
     ///
     /// - Parameters:
@@ -220,9 +220,8 @@ final class SnapshotsGraphChangeFeed: Sendable {
 /// The `SnapshotChange` type: one change of the snapshots, in the shape of
 /// EXTRAS-9 rule 9.
 ///
-/// One change adds one snapshot, whose id is the `id` of the `Snapshot`
-/// that `checkpoint(sessionId:index:)` gives. The client queries
-/// `checkpoint` for the rest of the snapshot.
+/// One change adds one snapshot, whose id is the `id` that `snapshot(id:)`
+/// takes. The client queries `snapshot` for the rest of the snapshot.
 struct SnapshotsGraphChange: Sendable {
     /// The cursor that resumes the subscription after this change.
     let cursor: String

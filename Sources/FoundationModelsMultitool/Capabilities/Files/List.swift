@@ -70,7 +70,7 @@ extension List {
     /// Finds the directory that a path names, and reads the names in it.
     ///
     /// The path is bounded through the context's ``PathGuard`` for a
-    /// directory, as `tools.files.glob` bounds its search root, and an absent
+    /// directory, as `tools.files.search` bounds its search root, and an absent
     /// path is the session root. `Query.files` of the `files` endpoint uses
     /// this function too, so the verb and the field refuse the same paths.
     ///
@@ -125,11 +125,6 @@ extension List {
 
 /// Lists the entries of one directory under the session root.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const listed = await tools.files.list({ path: "django/utils" });
-/// ```
-///
 /// The contract: the entries are the names directly inside the directory,
 /// sorted, each folder with a trailing `/`, hidden entries included. The path
 /// is bounded through the session's ``PathGuard``, and an entry the host
@@ -141,8 +136,8 @@ extension List {
 /// thus each verb of one capability answers for the same session.
 struct List: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.list`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.list`.
     let name = "list"
 
     /// The usage instructions, as the model reads them.

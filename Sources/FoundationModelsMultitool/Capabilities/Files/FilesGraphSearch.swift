@@ -153,7 +153,7 @@ extension FilesGraphAPI {
                     "The denied paths that hold a matching file, each one time with the reason denied, or null when "
                         + "the search skipped no file.")
         }
-        .description("The result of glob: one page of the result of tools.files.glob.")
+        .description("The result of glob: one page of the matching files.")
     }
 
     /// The `GrepLine` type: one line of the result of the `grep` verb.
@@ -185,7 +185,7 @@ extension FilesGraphAPI {
             Field("elapsedMs", at: \.elapsedMs).description("The time of the search, in milliseconds.")
             Field("skipped", at: \.skipped).description(skippedDescription)
         }
-        .description("The result of grep: the result of tools.files.grep.")
+        .description("The result of grep: the matching lines.")
     }
 
     /// The text of the description of the path of a file in a result: the
@@ -242,7 +242,7 @@ extension FilesGraphAPI {
             Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
-            "Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad "
+            "Finds files by a glob pattern, one page at a time, newest first. A broad "
                 + "pattern needs a path. A first below 1 gives \(PageError.pageSizeBelowOne.code), and an after "
                 + "that is not a cursor of this search gives \(PageError.invalidCursor.code). Another refused call "
                 + "gives INVALID_FILE with the correction of the verb.")
@@ -264,7 +264,7 @@ extension FilesGraphAPI {
                 .description("content (the default), filesWithMatches, or count.")
         }
         .description(
-            "Searches the content of files by a regular expression, as tools.files.grep does. A refused call gives "
+            "Searches the content of files by a regular expression. A refused call gives "
                 + "INVALID_FILE with the correction of the verb.")
     }
 }

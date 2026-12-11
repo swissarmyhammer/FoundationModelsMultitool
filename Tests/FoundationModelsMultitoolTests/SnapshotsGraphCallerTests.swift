@@ -97,20 +97,11 @@ struct SnapshotsGraphCallerTests {
         /// `snapshot(id:)`, with no diff.
         case showWithNoDiff
 
-        /// The old root query `checkpoints`.
-        case checkpoints
-
-        /// The old root query `checkpoint`.
-        case checkpoint
-
         /// `takeSnapshot`.
         case take
 
         /// `rollbackSnapshot` to the baseline.
         case rollbackSnapshot
-
-        /// The old root mutation `rollbackTimeline` to the baseline.
-        case rollbackTimeline
 
         /// `cursor`, which names no session.
         case cursor
@@ -121,11 +112,8 @@ struct SnapshotsGraphCallerTests {
             case .list: "snapshots"
             case .show: "snapshot"
             case .showWithNoDiff: "snapshot with no diff"
-            case .checkpoints: "checkpoints"
-            case .checkpoint: "checkpoint"
             case .take: "takeSnapshot"
             case .rollbackSnapshot: "rollbackSnapshot"
-            case .rollbackTimeline: "rollbackTimeline"
             case .cursor: "cursor"
             }
         }
@@ -137,13 +125,9 @@ struct SnapshotsGraphCallerTests {
             case .list: "query($sessionId: ID!) { snapshots(sessionId: $sessionId) { items \(selection) } }"
             case .show: SnapshotsGraphCallerTests.showQuery
             case .showWithNoDiff: "query($id: ID!) { snapshot(id: $id) { index } }"
-            case .checkpoints: "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) \(selection) }"
-            case .checkpoint: "query($sessionId: ID!) { checkpoint(sessionId: $sessionId, index: 1) \(selection) }"
             case .take: "mutation($input: TakeSnapshotInput!) { takeSnapshot(input: $input) \(selection) }"
             case .rollbackSnapshot:
                 "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) \(selection) }"
-            case .rollbackTimeline:
-                "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) \(selection) }"
             case .cursor: "{ cursor }"
             }
         }
@@ -154,11 +138,10 @@ struct SnapshotsGraphCallerTests {
         /// - Returns: The variables.
         func variables(naming session: String) -> [String: Map] {
             switch self {
-            case .list, .checkpoints, .checkpoint: ["sessionId": .string(session)]
+            case .list: ["sessionId": .string(session)]
             case .show, .showWithNoDiff: ["id": .string("\(session):1")]
             case .take: ["input": ["sessionId": .string(session)]]
             case .rollbackSnapshot: ["input": ["id": .string("\(session):0")]]
-            case .rollbackTimeline: ["input": ["sessionId": .string(session), "index": 0]]
             case .cursor: [:]
             }
         }
@@ -219,7 +202,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a not-available caller is refused for a session that the host does not know",
-        arguments: [NamedCall.list, .show, .checkpoints, .checkpoint, .take, .rollbackSnapshot, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .take, .rollbackSnapshot])
     func theCallerIsRefusedForAnUnknownSession(_ call: NamedCall) async throws {
         let fixture = try await Self.fixture()
 
@@ -232,7 +215,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a take and a rollback of a not-available caller change nothing",
-        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline])
+        arguments: [NamedCall.take, .rollbackSnapshot])
     func theCallerChangesNothing(_ call: NamedCall) async throws {
         let fixture = try await Self.fixture()
         try fixture.repository.write("new\n", to: Self.newFile)
@@ -264,7 +247,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "the session of the tool context is a caller of the package endpoint",
-        arguments: [NamedCall.list, .checkpoints, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .rollbackSnapshot])
     func theSessionOfTheToolContextIsACaller(_ call: NamedCall) async throws {
         let session = LeasedSession(workingDirectory: nil)
         let fixture = try await Self.fixture(refusing: session.sessionID.ulidString)
@@ -279,7 +262,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "the session of the hooks is a caller of the package endpoint",
-        arguments: [NamedCall.list, .checkpoints, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .rollbackSnapshot])
     func theSessionOfTheHooksIsACaller(_ call: NamedCall) async throws {
         let fixture = try await Self.fixture()
         let session = HookSession(
@@ -297,7 +280,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "the key of the hooks session is checked also when the host gives the caller another key or none",
-        arguments: [NamedCall.list, .show, .checkpoints, .take, .rollbackSnapshot, .rollbackTimeline], [nil, caller])
+        arguments: [NamedCall.list, .show, .take, .rollbackSnapshot], [nil, caller])
     func theKeyOfTheHooksSessionIsChecked(_ call: NamedCall, hostKey: String?) async throws {
         let fixture = try await Base.makeFixture(resolver: { session in
             session == Self.caller ? hostKey : Base.sessionKey
@@ -458,7 +441,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a caller that is not available after the read of a timeline gets no snapshot",
-        arguments: [NamedCall.list, .showWithNoDiff, .checkpoints, .checkpoint])
+        arguments: [NamedCall.list, .showWithNoDiff])
     func aCallerThatFailsDuringATimelineReadIsRefused(_ call: NamedCall) async throws {
         let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
         try await Base.makeTwoCheckpoints(in: fixture)
@@ -508,7 +491,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a caller that is not available just before a change makes no change",
-        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline])
+        arguments: [NamedCall.take, .rollbackSnapshot])
     func aCallerThatFailsBeforeAChangeIsRefused(_ call: NamedCall) async throws {
         let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
         try await Base.makeTwoCheckpoints(in: fixture)
@@ -536,7 +519,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a caller that is not available after the check of the named session makes no change",
-        arguments: [NamedCall.take, .rollbackTimeline])
+        arguments: [NamedCall.take, .rollbackSnapshot])
     func aCallerThatFailsDuringTheCheckOfTheNamedSessionIsRefused(_ call: NamedCall) async throws {
         let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
         try await Base.makeTwoCheckpoints(in: fixture)
@@ -577,11 +560,10 @@ struct SnapshotsGraphCallerTests {
         #expect(reply.codes.isEmpty, "codes: \(reply.codes)")
     }
 
-    @Test(
-        "a rollback of a person is made when the session of the call is not available",
-        arguments: [NamedCall.rollbackSnapshot, .rollbackTimeline])
-    func aPersonRollsBack(_ call: NamedCall) async throws {
+    @Test("a rollback of a person is made when the session of the call is not available")
+    func aPersonRollsBack() async throws {
         let fixture = try await Self.fixture()
+        let call = NamedCall.rollbackSnapshot
 
         _ = try await GraphQLReply.run(
             call.document, variables: call.variables(naming: Base.sessionId), viewer: Self.person,
@@ -593,7 +575,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "the session of the tool context and of the hooks is not a caller for a person",
-        arguments: [NamedCall.list, .checkpoints, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .rollbackSnapshot])
     func theSessionsOfTheTaskAreNotCallersForAPerson(_ call: NamedCall) async throws {
         let context = LeasedSession(workingDirectory: nil)
         let fixture = try await Self.fixture(refusing: context.sessionID.ulidString)
@@ -647,7 +629,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a person is refused for a session that they name and that is not available",
-        arguments: [NamedCall.list, .show, .checkpoints, .checkpoint, .take, .rollbackSnapshot, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .showWithNoDiff, .take, .rollbackSnapshot])
     func aPersonIsRefusedForTheNamedSession(_ call: NamedCall) async throws {
         let fixture = try await Self.fixture()
 
@@ -709,7 +691,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a change that names a Router session whose host session is not available is refused",
-        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline], aModelAndAPerson)
+        arguments: [NamedCall.take, .rollbackSnapshot], aModelAndAPerson)
     func aChangeOfAReplacedRouterSessionIsRefused(_ call: NamedCall, viewer: GraphQLViewer?) async throws {
         let fixture = try await Self.fixture()
         try fixture.repository.write("new\n", to: Self.newFile)
@@ -740,7 +722,7 @@ struct SnapshotsGraphCallerTests {
 
     @Test(
         "a caller whose snapshots are available reads and changes the session that it names",
-        arguments: [NamedCall.list, .show, .checkpoints, .checkpoint, .cursor, .take, .rollbackSnapshot, .rollbackTimeline])
+        arguments: [NamedCall.list, .show, .cursor, .take, .rollbackSnapshot])
     func anAvailableCallerActs(_ call: NamedCall) async throws {
         let fixture = try await Self.fixture()
 

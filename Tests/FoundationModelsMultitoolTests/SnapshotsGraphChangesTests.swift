@@ -66,19 +66,17 @@ struct SnapshotsGraphChangesTests {
     private static let sharedKeys = [firstSessionId: sharedSessionKey, secondSessionId: sharedSessionKey]
 
     /// The `checkpoint` query of the owner of one index of a session.
-    private static let checkpointOwnerQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id owner } }"
+    private static let checkpointOwnerQuery = "query($id: ID!) { checkpoint: snapshot(id: $id) { id owner } }"
 
     /// The subscription with the old name `snapshotChanges` of `changes`.
     private static let oldNameDocument = "subscription($after: String) { snapshotChanges(after: $after) { cursor } }"
 
     /// The `checkpoint` query of one index of a session.
-    private static let checkpointQuery =
-        "query($sessionId: ID!, $index: Int!) { checkpoint(sessionId: $sessionId, index: $index) { id } }"
+    private static let checkpointQuery = "query($id: ID!) { checkpoint: snapshot(id: $id) { id } }"
 
-    /// The `rollbackTimeline` mutation.
+    /// The `rollbackSnapshot` mutation.
     private static let rollbackMutation =
-        "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { id } }"
+        "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) { id } }"
 
     /// The code of a subscription that cannot resume with no gap.
     private static let resyncRequired = "RESYNC_REQUIRED"
@@ -87,6 +85,16 @@ struct SnapshotsGraphChangesTests {
     private static let cursorSeparator: Character = ":"
 
     // MARK: - Helpers
+
+    /// The variables of a query of one snapshot: its id.
+    ///
+    /// - Parameters:
+    ///   - index: The index of the snapshot.
+    ///   - sessionId: The session of the snapshot.
+    /// - Returns: The variables.
+    private static func snapshotVariables(_ index: Int, of sessionId: String) -> [String: Map] {
+        ["id": .string(SnapshotsGraphSnapshot.id(sessionId: sessionId, index: index).text)]
+    }
 
     /// One change of a response of the subscription.
     struct Change: Equatable {
@@ -248,9 +256,8 @@ struct SnapshotsGraphChangesTests {
     private static func checkpointId(
         _ index: Int, of sessionId: String = firstSessionId, on graph: SnapshotsGraph
     ) async throws -> String {
-        let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            checkpointQuery, variables: variables, viewer: .testClient, on: graph)
+            checkpointQuery, variables: snapshotVariables(index, of: sessionId), viewer: .testClient, on: graph)
         return try #require(try reply.object("checkpoint")["id"] as? String)
     }
 
@@ -319,7 +326,7 @@ struct SnapshotsGraphChangesTests {
     static let actionCases: [ActionCase] = [
         ActionCase(name: "take") { fixture, _ in try await fixture.takeFirst() },
         ActionCase(name: "rollback") { _, graph in
-            let input: Map = ["sessionId": .string(firstSessionId), "index": .number(Number(firstIndex))]
+            let input: Map = ["id": .string(SnapshotsGraphSnapshot.id(sessionId: firstSessionId, index: firstIndex).text)]
             let reply = try await GraphQLReply.run(
                 rollbackMutation, variables: ["input": input], viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
@@ -491,8 +498,8 @@ struct SnapshotsGraphChangesTests {
     @Test("two SnapshotsCapability values over one store give the same cursor")
     func twoCapabilitiesGiveTheSameCursor() async throws {
         let fixture = try await Fixture(keys: [Self.firstSessionId: Self.firstSessionId])
-        let graph = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
-        let other = try #require(SnapshotsCapability(store: fixture.store).graphQLEndpoints.first as? SnapshotsGraph)
+        let graph = try SnapshotsCapability(store: fixture.store).graph
+        let other = try SnapshotsCapability(store: fixture.store).graph
         let before = try await GraphQLReply.cursor(of: graph, viewer: .testClient)
         let otherBefore = try await GraphQLReply.cursor(of: other, viewer: .testClient)
         var subscription = try await Self.subscribe(to: graph, after: before)
@@ -570,9 +577,9 @@ struct SnapshotsGraphChangesTests {
         let index = try await fixture.take(owner: Self.secondSessionId, key: Self.sharedSessionKey)
 
         for sessionId in [Self.firstSessionId, Self.secondSessionId] {
-            let variables: [String: Map] = ["sessionId": .string(sessionId), "index": .number(Number(index))]
             let reply = try await GraphQLReply.run(
-                Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
+                Self.checkpointOwnerQuery, variables: Self.snapshotVariables(index, of: sessionId),
+                viewer: .testClient, on: graph)
             #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
             #expect(try reply.object("checkpoint")["owner"] as? String == Self.secondSessionId)
         }
@@ -612,9 +619,9 @@ struct SnapshotsGraphChangesTests {
         let markerId = try await Self.checkpointId(marker, of: Self.hostSessionId, on: graph)
         #expect(change == Self.added(cursor: change.cursor, sessionId: Self.hostSessionId, id: id))
         #expect(next == Self.added(cursor: next.cursor, sessionId: Self.hostSessionId, id: markerId))
-        let variables: [String: Map] = ["sessionId": .string(Self.hostSessionId), "index": .number(Number(index))]
         let reply = try await GraphQLReply.run(
-            Self.checkpointOwnerQuery, variables: variables, viewer: .testClient, on: graph)
+            Self.checkpointOwnerQuery, variables: Self.snapshotVariables(index, of: Self.hostSessionId),
+            viewer: .testClient, on: graph)
         #expect(try reply.object("checkpoint")["owner"] as? String == Self.hostSessionId)
     }
 
@@ -630,13 +637,13 @@ struct SnapshotsGraphChangesTests {
             of: fixture, keys: Self.hostKeys, hostSessions: Self.hostOfRouter,
             storeOwners: [Self.hostSessionId: Self.secondSessionId])
 
-        let input: Map = ["sessionId": .string(Self.hostSessionId), "index": .number(0)]
+        let input: Map = ["id": .string(SnapshotsGraphSnapshot.id(sessionId: Self.hostSessionId, index: 0).text)]
         let reply = try await GraphQLReply.run(
-            "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) { id owner } }",
+            "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) { id owner } }",
             variables: ["input": input], viewer: .testClient, on: graph)
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        let checkpoint = try reply.object("rollbackTimeline")
+        let checkpoint = try reply.object(SnapshotsGraph.rollbackSnapshotField)
         #expect(checkpoint["id"] as? String == "\(Self.hostSessionId):2")
         #expect(checkpoint["owner"] as? String == Self.hostSessionId)
     }

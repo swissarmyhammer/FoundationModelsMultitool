@@ -73,7 +73,7 @@ struct SessionsToolRestoreTests {
     ) async throws -> [String] {
         let tool = try SessionsTool(directory: directory)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await payloads.mappedInOrder { payload in try await tool.call(arguments: payload) }
+            try await payloads.mappedInOrder { payload in try await tool.run(payload) }
         }
     }
 

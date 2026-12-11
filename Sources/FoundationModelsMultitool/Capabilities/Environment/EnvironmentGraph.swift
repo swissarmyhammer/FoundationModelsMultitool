@@ -5,15 +5,13 @@
 // The schema, the resolver and the coded errors are in
 // `EnvironmentGraphSchema.swift`. This file holds the endpoint.
 //
-// **The endpoint reuses the engines of the verbs.** Each query calls the verb
-// of `tools.environment` with the same name (`Now`, `OperatingSystem`,
-// `Variables`) over one `EnvironmentContext`. Thus the endpoint and the verbs
-// give the same values, with the same filter and the same secret handling.
+// **The endpoint uses the engines of the capability.** Each query calls the
+// engine with the same name (`Now`, `OperatingSystem`, `Variables`) over one
+// `EnvironmentContext`, with its filter and its secret handling.
 //
-// **The endpoint is a group only.** `EnvironmentCapability` does not give it
-// in `graphQLEndpoints`, thus a host that calls `withEnvironment()` serves no
-// new endpoint. It gives it as the group `environment` of the unified
-// namespace (``EnvironmentGraph/catalogGroup``, step 3).
+// **The endpoint is a group only.** `EnvironmentCapability` gives it as the
+// group `environment` of the unified namespace
+// (``EnvironmentGraph/catalogGroup``), and no tool.
 
 import Foundation
 import FoundationModelsExtras
@@ -107,8 +105,8 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// `environment` with the same name.
     static let queryFields = ["now", "os", "variables"]
 
-    /// The marks of the fields: each root field reads as the verb of
-    /// `tools.environment` with the same name. No operation tool has an
+    /// The marks of the fields: each root field is a read with the name of the
+    /// field, for example `now environment`. No operation tool has an
     /// operation of the environment
     /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``). The group gives the
     /// same.
@@ -136,6 +134,11 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Throws: The error of the build of the schema.
     public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
         try makeSchemaOnlyGroup()
+    }
+
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? EnvironmentGraphAPI.builtSchema.get().schema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

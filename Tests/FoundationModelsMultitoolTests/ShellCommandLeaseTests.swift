@@ -9,7 +9,7 @@ import Testing
 /// A shell command holds a `.shellCommand` lease in the `WorkRegistry` of
 /// the session of its call, from its start until its process exited and its
 /// report settled: also on a failure, a cancel and a time limit. A read of the
-/// store, for example `tools.shell.getLines`, holds no lease. A call in a
+/// store, for example `tools.shell.read`, holds no lease. A call in a
 /// child session, for example a subagent, leases in the registry of the child
 /// only.
 @Suite("ShellCommandLeaseTests", .ownsTemporaryDirectories)

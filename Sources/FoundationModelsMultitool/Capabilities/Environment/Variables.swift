@@ -1,13 +1,12 @@
-// `Variables` — the `tools.environment.variables` verb.
+// `Variables` — an engine of the `environment` GraphQL group.
 //
 // The verb gives the environment variables of the process, as name and value
 // pairs in name order. The user decided (2026-10-08) that the verb gives ALL
 // names and values. There is no redaction filter.
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
 // environment capability, in the pattern of `Capabilities/Git/Branches.swift`.
-// The capability supplies the noun, thus this verb's `name` is the bare
-// `variables` and the surface path renders as `tools.environment.variables`.
+// No registry mounts it as a verb: the `environment` GraphQL group calls it.
 //
 // The verb reads the variables through `EnvironmentContext.variables` at each
 // call. Thus a variable that changes between two calls shows in the second
@@ -21,7 +20,7 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.environment.variables`: one exact name, or one
+/// The arguments of `variables` of the group `environment`: one exact name, or one
 /// prefix, or neither.
 @Generable(description: "Which environment variables to give: one exact name, one prefix, or neither for all.")
 struct VariablesArguments {
@@ -54,7 +53,7 @@ struct EnvironmentVariable {
     var value: String
 }
 
-/// The result of `tools.environment.variables`: the variables, or the
+/// The result of `variables` of the group `environment`: the variables, or the
 /// correction that says why there is no variable.
 ///
 /// `correction` and the variables are exclusive. A list that answers
@@ -169,11 +168,6 @@ extension Variables {
 
 /// Gives the environment variables of the process, as name and value pairs.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const { variables } = await tools.environment.variables({ prefix: "LANG" });
-/// ```
-///
 /// The contract: with no argument, each variable in name order; with `name`,
 /// only that variable; with `prefix`, each variable whose name starts with
 /// it, in name order. A name that is not set, and the two arguments
@@ -181,7 +175,7 @@ extension Variables {
 struct Variables: Tool {
 
     /// The verb this tool renders as, which the environment noun stands in
-    /// front of: `tools.environment.variables`.
+    /// front of: `variables` of the group `environment`.
     let name = "variables"
 
     /// The usage instructions, as the model reads them.

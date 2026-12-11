@@ -113,7 +113,7 @@ struct SecretRedactionHiddenTextTests {
             }
             let registry = try MultiTool.Builder(mode: .open)
                 .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
-                .withCapability(ShellCapability(runner: runner))
+                .withCapability(try ShellCapability(runner: runner))
                 .withOperationTool(noun: servers.name, tool: servers)
                 .withInnerCallCheck(recorder.check(refusing: word))
                 .buildRegistry()
@@ -122,7 +122,7 @@ struct SecretRedactionHiddenTextTests {
 
         /// Runs a call in a snippet, and gives the text of its error when it fails.
         ///
-        /// - Parameter call: The call, for example `tools.shell.execute({ command: "ls" })`.
+        /// - Parameter call: The call, for example `tools.shell.run({ command: "ls" })`.
         /// - Returns: The answer of `runCode`.
         /// - Throws: What the call of `runCode` throws.
         func run(_ call: String) async throws -> String {
@@ -234,7 +234,7 @@ struct SecretRedactionHiddenTextTests {
     func aRuleSeesACommandThatNamesASecretField() async throws {
         let setup = try Setup(refusing: "touch")
 
-        let output = try await setup.run("tools.shell.execute({ command: \"\(Self.forbiddenCommand)\" })")
+        let output = try await setup.run("tools.shell.run({ command: \"\(Self.forbiddenCommand)\" })")
 
         #expect(output.contains(Self.ruleCode), "output: \(output)")
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent(Self.markerName).path))
@@ -244,7 +244,7 @@ struct SecretRedactionHiddenTextTests {
     func theCheckReadsACommandAsItIs() async throws {
         let setup = try Setup(refusing: "touch")
 
-        _ = try await setup.run("tools.shell.execute({ command: \"\(Self.forbiddenCommand)\" })")
+        _ = try await setup.run("tools.shell.run({ command: \"\(Self.forbiddenCommand)\" })")
 
         let call = try #require(setup.calls.first)
         #expect(call.argumentsJSON.contains(Self.forbiddenCommand) && !call.hidesText, "call: \(call)")
@@ -267,7 +267,7 @@ struct SecretRedactionHiddenTextTests {
         let extra = try Self.literal(Self.documentNamingCommand)
 
         let output = try await setup.run(
-            "tools.shell.execute({ command: \"touch \(Self.markerName)\", x: \(extra) })")
+            "tools.shell.run({ command: \"touch \(Self.markerName)\", x: \(extra) })")
 
         #expect(output.contains(Self.ruleCode), "output: \(output)")
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent(Self.markerName).path))
@@ -279,7 +279,7 @@ struct SecretRedactionHiddenTextTests {
 
         let command = try Self.literal(Self.commandThatIsADocument)
 
-        let output = try await setup.run("tools.shell.execute({ command: \(command) })")
+        let output = try await setup.run("tools.shell.run({ command: \(command) })")
 
         #expect(output.contains(Self.ruleCode), "output: \(output)")
         #expect(!FileManager.default.fileExists(atPath: setup.root.appendingPathComponent(Self.markerName).path))
@@ -289,7 +289,7 @@ struct SecretRedactionHiddenTextTests {
     func aSecretKeyOfABuiltInVerbIsMarked() async throws {
         let setup = try Setup(refusing: "no-such-word")
 
-        _ = try await setup.run("tools.shell.execute({ command: \"true\", headerSecrets: \"\(Self.token)\" })")
+        _ = try await setup.run("tools.shell.run({ command: \"true\", headerSecrets: \"\(Self.token)\" })")
 
         let call = try #require(setup.calls.first)
         #expect(!call.argumentsJSON.contains(Self.token) && !call.hidesText, "call: \(call)")

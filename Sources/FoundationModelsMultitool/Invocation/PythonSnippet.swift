@@ -9,7 +9,7 @@
 // The rule that keeps this safe: only a snippet that does NOT parse as
 // JavaScript, that has a line only Python has, and that has no JavaScript
 // declaration or `tools.*` call is run this way. It runs as one
-// `tools.shell.execute` call, thus with the sandbox, the timeout, and the
+// `tools.shell.run` call, thus with the sandbox, the timeout, and the
 // permission of every other shell command of the session, and only on a
 // surface that has that verb.
 
@@ -40,7 +40,7 @@ enum PythonSnippet {
     /// The value of ``backtraceVariable`` that turns the backtracer off.
     static let backtraceOff = "enable=no"
 
-    /// The `environment` argument of the `tools.shell.execute` call: a JSON
+    /// The `environment` argument of the `tools.shell.run` call: a JSON
     /// object with ``backtraceVariable`` set to ``backtraceOff``. The two
     /// constants have no character that JSON escapes.
     private static let backtraceEnvironment = "{\"\(backtraceVariable)\":\"\(backtraceOff)\"}"
@@ -122,7 +122,7 @@ enum PythonSnippet {
     }
 
     /// The JavaScript snippet that runs the Python `code` with
-    /// `tools.shell.execute`, in the working directory of the shell (the
+    /// `tools.shell.run`, in the working directory of the shell (the
     /// session root), with the `.venv` of the clone when it has one, and with
     /// the backtracer of the Swift runtime off (see ``backtraceVariable``).
     ///
@@ -145,7 +145,7 @@ enum PythonSnippet {
         let argumentsLiteral = String(decoding: arguments, as: UTF8.self)
         return """
             const a = \(argumentsLiteral);
-            const r = await tools.shell.execute({ command: a[0], environment: a[1] });
+            const r = await tools.shell.run({ command: a[0], environment: a[1] });
             if (r.pending) { return r; }
             if (!r.output) { return r; }
             const lines = r.output.map((l) => String(l).replace(/^\\d+: /, ""));

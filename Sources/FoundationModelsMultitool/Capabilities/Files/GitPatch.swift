@@ -238,9 +238,9 @@ enum GitPatch {
     /// its newline is a *changed* line, exactly as git treats it, thus a
     /// patch that reports the change reproduces the new bytes.
     ///
-    /// Internal, not private: the `tools.git.blame` verb reads the same line
+    /// Internal, not private: the `Blame` engine of the group `git` reads the same line
     /// model, because libgit2 counts the lines of a blame the same way, and
-    /// the `tools.git.show` verb counts its window of lines in it.
+    /// the `Show` engine of the group `git` counts its window of lines in it.
     struct Line: Equatable {
         /// The line's text, with the newline that ended it excluded.
         let text: String

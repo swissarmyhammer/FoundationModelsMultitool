@@ -14,7 +14,7 @@
 // with the time and the bytes of a run, and not with its count of writes.
 //
 // The collection touches the progress events only. The line store
-// (`ShellState`, which `tools.shell.getLines` and `tools.shell.grepHistory`
+// (`ShellState`, which `tools.shell.read` and `tools.shell.search`
 // read) and the report of the run take their bytes on other paths, and this
 // type reaches neither of them.
 //

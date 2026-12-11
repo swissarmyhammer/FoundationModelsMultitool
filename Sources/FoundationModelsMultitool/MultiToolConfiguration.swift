@@ -61,7 +61,7 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// cost of a long snippet is this delay, one time, and nothing else.
     ///
     /// The wait applies to the `runCode` call only. An inner `tools.*` call of
-    /// a snippet, also of a background tool such as `tools.shell.execute`,
+    /// a snippet, also of a background tool such as `tools.shell.run`,
     /// runs to completion and gives the snippet its real result (task
     /// `^6nnykct`).
     ///

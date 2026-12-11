@@ -26,7 +26,7 @@ struct StringArgumentCoercionTests {
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(
-                code: #"const r = await tools.shell.execute({ command: ["printf", "%s|", "a b", "it's"] }); return r;"#))
+                code: #"const r = await tools.shell.run({ command: ["printf", "%s|", "a b", "it's"] }); return r;"#))
 
         #expect(output.contains("a b|it's|"), "output was: \(output)")
     }

@@ -1,12 +1,13 @@
-// `SnapshotsCapability` — the `snapshots` noun, and the verbs that render
-// under it.
+// `SnapshotsCapability` — the `snapshots` noun, the `snapshots` noun tool, and
+// the `snapshots` GraphQL group.
 //
-// The model lists and acts on the workspace snapshots of its session: `list`
-// (`ListSnapshots.swift`), `take` (`TakeSnapshot.swift`) and `rollback`
-// (`RollbackSnapshot.swift`). The type holds no logic of its own, in the
-// pattern of `GitCapability`. It names the noun one time, it makes the one
-// `SnapshotsContext` over the store, and it composes the verbs over that
-// context.
+// The model takes a workspace snapshot of its session with the one tool
+// operation `take snapshot` (`tools.snapshots.take`). The list and the
+// rollback of the snapshots are fields of the `snapshots` GraphQL group only,
+// which the model reaches through the tool `graphql`. The type holds no logic
+// of its own. It names the noun one time, it gives the one `SnapshotsTool`,
+// and it gives the group of the `SnapshotsGraph` endpoint over the same
+// store.
 //
 // **The capability does not know about hooks.** The host makes one
 // `SnapshotStore` and gives it to this capability and to `SnapshotHook` of
@@ -18,18 +19,20 @@ import FoundationModels
 import FoundationModelsExtras
 import FoundationModelsHooks
 
-/// The snapshots capability: one noun, and the verbs that list, take and
-/// roll back the workspace snapshots of the session.
+/// The snapshots capability: one noun, the `snapshots` noun tool that takes a
+/// workspace snapshot of the session, and the `snapshots` GraphQL group that
+/// lists the snapshots and rolls them back.
 ///
 /// ```swift
 /// let store = SnapshotStore(directory: snapshotsURL)
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withCapability(SnapshotsCapability(store: store))   // tools.snapshots.*
+///     .withCapability(try SnapshotsCapability(store: store))   // tools.snapshots.take
 ///     .build()
 /// ```
 ///
-/// The model calls `list` first to find the index of a snapshot, and then
-/// `rollback` with that index. A rollback is a revert to a point in time, as
+/// The model reads `snapshots { list }` of the group first to find the index
+/// of a snapshot, and then runs the `rollback` mutation of the group with
+/// that index. A rollback is a revert to a point in time, as
 /// in git: it becomes a new snapshot at the end of the list, and the later
 /// snapshots stay. Thus a rollback can roll forward, and a rollback can
 /// itself be rolled back.
@@ -67,23 +70,14 @@ public struct SnapshotsCapability: Capability {
     /// example the alias table of its verbs (``SnapshotNames``).
     static let nounName = "snapshots"
 
-    /// The verbs of the capability, in the order they render.
-    ///
-    /// Each one supplies its own second segment through `Tool.name`, so this
-    /// array and the noun above are the whole of what the surface needs.
+    /// The one tool of the capability: the `snapshots` noun tool
+    /// (``SnapshotsTool``). The registry renders one verb for each operation
+    /// of its model view: `take`.
     public let tools: [any Tool]
 
     /// The `snapshots` GraphQL endpoint over the same store, built once for
     /// this capability.
-    private let graph: SnapshotsGraph
-
-    /// The GraphQL endpoints of the capability: its one `snapshots` endpoint.
-    ///
-    /// The verbs are plain tools, not `GraphQLEndpointTool`s, so the
-    /// `Capability` default would give none.
-    public var graphQLEndpoints: [any GraphQLEndpoint] {
-        [graph]
-    }
+    let graph: SnapshotsGraph
 
     /// The GraphQL catalog groups of the capability: the one group
     /// `snapshots` of its endpoint (``SnapshotsGraph/catalogGroup``).
@@ -97,16 +91,18 @@ public struct SnapshotsCapability: Capability {
     ///
     /// - Parameter store: The store that the host also gives to
     ///   `SnapshotHook`, which takes the snapshots on the tool events.
-    public init(store: SnapshotStore) {
-        self.init(store: store, sessionKey: { sessionId in sessionId })
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations of ``SnapshotsTool`` cannot be fused.
+    public init(store: SnapshotStore) throws {
+        try self.init(store: store, sessionKey: { sessionId in sessionId })
     }
 
     /// Makes the snapshots capability over the store that the host gives to
     /// it, for a host whose session keys are not the session IDs — lineage
     /// keys, or one key that the sessions of a working directory share.
     ///
-    /// The initializer builds one `SnapshotsContext` and hands it to each
-    /// verb, and builds the ``SnapshotsGraph`` over the store.
+    /// The initializer builds the `snapshots` tool (``SnapshotsTool``) and
+    /// the ``SnapshotsGraph`` over the store.
     ///
     /// A GraphQL call names a session by its session ID, and the store takes
     /// the session key. `sessionKey` maps the one to the other. A change of
@@ -134,14 +130,15 @@ public struct SnapshotsCapability: Capability {
     ///     goes with the external client (step B).
     ///   - directory: Has no effect. See ``SnapshotsGraph``. The parameter
     ///     goes with the external client (step B).
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations of ``SnapshotsTool`` cannot be fused.
     public init(
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
         accessSource _: (any SessionAccessSource)? = nil, directory _: (any SessionDirectory)? = nil
-    ) {
-        let context = SnapshotsContext(store: store, hostSession: hostSession)
-        tools = [ListSnapshots(context: context), TakeSnapshot(context: context), RollbackSnapshot(context: context)]
+    ) throws {
+        tools = [try SnapshotsTool(store: store, hostSession: hostSession)]
         graph = SnapshotsGraph(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
     }

@@ -29,8 +29,7 @@ extension MultiTool.RegistrySource {
     /// each with its owner.
     ///
     /// Read from the capabilities of ``registrations``, before the expansion
-    /// replaces each operation tool with its verbs, as
-    /// ``capabilityEndpoints()`` reads the endpoints.
+    /// replaces each operation tool with its verbs.
     ///
     /// - Returns: the groups, in capability order.
     func capabilityGroups() -> [OwnedGroup] {

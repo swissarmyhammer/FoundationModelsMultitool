@@ -50,7 +50,7 @@ struct ParameterSpellingSecurityTests {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "spelling-rule"))
         try Data(deniedText.utf8).write(to: root.appendingPathComponent(deniedFile))
         try Data("open\n".utf8).write(to: root.appendingPathComponent(openFile))
-        let builder = MultiTool.Builder(mode: .open)
+        let builder = try MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
         return try await run(code, in: builder) { $0.contains(deniedFile) }
     }
@@ -134,25 +134,41 @@ struct ParameterSpellingSecurityTests {
         }
     }
 
-    /// `prompt` is an alias of the `message` that `fork session` declares
-    /// (card ^vmvcvjt). A rule of the host about the message must find it.
-    /// `abc` is no session id, so the check gets it as `sessionReference`, not
-    /// as the `id` of a session (card ^rcafsch). The first question is the one
-    /// about the fork: the check denies it, so it gets no other.
-    @Test("the check of the host reads the message of a fork that the call gives as prompt")
+    /// `includeTrashed` is an alias of the `trashed` that `search sessions`
+    /// declares (card ^vmvcvjt). A rule of the host about the Trash must find
+    /// it.
+    @Test("the check of the host reads the trashed flag of a search that the call gives as includeTrashed")
     func theCheckReadsTheNameOfAParameterOfAnOperation() async throws {
         let builder = MultiTool.Builder(mode: .open)
             .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
 
         let (output, seen) = try await Self.run(
-            #"return await tools.sessions.fork({ sessionId: "abc", prompt: "remove the build" });"#,
+            #"return await tools.sessions.search({ query: "abc", includeTrashed: true });"#,
             in: builder
         ) { _ in true }
 
         let questions = try Self.fields(of: seen)
         #expect(
-            questions.map { $0 as? [String: String] }
-                == [["sessionReference": "abc", "message": "remove the build"]],
+            questions.map { $0 as NSDictionary } == [["query": "abc", "trashed": true] as NSDictionary],
+            "seen: \(seen), output: \(output)")
+    }
+
+    /// `sessionId` is an alias of the `id` that `read session` declares.
+    /// `abc` is no session id, so the check gets it as `sessionReference`, not
+    /// as the `id` of a session (card ^rcafsch). The first question is the one
+    /// about the read: the check denies it, so it gets no other.
+    @Test("the check of the host gets a name that is no session id as sessionReference")
+    func theCheckGetsANameThatIsNoIDAsAReference() async throws {
+        let builder = MultiTool.Builder(mode: .open)
+            .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
+
+        let (output, seen) = try await Self.run(
+            #"return await tools.sessions.read({ sessionId: "abc" });"#, in: builder
+        ) { _ in true }
+
+        let questions = try Self.fields(of: seen)
+        #expect(
+            questions.map { $0 as? [String: String] } == [["sessionReference": "abc"]],
             "seen: \(seen), output: \(output)")
     }
 
@@ -287,13 +303,15 @@ struct ParameterSpellingSecurityTests {
     /// The verb `files.write`.
     ///
     /// - Parameter name: The name of the verb.
-    /// - Returns: The verb of the files capability.
-    /// - Throws: When the capability has no such verb.
+    /// - Returns: The verb of `tools.files`.
+    /// - Throws: When the registry has no such verb.
     private static func filesVerb(_ name: String) throws -> any Tool {
-        let capability = FilesCapability(
-            root: TestSupport.makeTemporaryDirectory(named: "spelling-verb"), deniedPaths: .none,
-            folderWatch: .testProcessWatcher)
-        return try #require(capability.tools.first { $0.name == name })
+        let registry = try MultiTool.Builder(mode: .open)
+            .withFiles(
+                root: TestSupport.makeTemporaryDirectory(named: "spelling-verb"), deniedPaths: .none,
+                folderWatch: .testProcessWatcher)
+            .buildRegistry()
+        return try #require(registry.tools["files.\(name)"])
     }
 
     @Test("the refusal of a conflict has no value of the call")

@@ -16,7 +16,7 @@ struct NoCorrectionCheckTests {
     private static let checkName = "noCorrection"
 
     /// The arguments of each `runCode` call. The check does not read them.
-    private static let snippetArguments = #"{"code":"return await tools.environment.now({})"}"#
+    private static let snippetArguments = #"{"code":"return await tools.files.read({ path: \"a.txt\" })"}"#
 
     /// A `runCode` output with a date and a `null` correction.
     private static let answeredOutput = #"{"date":"2030-06-12","correction":null}"#

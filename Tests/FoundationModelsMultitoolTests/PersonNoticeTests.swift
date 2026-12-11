@@ -554,17 +554,6 @@ struct PersonNoticeTests {
         #expect(got == [expected])
     }
 
-    @Test("a model's start of a session gives a notice that it added the session")
-    func aModelsStartOfASessionGivesAnAddedNotice() async throws {
-        let (directory, _) = Self.sessionDirectory()
-
-        let (got, expected) = try await Self.addedSessionNotices(
-            "startSession", input: "{agentId: \"\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}",
-            in: directory)
-
-        #expect(got == [expected])
-    }
-
     // MARK: - The composer and tools.graphql
 
     @Test("a composed selection with one field of its group gives each notice the field path")

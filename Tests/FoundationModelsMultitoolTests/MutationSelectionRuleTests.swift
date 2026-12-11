@@ -331,29 +331,9 @@ struct MutationSelectionRuleTests {
             _ = try await sessions.change(Self.shareTarget, checkedBy: check)
 
             let read = try #require(check.works.first { $0.operation.op == "read message" })
-            let arguments = ArgumentsObject.object(of: read.argumentsJSON)
-            #expect(arguments["sessionId"] as? String == sessions.target.ulidString, "\(read.argumentsJSON)")
-            #expect(arguments["id"] == nil, "\(read.argumentsJSON)")
-        }
-    }
-
-    /// The two paths of a call of the tool.
-    typealias Path = SessionsSecondDoorRuleTests.Path
-
-    @Test(
-        "a rule on a read of the transcript refuses add share of the tool, and no share is made",
-        arguments: transcriptReads, Path.allCases)
-    func aTranscriptRuleRefusesAddShareOfTheTool(_ read: String, _ path: Path) async throws {
-        try await Self.inSessions { sessions in
-            let rule = PersonRule(commands: [read])
-            let call = SessionsSecondDoorRuleTests.Call(
-                op: "add share", verb: "addShare", arguments: ["id": sessions.target.ulidString])
-
-            let answer = try await SessionsSecondDoorRuleTests.answer(
-                to: call, on: path, checkedBy: rule.check, of: sessions.tool)
-
-            #expect(answer.contains(PersonRule.deniedCode), "answer: \(answer)")
-            #expect(await sessions.sharer.calls.isEmpty)
+            let arguments = ArgumentsObject.object(of: read.mergedArgumentsJSON)
+            #expect(arguments["sessionId"] as? String == sessions.target.ulidString, "\(read.mergedArgumentsJSON)")
+            #expect(arguments["id"] == nil, "\(read.mergedArgumentsJSON)")
         }
     }
 

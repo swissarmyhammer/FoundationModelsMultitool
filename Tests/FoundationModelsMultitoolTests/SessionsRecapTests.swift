@@ -91,7 +91,7 @@ struct SessionsRecapTests {
         /// - Returns: The text.
         /// - Throws: What the tool throws.
         func checkSession() async throws -> String {
-            try await tool.call(arguments: Fixtures.payload("check session", [("id", session.id.ulidString)]))
+            try await tool.run(Fixtures.payload("check session", [("id", session.id.ulidString)]))
         }
 
         /// The line of ``session`` in the text of `list sessions`.
@@ -99,7 +99,7 @@ struct SessionsRecapTests {
         /// - Returns: The line.
         /// - Throws: An error when the text has no line of ``session``.
         func listedLine() async throws -> String {
-            let listing = try await tool.call(arguments: Fixtures.payload("list sessions"))
+            let listing = try await tool.run(Fixtures.payload("list sessions"))
             let line = listing.split(separator: "\n").first { $0.contains(session.id.ulidString) }
             return String(try #require(line, "listing was: \(listing)"))
         }
@@ -189,37 +189,5 @@ struct SessionsRecapTests {
         let line = try await setup.listedLine()
 
         #expect(!line.contains(Self.listedRecapPrefix), "line was: \(line)")
-    }
-
-    // MARK: - Code mode
-
-    /// What the snippet reports about `list` and `checkSession`.
-    private struct SnippetReport: Decodable {
-        /// What `list` gave.
-        let listed: String
-
-        /// What `checkSession` gave.
-        let checked: String
-    }
-
-    /// In code mode, `tools.sessions.list` and
-    /// `tools.sessions.checkSession` give the recap, as the tool does.
-    @Test("tools.sessions.list and checkSession give the recap in a runCode snippet")
-    func theVerbsGiveTheRecapInASnippet() async throws {
-        let setup = try Setup(recap: Self.recap)
-        let multiTool = MultiTool(
-            registry: try MultiTool.Builder(mode: .open).withSessions(setup.tool).buildRegistry())
-
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: """
-                    const listed = await tools.sessions.list({});
-                    const checked = await tools.sessions.checkSession({ id: "\(setup.session.id.ulidString)" });
-                    return { listed, checked };
-                    """))
-
-        let report = try RunOutput.decoded(SnippetReport.self, from: output)
-        #expect(report.listed.contains("\(Self.listedRecapPrefix)\(Self.recap)\""), "listed was: \(report.listed)")
-        #expect(report.checked.contains("Recap: \"\(Self.recap)\""), "checked was: \(report.checked)")
     }
 }

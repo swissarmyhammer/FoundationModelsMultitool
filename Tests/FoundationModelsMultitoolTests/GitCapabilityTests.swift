@@ -11,8 +11,8 @@ import Testing
 /// Three properties carry this suite, and each one is a sentence of
 /// eventplan.md § "The capability contract":
 ///
-/// 1. The capability owns ONE noun, `git`. Each verb task adds its verb to
-///    `GitCapability.tools` and to ``verbNames``.
+/// 1. The capability owns ONE noun, `git`, and gives the GraphQL group `git`
+///    and no tool.
 /// 2. Git is OFF by default: a builder that never calls `withGit(root: , deniedPaths: .none)`
 ///    renders no entry under that noun, and a second registration of the noun
 ///    fails loudly at `buildRegistry()`.
@@ -32,9 +32,6 @@ struct GitCapabilityTests {
     /// separator.
     private static let gitPathPrefix = "\(gitNoun)."
 
-    /// The verbs of the capability, in render order.
-    private static let verbNames = ["blame", "show", "log", "commit", "status", "branches", "changes", "diff"]
-
     /// The rendered call path of the one tool the off-by-default test
     /// registers instead, which proves that test reads a surface that was
     /// really built.
@@ -42,44 +39,29 @@ struct GitCapabilityTests {
 
     // MARK: - The noun
 
-    /// The capability owns the `git` noun, and holds each verb that a verb
-    /// task added, in render order.
-    @Test("the capability owns the git noun and holds its verbs")
-    func theCapabilityOwnsTheGitNounAndHoldsItsVerbs() throws {
+    /// The capability owns the `git` noun, and holds no tool: git is a
+    /// GraphQL group only.
+    @Test("the capability owns the git noun and holds no tool")
+    func theCapabilityOwnsTheGitNounAndHoldsNoTool() throws {
         let repository = try TemporaryGitRepository()
 
         let capability = GitCapability(root: repository.workDirectory, deniedPaths: .none)
 
         #expect(capability.noun == Self.gitNoun)
-        #expect(capability.tools.map(\.name) == Self.verbNames)
+        #expect(capability.tools.isEmpty)
     }
 
-    /// `withGit(root: , deniedPaths: .none)` renders each verb under the `git` noun.
-    @Test("withGit renders each verb under the git noun")
-    func withGitRendersEachVerbUnderTheGitNoun() throws {
+    /// `withGit(root:deniedPaths:)` renders no verb, and gives the group
+    /// `git`.
+    @Test("withGit renders no verb and gives the git group")
+    func withGitRendersNoVerbAndGivesTheGroup() throws {
         let repository = try TemporaryGitRepository()
 
-        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).build()
+        let registry = try MultiTool.Builder(mode: .open)
+            .withGit(root: repository.workDirectory, deniedPaths: .none).buildRegistry()
 
-        #expect(surface.entries.map(\.path) == Self.verbNames.map { Self.gitPathPrefix + $0 })
-    }
-
-    /// A host can mount git alone. Then a path of another noun, such as
-    /// `tools.files.read`, names a verb that does not exist, and the model
-    /// calls it in vain. Thus the text the model reads for each git verb —
-    /// its description, each argument guide, and its example — names only
-    /// paths under the git noun.
-    @Test("with git mounted alone, each git verb names no tool path outside the git noun")
-    func eachGitVerbNamesNoToolPathOutsideTheGitNoun() throws {
-        let repository = try TemporaryGitRepository()
-
-        let surface = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory, deniedPaths: .none).build()
-
-        let foreignPathsByVerb = Dictionary(
-            uniqueKeysWithValues: surface.entries.map { entry in (entry.path, Self.foreignToolPaths(in: entry.block)) })
-        let noForeignPath = Dictionary(
-            uniqueKeysWithValues: Self.verbNames.map { verb in (Self.gitPathPrefix + verb, [String]()) })
-        #expect(foreignPathsByVerb == noForeignPath)
+        #expect(registry.surface.entries.isEmpty)
+        #expect(registry.graphQLGroups.map(\.name) == [Self.gitNoun])
     }
 
     /// The capability holds the one context of its root, and that context
@@ -113,10 +95,8 @@ struct GitCapabilityTests {
         }
     }
 
-    /// A second `withGit(root: , deniedPaths: .none)` is a second claim on the same noun. Its verbs
-    /// collide path by path, so `buildRegistry()` reports the first path
-    /// collision, the same as a second `withFiles(root:deniedPaths:folderWatch:)` — loudly, and never
-    /// a quiet merge.
+    /// A second `withGit(root:deniedPaths:)` is a second claim on the same
+    /// noun, so `buildRegistry()` fails loudly, and never merges quietly.
     @Test("a second withGit registration makes buildRegistry() throw")
     func aSecondWithGitRegistrationThrows() throws {
         let repository = try TemporaryGitRepository()
@@ -128,7 +108,7 @@ struct GitCapabilityTests {
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
-            return builderError.kind == .duplicateName && builderError.name == Self.verbNames.first
+            return builderError.kind == .duplicateNoun && builderError.name == Self.gitNoun
         }
     }
 
@@ -146,8 +126,8 @@ struct GitCapabilityTests {
         #expect(!surface.entries.contains { $0.path == Self.gitNoun })
     }
 
-    /// A root in no repository does not throw at build time. The verbs answer
-    /// the correction in band, call by call.
+    /// A root in no repository does not throw at build time. The fields of
+    /// the group answer the error, request by request.
     @Test("a root outside any repository gives no throw at build time")
     func aRootOutsideAnyRepositoryGivesNoThrowAtBuildTime() throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
@@ -157,23 +137,11 @@ struct GitCapabilityTests {
             .addTool(WeatherTool())
             .buildRegistry()
 
-        let expectedPaths = Self.verbNames.map { Self.gitPathPrefix + $0 } + [Self.unrelatedToolPath]
-        #expect(Set(registry.surface.entries.map(\.path)) == Set(expectedPaths))
+        #expect(registry.surface.entries.map(\.path) == [Self.unrelatedToolPath])
+        #expect(registry.graphQLGroups.map(\.name) == [Self.gitNoun])
     }
 
     // MARK: - Helpers
-
-    /// The `tools.<noun>.<verb>` paths in `text` whose noun is not `git`.
-    ///
-    /// - Parameter text: The rendered text of one surface entry.
-    /// - Returns: Each such path, in text order.
-    private static func foreignToolPaths(in text: String) -> [String] {
-        // A `tools.<noun>.<verb>` call path. The capture is the noun.
-        let toolPathPattern = /tools\.(\w+)\.\w+/
-        return text.matches(of: toolPathPattern)
-            .filter { match in match.output.1 != gitNoun }
-            .map { match in String(match.output.0) }
-    }
 
     /// Whether `error` is the `.duplicateNoun` failure for the `git` noun.
     ///

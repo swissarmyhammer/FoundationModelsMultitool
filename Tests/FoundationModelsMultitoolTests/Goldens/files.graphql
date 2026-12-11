@@ -259,7 +259,7 @@ type FileChange {
 }
 
 """
-The file to make, and its content: the parameters of tools.files.write.
+The file to make, and its content: the parameters of write file of tools.files.
 """
 input AddFileInput {
   """
@@ -272,7 +272,7 @@ input AddFileInput {
 }
 
 """
-The file to change, and its full content or the edits: the parameters of tools.files.edit.
+The file to change, and its full content or the edits: the parameters of edit file of tools.files.
 """
 input UpdateFileInput {
   """
@@ -304,9 +304,7 @@ input UpdateFileInput {
   occurrence: Int
 }
 
-"""
-The file to delete: the parameters of tools.files.delete. A folder is removeFolder.
-"""
+"""The file to delete. A folder is removeFolder."""
 input RemoveFileInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
@@ -314,7 +312,7 @@ input RemoveFileInput {
   path: String!
 }
 
-"""The patch to apply: the parameter of tools.files.patch."""
+"""The patch to apply: the patch of edit file of tools.files."""
 input PatchFilesInput {
   """
   The whole patch envelope, from *** Begin Patch to *** End Patch, with one or more Add/Update/Delete/Move file sections.
@@ -322,7 +320,7 @@ input PatchFilesInput {
   patch: String!
 }
 
-"""The folder to make: the parameters of tools.files.makeDirectory."""
+"""The folder to make."""
 input AddFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
@@ -333,7 +331,7 @@ input AddFolderInput {
   parents: Boolean
 }
 
-"""The folder to remove: the parameters of tools.files.removeDirectory."""
+"""The folder to remove."""
 input RemoveFolderInput {
   """
   The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
@@ -360,7 +358,7 @@ type RemoveFilePayload {
   file: File
 }
 
-"""The result of patchFiles: the result of tools.files.patch."""
+"""The result of patchFiles: one result for each file of the patch."""
 type PatchFilesPayload {
   """The status of the whole patch: applied."""
   status: String!
@@ -371,7 +369,7 @@ type PatchFilesPayload {
   files: [JSON!]!
 }
 
-"""The result of addFolder: the result of tools.files.makeDirectory."""
+"""The result of addFolder: the folder that it made."""
 type AddFolderPayload {
   """The path of the folder, relative to the session folder."""
   path: String!
@@ -380,9 +378,7 @@ type AddFolderPayload {
   created: Boolean!
 }
 
-"""
-The result of removeFolder: the id, and the result of tools.files.removeDirectory.
-"""
+"""The result of removeFolder: the id, and the folder that it removed."""
 type RemoveFolderPayload {
   """The id of the removed folder: its path."""
   id: ID!
@@ -397,7 +393,7 @@ type RemoveFolderPayload {
   filesRemoved: Int!
 }
 
-"""The result of glob: one page of the result of tools.files.glob."""
+"""The result of glob: one page of the matching files."""
 type GlobResult {
   """The glob pattern of the search."""
   pattern: String!
@@ -462,7 +458,7 @@ type GrepSkipped {
   files: [GrepSkippedFile!]!
 }
 
-"""The result of grep: the result of tools.files.grep."""
+"""The result of grep: the matching lines."""
 type GrepResult {
   """The matched lines and the context lines: content mode only."""
   matches: [GrepLine!]
@@ -562,7 +558,7 @@ type Query {
   ): FileSearchPage!
 
   """
-  Finds files by a glob pattern, as tools.files.glob does, one page at a time, newest first. A broad pattern needs a path. A first below 1 gives INVALID_PAGE_SIZE, and an after that is not a cursor of this search gives INVALID_CURSOR. Another refused call gives INVALID_FILE with the correction of the verb.
+  Finds files by a glob pattern, one page at a time, newest first. A broad pattern needs a path. A first below 1 gives INVALID_PAGE_SIZE, and an after that is not a cursor of this search gives INVALID_CURSOR. Another refused call gives INVALID_FILE with the correction of the verb.
   """
   glob(
     """
@@ -589,7 +585,7 @@ type Query {
   ): GlobResult!
 
   """
-  Searches the content of files by a regular expression, as tools.files.grep does. A refused call gives INVALID_FILE with the correction of the verb.
+  Searches the content of files by a regular expression. A refused call gives INVALID_FILE with the correction of the verb.
   """
   grep(
     """The regular expression, in Swift Regex syntax."""
@@ -626,7 +622,7 @@ type Query {
 
 type Mutation {
   """
-  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as write file of tools.files does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -634,7 +630,7 @@ type Mutation {
   ): File!
 
   """
-  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
     """The file, and its full content or the edits."""
@@ -642,7 +638,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Deletes a file. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -650,7 +646,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
@@ -658,7 +654,7 @@ type Mutation {
   ): PatchFilesPayload!
 
   """
-  Makes a folder, as tools.files.makeDirectory does. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Makes a folder. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFolder(
     """The folder."""
@@ -666,7 +662,7 @@ type Mutation {
   ): AddFolderPayload!
 
   """
-  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  Removes a folder. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFolder(
     """The folder."""

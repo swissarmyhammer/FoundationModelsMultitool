@@ -31,8 +31,9 @@ enum GitNames {
         ])
 }
 
-/// A verb of `tools.git`: its parameters take the aliases of
-/// ``GitNames/commit``.
+/// An engine of the `git` GraphQL group. No registry of the package mounts
+/// it; a caller that mounts it as a tool (a test) gets the aliases of
+/// ``GitNames/commit`` for its parameters.
 protocol GitVerb: NounAliasedTool {}
 
 extension GitVerb {
@@ -48,10 +49,8 @@ extension GitVerb {
 }
 
 extension Blame: GitVerb {}
-extension Show: GitVerb {}
 extension Log: GitVerb {}
 extension Commit: GitVerb {}
-extension Status: GitVerb {}
 extension Branches: GitVerb {}
 extension Changes: GitVerb {}
 extension Diff: GitVerb {

@@ -3,7 +3,7 @@
 // snapshot changed.
 //
 // The field is resolved lazily: a query that does not select `changes` reads
-// no diff, so a `checkpoints` list stays as cheap as the timeline read. The
+// no diff, so a `snapshots` list stays as cheap as the timeline read. The
 // diff comes from the diff provider of the endpoint, which the context of the
 // call carries, and which is `SnapshotStore.diff(sessionKey:index:path:)`
 // unless a test injects another one.
@@ -50,13 +50,15 @@ extension SnapshotsGraphSnapshot {
     ///   - context: The context of the call, which gives the diff provider
     ///     and the resolver with the owner check.
     ///   - arguments: No argument.
-    /// - Returns: One change for each file that the snapshot changed.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change.
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
-    ///   session whose snapshots are not available, a ``SnapshotsGraphError`` for each store error, and
+    ///   session whose snapshots are not available, a
+    ///   ``SnapshotsGraphError`` for each store error, and
     ///   the `INTERNAL` of the toolkit for each other error, for example a
     ///   libgit2 failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
-        -> [SnapshotsGraphFileChange]
+        -> [SnapshotsGraphFileChange]?
     {
         await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         let changes = try await readChanges(context: context)
@@ -66,26 +68,34 @@ extension SnapshotsGraphSnapshot {
         return changes
     }
 
-    /// Reads the diff of each file of ``files``, in the same order, with no
-    /// owner check: ``changes(context:arguments:)`` runs it.
-    ///
-    /// - Parameter context: The context of the call, which gives the diff
-    ///   provider.
-    /// - Returns: One change for each file that the snapshot changed.
-    /// - Throws: A coded error for each error of a read.
     /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
     /// whether it changed (`ReadReach`).
     ///
     /// - Parameters:
     ///   - context: The context of the call, which holds the store.
     ///   - arguments: No argument.
-    /// - Returns: The files, relative to the work tree.
-    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String] {
+    /// - Returns: The files, relative to the work tree, or `nil` for the
+    ///   baseline, which is no change.
+    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String]? {
+        guard let files else {
+            return nil
+        }
         await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         return files
     }
 
-    private func readChanges(context: SnapshotsGraphContext) async throws -> [SnapshotsGraphFileChange] {
+    /// Reads the diff of each file of ``files``, in the same order, with no
+    /// owner check: ``changes(context:arguments:)`` runs it.
+    ///
+    /// - Parameter context: The context of the call, which gives the diff
+    ///   provider.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change.
+    /// - Throws: A coded error for each error of a read.
+    private func readChanges(context: SnapshotsGraphContext) async throws -> [SnapshotsGraphFileChange]? {
+        guard let files else {
+            return nil
+        }
         do {
             return try await withThrowingTaskGroup(of: PlacedChange.self) { group in
                 for (offset, path) in files.enumerated() {

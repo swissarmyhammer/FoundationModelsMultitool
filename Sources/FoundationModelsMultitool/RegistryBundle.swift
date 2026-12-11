@@ -60,9 +60,16 @@ extension MultiTool {
         /// each one closes over the invocation's own `RunBinding`.
         let liveTools: [LiveTool]
 
-        /// The stores of the shell verbs that this bundle dispatches into. The
-        /// run of a command in the background is in one of them by its token.
-        var shellStores: [ShellState] { liveTools.compactMap { ($0.tool as? Execute)?.runner.state } }
+        /// The stores of the shell commands that this bundle dispatches into,
+        /// one time each: the three verbs of the `shell` noun tool share one
+        /// store. The run of a command in the background is in one of them by
+        /// its token.
+        var shellStores: [ShellState] {
+            var seen: Set<ObjectIdentifier> = []
+            return liveTools.compactMap { ShellTool.state(behind: $0.tool) }.filter {
+                seen.insert(ObjectIdentifier($0)).inserted
+            }
+        }
 
         /// The `tools.*` assignment glue prepended to every snippet.
         let preamble: String

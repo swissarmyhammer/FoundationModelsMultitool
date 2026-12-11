@@ -168,7 +168,7 @@ public struct WebFetchPolicy: Sendable, Equatable {
     public var maxRedirects: Int
 
     /// The folder of the page files: the body of each response, and the
-    /// converted text of each page that `tools.web.fetch` reads. Each fetcher
+    /// converted text of each page that `tools.web.read` reads. Each fetcher
     /// writes in its own folder in it, with a new UUID as its name.
     ///
     /// The files follow "Keep everything", as the output of the shell does.

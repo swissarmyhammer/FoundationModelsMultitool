@@ -46,7 +46,7 @@ struct WebRunCodeLiveTests {
         const hits = await tools.web.search({ query: "swift structured concurrency" });
         if (hits.correction) return hits;
         const pages = await Promise.all(
-          hits.results.map(r => tools.web.fetch({ url: r.url, maxCharacters: 4000 })));
+          hits.items.map(r => tools.web.read({ url: r.url })));
         return pages.map(p => ({
           url: p.url, title: p.title, head: p.content.slice(0, 80), correction: p.correction }));
         """
