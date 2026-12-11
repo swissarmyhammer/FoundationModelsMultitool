@@ -153,6 +153,15 @@ public struct GitGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents (``GitGraphAPI/builtSchema``), so that the
+    /// gate reads each default as the resolver gets it. The SDL of
+    /// ``schema`` does not hold each default of a schema that is built in
+    /// Swift. With a build that failed, the endpoint gives none, and the gate
+    /// denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? GitGraphAPI.builtSchema.get().schema
+    }
+
     /// The rules of the name rewrite, so that the gate sees the canonical
     /// name of each field.
     public var nameRules: GraphQLNameRules {

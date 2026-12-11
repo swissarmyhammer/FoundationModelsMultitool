@@ -113,6 +113,21 @@ public struct EnvironmentGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents (``EnvironmentGraphAPI/builtSchema``), so that the
+    /// gate reads each default as the resolver gets it. The SDL of
+    /// ``schema`` does not hold each default of a schema that is built in
+    /// Swift. With a build that failed, the endpoint gives none, and the gate
+    /// denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? EnvironmentGraphAPI.builtSchema.get().schema
+    }
+
+    /// The rules that run each document: the standard rules, which this endpoint declares so that the gate reads
+    /// the document that the engine runs. The endpoint has no alias table of its own.
+    public var nameRules: GraphQLNameRules {
+        .standard
+    }
+
     /// Runs one GraphQL document.
     ///
     /// - Parameters:

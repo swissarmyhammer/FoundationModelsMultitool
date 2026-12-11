@@ -669,7 +669,7 @@ struct MCPSecretHostCheckTests {
         }
 
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            received.withLock { $0.append(work.argumentsJSON) }
+            received.withLock { $0.append(work.mergedArgumentsJSON) }
             return nil
         }
 

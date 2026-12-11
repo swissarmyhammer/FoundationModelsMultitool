@@ -112,7 +112,8 @@ enum ReadAccess {
                 let work = GraphQLFieldWork(
                     endpoint: request.endpoint, field: request.field,
                     operation: GraphQLFieldOperation(tool: request.toolName, descriptor: request.operation),
-                    argumentsJSON: request.argumentsJSON, viewer: viewer, groupPath: request.groupPath)
+                    fieldArgumentsJSON: request.argumentsJSON, rootArgumentsJSON: request.argumentsJSON,
+                    viewer: viewer, groupPath: request.groupPath)
                 for check in checks {
                     guard await check.check(work) == nil else {
                         return false

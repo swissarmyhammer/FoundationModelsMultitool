@@ -59,6 +59,11 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         .server
     }
 
+    /// The schema that runs the documents: the composed schema.
+    public var executableSchema: GraphQLSchema? {
+        composed.schema
+    }
+
     /// The rules of the name rewrite of the composed schema (``ComposedGraphQLSchema/nameRules``).
     public var nameRules: GraphQLNameRules {
         composed.nameRules

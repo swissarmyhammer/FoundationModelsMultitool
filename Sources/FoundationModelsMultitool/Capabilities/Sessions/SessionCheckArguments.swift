@@ -276,9 +276,8 @@ extension GraphQLFieldWork {
         guard endpoint == SessionsGraph.endpointName else {
             return self
         }
-        return GraphQLFieldWork(
-            endpoint: endpoint, field: field, operation: operation,
-            argumentsJSON: SessionCheckArguments.ofField(operation.op, field: field, argumentsJSON: argumentsJSON),
-            viewer: viewer, groupPath: groupPath, otherOperations: Array(operations.dropFirst()))
+        return mappingArguments(
+            { SessionCheckArguments.ofField(operation.op, field: field, argumentsJSON: $0) }, operation: operation,
+            otherOperations: Array(operations.dropFirst()))
     }
 }

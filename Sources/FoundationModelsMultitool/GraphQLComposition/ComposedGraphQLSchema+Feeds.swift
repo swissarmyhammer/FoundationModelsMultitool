@@ -91,6 +91,12 @@ extension ComposedGraphQLSchema {
                 by: DocumentRewriter(for: schema, rules: rules), from: query, variables: variables,
                 operationName: operationName)
             document = try GraphQLDocumentLimits.parse(trusted: rewritten.text)
+        } catch let refused as FoundationModelsExtras.GraphQLDocumentRefusal {
+            // The rewrite of Extras refuses a document past its ceilings, or with a name that selects no one
+            // definition, with a code of its own. No group runs.
+            return .single(
+                try GraphQLResponse(result: GraphQLResult(errors: [GroupPrePass.responseError(of: refused)]))
+                    .json(formattedWith: formatting))
         } catch let error as GraphQLError {
             return .single(
                 try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))

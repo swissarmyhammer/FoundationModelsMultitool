@@ -128,6 +128,10 @@ extension ComposedGraphQLSchema {
             rewritten = try GraphQLDocumentLimits.rewrittenQuery(
                 by: DocumentRewriter(for: schema, rules: rules), from: query, variables: variables,
                 operationName: operationName)
+        } catch let refused as FoundationModelsExtras.GraphQLDocumentRefusal {
+            // The rewrite of Extras refuses a document past its ceilings, or with a name that selects no one
+            // definition, with a code of its own. No group runs.
+            return try refusal([GroupPrePass.responseError(of: refused)], [], [])
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], [], [])
         }

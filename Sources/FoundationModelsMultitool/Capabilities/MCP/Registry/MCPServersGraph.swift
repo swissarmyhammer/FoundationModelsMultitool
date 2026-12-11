@@ -147,6 +147,13 @@ public final class MCPServersGraph: GraphQLEndpoint {
         Self.sdl
     }
 
+    /// The schema that runs the documents (``MCPServersGraphAPI/builtSchema``), so that the gate reads each default
+    /// as the resolver gets it. The SDL of ``schema`` does not hold each default of a schema that is built in Swift.
+    /// With a build that failed, the endpoint gives none, and the gate denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? MCPServersGraphAPI.builtSchema.get().schema
+    }
+
     /// The static SDL of the schema. It needs no registry, thus a host reads
     /// it with no store (the group ``catalogGroup``).
     public static var sdl: String {

@@ -31,7 +31,7 @@ enum GraphQLLiteralCheck {
         case numberForID, singleValueForList, variableInScalarLiteral, uncheckedValue
 
         /// Why the document does not run.
-        var limit: GraphQLDocumentRefusal.Limit {
+        var limit: DocumentLimitRefusal.Limit {
             switch self {
             case .numberForID: .numberForID
             case .singleValueForList: .singleValueForList
@@ -51,7 +51,7 @@ enum GraphQLLiteralCheck {
     ///   - document: The document.
     ///   - schema: The schema.
     /// - Returns: The cause of the first value that does not pass, or `nil` when each one passes.
-    static func refusal(of document: Document, on schema: GraphQLSchema) -> GraphQLDocumentRefusal.Limit? {
+    static func refusal(of document: Document, on schema: GraphQLSchema) -> DocumentLimitRefusal.Limit? {
         validate(schema: schema, ast: document, rules: [values, directiveArguments]).first.map { error in
             Finding(rawValue: error.message)?.limit ?? .uncheckedValue
         }

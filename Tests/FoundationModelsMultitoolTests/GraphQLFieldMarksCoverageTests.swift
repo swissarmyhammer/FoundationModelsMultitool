@@ -390,7 +390,7 @@ struct GraphQLFieldMarksCoverageTests {
         /// - Returns: The denial.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             let facts = Set(work.operations.flatMap(\.facts)).map(\.rawValue).sorted()
-            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.argumentsJSON)
+            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.mergedArgumentsJSON)
         }
     }
 

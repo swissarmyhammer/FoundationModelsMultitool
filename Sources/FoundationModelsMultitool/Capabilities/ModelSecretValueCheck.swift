@@ -174,7 +174,10 @@ enum ModelSecretValueCheck {
             return refusal(query: rewritten.text, variables: rewritten.variables, viewer: viewer)
         } catch is GraphQLError {
             return nil
-        } catch is GraphQLDocumentRefusal {
+        } catch is DocumentLimitRefusal {
+            return nil
+        } catch is FoundationModelsExtras.GraphQLDocumentRefusal {
+            // The rewrite of Extras refuses the document, and the engine gives that refusal: nothing runs.
             return nil
         }
     }

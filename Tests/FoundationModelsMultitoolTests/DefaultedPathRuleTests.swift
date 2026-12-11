@@ -141,8 +141,8 @@ struct DefaultedPathRuleTests {
         #expect(open.contains(Self.mark), "answer: \(open)")
     }
 
-    /// Queries whose paths come only from a default of a variable. The check of the gate of this line applies no
-    /// default, and the endpoint then refuses to run the document.
+    /// Queries whose paths come only from a default of a variable. The gate gives a check the arguments that the
+    /// resolver gets, with each default, so the rule sees the path.
     static let defaultedQueries = [
         HostQuery(isGit: false, document: "query($p: ID! = \"<link>/key.txt\") { file(id: $p) { text } }"),
         HostQuery(
@@ -160,15 +160,15 @@ struct DefaultedPathRuleTests {
                 + "{ diff(left: $l, right: $r) \(diffContent) }"),
     ]
 
-    @Test("a query that a host gates itself with a path from a default reads nothing", arguments: defaultedQueries)
-    func aDefaultedHostQueryReadsNothing(_ query: HostQuery) async throws {
+    @Test("a query that a host gates itself with a path from a default meets the rule", arguments: defaultedQueries)
+    func aDefaultedHostQueryMeetsTheRule(_ query: HostQuery) async throws {
         let fixture = try Fixture()
 
         let answer = try await fixture.hostCall(
             fixture.placed(query.document, through: Self.deniedLink), of: fixture.endpoint(isGit: query.isGit))
 
         #expect(!answer.contains(Self.mark), "answer: \(answer)")
-        #expect(answer.contains("GATE_CANNOT_CHECK"), "answer: \(answer)")
+        #expect(answer.hasPrefix(PersonRule.deniedCode), "answer: \(answer)")
     }
 
     /// Documents whose default path stands beside a raw line break in a string.

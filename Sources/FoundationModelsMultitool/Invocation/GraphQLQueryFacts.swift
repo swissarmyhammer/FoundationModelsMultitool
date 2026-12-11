@@ -43,7 +43,7 @@ enum GraphQLQueryFacts {
         if let composed = endpoint as? ComposedGraphQLEndpoint {
             return facts(of: arguments, on: composed)
         }
-        guard let schema = try? buildSchema(source: endpoint.schema),
+        guard let schema = try? endpoint.schemaOfDoor(),
             let names = SelectedFields(of: arguments, repairedFor: schema, by: endpoint.nameRules)
         else {
             return InnerCallFacts.unknown

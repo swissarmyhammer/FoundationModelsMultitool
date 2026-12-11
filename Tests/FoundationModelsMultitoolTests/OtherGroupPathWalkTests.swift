@@ -37,12 +37,13 @@ struct OtherGroupPathWalkTests {
         }
 
         /// Makes the endpoint give the schema that runs its documents, so that its gate reads no absent input.
-        static func running(_: inout CompositionEndpoint<Tickets.Engine>) {
+        static func running(_ endpoint: inout CompositionEndpoint<Tickets.Engine>) {
+            endpoint.givesExecutableSchema = true
         }
 
         /// The argument texts of a field work.
         static func arguments(of work: GraphQLFieldWork) -> [String] {
-            [work.argumentsJSON]
+            [work.fieldArgumentsJSON, work.rootArgumentsJSON]
         }
     }
 

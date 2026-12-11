@@ -436,6 +436,15 @@ public final class SessionsGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents (``SessionsGraphAPI/builtSchema``), so that the
+    /// gate reads each default as the resolver gets it. The SDL of
+    /// ``schema`` does not hold each default of a schema that is built in
+    /// Swift. With a build that failed, the endpoint gives none, and the gate
+    /// denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? SessionsGraphAPI.builtSchema.get().schema
+    }
+
     /// The rules that run each document: ``rules``, with the aliases of the
     /// result types, for example `transcript`. A check of a nested field
     /// reads them to find the field that runs.

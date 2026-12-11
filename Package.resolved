@@ -106,7 +106,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "96d8a91c1110c4fb0ff278e1d0006ef804a0fc20"
+        "revision" : "39c8b1e47e05651f2f249fd63deb3f590af19521"
       }
     },
     {
@@ -178,7 +178,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRouter.git",
       "state" : {
         "branch" : "main",
-        "revision" : "85cebf4af760496d9a70f7f0bc417f2e5b7c0530"
+        "revision" : "16f49b4f6adf90088665ed2480fc816e101d1497"
       }
     },
     {
@@ -187,7 +187,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRules.git",
       "state" : {
         "branch" : "main",
-        "revision" : "e7115f7e54b0a9addf68fbae3e7f14e5e6cc5673"
+        "revision" : "713fa06c4cbdf2d73deb3e7d75dfa533a358e713"
       }
     },
     {

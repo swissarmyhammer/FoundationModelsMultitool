@@ -132,6 +132,9 @@ struct MutationGateEndpoint: GraphQLEndpoint {
     /// The schema in SDL.
     var schema: String { base.schema }
 
+    /// The schema that runs the documents of the endpoint of the group, or `nil`.
+    var executableSchema: GraphQLSchema? { base.executableSchema }
+
     /// The name rules of the endpoint.
     var nameRules: GraphQLNameRules { base.nameRules }
 

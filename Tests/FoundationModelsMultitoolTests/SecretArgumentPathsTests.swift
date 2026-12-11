@@ -275,7 +275,9 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query, variables: variables))
 
-        #expect(redacted.query == query && redacted.variables == variables)
+        // The arguments keep the keys of each object in sorted order, so the expected values take the same form.
+        let expected = GraphQLArguments(query: query, variables: variables).variables
+        #expect(redacted.query == query && redacted.variables == expected)
     }
 
     @Test(
@@ -350,7 +352,7 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
 
-        #expect(redacted.variables == kept)
+        #expect(redacted.variables == GraphQLArguments(query: Self.inputDocument, variables: kept).variables)
     }
 
     @Test("redact replaces a secret value in nested lists of the variables")
@@ -359,7 +361,8 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
 
-        #expect(redacted.variables == ["inputs": [[["id": "r", "envSecrets": .string(SecretArgumentPaths.mark)]]]])
+        let kept: [String: Map] = ["inputs": [[["id": "r", "envSecrets": .string(SecretArgumentPaths.mark)]]]]
+        #expect(redacted.variables == GraphQLArguments(query: Self.inputDocument, variables: kept).variables)
     }
 
     // MARK: - A JSON object

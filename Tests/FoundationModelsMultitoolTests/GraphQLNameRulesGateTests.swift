@@ -216,7 +216,7 @@ struct GraphQLNameRulesGateTests {
         ///
         /// - Returns: The cases.
         /// - Throws: The error of a type whose fields do not build.
-        func cases() throws -> Cases {
+        func cases() async throws -> Cases {
             var all: [AliasCase] = []
             for (operation, root) in roots {
                 var reached: Set<String> = []
@@ -243,7 +243,7 @@ struct GraphQLNameRulesGateTests {
             var cases = Cases()
             var rejected: Set<String> = []
             for aliasCase in all {
-                if isAccepted(aliasCase) {
+                if await isAccepted(aliasCase) {
                     cases.accepted.append(aliasCase)
                 } else {
                     rejected.insert(aliasCase.name)
@@ -424,13 +424,13 @@ struct GraphQLNameRulesGateTests {
         ///
         /// - Parameter aliasCase: The case.
         /// - Returns: `true` when both documents give the same fields with the same arguments.
-        private func isAccepted(_ aliasCase: AliasCase) -> Bool {
-            func fields(_ text: RootText) -> [GraphQLRootField]? {
-                try? GraphQLRootFields.select(
+        private func isAccepted(_ aliasCase: AliasCase) async -> Bool {
+            func fields(_ text: RootText) async -> [GraphQLRootField]? {
+                try? await GraphQLRootFields.select(
                     query: text.document(aliasCase.operation), variables: text.variables, operationName: nil,
                     schema: schema, rules: rules)
             }
-            guard let canonical = fields(aliasCase.canonical), let aliased = fields(aliasCase.aliased) else {
+            guard let canonical = await fields(aliasCase.canonical), let aliased = await fields(aliasCase.aliased) else {
                 return false
             }
             let nestedCoordinates = { (field: GraphQLRootField) in field.nestedFields.map(\.coordinate) }
@@ -447,10 +447,10 @@ struct GraphQLNameRulesGateTests {
     /// - Parameter group: The group.
     /// - Returns: The endpoint and the cases.
     /// - Throws: The error of a schema that does not build.
-    private static func cases(of group: Group) throws -> (endpoint: any GraphQLEndpoint, cases: Cases) {
+    private static func cases(of group: Group) async throws -> (endpoint: any GraphQLEndpoint, cases: Cases) {
         let endpoint = GraphQLFieldMarksCoverageTests.endpoint(group).endpoint
         let maker = CaseMaker(schema: try buildSchema(source: endpoint.schema), rules: executionRules(of: group))
-        return (endpoint, try maker.cases())
+        return (endpoint, try await maker.cases())
     }
 
     // MARK: - What the cases cover
@@ -477,8 +477,8 @@ struct GraphQLNameRulesGateTests {
     /// A declared alias that the rewrite does not read has no case for a rule, so a change of the rewrite that
     /// drops one must fail here.
     @Test("the rewrite of each group reads each declared alias", arguments: Group.allCases)
-    func theRewriteReadsEachDeclaredAlias(_ group: Group) throws {
-        let cases = try Self.cases(of: group).cases
+    func theRewriteReadsEachDeclaredAlias(_ group: Group) async throws {
+        let cases = try await Self.cases(of: group).cases
 
         #expect(cases.rejected == [])
         #expect(cases.accepted.isEmpty == (group == .environment))
@@ -499,7 +499,8 @@ struct GraphQLNameRulesGateTests {
             // The bytes of the texts, as each check of the package compares them.
             let isDenied = denied.contains { other in
                 other.field.hasSameBytes(as: work.field) && other.operation.op.hasSameBytes(as: work.operation.op)
-                    && other.argumentsJSON.hasSameBytes(as: work.argumentsJSON)
+                    && other.fieldArgumentsJSON.hasSameBytes(as: work.fieldArgumentsJSON)
+                    && other.rootArgumentsJSON.hasSameBytes(as: work.rootArgumentsJSON)
             }
             return isDenied ? GraphQLFieldDenial(code: deniedCode, message: "A rule denies this.") : nil
         }
@@ -509,7 +510,7 @@ struct GraphQLNameRulesGateTests {
 
     @Test("a deny rule refuses each alias name at the gate of the package endpoint", arguments: Group.allCases)
     func theGateOfThePackageRefusesEachAlias(_ group: Group) async throws {
-        let (endpoint, cases) = try Self.cases(of: group)
+        let (endpoint, cases) = try await Self.cases(of: group)
         var passed: [String] = []
         var checked: Set<Place> = []
         var checkedInFragments: Set<Place> = []
@@ -546,8 +547,8 @@ struct GraphQLNameRulesGateTests {
     /// `network`: only such a case shows that the facts read the alias. The facts do not depend on the name of an
     /// argument.
     @Test("the facts of a query with an alias name are the facts of its field", arguments: Group.allCases)
-    func theFactsOfAnAliasAreTheFactsOfItsField(_ group: Group) throws {
-        let (endpoint, cases) = try Self.cases(of: group)
+    func theFactsOfAnAliasAreTheFactsOfItsField(_ group: Group) async throws {
+        let (endpoint, cases) = try await Self.cases(of: group)
         var different: [String] = []
         var aliasOfANetworkRead = false
         for aliasCase in cases.accepted where aliasCase.operation == .query {
@@ -613,7 +614,7 @@ struct GraphQLNameRulesGateTests {
     /// package declares. This test keeps it so.
     @Test("a deny rule refuses each alias name at the composed endpoint", arguments: Group.allCases)
     func theComposedEndpointRefusesEachAlias(_ group: Group) async throws {
-        let (endpoint, cases) = try Self.cases(of: group)
+        let (endpoint, cases) = try await Self.cases(of: group)
         let catalogGroup = try Self.catalogGroup(of: endpoint)
         let composed = try ComposedGraphQLEndpoint(groups: [catalogGroup])
         var passed: [String] = []
@@ -665,7 +666,7 @@ struct GraphQLNameRulesGateTests {
         let endpoint = GraphQLFieldMarksCoverageTests.endpoint(group).endpoint
         let composed = try ComposedGraphQLEndpoint(groups: [try Self.catalogGroup(of: endpoint)])
         let maker = CaseMaker(schema: composed.composed.schema, rules: composed.nameRules)
-        let made = try maker.cases()
+        let made = try await maker.cases()
         let cases = made.accepted.filter { $0.operation != .subscription }
         var passed: [String] = []
         var checked = 0

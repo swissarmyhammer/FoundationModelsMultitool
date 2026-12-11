@@ -22,7 +22,7 @@ struct GraphQLGateBypassTests {
     private struct ArgumentRule: GraphQLFieldCheck {
         /// Denies the field when its arguments hold the forbidden text.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            work.argumentsJSON.contains(GraphQLGateBypassTests.forbidden) ? ComposedGraphQLPrePassTests.denial : nil
+            work.argumentTexts.contains { $0.contains(GraphQLGateBypassTests.forbidden) } ? ComposedGraphQLPrePassTests.denial : nil
         }
     }
 
@@ -98,10 +98,13 @@ struct GraphQLGateBypassTests {
 
     /// The `tags` group whose `add` takes a `JSON` value and a list: ``GateTagsAPI``.
     private static func tags(_ probe: CompositionProbe) throws -> GraphQLCatalogGroup {
-        let endpoint = CompositionEndpoint(
+        var endpoint = CompositionEndpoint(
             name: "tags",
             engine: GateTagsAPI(resolver: GateTagsResolver(probe: probe), schema: try GateTagsAPI.builtSchema.get()),
             probe: probe, transaction: nil, fieldMarks: CompositionMarks.tags)
+        // The gate reads each default as the resolver gets it, which the SDL of the schema cannot give.
+        endpoint.givesExecutableSchema = true
+        let gated = endpoint
         return GraphQLCatalogGroup(
             name: "tags", scope: .server, sdl: endpoint.schema,
             standardFields: GraphQLCatalogGroup.Fields(
@@ -109,7 +112,7 @@ struct GraphQLGateBypassTests {
                 mutation: [GraphQLCatalogGroup.Standard.add: "addTag"]),
             extraFields: GraphQLCatalogGroup.Fields(), declaredExtraFields: [], fieldAliases: [:], feeds: [:],
             fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: "tags"),
-            endpoint: { _ in endpoint })
+            endpoint: { _ in gated })
     }
 
     /// The composed endpoint of the group of ``tags(_:)`` with the deny rule.
@@ -323,7 +326,7 @@ struct GraphQLGateBypassTests {
             GraphQLDocumentLimits.refusal(query: query, variables: ["r": value], operationName: nil, on: graph)?.code
         }
 
-        #expect(refusal(1) == GraphQLDocumentRefusal.cannotCheckCode)
+        #expect(refusal(1) == DocumentLimitRefusal.cannotCheckCode)
         #expect(refusal(true) == nil)
     }
 
@@ -389,13 +392,12 @@ struct GraphQLGateBypassTests {
         arguments: [
             (#"mutation { trashFile(input: {id: 2024}) { id } }"#, #"write "2024", not 2024"#),
             (#"mutation { updateFile(input: {id: "a", find: "x", replace: ["y"]}) { id } }"#, #"write ["x"], not "x""#),
-            (#"mutation($p: ID = "a") { trashFile(input: {id: $p}) { id } }"#, "Send the value in variables"),
         ])
     func theCorrectiveSaysTheFormToWrite(_ query: String, _ form: String) {
         let refusal = GraphQLDocumentLimits.refusal(
             query: query, variables: [:], operationName: nil, on: FilesGraphTests.Setup().graph)
 
-        #expect(refusal?.code == GraphQLDocumentRefusal.cannotCheckCode)
+        #expect(refusal?.code == DocumentLimitRefusal.cannotCheckCode)
         #expect(refusal?.correction?.contains(form) == true, "correction: \(refusal?.correction ?? "none")")
     }
 
@@ -463,10 +465,17 @@ struct GraphQLGateBypassTests {
         }
     }
 
-    /// Tells if an answer is the refusal of a name that selects no one definition, and not an error of the engine.
+    /// Tells if an answer is the refusal of a name that selects no one definition, and not an error of the engine: the
+    /// refusal of this package, or the refusal of the door of Extras (`GraphQLTool`), which a tool of Extras gives
+    /// first. Both have the code of a failed validation.
     private static func refusesTheNames(_ answer: String) throws -> Bool {
-        let correction = try #require(GraphQLDocumentRefusal(limit: .unclearDefinitionName).correction)
-        return answer.contains(correction) && answer.contains(GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
+        let own = try #require(DocumentLimitRefusal(limit: .unclearDefinitionName).correction)
+        let ofExtras: [FoundationModelsExtras.GraphQLDocumentRefusal] = [
+            .anonymousOperationNotAlone, .duplicateOperationName("M"), .duplicateFragmentName("F"),
+        ]
+        let corrections = [own] + ofExtras.compactMap(\.correction)
+        return corrections.contains(where: answer.contains)
+            && answer.contains(GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
     }
 
     /// Gives the first response of a stream.

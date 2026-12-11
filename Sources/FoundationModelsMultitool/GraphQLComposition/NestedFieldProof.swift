@@ -128,20 +128,22 @@ struct NestedFieldProof: Sendable {
         let kept = unproven.contains(place) ? nil : proven[place]
         return GraphQLFieldWork(
             endpoint: work.endpoint, field: work.field, operation: work.operation,
-            argumentsJSON: Self.arguments(work, keeping: kept), viewer: work.viewer, groupPath: work.groupPath,
-            otherOperations: Array(work.operations.dropFirst()))
+            fieldArgumentsJSON: Self.arguments(work.fieldArgumentsJSON, of: work, keeping: kept),
+            rootArgumentsJSON: Self.arguments(work.rootArgumentsJSON, of: work, keeping: kept), viewer: work.viewer,
+            groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst()))
     }
 
     /// Gives the arguments of a work with no argument that names an item, but the one to keep.
     ///
     /// - Parameters:
+    ///   - argumentsJSON: The field arguments or the root arguments of the work.
     ///   - work: The work, whose keys are the names in the tool of the operation.
     ///   - kept: The argument of the endpoint to keep, or `nil` for none.
     /// - Returns: The arguments as a JSON object with the keys sorted. Arguments that are not a JSON object give an
     ///   empty object.
-    private static func arguments(_ work: GraphQLFieldWork, keeping kept: String?) -> String {
+    private static func arguments(_ argumentsJSON: String, of work: GraphQLFieldWork, keeping kept: String?) -> String {
         ArgumentsObject.json(
-            ArgumentsObject.object(of: work.argumentsJSON).filter { key, _ in
+            ArgumentsObject.object(of: argumentsJSON).filter { key, _ in
                 let name = work.operation.renamedParameters[key] ?? key
                 return !identityArguments.contains(name) || name == kept
             })
@@ -371,9 +373,8 @@ extension GraphQLFieldWork {
     /// - Parameter paths: The files, each as an absolute path.
     /// - Returns: The work.
     func reading(_ paths: [String]) -> GraphQLFieldWork {
-        GraphQLFieldWork(
-            endpoint: endpoint, field: field, operation: operation,
-            argumentsJSON: ArgumentsObject.json(argumentsJSON, reading: paths), viewer: viewer, groupPath: groupPath,
+        mappingArguments(
+            { ArgumentsObject.json($0, reading: paths) }, operation: operation,
             otherOperations: Array(operations.dropFirst()))
     }
 
@@ -392,14 +393,26 @@ extension GraphQLFieldWork {
         }
         let others = operations.dropFirst().filter { $0.op != ReadMessage.opString }
         return [
-            GraphQLFieldWork(
-                endpoint: endpoint, field: field, operation: operation, argumentsJSON: argumentsJSON, viewer: viewer,
-                groupPath: groupPath, otherOperations: Array(others)),
-            GraphQLFieldWork(
-                endpoint: endpoint, field: field, operation: readMessage,
-                argumentsJSON: ReadMessage.argumentsJSON(ofSessionRead: argumentsJSON), viewer: viewer,
-                groupPath: groupPath),
+            mappingArguments({ $0 }, operation: operation, otherOperations: Array(others)),
+            mappingArguments(ReadMessage.argumentsJSON(ofSessionRead:), operation: readMessage, otherOperations: []),
         ]
+    }
+
+    /// This work with other operations and with each of its two argument texts changed. A rule reads
+    /// ``fieldArgumentsJSON`` and ``rootArgumentsJSON``, so a change of the arguments is a change of both.
+    ///
+    /// - Parameters:
+    ///   - change: The change of one argument text.
+    ///   - operation: The first operation of the work.
+    ///   - otherOperations: The other operations of the work.
+    /// - Returns: The work.
+    func mappingArguments(
+        _ change: (String) -> String, operation: GraphQLFieldOperation, otherOperations: [GraphQLFieldOperation]
+    ) -> GraphQLFieldWork {
+        GraphQLFieldWork(
+            endpoint: endpoint, field: field, operation: operation, fieldArgumentsJSON: change(fieldArgumentsJSON),
+            rootArgumentsJSON: change(rootArgumentsJSON), viewer: viewer, groupPath: groupPath,
+            otherOperations: otherOperations)
     }
 }
 

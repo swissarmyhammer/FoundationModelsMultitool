@@ -229,7 +229,7 @@ extension ModelSecretValueCheck {
         do {
             return try refusal(
                 query: arguments.query, variables: arguments.variables, operationName: arguments.operationName,
-                viewer: nil, schema: try buildSchema(source: endpoint.schema), rules: endpoint.nameRules) != nil
+                viewer: nil, schema: try endpoint.schemaOfDoor(), rules: endpoint.nameRules) != nil
         } catch {
             return true
         }
@@ -248,14 +248,18 @@ struct SecretFreeArgumentsCheck: GraphQLFieldCheck {
     /// - Parameter work: The work that the gate gives.
     /// - Returns: The refusal of hidden arguments, else the denial of the host check, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-        let redaction = SecretArgumentPaths.redaction(ofJSONText: work.argumentsJSON)
-        if let denial = Self.denial(hidesText: redaction.hidesText, from: work.viewer) {
+        let fieldRedaction = SecretArgumentPaths.redaction(ofJSONText: work.fieldArgumentsJSON)
+        let rootRedaction = SecretArgumentPaths.redaction(ofJSONText: work.rootArgumentsJSON)
+        if let denial = Self.denial(
+            hidesText: fieldRedaction.hidesText || rootRedaction.hidesText, from: work.viewer)
+        {
             return denial
         }
         return await hostCheck.check(
             GraphQLFieldWork(
-                endpoint: work.endpoint, field: work.field, operation: work.operation, argumentsJSON: redaction.text,
-                viewer: work.viewer, groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst())))
+                endpoint: work.endpoint, field: work.field, operation: work.operation,
+                fieldArgumentsJSON: fieldRedaction.text, rootArgumentsJSON: rootRedaction.text, viewer: work.viewer,
+                groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst())))
     }
 
     /// Gives the host check a mutation with no operation, with each secret value removed from its arguments.

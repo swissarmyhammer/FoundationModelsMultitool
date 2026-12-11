@@ -78,8 +78,8 @@ struct LinkedFolderRuleTests {
         }
 
         /// Whether the gate of Extras on this line applies the default of a variable when a host gates the endpoint
-        /// itself. It does not, so a mutation that gives its path only by a default is refused there.
-        static let hostGateAppliesDefaults = false
+        /// itself. It does: a rule sees the path that a default gives, as the resolver gets it.
+        static let hostGateAppliesDefaults = true
 
         /// Whether the snippet verb that removes one file has the fact `read` on this line. `tools.files.delete`
         /// declares `change` and `delete` only, so a rule about reads does not select it, with a link or with none. Its

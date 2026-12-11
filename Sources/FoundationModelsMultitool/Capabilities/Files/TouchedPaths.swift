@@ -168,7 +168,7 @@ enum TouchedPaths {
             else {
                 return []
             }
-            roots = try GraphQLRootFields.select(
+            roots = try await GraphQLRootFields.select(
                 query: part.query, variables: part.variables, operationName: nil, schema: schema, rules: rules)
         } catch {
             throw UnreadablePaths(reason: "The arguments of the document cannot be determined: \(error)")
@@ -183,7 +183,7 @@ enum TouchedPaths {
                 let named = try paths(
                     ofArguments: try decoded(field.arguments), removing: removingFields.contains(name),
                     using: pathGuard)
-                // This `select` gives no error for a variable with no value, so a mutation with no path is the one
+                // `select` gives no error for a nullable variable with no value, so a mutation with no path is the one
                 // whose path cannot be determined.
                 if named.isEmpty, field.coordinate.hasPrefix("FilesMutation."), pathMutationFields.contains(name) {
                     throw UnreadablePaths(reason: "Give each path of \(name) as a value of the call.")
@@ -428,9 +428,12 @@ struct TouchedPathsCheck: GraphQLFieldCheck {
         let removing = work.operations.contains { $0.op == TrashFile.opString }
         do {
             let paths = try TouchedPaths.paths(
-                ofArguments: ArgumentsObject.object(of: work.argumentsJSON), removing: removing, using: pathGuard)
-            // A mutation of the files names a path. The gate of FoundationModelsExtras on this line applies no default
-            // of a variable, so a host that gates the endpoint itself can give a mutation with no path here.
+                ofArguments: [
+                    ArgumentsObject.object(of: work.fieldArgumentsJSON),
+                    ArgumentsObject.object(of: work.rootArgumentsJSON),
+                ], removing: removing, using: pathGuard)
+            // A mutation of the files names a path. A mutation with no path here has a variable with no value and no
+            // default (the arguments are those that the resolver gets), and its path cannot be determined.
             guard !paths.isEmpty || !Self.pathMutations.contains(work.field) || work.endpoint != FilesGraph.endpointName
             else {
                 let unreadable = UnreadablePaths(reason: "Give each path of \(work.field) as a value of the call.")

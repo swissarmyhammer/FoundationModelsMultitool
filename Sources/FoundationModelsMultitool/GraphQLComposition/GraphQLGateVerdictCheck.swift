@@ -1,24 +1,19 @@
 // `GraphQLGateVerdictCheck` — a call that the gate cannot judge does not run
 // (card ^b3ak3h2).
 //
-// `GraphQLGate.check` of the pinned Extras gives no denial, and so lets the
-// call run:
-// - when the schema of the endpoint does not build;
-// - when the reader of an argument throws, for example for an integer that no
-//   `Int` holds.
-// It also gives a check the arguments `{}` when they do not encode as JSON,
-// for example for a list with a variable that has no value, so a rule that
-// reads an argument does not match. And it reads the variables as the caller
-// gave them: it does not see the default of a variable, and it sees a number
-// where the engine reads a `Boolean`.
-//
-// So this package does not rely on that answer: each door runs this check
-// before the engine runs, and the gate pre-pass of the composed schema runs it
-// before it asks the gate. At a door of a package endpoint, a host asks the
-// gate itself with the variables of the caller, so the check also refuses a
-// call whose variables the gate reads with another value than the engine. The
-// composed endpoint asks the gate with the values that its engine read, with
-// each default.
+// The pinned Extras gate reads the arguments that the resolver gets, with each
+// default of a variable and of the schema applied, and it denies a call that it
+// cannot read (`GATE_CANNOT_CHECK`). So this check no longer refuses a call
+// whose argument reads the default of a variable that the call does not send:
+// the gate gives a check that default. It still refuses what Extras does not
+// cover by a test of its own:
+// - a call whose variables the gate reads with another form than the engine
+//   (a number for a `Boolean` or an `ID`, one value for a list), at a door of
+//   a package endpoint, where a host asks the gate with the variables of the
+//   caller;
+// - a call whose arguments do not encode as JSON.
+// Each door runs this check before the engine runs, and the gate pre-pass of
+// the composed schema runs it before it asks the gate.
 //
 // The check reads the operation that runs, as the engine picks it, and each
 // fragment that it spreads one time, so a document whose fragments spread each
@@ -53,7 +48,7 @@ enum GraphQLGateVerdictCheck {
     static func refusal(
         query: String, variables: [String: Map], operationName: String?, rules: GraphQLNameRules,
         hostAsksTheGate: Bool, schema: () throws -> GraphQLSchema
-    ) -> GraphQLDocumentRefusal.Limit? {
+    ) -> DocumentLimitRefusal.Limit? {
         guard let schema = try? schema() else {
             return .gateCannotCheck
         }
@@ -65,6 +60,10 @@ enum GraphQLGateVerdictCheck {
                 operationName: operationName)
             document = try GraphQLDocumentLimits.parse(trusted: rewritten.text)
         } catch is GraphQLError {
+            return nil
+        } catch is FoundationModelsExtras.GraphQLDocumentRefusal {
+            // The rewrite of Extras refuses a document past its ceilings, or with a name that selects no one
+            // definition: the run and the gate give that refusal, so the engine does not run the document.
             return nil
         } catch {
             return .gateCannotCheck
@@ -92,9 +91,6 @@ enum GraphQLGateVerdictCheck {
         for argument in arguments(of: operation, in: document) {
             guard let read = try? valueFromASTUntyped(valueAST: argument.value, variables: used), encodes(read) else {
                 return .gateCannotCheck
-            }
-            if hostAsksTheGate, (try? valueFromASTUntyped(valueAST: argument.value, variables: given)) != read {
-                return .defaultNotSent
             }
         }
         return nil
@@ -137,7 +133,7 @@ enum GraphQLGateVerdictCheck {
     /// for a `Boolean` or for an `ID`, or one value for a list.
     private static func changedForm(
         of variables: [String: Map], in operation: OperationDefinition, on schema: GraphQLSchema
-    ) -> GraphQLDocumentRefusal.Limit? {
+    ) -> DocumentLimitRefusal.Limit? {
         let gives = { (matches: (Map, (any GraphQLType)?) -> Bool) in
             operation.variableDefinitions.contains { definition in
                 variables[definition.variable.name.value].map { value in

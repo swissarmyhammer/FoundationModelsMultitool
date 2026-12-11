@@ -142,7 +142,7 @@ struct LookalikeTextTests {
         let response = try await schema.execute(
             query: document, viewer: nil, session: nil, gate: ComposedGraphQLGate(checks: [check]))
 
-        #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentsJSON)), response: \(response)")
+        #expect(check.works.count == 2, "checked: \(check.works.map(\.mergedArgumentsJSON)), response: \(response)")
     }
 
     // MARK: - The files that a call reaches

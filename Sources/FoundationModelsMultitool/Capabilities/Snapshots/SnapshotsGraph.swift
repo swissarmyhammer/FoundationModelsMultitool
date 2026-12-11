@@ -207,6 +207,15 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents (``SnapshotsGraphAPI/builtSchema``), so that the
+    /// gate reads each default as the resolver gets it. The SDL of
+    /// ``schema`` does not hold each default of a schema that is built in
+    /// Swift. With a build that failed, the endpoint gives none, and the gate
+    /// denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? SnapshotsGraphAPI.builtSchema.get().schema
+    }
+
     /// The rules that run each document: the aliases of the noun `snapshot`,
     /// for example `rewind`. The gate must know them to check such a call.
     public var nameRules: GraphQLNameRules {

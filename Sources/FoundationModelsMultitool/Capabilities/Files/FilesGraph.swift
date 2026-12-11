@@ -135,6 +135,15 @@ public struct FilesGraph: GraphQLEndpoint {
         }
     }
 
+    /// The schema that runs the documents (``FilesGraphAPI/builtSchema``), so that the
+    /// gate reads each default as the resolver gets it. The SDL of
+    /// ``schema`` does not hold each default of a schema that is built in
+    /// Swift. With a build that failed, the endpoint gives none, and the gate
+    /// denies each call.
+    public var executableSchema: GraphQLSchema? {
+        try? FilesGraphAPI.builtSchema.get().schema
+    }
+
     /// The rules that run each document: the aliases of the noun `file`. The
     /// gate reads them here, so a rule sees a call that writes one.
     public var nameRules: GraphQLNameRules {

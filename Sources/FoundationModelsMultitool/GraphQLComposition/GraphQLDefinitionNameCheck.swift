@@ -24,9 +24,22 @@ enum GraphQLDefinitionNameCheck {
     /// - Returns: True when it does. False for a text that does not parse, also after the repair of a raw line break:
     ///   the parser of the door gives its error.
     static func hasUnclearName(query: String) -> Bool {
-        guard let document = (try? GraphQLDocumentLimits.parse(query)) ?? repairedDocument(query) else {
-            return false
+        if let document = try? GraphQLDocumentLimits.parse(query) {
+            return hasUnclearName(in: document)
         }
+        switch repairedDocument(query) {
+        case .document(let document): return hasUnclearName(in: document)
+        case .refusedForName: return true
+        case .unreadable: return false
+        }
+    }
+
+    /// Tells if a parsed document has two operations or two fragments of one name, or an operation with no name
+    /// beside another one.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: True when it does.
+    private static func hasUnclearName(in document: Document) -> Bool {
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
         let operationNames = operations.compactMap { operation in operation.name?.value }
         let fragmentNames = document.definitions.compactMap { definition in
@@ -36,20 +49,42 @@ enum GraphQLDefinitionNameCheck {
         return hasUnnamedBesideAnother || hasRepeat(operationNames) || hasRepeat(fragmentNames)
     }
 
+    /// What the repair of a raw line break gives.
+    private enum Repair {
+        /// The document, which parses after the repair.
+        case document(Document)
+
+        /// The rewrite of Extras refuses the document for a name that selects no one definition
+        /// (``FoundationModelsExtras/GraphQLDocumentRefusal``): it reads the repaired text.
+        case refusedForName
+
+        /// The text does not parse after the repair: the parser of the door gives its error.
+        case unreadable
+    }
+
     /// Parses a document after the repair of each raw line break in a quoted string, which the name rewrite of
     /// Extras does before its parse. Extras gives no public form of the repair alone, thus the rewrite of a schema
-    /// with one field does it. The rewrite changes no definition and no name of one.
+    /// with one field does it. The rewrite changes no definition and no name of one. It refuses a document with two
+    /// definitions of one name, and that refusal is the answer here.
     ///
     /// - Parameter query: The document.
-    /// - Returns: The document, or `nil` for a text that does not parse after the repair.
-    private static func repairedDocument(_ query: String) -> Document? {
-        guard let schema = try? buildSchema(source: "type Query { field: Int }"),
-            let rewritten = try? GraphQLDocumentLimits.rewrittenQuery(
-                by: DocumentRewriter(for: schema), from: query, variables: [:], operationName: nil)
-        else {
-            return nil
+    /// - Returns: The document, the refusal of the rewrite for a name, or that the text does not parse.
+    private static func repairedDocument(_ query: String) -> Repair {
+        guard let schema = try? buildSchema(source: "type Query { field: Int }") else {
+            return .unreadable
         }
-        return try? GraphQLDocumentLimits.parse(trusted: rewritten.text)
+        do {
+            let rewritten = try GraphQLDocumentLimits.rewrittenQuery(
+                by: DocumentRewriter(for: schema), from: query, variables: [:], operationName: nil)
+            return (try? GraphQLDocumentLimits.parse(trusted: rewritten.text)).map(Repair.document) ?? .unreadable
+        } catch let refusal as FoundationModelsExtras.GraphQLDocumentRefusal {
+            switch refusal {
+            case .duplicateOperationName, .duplicateFragmentName, .anonymousOperationNotAlone: return .refusedForName
+            default: return .unreadable
+            }
+        } catch {
+            return .unreadable
+        }
     }
 
     /// Tells if a name stands two times in a list.

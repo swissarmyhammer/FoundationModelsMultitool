@@ -35,7 +35,7 @@ public enum JSONTextRefusal: CodedError, Equatable, Sendable {
     /// The code: `DOCUMENT_LIMIT`, or `DUPLICATE_KEY`.
     public var code: String {
         switch self {
-        case .overLimit: GraphQLDocumentRefusal.limitCode
+        case .overLimit: DocumentLimitRefusal.limitCode
         case .duplicateKey: "DUPLICATE_KEY"
         }
     }

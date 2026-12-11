@@ -506,9 +506,17 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The marks of the root fields of the package, which the gate reads.
     var fieldMarks = GraphQLFieldMarks.none
 
+    /// `true` when the endpoint gives its schema that runs the documents (``executableSchema``).
+    var givesExecutableSchema = false
+
     /// The schema in SDL.
     var schema: String {
         engine.sdl
+    }
+
+    /// The schema that runs the documents, or `nil` for an endpoint with only the SDL.
+    var executableSchema: GraphQLSchema? {
+        givesExecutableSchema ? engine.schema.schema : nil
     }
 
     /// Runs one document, and records it.

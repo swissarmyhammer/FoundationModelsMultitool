@@ -395,10 +395,16 @@ struct GraphQLDocumentLimitDoorTests {
         #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
     }
 
-    /// Twenty-four fragments, each of which spreads the next one three times: in the limits, and 3 to the power of 23
-    /// steps for a walk that reads a fragment each time that it is spread. A walk of that kind does not end.
-    private static func fanOut(on type: String, ending: String) -> String {
-        let last = 24
+    /// The count of fragments of the fan-out that the ceiling of Extras refuses.
+    private static let refusedFanOut = 24
+
+    /// The count of fragments of a fan-out that is under that ceiling: 3 to the power of 7 spreads written out.
+    private static let admittedFanOut = 8
+
+    /// Fragments, each of which spreads the next one three times: in the limits of this package, and 3 to the power
+    /// of one less than the count of steps for a walk that reads a fragment each time that it is spread. With
+    /// ``refusedFanOut`` fragments a walk of that kind does not end.
+    private static func fanOut(on type: String, ending: String, fragments last: Int = refusedFanOut) -> String {
         let fragments = (1..<last).map { index in
             "fragment f\(index) on \(type) { ...f\(index + 1) ...f\(index + 1) ...f\(index + 1) }"
         }
@@ -419,13 +425,29 @@ struct GraphQLDocumentLimitDoorTests {
         "a group whose fragments spread each other many times gets its answer, with a field check or with none",
         arguments: ["__typename", "cursor"], [false, true])
     func theGroupWalksReadEachFragmentOneTime(_ ending: String, checked: Bool) async throws {
-        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: ending)
+        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: ending, fragments: Self.admittedFanOut)
         let checks: [any GraphQLFieldCheck] = checked ? [ComposedGraphQLPrePassTests.RecordingCheck()] : []
         let endpoint = try Self.composed().with(session: nil, gate: ComposedGraphQLGate(checks: checks))
 
         let answer = try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
 
         #expect(answer.contains("\"data\""), "answer: \(answer.prefix(500))")
+    }
+
+    @Test(
+        "a group whose fragments spread each other past the ceiling of Extras is refused with its code",
+        arguments: ["__typename", "cursor"], [false, true])
+    func aFanOutPastTheCeilingIsRefused(_ ending: String, checked: Bool) async throws {
+        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: ending)
+        let checks: [any GraphQLFieldCheck] = checked ? [ComposedGraphQLPrePassTests.RecordingCheck()] : []
+        let endpoint = try Self.composed().with(session: nil, gate: ComposedGraphQLGate(checks: checks))
+
+        let answer = try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
+
+        #expect(
+            answer.contains(FoundationModelsExtras.GraphQLDocumentRefusal.tooLargeCode)
+                && !answer.contains("\"data\""),
+            "answer: \(answer.prefix(500))")
     }
 
     @Test(
