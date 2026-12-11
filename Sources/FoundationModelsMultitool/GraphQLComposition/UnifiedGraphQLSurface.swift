@@ -123,7 +123,7 @@ extension MultiTool {
                 gate.question(
                     about: InnerCall(path: name, op: name, argumentsJSON: argumentsJSON, facts: [.read])))
             do {
-                return try await SessionShowAccess.asking(check) {
+                return try await ReadAccess.asking(check) {
                     try await ReadReach.asking(questions, during: run)
                 }
             } catch let denied as InnerCallDenied {

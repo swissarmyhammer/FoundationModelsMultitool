@@ -389,6 +389,23 @@ These give no second question:
 - a tool that is not a part of this package, for example a tool of an MCP
   server or a tool of the host.
 
+## The content in the answer of a change
+
+An edit and a patch also show content of their files: an edit that did not
+apply gives the lines near its find text, and an edit that applied gives the
+whole file. Before the answer shows it, the verb asks each check of the host
+about `read file` of that file, with its absolute path and `readPaths`. On a
+denial the change still runs. The answer keeps the status and the line numbers,
+and has no text, no hash and no size of the file. This holds for
+`tools.files.edit` and `tools.files.patch` in a snippet, for `updateFile` and
+`patchFiles` of GraphQL, and for `edit file` of the `files` tool.
+
+- A host that calls the `files` tool directly gives it the check with
+  `FilesTool.checkingContentReads(with:)`. Without it the tool asks nothing.
+- The status of an edit still tells whether its find text matched. A caller
+  that can change a file and cannot read it can test a guess. To stop that,
+  deny the change.
+
 ## What is NOT guaranteed
 
 - **In-snippet tool-call arguments are not token-constrained.** Once the

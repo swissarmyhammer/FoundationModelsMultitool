@@ -180,10 +180,20 @@ final class ReadReach: Sendable {
         guard isOpen, !paths.isEmpty else {
             return
         }
-        let all = texts(of: withTargets(paths))
+        let all = pathsOfQuestion(paths)
         for reach in chain {
             try await reach.questions.ask(about: all)
         }
+    }
+
+    /// The paths of a question about some files: each path and its target
+    /// (`withTargets(_:)`), each one time by its bytes, in the order of the
+    /// bytes.
+    ///
+    /// - Parameter paths: The files, each as an absolute path.
+    /// - Returns: The paths of the question.
+    static func pathsOfQuestion(_ paths: some Sequence<String>) -> [String] {
+        texts(of: withTargets(paths))
     }
 
     /// Each path, and the path that it goes to when a part of it is a

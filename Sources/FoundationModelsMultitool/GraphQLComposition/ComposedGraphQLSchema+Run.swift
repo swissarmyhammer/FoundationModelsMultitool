@@ -170,8 +170,10 @@ extension ComposedGraphQLSchema {
             viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
         let engineResult: GraphQLResult
         do {
-            // An answer about sessions that no argument names asks the checks of the gate about each one.
-            engineResult = try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
+            // An answer that shows what another read gives asks the checks of the gate about that read
+            // (``ReadAccess``): a session that no argument names, and the content of a file in the error of a
+            // mutation.
+            engineResult = try await ReadAccess.asking(gate.checks, viewer: viewer) {
                 try await self.engineResult(of: rewritten, operationName: operationName, in: run)
             }
         } catch let error as GraphQLError {

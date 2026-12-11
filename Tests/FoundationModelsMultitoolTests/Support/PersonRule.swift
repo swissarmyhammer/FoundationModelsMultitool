@@ -65,9 +65,11 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///   - commands: The op strings of the operations that the rule selects.
     ///   - sessions: The sessions that the rule is limited to. The default is
     ///     none: each session.
-    init(commands: Set<String>, sessions: Set<String> = []) {
+    ///   - folders: The folders that the rule is limited to. The default is
+    ///     none: each path.
+    init(commands: Set<String>, sessions: Set<String> = [], folders: [String] = []) {
         self.actions = []
-        self.folders = []
+        self.folders = folders
         self.firstRead = false
         self.commands = commands
         self.sessions = sessions
@@ -91,7 +93,8 @@ struct PersonRule: Sendable, CustomStringConvertible {
     /// The actions and the folders of the rule, for the name of a case.
     var description: String {
         guard commands.isEmpty else {
-            return "commands \(commands.sorted()) of sessions \(sessions.sorted())"
+            let limit = folders.isEmpty ? "" : " in \(folders)"
+            return "commands \(commands.sorted()) of sessions \(sessions.sorted())\(limit)"
         }
         let ruleOnly = firstRead ? ["first-read"] : []
         let names = (actions.map(\.rawValue) + ruleOnly).sorted().joined(separator: ", ")

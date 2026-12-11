@@ -55,6 +55,11 @@ struct PatchArguments {
 /// and the unresolved fields (`path`, `outcome`); it commits nothing and
 /// leaves every file byte-identical. A correction carries an empty
 /// `status`, empty `files`, and no unresolved field.
+///
+/// A caller that cannot read a file (``FileReadAccess``) gets no content of
+/// it: its entry of an applied patch has no `bytesWritten` or `hash`, and the
+/// `note` says so, and the `outcome` of an unresolved patch has its line
+/// numbers and no text.
 @Generable(
     description:
         "the patch's status with its per-file results, the unresolved fields of a retryable outcome, or the correction that says why the patch was not applied."
@@ -83,8 +88,9 @@ struct PatchResult {
     var outcome: String?
 
     /// The sentences that name each file that an applied patch replaced or
-    /// removed and could not delete, with the hidden path where it stays;
-    /// `nil` when no such file stays, and when the patch was not applied.
+    /// removed and could not delete, with the hidden path where it stays, and
+    /// the sentence that says that the content of a file is not shown; `nil`
+    /// when there is none of them, and when the patch was not applied.
     var note: String?
 
     /// Why the patch was not applied, or `nil` when the patch fields stand.
@@ -115,10 +121,12 @@ struct PatchFileResult: Encodable, Sendable {
     /// The number of find/replace pairs applied (`0` for an Add, Delete, or pure rename).
     let applied: Int
 
-    /// The number of bytes committed, or `nil` for a `deleted` file.
+    /// The number of bytes committed, or `nil` for a `deleted` file and for a
+    /// file that the caller cannot read.
     let bytesWritten: Int?
 
-    /// The whole-file freshness token over the committed bytes, or `nil` for a `deleted` file.
+    /// The whole-file freshness token over the committed bytes, or `nil` for a
+    /// `deleted` file and for a file that the caller cannot read.
     let hash: String?
 }
 
@@ -238,11 +246,11 @@ extension Patch {
         switch result {
         case .success(let applied):
             await Self.commit(applied.outcomes, in: context, through: toolContext)
-            return Self.appliedResult(
+            return await Self.appliedResult(
                 from: applied.outcomes, note: applied.note(shownPath: context.pathGuard.shownPath(of:)))
         case .failure(let failure):
             await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
-            return Self.result(for: failure)
+            return await Self.result(for: failure)
         }
     }
 
@@ -350,17 +358,34 @@ extension Patch {
 
     /// Build the applied ``PatchResult`` projecting every committed file outcome.
     ///
+    /// The entry of a file that the caller cannot read (``FileReadAccess``)
+    /// has no size and no hash of it, and the note says so.
+    ///
     /// - Parameters:
     ///   - outcomes: the engine's per-file outcomes for the committed patch.
     ///   - note: the ``PatchResult/note`` of the result.
     /// - Returns: the applied result, with the unresolved fields left `nil`.
-    private static func appliedResult(from outcomes: [PatchEngine.FileOutcome], note: String?) -> PatchResult {
-        PatchResult(
+    private static func appliedResult(
+        from outcomes: [PatchEngine.FileOutcome], note: String?
+    ) async -> PatchResult {
+        var files: [String] = []
+        var hidesContent = false
+        for outcome in outcomes {
+            // A deleted file has no size and no hash, thus nothing to ask about.
+            var showsContent = true
+            if outcome.hash != nil {
+                showsContent = await FileReadAccess.canRead([outcome.path] + [outcome.movedTo].compactMap(\.self))
+            }
+            hidesContent = hidesContent || !showsContent
+            files.append(EditOutcomeProjection.encodedText(fileResult(outcome, showsContent: showsContent)))
+        }
+        let notes = [note, hidesContent ? FileReadAccess.hiddenContentNote : nil].compactMap(\.self)
+        return PatchResult(
             status: EditOutcomeProjection.appliedStatus,
-            files: outcomes.map { EditOutcomeProjection.encodedText(fileResult($0)) },
+            files: files,
             path: nil,
             outcome: nil,
-            note: note,
+            note: notes.isEmpty ? nil : notes.joined(separator: " "),
             correction: nil
         )
     }
@@ -372,16 +397,20 @@ extension Patch {
     /// vocabulary (`added` / `modified` / `deleted` / `moved`) is
     /// single-sourced there rather than restated as a mapping table here.
     ///
-    /// - Parameter outcome: the engine file outcome to project.
+    /// - Parameters:
+    ///   - outcome: the engine file outcome to project.
+    ///   - showsContent: whether the caller can read the file.
     /// - Returns: the `Encodable` per-file result.
-    private static func fileResult(_ outcome: PatchEngine.FileOutcome) -> PatchFileResult {
+    private static func fileResult(
+        _ outcome: PatchEngine.FileOutcome, showsContent: Bool
+    ) -> PatchFileResult {
         PatchFileResult(
             path: outcome.path,
             action: outcome.action.rawValue,
             movedTo: outcome.movedTo,
             applied: outcome.appliedPairs,
-            bytesWritten: outcome.bytesWritten,
-            hash: outcome.hash
+            bytesWritten: showsContent ? outcome.bytesWritten : nil,
+            hash: showsContent ? outcome.hash : nil
         )
     }
 
@@ -397,12 +426,14 @@ extension Patch {
     ///
     /// - Parameter failure: the engine failure to project.
     /// - Returns: the corresponding result.
-    private static func result(for failure: PatchEngine.Failure) -> PatchResult {
+    private static func result(for failure: PatchEngine.Failure) async -> PatchResult {
         switch failure {
         case .corrective(let message, _):
             return corrective(message)
         case .unresolved(let path, let pair, let resolution):
-            return unresolvedResult(path: path, pair: pair, resolution: resolution)
+            return unresolvedResult(
+                path: path, pair: pair, resolution: resolution,
+                showsContent: await FileReadAccess.canRead([path]))
         }
     }
 
@@ -419,18 +450,20 @@ extension Patch {
     ///   - path: the failing file's absolute path.
     ///   - pair: the pair that failed to resolve.
     ///   - resolution: the non-definite resolution that short-circuited the patch.
+    ///   - showsContent: whether the caller can read the file.
     /// - Returns: the structured, retryable result.
     private static func unresolvedResult(
         path: String,
         pair: EditEngine.Pair,
-        resolution: EditEngine.Resolution
+        resolution: EditEngine.Resolution,
+        showsContent: Bool
     ) -> PatchResult {
         PatchResult(
             status: EditOutcomeProjection.statusName(for: resolution),
             files: [],
             path: path,
-            outcome: EditOutcomeProjection.encodedText(
-                EditOutcomeProjection.outcome(for: resolution, find: pair.find)),
+            outcome: EditOutcomeProjection.encodedOutcome(
+                for: resolution, find: pair.find, showsContent: showsContent),
             note: nil,
             correction: nil
         )
