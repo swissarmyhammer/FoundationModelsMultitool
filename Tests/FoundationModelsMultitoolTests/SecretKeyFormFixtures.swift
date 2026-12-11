@@ -37,6 +37,28 @@ enum SecretKeyForms {
         #"const input = {["head" + 'erSecr' + "ets"]: "\#(token)"}"#,
         #"const input = {["head".concat("erSecrets")]: "\#(token)"}"#,
         "const input = {[`head${\"er\"}Secrets`]: \"\(token)\"}",
+        // A `$` word that is a part of a name of two words, not a reference of the whole name.
+        #"$header.secrets = "\#(token)""#,
+        #"$env.secrets = {"K":"\#(token)"}"#,
+        "$env-secrets: \(token)",
+        "$header secrets: \(token)",
+        #"${env} secrets = "\#(token)""#,
+        // A `$` variable with the name, that a member, an index or a comment follows.
+        #"$env_secrets["API_KEY"] = "\#(token)";"#,
+        #"$header_secrets["Authorization"] = "Bearer \#(token)""#,
+        #"$envSecret.API_KEY = "\#(token)""#,
+        #"$envSecret.push({name:"K", value:"\#(token)"})"#,
+        #"let $env_secrets /* the token */ = "\#(token)""#,
+        // A name that follows a letter that is not ASCII.
+        "请设置header secrets: \(token)",
+        "éheader-secrets: \(token)",
+        // A name of two words with a full stop or a new line between them, as a key or in quotes.
+        "env.secrets: \(token)",
+        #"input.set("header.secrets", "\#(token)")"#,
+        "header\nsecrets: \(token)",
+        // Joined string literals with a comment between them.
+        #"({["head" /*a*/ + "erSecrets"]: "\#(token)"})"#,
+        "({[\"head\" + // a\n \"erSecrets\"]: \"\(token)\"})",
         // A document that does not parse.
         #"mutation { addMCPServer(input: {id: "x", HeaderSecrets,: [{value: "\#(token)"}]"#,
         "mutation { addMCPServer(input: {header_secrets #c\n : [{value: \"\(token)\"}]",

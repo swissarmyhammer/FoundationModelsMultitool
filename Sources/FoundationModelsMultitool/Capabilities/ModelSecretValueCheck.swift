@@ -36,7 +36,7 @@
 // another case, other separators and the other number (`header_secrets`,
 // `HeaderSecret`). A text that does not parse names one in each such spelling,
 // as one name or as two words, also with escapes and as joined string literals
-// (`names`).
+// (`SecretNameReadings`).
 //
 // The `mcpServers` tool has no input for a secret value. It must not drop such
 // a key silently, because the model then thinks that the secret was stored. So
@@ -203,34 +203,14 @@ enum ModelSecretValueCheck {
     }
 
     /// Tells if a text names a field of a secret value, in any spelling that ``isSecretFieldName(_:)`` reads: as one
-    /// GraphQL name, or as two words with any separators between them (`header-secrets`, `["env_secrets"]`,
-    /// `"header" + "Secrets"`). It reads the text as it is written, and with its escapes decoded and its string
-    /// literals joined (``SecretNameReadings``). The check reads a text that it cannot parse in this way.
+    /// GraphQL name, or as two words (`header-secrets`, `["env_secrets"]`, `"header" + "Secrets"`). It reads the text
+    /// as it is written, and with its escapes decoded and its string literals joined (``SecretNameReadings``). The
+    /// check reads a text that it cannot parse in this way.
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     static func names(_ text: String) -> Bool {
-        SecretNameReadings.readings(of: text).contains { reading in spellsSecretFieldName(reading) }
-    }
-
-    /// Tells if one reading of a text has a name of a field of a secret value: one GraphQL name, or two words that
-    /// follow each other.
-    ///
-    /// - Parameter reading: The reading.
-    /// - Returns: True when it has one.
-    private static func spellsSecretFieldName(_ reading: String) -> Bool {
-        let graphQLNames = reading.split { character in !isNameCharacter(character) }.map(String.init)
-        let words = reading.split { character in !(character.isLetter || character.isNumber) }
-        let wordPairs = zip(words, words.dropFirst()).map { first, second in "\(first) \(second)" }
-        return (graphQLNames + wordPairs).contains { name in isSecretFieldName(name) }
-    }
-
-    /// Tells if a character is a character of a GraphQL name: an ASCII letter, an ASCII digit or `_`.
-    ///
-    /// - Parameter character: The character.
-    /// - Returns: True when it is one.
-    private static func isNameCharacter(_ character: Character) -> Bool {
-        character == "_" || (character.isASCII && (character.isLetter || character.isNumber))
+        SecretNameReadings.names(in: text).contains { name in isSecretFieldName(name) }
     }
 }
 

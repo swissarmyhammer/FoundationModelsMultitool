@@ -61,10 +61,11 @@
 // it (`ModelSecretValueCheck.names`): in any spelling, as one name or as two
 // words, at any place of the text (`["header_secrets"]:`,
 // `Object.fromEntries([["header_secrets", ...]])`), also with escapes and as
-// joined string literals. So each text that a door refuses for its name is
-// hidden. One thing is not read: a shell variable reference in another
-// spelling than the exact name, with no `:` or `=` of a key after it
-// (`echo $ENV_SECRET`). It holds no value.
+// joined string literals (`SecretNameReadings`). So each text that a door
+// refuses for its name is hidden. One thing is not read: a bare shell variable
+// reference of the whole name in another spelling than the exact one
+// (`echo $ENV_SECRET`), after which comes only the end of the text, a `;` or
+// another reference. It gives no value.
 //
 // A limit: the redaction reads text, it does not run code. A `runCode` snippet
 // that makes the name of a field of a secret value when it runs (a join of a
@@ -481,23 +482,28 @@ struct SecretValueRedaction {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// A shell variable reference (`$name` or `${name}`), with the `:` or the `=` of a key after it, or not.
-    /// Punctuation can stand before that sign (`"]`, ` ??`). The pattern is made at each use, because a `Regex` is
-    /// not `Sendable`.
-    private static var shellReference: Regex<(Substring, Substring, Substring?)> {
-        /\$\{?([A-Za-z0-9_]+)\}?([^A-Za-z0-9_$;]*[:=])?/
+    /// A bare shell variable reference (`$name` or `${name}`): after it comes only the end of the text, a `;` or
+    /// another reference, with one quote before that or not. So no `=`, `:`, member, index or comment follows it,
+    /// and it takes no value. The pattern is made at each use, because a `Regex` is not `Sendable`.
+    private static var bareShellReference: Regex<(Substring, Substring?, Substring?)> {
+        /\$(?:\{([A-Za-z0-9_]+)\}|([A-Za-z0-9_]+))(?=["']?(?:\s*$|\s+\$|;))/
     }
 
     /// Tells if a text that cannot be read names a field of a secret value: as the doors read such a text
     /// (``ModelSecretValueCheck/names(_:)``), so each text that a door refuses for its name is hidden. One thing is
-    /// not read: a shell variable reference in another spelling than the exact name, that is not a key
-    /// (`echo $ENV_SECRET`). It holds no value.
+    /// not read: a bare reference (``bareShellReference``) of a whole name of such a field in another spelling than
+    /// the exact one (`echo $ENV_SECRET`). Each other `$` word stays: it can be a part of a name of two words
+    /// (`$header.secrets = ...`).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when the text names such a field.
     private static func names(_ text: String) -> Bool {
-        let withoutReferences = text.replacing(shellReference) { match in
-            match.2 == nil && !SecretArgumentPaths.inputFieldNames.contains(String(match.1)) ? " " : String(match.0)
+        let withoutReferences = text.replacing(bareShellReference) { match in
+            let (written, braced, plain) = match.output
+            let name = String(braced ?? plain ?? "")
+            let isReference =
+                ModelSecretValueCheck.isSecretFieldName(name) && !SecretArgumentPaths.inputFieldNames.contains(name)
+            return isReference ? " " : String(written)
         }
         return ModelSecretValueCheck.names(withoutReferences)
     }
