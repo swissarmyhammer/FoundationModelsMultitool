@@ -546,7 +546,7 @@ struct SecretValueRedaction {
         guard looksLikeAContainer(text), isReadableJSON(text) else {
             return nil
         }
-        if let value = try? JSONDecoder().decode(Map.self, from: Data(text.utf8)), value.isContainer {
+        if let value = try? Map.decodingJSON(Data(text.utf8)), value.isContainer {
             return value
         }
         return fencedVariables(text)

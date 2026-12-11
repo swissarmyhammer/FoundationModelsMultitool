@@ -602,6 +602,49 @@ struct GraphQLDocumentLimitDoorTests {
         #expect(refusal?.code == MCPServersRefusal.secretValueRefused.code)
     }
 
+    // MARK: - The decode of JSON
+
+    /// A JSON object that is `depth` levels deep.
+    private static func jsonObject(_ depth: Int) -> String {
+        String(repeating: "{\"k\":", count: depth) + "1" + String(repeating: "}", count: depth)
+    }
+
+    /// A JSON text of each kind of value, with the value that it holds.
+    private static let jsonTexts: [(String, Map)] = [
+        ("null", .null), ("true", .bool(true)), ("2", .number(2)), ("\"a\"", .string("a")),
+        ("[1, [false, null]]", .array([.number(1), .array([.bool(false), .null])])),
+        ("{\"a\": {\"b\": [\"c\"]}}", .dictionary(["a": .dictionary(["b": .array([.string("c")])])])),
+        ("{}", [:]), ("[]", .array([])),
+    ]
+
+    @Test("a JSON text decodes to the value that it holds", arguments: jsonTexts)
+    func aJSONTextDecodes(_ text: String, _ value: Map) throws {
+        #expect(try Map.decodingJSON(Data(text.utf8)) == value)
+    }
+
+    /// With the decoder of GraphQL, an object 30 levels deep takes about a billion decodes, so this case does not end.
+    @Test("the redaction of a JSON object at the depth bound ends")
+    func theRedactionOfADeepObjectEnds() {
+        let text = Self.jsonObject(Self.mostSelectionDepth)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(redaction.value == .string(text))
+    }
+
+    @Test("a text that the decoder reads as UTF-16, whose brackets the depth scan cannot count, is not read")
+    func aTextThatReadsAsUTF16IsNotRead() {
+        // The low byte of U+0122 is the byte of a quote, so a scan of the bytes takes the brackets for a string.
+        let json = "{\"k\":\"\u{0122}\",\"x\":\(Self.list(500))}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit & 0xFF), UInt8(unit >> 8)] }
+        let text = String(decoding: bytes, as: UTF8.self)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(!GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth))
+        #expect(redaction.value == .string(SecretArgumentPaths.mark))
+    }
+
     // MARK: - The documents of this package
 
     /// The depth of a value of an input type: one level for each list and each input object. An input object that
@@ -732,10 +775,18 @@ struct GraphQLDocumentLimitDoorTests {
     /// The one file that parses a document.
     private static let limitsFile = "GraphQLDocumentLimits.swift"
 
-    @Test(
-        "only the file of the limits calls the parser, so each new parse takes the check",
-        arguments: ["parse(source:", ".rewrittenDocument("])
-    func onlyTheLimitsFileParses(_ call: String) throws {
+    /// A call that the sources may hold, with the only files that may hold it.
+    private static let guardedCalls: [(String, [String])] = [
+        ("parse(source:", [limitsFile]),
+        (".rewrittenDocument(", [limitsFile]),
+        // The decoder of GraphQL takes 2 to the power of the depth (`Map.decodingJSON`). No code gives it a type
+        // that holds a `Map`: not alone, and not in a list or an object.
+        ("Map.self", []),
+        ("Map].self", []),
+    ]
+
+    @Test("only one file calls the parser, and no code decodes a Map with the decoder of GraphQL", arguments: guardedCalls)
+    func onlyTheLimitsFileParses(_ call: String, _ allowed: [String]) throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Sources")
         let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
@@ -749,6 +800,6 @@ struct GraphQLDocumentLimitDoorTests {
             }
         }.map(\.lastPathComponent)
 
-        #expect(callers == [Self.limitsFile])
+        #expect(callers.sorted() == allowed)
     }
 }

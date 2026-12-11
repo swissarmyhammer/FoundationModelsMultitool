@@ -78,7 +78,7 @@ struct PackageResponse: Sendable {
     /// - Parameter json: The JSON text.
     /// - Throws: An error of the JSON decoder when the text is not a JSON object.
     init(json: String) throws {
-        let response = try JSONDecoder().decode(Map.self, from: Data(json.utf8))
+        let response = try Map.decodingJSON(Data(json.utf8))
         let extensions = response[Key.extensions]
         data = Self.present(response[Key.data])
         errors = (response[Key.errors].array ?? []).map(Self.error(of:))
