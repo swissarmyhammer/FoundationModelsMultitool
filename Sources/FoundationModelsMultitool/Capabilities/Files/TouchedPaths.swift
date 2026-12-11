@@ -112,42 +112,88 @@ enum TouchedPaths {
     }
 
     /// The paths of a document: the paths of the arguments of each field below
-    /// a root field that a file group has.
+    /// a root field that touches files.
+    ///
+    /// The arguments of each field are those that its resolver gets
+    /// (`GraphQLRootFields.select` of FoundationModelsExtras): the variables,
+    /// each default of a variable and of the schema, and each coercion applied,
+    /// by the code that the run of the document uses. So this reader has no
+    /// rule of its own about a value, and no walk of its own over the
+    /// fragments.
+    ///
+    /// The document gets the checks of the run first: the limits of the
+    /// package, then the validation of the engine. A document that one of them
+    /// refuses gives no path: it does not run, and the door gives its refusal.
+    /// A fragment cycle is such a document.
     ///
     /// - Parameters:
-    ///   - document: The document. A document that does not parse, or is over
-    ///     a limit, gives no path: it does not run.
+    ///   - document: The document.
     ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - schema: The composed schema that the document runs against.
     ///   - groups: The guard of each root field that touches files, by the
     ///     name of the field.
     /// - Returns: The absolute paths, or none.
-    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read.
+    /// - Throws: ``UnreadablePaths`` for a document whose arguments the
+    ///   engine cannot give, so that no check can see its files, and for a
+    ///   patch that cannot be read.
     static func paths(
-        ofDocument document: String, variables: [String: Any], groups: [String: PathGuard]
-    ) throws(UnreadablePaths) -> [String] {
-        guard !groups.isEmpty, let parsed = try? GraphQLDocumentLimits.parse(document) else {
+        ofDocument document: String, variables: [String: Map], operationName: String?, schema: GraphQLSchema,
+        groups: [String: PathGuard]
+    ) async throws(UnreadablePaths) -> [String] {
+        guard !groups.isEmpty, isRunnable(document, variables: variables, schema: schema) else {
             return []
         }
-        let fragments = Dictionary(
-            parsed.definitions.compactMap { $0 as? FragmentDefinition }.map { ($0.name.value, $0.selectionSet) },
-            uniquingKeysWith: { first, _ in first })
+        let roots: [GraphQLRootField]
+        do {
+            roots = try await GraphQLRootFields.select(
+                query: document, variables: variables, operationName: operationName, schema: schema)
+        } catch {
+            throw UnreadablePaths(reason: "The arguments of the document cannot be determined: \(error)")
+        }
         var found: [String] = []
-        for operation in parsed.definitions.compactMap({ $0 as? OperationDefinition }) {
-            for root in fields(of: operation.selectionSet, fragments: fragments) {
-                guard let pathGuard = groups[root.name.value], let selections = root.selectionSet else {
-                    continue
-                }
-                for field in allFields(below: selections, fragments: fragments) {
-                    let arguments = Dictionary(
-                        field.arguments.map { ($0.name.value, json(of: $0.value, variables: variables)) },
-                        uniquingKeysWith: { first, _ in first })
-                    found += try paths(
-                        ofArguments: arguments, removing: removingFields.contains(field.name.value),
-                        using: pathGuard)
-                }
+        for root in roots {
+            guard let pathGuard = groups[root.name] else {
+                continue
+            }
+            for field in root.nestedFields {
+                found += try paths(
+                    ofArguments: try decoded(field.arguments),
+                    removing: removingFields.contains(String(field.coordinate.split(separator: ".").last ?? "")),
+                    using: pathGuard)
             }
         }
         return found.isEmpty ? [] : ReadReach.pathsOfQuestion(found)
+    }
+
+    /// Tells if a document passes the checks that come before its run: the
+    /// limits of the package, then the validation of the engine.
+    ///
+    /// - Parameters:
+    ///   - document: The document.
+    ///   - variables: The values of its variables.
+    ///   - schema: The schema.
+    /// - Returns: `true` when the engine can run the document.
+    private static func isRunnable(_ document: String, variables: [String: Map], schema: GraphQLSchema) -> Bool {
+        guard GraphQLDocumentLimits.refusal(query: document, variables: variables, schema: { schema }) == nil,
+            let parsed = try? GraphQLDocumentLimits.parse(document)
+        else {
+            return false
+        }
+        return validate(schema: schema, ast: parsed).isEmpty
+    }
+
+    /// The arguments of a field as decoded JSON values.
+    ///
+    /// - Parameter arguments: The arguments.
+    /// - Returns: The values.
+    /// - Throws: ``UnreadablePaths`` for a value with no JSON form.
+    private static func decoded(_ arguments: [String: Map]) throws(UnreadablePaths) -> Any {
+        do {
+            return try JSONSerialization.jsonObject(with: JSONEncoder().encode(arguments))
+        } catch {
+            throw UnreadablePaths(reason: "An argument of the document has no JSON form.")
+        }
     }
 
     /// The places of one path of a call.

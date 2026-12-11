@@ -399,6 +399,11 @@ first question**. The key is `readPaths` in `InnerCall.argumentsJSON`, and in
   A patch whose headers cannot be read is refused with `PATHS_NOT_CHECKED`.
 - A removal of a folder (`trash`, `removeFolder`) also gives each file and
   folder in it. A removal of a link gives the link and its target.
+- A path of a GraphQL document is the value that its resolver gets: a literal,
+  a variable, a default of a variable or of an input object, or a field of a
+  fragment (`GraphQLRootFields.select` of FoundationModelsExtras applies them,
+  after the limits of the package and the validation of the engine). A document
+  whose arguments cannot be determined is refused with `PATHS_NOT_CHECKED`.
 - This holds for `tools.files.*` and `tools.graphql` in a snippet, for each
   field check of the `files` and `git` groups, for the model tool `graphql`
   with only the inner-call check, and for a direct call of the `files` tool
