@@ -126,8 +126,9 @@ extension ModelSecretValueCheck {
         guard !isMCPServersTool(tool), case .structure(var properties, let keys) = content.kind else {
             return givesSecretValue(toolArguments: content)
         }
-        // Arguments over a document limit are not decoded: each text of them is then read below, and a text over a
-        // limit is read for its names.
+        // Arguments over a document limit, or with a variables text that `JSONTextCheck` refuses, are not decoded.
+        // Each text of them is then read below. Such a text that starts as JSON gives a secret value. Each other such
+        // text is read for its names.
         let arguments =
             GraphQLDocumentLimits.refusal(ofArguments: content) == nil ? try? GraphQLArguments(content) : nil
         let readsVariables = arguments.map { decoded in decoded.variablesError == nil } ?? false

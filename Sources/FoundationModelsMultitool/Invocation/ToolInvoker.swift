@@ -311,8 +311,9 @@ public enum ToolInvoker {
     /// - Throws: `ToolInvokerError` when the schema does not decode, when a
     ///   name of the call is an alias of two or more parameters, or when
     ///   layer 1 refuses the arguments. `GraphQLDocumentRefusal` when a tool
-    ///   that takes a GraphQL document gets one over a limit: before the
-    ///   check of the host, the decode and the tool read it.
+    ///   that takes a GraphQL document gets one over a limit, or a variables
+    ///   text with a duplicate key: before the check of the host, the decode
+    ///   and the tool read it.
     private static func validated<T: Tool>(
         _ content: GeneratedContent, for tool: T
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
