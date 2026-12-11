@@ -5,7 +5,7 @@
 //   object, as the selection of a query does. A denied read refuses the whole
 //   document before the mutation runs. A caller that can change and cannot read
 //   selects only `id`.
-// - `add share` runs `read session`, because the link of a share gives the
+// - `add share` runs `read session` and `read message`, because the link of a share gives the
 //   transcript.
 //
 // Each case uses `PersonRule`, as the rule gate of a host selects a call, and
@@ -95,9 +95,20 @@ struct MutationSelectionRuleTests {
         /// - Returns: The JSON text of the response.
         /// - Throws: A fault of the mount or of the call.
         func change(_ selection: String, under rule: PersonRule) async throws -> String {
+            try await change(selection, checkedBy: rule.fieldCheck)
+        }
+
+        /// Calls the tool `graphql` of a session with a field check.
+        ///
+        /// - Parameters:
+        ///   - selection: The selection below the mutation group `sessions`.
+        ///   - check: The field check.
+        /// - Returns: The JSON text of the response.
+        /// - Throws: A fault of the mount or of the call.
+        func change(_ selection: String, checkedBy check: any GraphQLFieldCheck) async throws -> String {
             let registry = try MultiTool.Builder(mode: .open)
                 .withSessions(tool)
-                .withGraphQLFieldChecks([rule.fieldCheck])
+                .withGraphQLFieldChecks([check])
                 .buildRegistry()
             let graphQL = try #require(
                 try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
@@ -267,10 +278,14 @@ struct MutationSelectionRuleTests {
     /// The mutation that shares the target.
     private static let shareTarget = #"addShare(input: { id: "$target" }) { id }"#
 
-    @Test("a rule on read session refuses add share, and no share is made")
-    func aReadSessionRuleRefusesAddShare() async throws {
+    /// The reads of the transcript that a share gives with its link, as a
+    /// fork gives it.
+    static let transcriptReads = ["read session", "read message"]
+
+    @Test("a rule on a read of the transcript refuses add share, and no share is made", arguments: transcriptReads)
+    func aTranscriptRuleRefusesAddShare(_ read: String) async throws {
         try await Self.inSessions { sessions in
-            let rule = PersonRule(commands: ["read session"])
+            let rule = PersonRule(commands: [read])
 
             let json = try await sessions.change(Self.shareTarget, under: rule)
 
@@ -279,13 +294,56 @@ struct MutationSelectionRuleTests {
         }
     }
 
+    @Test(
+        "a rule on a read of the transcript of one session refuses add share of it, and no share is made",
+        arguments: transcriptReads)
+    func aTranscriptRuleOfTheSessionRefusesAddShare(_ read: String) async throws {
+        try await Self.inSessions { sessions in
+            let rule = PersonRule(commands: [read], sessions: [sessions.target.ulidString])
+
+            let json = try await sessions.change(Self.shareTarget, under: rule)
+
+            #expect(try Self.firstCode(of: json) == PersonRule.deniedCode, "response: \(json)")
+            #expect(await sessions.sharer.calls.isEmpty)
+        }
+    }
+
+    @Test(
+        "a rule on a read of the transcript of another session lets add share run",
+        arguments: transcriptReads)
+    func aTranscriptRuleOfAnotherSessionLetsAddShareRun(_ read: String) async throws {
+        try await Self.inSessions { sessions in
+            let rule = PersonRule(commands: [read], sessions: [sessions.other.ulidString])
+
+            let json = try await sessions.change(Self.shareTarget, under: rule)
+
+            #expect(try Self.firstCode(of: json) == nil, "response: \(json)")
+        }
+    }
+
+    @Test("the read message check of add share gets the session as its sessionId, and no message id")
+    func theReadMessageCheckOfAddShareNamesTheSession() async throws {
+        try await Self.inSessions { sessions in
+            let check = ComposedGraphQLPrePassTests.RecordingCheck()
+
+            _ = try await sessions.change(Self.shareTarget, checkedBy: check)
+
+            let read = try #require(check.works.first { $0.operation.op == "read message" })
+            let arguments = ArgumentsObject.object(of: read.argumentsJSON)
+            #expect(arguments["sessionId"] as? String == sessions.target.ulidString, "\(read.argumentsJSON)")
+            #expect(arguments["id"] == nil, "\(read.argumentsJSON)")
+        }
+    }
+
     /// The two paths of a call of the tool.
     typealias Path = SessionsSecondDoorRuleTests.Path
 
-    @Test("a rule on read session refuses add share of the tool, and no share is made", arguments: Path.allCases)
-    func aReadSessionRuleRefusesAddShareOfTheTool(_ path: Path) async throws {
+    @Test(
+        "a rule on a read of the transcript refuses add share of the tool, and no share is made",
+        arguments: transcriptReads, Path.allCases)
+    func aTranscriptRuleRefusesAddShareOfTheTool(_ read: String, _ path: Path) async throws {
         try await Self.inSessions { sessions in
-            let rule = PersonRule(commands: ["read session"])
+            let rule = PersonRule(commands: [read])
             let call = SessionsSecondDoorRuleTests.Call(
                 op: "add share", verb: "addShare", arguments: ["id": sessions.target.ulidString])
 

@@ -203,7 +203,8 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.sendMessage": (["send message"], [.read, .change, .send, .delegate]),
             "Mutation.replyMessage": (["reply message"], [.read, .change, .send, .delegate]),
             "Mutation.updateMessage": (["read inbox"], [.read, .change]),
-            "Mutation.addShare": (["add share", "show share", "read session"], [.read, .change, .send, .network]),
+            "Mutation.addShare": (
+                ["add share", "show share", "read session", "read message"], [.read, .change, .send, .network]),
             "Mutation.updateShare": (["edit share", "show share"], [.read, .change, .send, .network]),
             "Mutation.removeShare": (["remove share"], [.read, .change, .delete, .network]),
             "Mutation.continueExternalSession": (

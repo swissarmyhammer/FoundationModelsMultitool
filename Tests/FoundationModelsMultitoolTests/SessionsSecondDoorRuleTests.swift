@@ -581,6 +581,7 @@ struct SessionsSecondDoorRuleTests {
                 arguments: ["source": "claude-code", "id": "a1b2c3"])),
         GuardedCall(opString: "show share", call: Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"])),
         GuardedCall(opString: "read session", call: Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"])),
+        GuardedCall(opString: "read message", call: Call(op: "add share", verb: "addShare", arguments: ["id": "$secret"])),
         GuardedCall(opString: "show share", call: Call(op: "edit share", verb: "editShare", arguments: ["id": "$secret"])),
     ]
 

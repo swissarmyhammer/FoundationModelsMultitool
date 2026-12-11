@@ -45,10 +45,11 @@ extension SessionsGraph {
     /// `addShare` and `updateShare` give the link of a share, `addShare` also
     /// in its error for a share that exists, so each one runs `show share`
     /// too. The link of a share gives the transcript, so `addShare`, which
-    /// makes that link, runs `read session` too. `forkSession` copies the transcript of its source to a new
-    /// session, which no rule of the source names, so it runs `read session`
-    /// and `read message`. `continueExternalSession` copies the session of
-    /// another agent so too: `read external session`.
+    /// makes that link, runs `read session` and `read message` too.
+    /// `forkSession` copies the transcript of its source to a new session,
+    /// which no rule of the source names, so it runs the same two reads.
+    /// `continueExternalSession` copies the session of another agent so too:
+    /// `read external session`.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
@@ -72,7 +73,9 @@ extension SessionsGraph {
         "Mutation.sendMessage": [SendMessage.opString],
         "Mutation.replyMessage": [ReplyMessage.opString],
         "Mutation.updateMessage": [ReadInbox.opString],
-        "Mutation.addShare": [AddShare.opString, ShowShare.opString, ReadSession.opString],
+        "Mutation.addShare": [
+            AddShare.opString, ShowShare.opString, ReadSession.opString, ReadMessage.opString,
+        ],
         "Mutation.updateShare": [EditShare.opString, ShowShare.opString],
         "Mutation.removeShare": [RemoveShare.opString],
         "Mutation.continueExternalSession": [ContinueExternalSession.opString, ReadExternalSession.opString],
@@ -141,7 +144,7 @@ extension SessionsGraph {
     /// recaps of `list sessions`, the titles of `list external sessions`, the
     /// copy that `fork session` and `continue external session` make, and the
     /// link of a share, which gives the transcript, from `add share` and `edit
-    /// share`. `add share` thus runs `read session`.
+    /// share`. `add share` thus runs `read session` and `read message`.
     ///
     /// A call of such an operation runs each operation that
     /// ``rootFieldOperations``, ``contentFieldOperations`` or
