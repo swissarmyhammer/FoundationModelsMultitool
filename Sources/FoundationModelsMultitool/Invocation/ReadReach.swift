@@ -197,14 +197,14 @@ final class ReadReach: Sendable {
     }
 
     /// Each path, and the path that it goes to when a part of it is a
-    /// symbolic link (`resolvedPath(_:)`).
+    /// symbolic link, also when nothing is there (`reachedPath(_:)`).
     ///
     /// - Parameter paths: The paths.
     /// - Returns: The paths and their targets, each as its UTF-8 bytes.
     private static func withTargets(_ paths: some Sequence<String>) -> Set<[UInt8]> {
         paths.reduce(into: Set<[UInt8]>()) { all, path in
             all.insert(Array(path.utf8))
-            all.insert(Array(resolvedPath(path).utf8))
+            all.insert(Array(reachedPath(path).utf8))
         }
     }
 

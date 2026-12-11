@@ -293,6 +293,7 @@ same path guard and the same change journal:
   | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
+  | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. `tools.files.edit` gives the same code at the start of its `correction`. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
   | `PATH_DENIED` | The host denies the path to the session (`deniedPaths` of `withFiles`). No other spelling of the path, and no link to it, gets to it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |

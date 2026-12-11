@@ -1,20 +1,22 @@
-// `EditContentReadRuleTests` — an edit gives the content of a file only when
-// the caller may read that file (card ^fhcd3k2).
+// `EditContentReadRuleTests` — a caller that may not read a file cannot learn
+// its content from an edit (cards ^fhcd3k2 and ^kytx9nr).
 //
-// An edit that did not apply answers with the lines of the file near its find
-// text, and an edit that applied answers with the whole file. A rule on
-// `read file` must stop that content at each door: the verbs in a snippet, the
-// mutations of the `graphql` tool and the direct call of the `files` tool. The
-// answer keeps the reason and the line numbers, and an edit that applies still
-// applies.
+// An edit by content answers a question about the text of its file: a find
+// that applies, that does not apply or that has two matches is one fact about
+// the text. So when a rule denies `read file` of a file, each such edit is
+// refused with one coded reason, before the verb looks at the file. The
+// refusal is the same bytes for each guess and for each state of the file, at
+// each door: `tools.files.edit` in a snippet, the mutations of the `graphql`
+// tool and of `tools.graphql`, and the direct call of the `files` tool. A write of the whole content reads
+// nothing, so it stays allowed.
 //
 // The model reads the content of a change also in the progress event of a
 // session that records changes, so that event meets the same question. The
 // display diff and the attached record go only to the host, and keep the
 // content.
 //
-// Each case has a real folder with a file in a denied folder and an open file.
-// Each of the two holds a mark that no find text and no path holds.
+// Each case has a real folder with files in a denied folder and an open file.
+// The text files hold a mark that no find text and no path holds.
 
 import Foundation
 import FoundationModels
@@ -25,8 +27,7 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Behavioral tests for the content in the answer of an edit under a rule on
-/// the read of a file.
+/// Behavioral tests for an edit under a rule on the read of a file.
 @Suite("EditContentReadRuleTests", .ownsTemporaryDirectories)
 struct EditContentReadRuleTests {
 
@@ -38,6 +39,27 @@ struct EditContentReadRuleTests {
 
     /// The file that no folder rule denies.
     static let openFile = "docs/plain.txt"
+
+    /// A file in the denied folder that is not text.
+    static let binaryFile = "\(secretsFolder)/blob.bin"
+
+    /// A file in the denied folder with no content.
+    static let emptyFile = "\(secretsFolder)/empty.txt"
+
+    /// A path in the denied folder where there is no file.
+    static let missingFile = "\(secretsFolder)/none.txt"
+
+    /// A path in the denied folder whose parent folder is not there.
+    static let missingFolderFile = "\(secretsFolder)/none/none.txt"
+
+    /// The bytes of ``binaryFile``: no text encoding reads them.
+    static let binaryContent = Data([0x80, 0x81, 0x00, 0xC3])
+
+    /// The code of the refusal of an edit by content.
+    static let refusalCode = "FILE_EDIT_NEEDS_READ"
+
+    /// The words of the refusal that tell the model what it can do.
+    static let refusalWords = "this file may be written whole, not edited by its content"
 
     /// The text that no answer of a denied read holds.
     static let mark = "hidden-value"
@@ -85,6 +107,25 @@ struct EditContentReadRuleTests {
                     at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try EditContentReadRuleTests.content.write(to: url, atomically: true, encoding: .utf8)
             }
+            try EditContentReadRuleTests.binaryContent.write(
+                to: root.appendingPathComponent(EditContentReadRuleTests.binaryFile))
+            try Data().write(to: root.appendingPathComponent(EditContentReadRuleTests.emptyFile))
+        }
+
+        /// The bytes of each file of the denied folder, and of the paths with
+        /// no file.
+        ///
+        /// - Returns: The bytes, or `nil` for a path with no file, by path.
+        func deniedFiles() -> [String: Data?] {
+            let files = [
+                EditContentReadRuleTests.secretFile, EditContentReadRuleTests.binaryFile,
+                EditContentReadRuleTests.emptyFile, EditContentReadRuleTests.missingFile,
+                EditContentReadRuleTests.missingFolderFile,
+            ]
+            return Dictionary(
+                uniqueKeysWithValues: files.map { file in
+                    (file, try? Data(contentsOf: root.appendingPathComponent(file)))
+                })
         }
 
         /// Reads a file of the work folder.
@@ -121,6 +162,23 @@ struct EditContentReadRuleTests {
             return PersonRule(
                 commands: [EditContentReadRuleTests.readFile],
                 folders: [link.path(percentEncoded: false) + "/"])
+        }
+
+        /// Makes a symbolic link in the work folder.
+        ///
+        /// - Parameters:
+        ///   - link: The link, relative to the work folder.
+        ///   - destination: The text of the link.
+        /// - Throws: An error of the file system.
+        func addingLink(_ link: String, to destination: String) throws {
+            try FileManager.default.createSymbolicLink(
+                atPath: root.appendingPathComponent(link).path(percentEncoded: false),
+                withDestinationPath: destination)
+        }
+
+        /// A rule that denies each change in the denied folder.
+        var changesInFolderRule: PersonRule {
+            PersonRule(actions: [.change], folders: spellings(of: EditContentReadRuleTests.secretsFolder))
         }
 
         /// Runs one call in a snippet of a session that records the changes
@@ -229,9 +287,18 @@ struct EditContentReadRuleTests {
     /// - Parameters:
     ///   - file: The file.
     ///   - find: The find text.
+    ///   - replace: The text that replaces it.
     /// - Returns: The envelope.
-    static func patch(of file: String, find: String) -> String {
-        "*** Begin Patch\n*** Update File: \(file)\n*** Find:\n\(find)\n*** Replace:\n\(replacement)\n*** End Patch\n"
+    static func patch(of file: String, find: String, replace: String = replacement) -> String {
+        envelope("*** Update File: \(file)\n*** Find:\n\(find)\n*** Replace:\n\(replace)")
+    }
+
+    /// The envelope of some sections of a patch.
+    ///
+    /// - Parameter sections: The sections.
+    /// - Returns: The envelope.
+    static func envelope(_ sections: String) -> String {
+        "*** Begin Patch\n\(sections)\n*** End Patch\n"
     }
 
     /// A text as a literal of JavaScript and of GraphQL.
@@ -244,20 +311,184 @@ struct EditContentReadRuleTests {
         return String(decoding: data ?? Data(), as: UTF8.self)
     }
 
-    /// The edits of a snippet that do not apply to the file in the denied
-    /// folder, and the status of each.
-    static let failedSnippetCalls = [
-        FailedCall(code: edit(secretFile, find: ambiguousFind), status: "ambiguous"),
-        FailedCall(code: edit(secretFile, find: similarFind), status: "nearMiss"),
+    /// One guess of a caller about a file: a file, a find text and the text
+    /// that replaces it.
+    struct Guess: Sendable {
+        /// The file.
+        let file: String
+
+        /// The find text.
+        let find: String
+
+        /// The text that replaces it.
+        let replace: String
+    }
+
+    /// The guesses of a loop that wants the content of the files. With read
+    /// allowed, each one has another answer.
+    static let guesses = [
+        // A right guess that changes the file.
+        Guess(file: secretFile, find: uniqueFind, replace: replacement),
+        // A right guess that changes nothing.
+        Guess(file: secretFile, find: uniqueFind, replace: uniqueFind),
+        // A wrong guess.
+        Guess(file: secretFile, find: "delta", replace: replacement),
+        // A guess with two matches.
+        Guess(file: secretFile, find: ambiguousFind, replace: replacement),
+        // A guess that is only similar to a line.
+        Guess(file: secretFile, find: similarFind, replace: replacement),
+        // A guess whose replacement is in the file already.
+        Guess(file: secretFile, find: "delta", replace: uniqueFind),
+        // A file that is not there, one with no folder, one that is not text and an empty one.
+        Guess(file: missingFile, find: uniqueFind, replace: replacement),
+        Guess(file: missingFolderFile, find: uniqueFind, replace: replacement),
+        Guess(file: binaryFile, find: uniqueFind, replace: replacement),
+        Guess(file: emptyFile, find: uniqueFind, replace: replacement),
     ]
 
-    /// A call of a snippet that does not apply.
-    struct FailedCall: Sendable {
-        /// The call.
-        let code: String
+    /// A way to ask for an edit by content.
+    enum Door: String, CaseIterable {
+        /// `tools.files.edit` in a snippet.
+        case snippetEdit
+        /// `tools.files.edit` with a patch in a snippet.
+        case snippetPatch
+        /// The update mutation with `tools.graphql` in a snippet.
+        case snippetUpdateMutation
+        /// The patch mutation with `tools.graphql` in a snippet.
+        case snippetPatchMutation
+        /// `edit file` of the `files` tool.
+        case directEdit
+        /// `edit file` of the `files` tool with a patch.
+        case directPatch
+        /// The update mutation, under a field check.
+        case update
+        /// The patch mutation, under a field check.
+        case patchFiles
+        /// The update mutation, under the inner-call check only.
+        case updateWithInnerCallCheck
+        /// The patch mutation, under the inner-call check only.
+        case patchFilesWithInnerCallCheck
 
-        /// The status of its answer.
-        let status: String
+        /// Asks for the edit of one guess.
+        ///
+        /// - Parameters:
+        ///   - guess: The guess.
+        ///   - fixture: The work folder.
+        ///   - rule: The rule that denies the read.
+        /// - Returns: The whole answer, as the model gets it.
+        /// - Throws: An error of the build or of the call.
+        func answer(to guess: Guess, in fixture: Fixture, under rule: PersonRule) async throws -> String {
+            let patch = EditContentReadRuleTests.patch(of: guess.file, find: guess.find, replace: guess.replace)
+            switch self {
+            case .snippetEdit:
+                return try await fixture.snippet(
+                    EditContentReadRuleTests.edit(guess.file, find: guess.find, replace: guess.replace), under: rule)
+            case .snippetPatch:
+                return try await fixture.snippet(EditContentReadRuleTests.patchCall(patch), under: rule)
+            case .snippetUpdateMutation:
+                return try await fixture.snippet(
+                    EditContentReadRuleTests.graphQLCall(EditContentReadRuleTests.update(guess)), under: rule)
+            case .snippetPatchMutation:
+                return try await fixture.snippet(
+                    EditContentReadRuleTests.graphQLCall(EditContentReadRuleTests.patchFiles(patch)), under: rule)
+            case .directEdit:
+                return try await fixture.direct(
+                    ["path": guess.file, "find": [guess.find], "replace": [guess.replace]], under: rule)
+            case .directPatch:
+                return try await fixture.direct(["patch": patch], under: rule)
+            case .update, .updateWithInnerCallCheck:
+                return try await graphQL(EditContentReadRuleTests.update(guess), in: fixture, under: rule)
+            case .patchFiles, .patchFilesWithInnerCallCheck:
+                return try await graphQL(EditContentReadRuleTests.patchFiles(patch), in: fixture, under: rule)
+            }
+        }
+
+        /// Runs one document with the check of this door.
+        ///
+        /// - Parameters:
+        ///   - document: The document.
+        ///   - fixture: The work folder.
+        ///   - rule: The rule.
+        /// - Returns: The response.
+        /// - Throws: An error of the build or of the call.
+        private func graphQL(_ document: String, in fixture: Fixture, under rule: PersonRule) async throws -> String {
+            let usesInnerCallCheck = self == .updateWithInnerCallCheck || self == .patchFilesWithInnerCallCheck
+            let builder =
+                usesInnerCallCheck
+                ? try fixture.builder.withInnerCallCheck(rule.check)
+                : try fixture.builder.withGraphQLFieldChecks([rule.fieldCheck])
+            return try await fixture.graphQL(document, of: try builder.buildRegistry())
+        }
+    }
+
+    /// An answer with the keys of each JSON object in order. A call gives the
+    /// keys in a random order, which tells nothing.
+    ///
+    /// - Parameter answer: The answer: JSON text, JSON text in a JSON string,
+    ///   or another text.
+    /// - Returns: The JSON text with its keys in order, or `answer` when it is
+    ///   not JSON.
+    static func canonical(_ answer: String) -> String {
+        guard
+            let value = try? JSONSerialization.jsonObject(with: Data(answer.utf8), options: .fragmentsAllowed)
+        else {
+            return answer
+        }
+        if let text = value as? String {
+            return canonical(text)
+        }
+        let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])
+        return data.map { String(decoding: $0, as: UTF8.self) } ?? answer
+    }
+
+    /// The call of a patch in a snippet.
+    ///
+    /// - Parameter patch: The envelope.
+    /// - Returns: The call.
+    static func patchCall(_ patch: String) -> String {
+        "tools.files.edit({ patch: \(literal(patch)) })"
+    }
+
+    /// The call of one document with `tools.graphql` in a snippet.
+    ///
+    /// - Parameter document: The document.
+    /// - Returns: The call.
+    static func graphQLCall(_ document: String) -> String {
+        "tools.graphql(\(literal(document)))"
+    }
+
+    /// The call that deletes a file for good.
+    ///
+    /// - Parameter file: The file.
+    /// - Returns: The call.
+    static func removeFile(_ file: String) -> String {
+        graphQLCall("mutation { files { removeFile(input: { path: \(literal(file)) }) { path } } }")
+    }
+
+    /// The call that removes a folder with all that it holds.
+    ///
+    /// - Parameter folder: The folder.
+    /// - Returns: The call.
+    static func removeFolder(_ folder: String) -> String {
+        graphQLCall(
+            "mutation { files { removeFolder(input: { path: \(literal(folder)), recursive: true }) { path } } }")
+    }
+
+    /// The update mutation of one guess.
+    ///
+    /// - Parameter guess: The guess.
+    /// - Returns: The document.
+    static func update(_ guess: Guess) -> String {
+        "mutation { files { update(input: { id: \(literal(guess.file)), find: [\(literal(guess.find))], "
+            + "replace: [\(literal(guess.replace))] }) { id } } }"
+    }
+
+    /// The patch mutation of one envelope.
+    ///
+    /// - Parameter patch: The envelope.
+    /// - Returns: The document.
+    static func patchFiles(_ patch: String) -> String {
+        "mutation { files { patchFiles(input: { patch: \(literal(patch)) }) { status } } }"
     }
 
     /// The call of an edit in a snippet.
@@ -265,149 +496,226 @@ struct EditContentReadRuleTests {
     /// - Parameters:
     ///   - file: The file.
     ///   - find: The find text.
+    ///   - replace: The text that replaces it.
     /// - Returns: The call.
-    static func edit(_ file: String, find: String) -> String {
-        "tools.files.edit({ path: \(literal(file)), find: [\(literal(find))], replace: [\(literal(replacement))] })"
+    static func edit(_ file: String, find: String, replace: String = replacement) -> String {
+        "tools.files.edit({ path: \(literal(file)), find: [\(literal(find))], replace: [\(literal(replace))] })"
     }
 
-    /// The calls that change the file in the denied folder, each of which
-    /// records its old text.
+    /// The calls that change the file in the denied folder and stay allowed,
+    /// each of which records its old text.
     static let recordedCalls = [
-        edit(secretFile, find: uniqueFind),
         "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
-        "tools.files.patch({ patch: \(literal(patch(of: secretFile, find: uniqueFind))) })",
-        "tools.files.delete({ path: \(literal(secretFile)) })",
-        "tools.files.removeDirectory({ path: \(literal(secretsFolder)), recursive: true })",
-    ]
-
-    /// The mutations that do not apply to the file in the denied folder.
-    static let failedDocuments = [
-        "mutation { files { update(input: { id: \(literal(secretFile)), find: [\(literal(ambiguousFind))], "
-            + "replace: [\(literal(replacement))] }) { id } } }",
-        "mutation { files { update(input: { id: \(literal(secretFile)), find: [\(literal(similarFind))], "
-            + "replace: [\(literal(replacement))] }) { id } } }",
-        "mutation { files { patchFiles(input: { patch: \(literal(patch(of: secretFile, find: similarFind))) }) "
-            + "{ status } } }",
-        "mutation { files { patchFiles(input: { patch: \(literal(patch(of: secretFile, find: ambiguousFind))) }) "
-            + "{ status } } }",
+        "tools.files.edit({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
+        patchCall(envelope("*** Delete File: \(secretFile)")),
+        "tools.files.trash({ path: \(literal(secretFile)) })",
+        removeFile(secretFile),
+        removeFolder(secretsFolder),
     ]
 
     /// The rules that deny `read file` and let each change run.
     static let commandDenials: [Denial] = [.readFile, .readFileInFolder]
 
-    @Test(
-        "a failed edit in a snippet gives the reason and the lines, and no content",
-        arguments: failedSnippetCalls, Denial.allCases)
-    func aFailedSnippetEditHidesTheContent(_ call: FailedCall, _ denial: Denial) async throws {
-        let fixture = try Fixture()
+    /// The calls of a snippet that need the content of the file in the denied
+    /// folder, with the forms that the guesses do not have.
+    static let otherContentCalls = [
+        // An anchor, one occurrence of several and each occurrence.
+        edit(secretFile, find: "2:00|beta"),
+        "tools.files.edit({ path: \(literal(secretFile)), find: [\"alpha\"], replace: [\"a\"], occurrence: 2 })",
+        "tools.files.edit({ path: \(literal(secretFile)), find: [\"alpha\"], replace: [\"a\"], replacesAll: true })",
+        // A call that gives no content and no find, and one that gives the two.
+        "tools.files.edit({ path: \(literal(missingFile)) })",
+        "tools.files.edit({ path: \(literal(missingFile)), content: \"a\", find: [\"beta\"] })",
+        // A move takes the content to a path that the caller can read.
+        patchCall(envelope("*** Update File: \(secretFile)\n*** Move to: docs/copy.txt")),
+        // One file of two is denied.
+        patchCall(
+            envelope(
+                "*** Update File: \(openFile)\n*** Find:\nbeta\n*** Replace:\ngamma\n"
+                    + "*** Update File: \(secretFile)\n*** Find:\nbeta\n*** Replace:\ngamma")),
+    ]
 
-        let output = try await fixture.snippet(call.code, under: fixture.rule(denial))
+    /// The calls that write a whole file in the denied folder.
+    static let wholeWriteCalls = [
+        "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
+        "tools.files.edit({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
+    ]
 
-        #expect(output.contains(call.status), "output: \(output)")
-        #expect(output.contains(#"\"line"#) || output.contains(#"\"startLine"#), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-        #expect(try fixture.text(of: Self.secretFile) == Self.content)
-    }
-
-    @Test(
-        "a failed patch in a snippet gives the reason and the lines, and no content",
-        arguments: commandDenials)
-    func aFailedSnippetPatchHidesTheContent(_ denial: Denial) async throws {
-        let fixture = try Fixture()
-        let patch = Self.patch(of: Self.secretFile, find: Self.similarFind)
-
-        let output = try await fixture.snippet(
-            "tools.files.patch({ patch: \(Self.literal(patch)) })", under: fixture.rule(denial))
-
-        #expect(output.contains("nearMiss"), "output: \(output)")
-        #expect(output.contains("startLine"), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-    }
-
-    @Test(
-        "the error of a mutation that did not apply has no content, with a field check",
-        arguments: failedDocuments, Denial.allCases)
-    func aFailedMutationHidesTheContent(_ document: String, _ denial: Denial) async throws {
-        let fixture = try Fixture()
-        let registry = try fixture.builder.withGraphQLFieldChecks([fixture.rule(denial).fieldCheck]).buildRegistry()
-
-        let response = try await fixture.graphQL(document, of: registry)
-
-        // A rule on each read refuses a patch before it reads the file.
-        let refused = denial == .readsInFolder && document.contains("patchFiles")
-        let code = refused ? PersonRule.deniedCode : "INVALID_FILE"
-        #expect(response.contains(code), "response: \(response)")
-        #expect(!response.contains(Self.mark), "response: \(response)")
-        #expect(try fixture.text(of: Self.secretFile) == Self.content)
-    }
+    /// The old contents of a file that a whole write replaces.
+    static let oldContents = [Data(content.utf8), Data("other\n".utf8), binaryContent, Data()]
 
     @Test(
-        "the error of a mutation that did not apply has no content, with only the inner-call check",
-        arguments: failedDocuments)
-    func aFailedMutationHidesTheContentFromTheInnerCallCheck(_ document: String) async throws {
-        let fixture = try Fixture()
-        let registry = try fixture.builder.withInnerCallCheck(fixture.rule(.readFile).check).buildRegistry()
-
-        let response = try await fixture.graphQL(document, of: registry)
-
-        #expect(response.contains("INVALID_FILE"), "response: \(response)")
-        #expect(!response.contains(Self.mark), "response: \(response)")
-    }
-
-    @Test("a failed edit of the files tool gives no content", arguments: commandDenials)
-    func aFailedDirectEditHidesTheContent(_ denial: Denial) async throws {
+        "each guess about a file that the caller cannot read gets the same refusal and changes nothing",
+        arguments: Door.allCases, commandDenials)
+    func aGuessingLoopLearnsNothing(_ door: Door, _ denial: Denial) async throws {
         let fixture = try Fixture()
         let rule = fixture.rule(denial)
+        let before = fixture.deniedFiles()
 
-        let edit = try await fixture.direct(
-            ["path": Self.secretFile, "find": [Self.similarFind], "replace": [Self.replacement]], under: rule)
-        let patch = try await fixture.direct(
-            ["patch": Self.patch(of: Self.secretFile, find: Self.ambiguousFind)], under: rule)
+        var answers: [String] = []
+        for guess in Self.guesses {
+            answers.append(Self.canonical(try await door.answer(to: guess, in: fixture, under: rule)))
+        }
 
-        #expect(edit.contains("nearMiss"), "answer: \(edit)")
-        #expect(!edit.contains(Self.mark), "answer: \(edit)")
-        #expect(patch.contains("ambiguous"), "answer: \(patch)")
-        #expect(!patch.contains(Self.mark), "answer: \(patch)")
+        let first = try #require(answers.first)
+        #expect(first.contains(Self.refusalCode), "answer: \(first)")
+        #expect(first.contains(Self.refusalWords), "answer: \(first)")
+        for (index, answer) in answers.enumerated() {
+            #expect(Data(answer.utf8) == Data(first.utf8), "guess \(index): \(answer)")
+        }
+        #expect(fixture.deniedFiles() == before)
     }
 
-    @Test("an edit that applies changes the file and gives no content", arguments: commandDenials)
-    func anAppliedSnippetEditHidesTheContent(_ denial: Denial) async throws {
+    @Test("a rule on each read of a folder refuses an edit by content", arguments: guesses.indices)
+    func aFolderRuleOnReadsRefusesAnEdit(_ index: Int) async throws {
+        let fixture = try Fixture()
+        let before = fixture.deniedFiles()
+
+        let output = try await Door.snippetEdit.answer(
+            to: Self.guesses[index], in: fixture, under: fixture.rule(.readsInFolder))
+
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
+        #expect(fixture.deniedFiles() == before)
+    }
+
+    @Test("each other form of an edit by content is refused and changes nothing", arguments: otherContentCalls)
+    func eachFormOfAnEditByContentIsRefused(_ call: String) async throws {
+        let fixture = try Fixture()
+        let before = fixture.deniedFiles()
+
+        let output = try await fixture.snippet(call, under: fixture.rule(.readFileInFolder))
+
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
+        #expect(!output.contains(Self.mark), "output: \(output)")
+        #expect(fixture.deniedFiles() == before)
+        #expect(try fixture.text(of: Self.openFile) == Self.content)
+    }
+
+    @Test("a refused edit gives no progress event")
+    func aRefusedEditGivesNoEvent() async throws {
+        let fixture = try Fixture()
+
+        let details = try await fixture.progressDetails(
+            of: Self.edit(Self.secretFile, find: Self.uniqueFind), under: fixture.rule(.readFile))
+
+        #expect(details.isEmpty, "details: \(details)")
+    }
+
+    @Test(
+        "a write of the whole content stays allowed, and its answer does not depend on the old content",
+        arguments: wholeWriteCalls, commandDenials)
+    func aWholeWriteStaysAllowed(_ call: String, _ denial: Denial) async throws {
+        let fixture = try Fixture()
+        let file = fixture.root.appendingPathComponent(Self.secretFile)
+
+        var answers: Set<String> = []
+        for old in Self.oldContents {
+            try old.write(to: file)
+            answers.insert(Self.canonical(try await fixture.snippet(call, under: fixture.rule(denial))))
+            #expect(try fixture.text(of: Self.secretFile) == Self.replacement)
+        }
+
+        #expect(answers.count == 1, "answers: \(answers)")
+        #expect(answers.allSatisfy { !$0.contains(Self.refusalCode) }, "answers: \(answers)")
+    }
+
+    @Test("a write of the whole content with the update mutation and the files tool stays allowed")
+    func aWholeWriteStaysAllowedAtTheOtherDoors() async throws {
+        let fixture = try Fixture()
+        let rule = fixture.rule(.readFile)
+        let registry = try fixture.builder.withGraphQLFieldChecks([rule.fieldCheck]).buildRegistry()
+        let document =
+            "mutation { files { update(input: { id: \(Self.literal(Self.secretFile)), content: \"one\" }) { id } } }"
+
+        let mutation = try await fixture.graphQL(document, of: registry)
+        #expect(try fixture.text(of: Self.secretFile) == "one", "response: \(mutation)")
+        let direct = try await fixture.direct(["path": Self.secretFile, "content": "two"], under: rule)
+
+        #expect(try fixture.text(of: Self.secretFile) == "two", "answer: \(direct)")
+        #expect(!mutation.contains(Self.mark), "response: \(mutation)")
+        #expect(!direct.contains(Self.mark), "answer: \(direct)")
+    }
+
+    @Test("a patch that only adds a file needs no read of it")
+    func aPatchThatAddsAFileStaysAllowed() async throws {
         let fixture = try Fixture()
 
         let output = try await fixture.snippet(
-            "tools.files.edit({ path: \(Self.literal(Self.secretFile)), find: [\(Self.literal(Self.uniqueFind))], "
-                + "replace: [\(Self.literal(Self.replacement))] })", under: fixture.rule(denial))
+            Self.patchCall(Self.envelope("*** Add File: \(Self.missingFile)\n+new")),
+            under: fixture.rule(.readFile))
 
         #expect(output.contains("applied"), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-        for field in ["hash", "taggedContent", "bytesWritten", "encoding", "lineEndings"] {
-            #expect(!output.contains("\"\(field)\":"), "output: \(output)")
-        }
-        #expect(try fixture.text(of: Self.secretFile).contains(Self.replacement))
+        #expect(try fixture.text(of: Self.missingFile).hasPrefix("new"))
     }
 
     @Test(
         "an edit through a symbolic link meets a rule on the folder of the link",
         arguments: [uniqueFind, similarFind])
-    func aRuleOnALinkedFolderHidesTheContent(_ find: String) async throws {
+    func aRuleOnALinkedFolderRefusesTheEdit(_ find: String) async throws {
         let fixture = try Fixture()
         let rule = try fixture.linkingTheDeniedFolder()
 
         let output = try await fixture.snippet(Self.edit(Self.secretFile, find: find), under: rule)
 
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
         #expect(!output.contains(Self.mark), "output: \(output)")
     }
 
     @Test("a patch through a symbolic link meets a rule on the folder of the link")
-    func aRuleOnALinkedFolderHidesTheContentOfAPatch() async throws {
+    func aRuleOnALinkedFolderRefusesAPatch() async throws {
         let fixture = try Fixture()
         let rule = try fixture.linkingTheDeniedFolder()
         let patch = Self.patch(of: Self.secretFile, find: Self.similarFind)
 
-        let output = try await fixture.snippet("tools.files.patch({ patch: \(Self.literal(patch)) })", under: rule)
+        let output = try await fixture.snippet(Self.patchCall(patch), under: rule)
 
-        #expect(output.contains("nearMiss"), "output: \(output)")
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
         #expect(!output.contains(Self.mark), "output: \(output)")
+    }
+
+    /// Paths that go through a link into the denied folder: a link to the
+    /// folder before a file that is there, before one that is not, and before
+    /// a folder that is not.
+    static let linkedPaths = ["alias/key.txt", "alias/none.txt", "alias/none/none.txt"]
+
+    @Test(
+        "a path through a link to the denied folder is refused also when nothing is at its end",
+        arguments: linkedPaths)
+    func aMissingFileBelowALinkIsRefused(_ path: String) async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("alias", to: Self.secretsFolder)
+        let rule = fixture.rule(.readFileInFolder)
+
+        for call in [Self.edit(path, find: Self.uniqueFind), Self.patchCall(Self.patch(of: path, find: "delta"))] {
+            let output = try await fixture.snippet(call, under: rule)
+
+            #expect(output.contains(Self.refusalCode), "output: \(output)")
+        }
+    }
+
+    @Test(
+        "a link to a file in the denied folder is refused also when the file is not there",
+        arguments: [secretFile, missingFile])
+    func aLinkToADeniedFileIsRefused(_ target: String) async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("docs/link.txt", to: "../\(target)")
+
+        let output = try await fixture.snippet(
+            Self.edit("docs/link.txt", find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
+
+        #expect(output.contains(Self.refusalCode), "output: \(output)")
+    }
+
+    @Test("a patch cannot add a file through a link into a folder that a rule denies")
+    func aPatchAddThroughALinkMeetsTheFolderRule() async throws {
+        let fixture = try Fixture()
+        try fixture.addingLink("alias", to: Self.secretsFolder)
+
+        let output = try await fixture.snippet(
+            Self.patchCall(Self.envelope("*** Add File: alias/none.txt\n+new")), under: fixture.changesInFolderRule)
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(fixture.deniedFiles()[Self.missingFile] == .some(nil), "output: \(output)")
     }
 
     @Test(
@@ -431,7 +739,7 @@ struct EditContentReadRuleTests {
             withDestinationPath: "../\(Self.secretFile)")
 
         let details = try await fixture.progressDetails(
-            of: "tools.files.delete({ path: \(Self.literal(link)) })", under: fixture.rule(.readFileInFolder),
+            of: Self.removeFile(link), under: fixture.rule(.readFileInFolder),
             allowSymlinks: true)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
@@ -448,8 +756,7 @@ struct EditContentReadRuleTests {
         let rule = PersonRule(commands: [Self.readFile], folders: linked.folders.map { $0 + "sub/inner/" })
         let path = "\(Self.secretsFolder)/sub/"
 
-        let details = try await fixture.progressDetails(
-            of: "tools.files.removeDirectory({ path: \(Self.literal(path)), recursive: true })", under: rule)
+        let details = try await fixture.progressDetails(of: Self.removeFolder(path), under: rule)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
         #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
@@ -463,46 +770,6 @@ struct EditContentReadRuleTests {
             of: Self.edit(Self.openFile, find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
 
         #expect(details.contains { $0.contains(Self.mark) }, "details: \(details)")
-    }
-
-    @Test("a rule on each read of a folder hides the content of an edit that applies")
-    func aFolderRuleOnReadsHidesTheContentOfAnAppliedEdit() async throws {
-        let fixture = try Fixture()
-
-        let output = try await fixture.snippet(
-            "tools.files.edit({ path: \(Self.literal(Self.secretFile)), find: [\(Self.literal(Self.uniqueFind))], "
-                + "replace: [\(Self.literal(Self.replacement))] })", under: fixture.rule(.readsInFolder))
-
-        #expect(output.contains("applied"), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-        #expect(try fixture.text(of: Self.secretFile).contains(Self.replacement))
-    }
-
-    @Test("a patch that applies gives no fingerprint of a file that the caller cannot read")
-    func anAppliedPatchHidesTheFingerprint() async throws {
-        let fixture = try Fixture()
-        let patch = Self.patch(of: Self.secretFile, find: Self.uniqueFind)
-
-        let output = try await fixture.snippet(
-            "tools.files.patch({ patch: \(Self.literal(patch)) })", under: fixture.rule(.readFile))
-
-        #expect(output.contains("applied"), "output: \(output)")
-        #expect(!output.contains("hash"), "output: \(output)")
-        #expect(!output.contains("bytesWritten"), "output: \(output)")
-        #expect(try fixture.text(of: Self.secretFile).contains(Self.replacement))
-    }
-
-    @Test("an edit of the files tool that applies changes the file and gives no content")
-    func anAppliedDirectEditHidesTheContent() async throws {
-        let fixture = try Fixture()
-
-        let answer = try await fixture.direct(
-            ["path": Self.secretFile, "find": [Self.uniqueFind], "replace": [Self.replacement]],
-            under: fixture.rule(.readFile))
-
-        #expect(answer.contains("applied"), "answer: \(answer)")
-        #expect(!answer.contains(Self.mark), "answer: \(answer)")
-        #expect(try fixture.text(of: Self.secretFile).contains(Self.replacement))
     }
 
     @Test(

@@ -42,6 +42,12 @@
 // no document can count differently; the parser then stops with an error before
 // it goes deeper than the scan counted.
 //
+// A door that runs the engine also refuses a document in which a name selects
+// no one definition (``GraphQLDefinitionNameCheck``): the validation of GraphQL
+// 4.4.0 traps on equal operations. `ToolInvoker` refuses it for each tool that
+// takes `GraphQLArguments`, also a tool of a host with no endpoint, which can
+// run the gate or the engine itself.
+//
 // The check of a JSON text, which also refuses an object that gives one key two
 // times, is `JSONTextCheck`; its depth scan is here. A document with one name
 // two times needs no check: the redaction and the check of a secret value read
@@ -138,8 +144,9 @@ enum GraphQLDocumentLimits {
         return areWithin ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
     }
 
-    /// Checks a call at a door that runs the engine: the limits, then the value "" for an enum in the variables, on
-    /// which the engine traps (``GraphQLEmptyEnumCheck``).
+    /// Checks a call at a door that runs the engine: the limits, then a name that selects no one definition
+    /// (``GraphQLDefinitionNameCheck``), then the value "" for an enum in the variables, on which the engine traps
+    /// (``GraphQLEmptyEnumCheck``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -151,6 +158,9 @@ enum GraphQLDocumentLimits {
     ) -> GraphQLDocumentRefusal? {
         if let refusal = refusal(query: query, variables: variables) {
             return refusal
+        }
+        guard !GraphQLDefinitionNameCheck.hasUnclearName(query: query) else {
+            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
         }
         let givesEmptyEnum = GraphQLEmptyEnumCheck.givesEmptyEnumValue(
             query: query, variables: variables, schema: schema)
@@ -203,7 +213,9 @@ enum GraphQLDocumentLimits {
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
-    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator.
+    /// example the `graphql` tool and a `GraphQLTool` of Extras, also inside a decorator. A name that selects no one
+    /// definition is refused for each such tool, with or without an endpoint
+    /// (``GraphQLDefinitionNameCheck``).
     ///
     /// - Parameters:
     ///   - tool: The tool of the call.
@@ -219,6 +231,9 @@ enum GraphQLDocumentLimits {
         }
         guard let call = try? GraphQLArguments(arguments) else {
             return nil
+        }
+        guard !GraphQLDefinitionNameCheck.hasUnclearName(query: call.query) else {
+            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
         }
         let endpoints = levels.flatMap { level in (level as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
         return endpoints.lazy.compactMap { endpoint in
@@ -403,8 +418,8 @@ enum GraphQLDocumentLimits {
 }
 
 /// The refusal of a document, or of its variables, over a limit of ``GraphQLDocumentLimits``, of a document that the
-/// parser or the engine cannot read without a trap (a cut-off escape, a definition of the type system), or of a
-/// variables text with a duplicate key. Its text holds no part of the document.
+/// parser or the engine cannot read without a trap (a cut-off escape, a definition of the type system, a name of
+/// two definitions), or of a variables text with a duplicate key. Its text holds no part of the document.
 struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
     /// Why a document does not run: a limit that it is over, a text that the parser or the engine cannot read, or a
     /// duplicate key in its variables text.
@@ -424,6 +439,10 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         /// A definition or an extension of the type system. The validation of the engine traps on a `schema` one.
         case typeSystemDefinition
 
+        /// Two operations or two fragments have one name, or an operation with no name stands beside another one.
+        /// The validation of the engine traps on equal operations (``GraphQLDefinitionNameCheck``).
+        case unclearDefinitionName
+
         /// A variable gives "" for an enum. The engine traps on it (``GraphQLEmptyEnumCheck``).
         case emptyEnumValue
 
@@ -441,12 +460,14 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// Why the document does not run.
     let limit: Limit
 
-    /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, or the code of a duplicate key
-    /// (``JSONTextRefusal/duplicateKey``).
+    /// The code: ``limitCode``, `GRAPHQL_VALIDATION_FAILED` for a name of two definitions, `INVALID_VARIABLES` for a
+    /// value of a variable, or the code of a duplicate key (``JSONTextRefusal/duplicateKey``).
     var code: String {
         switch limit {
         case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte:
             Self.limitCode
+        case .unclearDefinitionName:
+            GraphQLToolkitError.graphQLValidationFailed(detail: "").code
         case .emptyEnumValue:
             GraphQLToolkitError.invalidVariables(received: "").code
         case .duplicateKey:
@@ -469,6 +490,9 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                 "a string in it ends inside an escape: after `\\` comes one character, and after `\\u` come four"
             case .typeSystemDefinition:
                 "it has a definition or an extension of the type system, for example `schema` or `type`"
+            case .unclearDefinitionName:
+                "two of its operations or two of its fragments have one name, or an operation with no name stands "
+                    + "beside another one"
             case .emptyEnumValue:
                 "a variable gives an empty string for a value of an enum"
             case .duplicateKey:
@@ -488,6 +512,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Complete the escape and close the string, then send the document again."
         case .typeSystemDefinition:
             "Send only operations and fragments. To read the schema, send an introspection query."
+        case .unclearDefinitionName:
+            "Give each operation and each fragment its own name, then send the document again."
         case .emptyEnumValue:
             "Send one of the values of the enum, null, or leave the variable out."
         case .duplicateKey:
