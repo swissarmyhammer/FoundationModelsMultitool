@@ -167,7 +167,7 @@ enum GraphQLDocumentLimits {
     /// ``JSONTextCheck``.
     ///
     /// - Parameter arguments: The arguments.
-    /// - Returns: The refusal, or `nil` for arguments in the limits.
+    /// - Returns: The refusal, or `nil` for arguments in the limits with no duplicate key in a variables text.
     static func refusal(ofArguments arguments: GeneratedContent) -> GraphQLDocumentRefusal? {
         guard case .structure(let properties, _) = arguments.kind else {
             return nil
@@ -352,7 +352,7 @@ enum GraphQLDocumentLimits {
 /// parser cannot read without a trap, or of a variables text with a duplicate key. Its text holds no part of the
 /// document.
 struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
-    /// A limit of a document.
+    /// Why a document does not run: a limit that it is over, or a duplicate key in its variables text.
     enum Limit: Equatable, Sendable {
         /// ``GraphQLDocumentLimits/mostTokens``.
         case tokens
@@ -380,7 +380,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// same code.
     static let limitCode = "DOCUMENT_LIMIT"
 
-    /// The limit that the document is over.
+    /// The limit that the document is over, or the duplicate key of its variables text.
     let limit: Limit
 
     /// The code: ``limitCode``, `INVALID_VARIABLES` for a value of a variable, or the code of a duplicate key
