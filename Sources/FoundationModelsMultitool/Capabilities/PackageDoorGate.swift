@@ -118,20 +118,14 @@ extension GraphQLEndpoint {
         nameHints: [String: String], gateSchema: GraphQLGateSchema, refused: (String) -> Result,
         run: () async throws -> Result
     ) async throws -> Result {
-        // First of all: each step below parses the document. A document in each limit that the gate cannot judge
-        // goes on to the check of a secret value, whose refusal comes first.
-        let limit = GraphQLDocumentLimits.refusal(
-            query: query, variables: variables, operationName: operationName, on: self)
-        if let limit, !limit.isOfTheGate {
+        // First of all: each step below parses the document.
+        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, on: self) {
             return refused(try limit.responseJSON())
         }
         // A secret value of a model is refused before the gate gives the arguments to the checks of the host, and
         // before the engine can show a value in an error text.
         if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
             return refused(try secretRefusal.responseJSON())
-        }
-        if let limit {
-            return refused(try limit.responseJSON())
         }
         if let refusal = try await gateRefusal(
             query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: nameHints,

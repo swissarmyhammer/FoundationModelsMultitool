@@ -9,19 +9,23 @@ import Testing
 
 /// A deny rule is there, so the call is refused and the mutation does not run (card ^b3ak3h2).
 ///
-/// The gate of the pinned Extras gives no denial when it cannot read a document, and gives a check the arguments `{}`
-/// when they do not encode as JSON. The validator of GraphQL 4.4.0 stops its check of the literals at some values, so
-/// such a document can still run. Each case here is a document of that kind.
+/// The validator of GraphQL 4.4.0 stops its check of the literals at some values, so a document can carry each wrong
+/// value after such a place and still validate. The gate of Extras and the doors of this package must then refuse the
+/// call, and a rule must read the value that the resolver gets. Each case here is a document of that kind.
 @Suite("GraphQLGateBypassTests", .ownsTemporaryDirectories)
 struct GraphQLGateBypassTests {
     /// The text in an argument that the deny rule of these cases denies.
     private static let forbidden = "forbidden"
 
-    /// A deny rule that reads the arguments: it denies each field whose arguments hold ``forbidden``.
+    /// A deny rule that reads the arguments: it denies each field whose arguments hold a text.
     private struct ArgumentRule: GraphQLFieldCheck {
-        /// Denies the field when its arguments hold the forbidden text.
+        /// The denied text.
+        var text = GraphQLGateBypassTests.forbidden
+
+        /// Denies the field when its arguments, or the arguments of its root field, hold the denied text.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            work.argumentsJSON.contains(GraphQLGateBypassTests.forbidden) ? ComposedGraphQLPrePassTests.denial : nil
+            work.argumentTexts.contains { arguments in arguments.contains(text) }
+                ? ComposedGraphQLPrePassTests.denial : nil
         }
     }
 
@@ -50,7 +54,7 @@ struct GraphQLGateBypassTests {
         static let breaker = "@include(if: true, x: {})"
 
         /// The integer of the report: it is more than a 64-bit integer holds.
-        private static let hugeInt = "99999999999999999999999"
+        static let hugeInt = "99999999999999999999999"
 
         /// A float that reads as infinity.
         private static let hugeNumber = "1e999"
@@ -103,9 +107,10 @@ struct GraphQLGateBypassTests {
         }
     }
 
-    /// The gate of a root run with the deny rule.
-    private static let ruleGate = ComposedGraphQLGate(
-        checks: [ArgumentRule()], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    /// The gate of a root run with a deny rule.
+    private static func gate(_ checks: [any GraphQLFieldCheck] = [ArgumentRule()]) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    }
 
     /// The `tags` group whose `add` takes a `JSON` value and a list: ``GateTagsAPI``.
     private static func tags(_ probe: CompositionProbe) throws -> GraphQLCatalogGroup {
@@ -123,9 +128,16 @@ struct GraphQLGateBypassTests {
             endpoint: { _ in endpoint })
     }
 
-    /// The composed endpoint of the group of ``tags(_:)`` with the deny rule.
-    private static func composed(_ probe: CompositionProbe) throws -> ComposedGraphQLEndpoint {
-        try ComposedGraphQLEndpoint(groups: [tags(probe)], gate: ruleGate)
+    /// Runs a document on the composed endpoint of the group of ``tags(_:)``, as the root model.
+    private static func composed(
+        _ query: String, variables: [String: Map] = [:], operationName: String? = nil,
+        probe: CompositionProbe, checks: [any GraphQLFieldCheck] = [ArgumentRule()]
+    ) async throws -> String {
+        let endpoint = try ComposedGraphQLEndpoint(groups: [tags(probe)], gate: gate(checks))
+        return try await asModel {
+            try await endpoint.execute(
+                query: query, variables: variables, operationName: operationName, viewer: nil)
+        }
     }
 
     /// A registry with the group of ``tags(_:)``.
@@ -139,12 +151,14 @@ struct GraphQLGateBypassTests {
 
     /// Runs a call in a snippet, and gives its answer or its error text.
     private static func snippet(
-        _ query: String, variables: [String: Map], in registry: MultiTool.Registry
+        _ query: String, variables: [String: Map] = [:], operationName: String? = nil,
+        in registry: MultiTool.Registry
     ) async throws -> String {
-        let text = String(decoding: try JSONEncoder().encode(query), as: UTF8.self)
+        let text = { (value: String) in String(decoding: try JSONEncoder().encode(value), as: UTF8.self) }
         // JavaScript has the value Infinity, which JSON has not.
         let pairs = variables.keys.sorted().map { name in "\(name): Infinity" }.joined(separator: ", ")
-        let call = "tools.graphql(\(text), {\(pairs)})"
+        let operation = try operationName.map { name in ", \(try text(name))" } ?? ""
+        let call = "tools.graphql(\(try text(query)), {\(pairs)}\(operation))"
         let tool = MultiTool(registry: registry)
         return try await asModel {
             try await tool.call(
@@ -153,10 +167,21 @@ struct GraphQLGateBypassTests {
         }
     }
 
-    /// An Extras `GraphQLTool` over the `files` endpoint of a setup, with the deny rule.
-    private static func filesTool(_ setup: FilesGraphTests.Setup) -> GraphQLTool {
-        GraphQLTool(
-            name: "files", description: "The files.", endpoint: setup.graph, checks: [ArgumentRule()], nameHints: [:])
+    /// Runs a call on an Extras `GraphQLTool` over the `files` endpoint of a setup, with the deny rule.
+    private static func files(
+        _ setup: FilesGraphTests.Setup, _ arguments: GraphQLArguments, denied: String = forbidden
+    ) async throws -> String {
+        let tool = GraphQLTool(
+            name: "files", description: "The files.", endpoint: setup.graph, checks: [ArgumentRule(text: denied)],
+            nameHints: [:])
+        return try await asModel {
+            try await tool.call(arguments: arguments)
+        }
+    }
+
+    /// Tells if the file with the forbidden name is there.
+    private static func madeForbiddenFile(in setup: FilesGraphTests.Setup) -> Bool {
+        FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("\(forbidden).txt").path)
     }
 
     // MARK: - The doors
@@ -165,29 +190,21 @@ struct GraphQLGateBypassTests {
     func composedEndpointRefuses(_ shape: Shape) async throws {
         let probe = CompositionProbe()
 
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: shape.document(Self.addTag), variables: shape.variables, operationName: nil, viewer: nil)
-        }
+        let answer = try await Self.composed(shape.document(Self.addTag), variables: shape.variables, probe: probe)
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
     }
 
     @Test("a package endpoint behind the gate of Extras refuses the call", arguments: Shape.allCases)
     func packageEndpointRefuses(_ shape: Shape) async throws {
         let setup = FilesGraphTests.Setup()
-        let tool = Self.filesTool(setup)
 
-        let answer = try await Self.asModel {
-            try await tool.call(
-                arguments: GraphQLArguments(query: shape.document(Self.addFile), variables: shape.variables))
-        }
+        let answer = try await Self.files(
+            setup, GraphQLArguments(query: shape.document(Self.addFile), variables: shape.variables))
 
-        let made = setup.root.appendingPathComponent("\(Self.forbidden).txt")
-        #expect(!FileManager.default.fileExists(atPath: made.path), "answer: \(answer)")
-        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
     }
 
     @Test("the model tool graphql refuses the call", arguments: Shape.allCases)
@@ -203,7 +220,7 @@ struct GraphQLGateBypassTests {
         }
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
     }
 
     @Test("tools.graphql refuses the call", arguments: Shape.allCases)
@@ -220,15 +237,17 @@ struct GraphQLGateBypassTests {
     @Test("tools.graphql behind an inner-call check that denies each change refuses the call", arguments: Shape.allCases)
     func innerCallCheckRefuses(_ shape: Shape) async throws {
         let probe = CompositionProbe()
-        let denyChanges: InnerCallCheck = { call in
-            call.facts.contains(.change) ? .deny(code: "RULE_DENIED", message: "A rule denies the call.") : .allow
-        }
 
         let answer = try await Self.snippet(
             shape.document(Self.addTag), variables: shape.variables,
-            in: try Self.registry(probe, checks: [], innerCallCheck: denyChanges))
+            in: try Self.registry(probe, checks: [], innerCallCheck: Self.denyChanges))
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+    }
+
+    /// An inner-call check that denies each call that changes something.
+    private static let denyChanges: InnerCallCheck = { call in
+        call.facts.contains(.change) ? .deny(code: "RULE_DENIED", message: "A rule denies the call.") : .allow
     }
 
     /// The shape that a host proved: a list for the `JSON` scalar, at which the validator stops, then a denied
@@ -236,47 +255,57 @@ struct GraphQLGateBypassTests {
     private static let threeAliases =
         #"mutation { tags { a: add(input: {name: "t", data: []}) { name } "#
         + #"add(input: {name: "\#(forbidden)"}) { name } "#
-        + #"b: add(input: {name: "u", data: 99999999999999999999999}) { name } } }"#
+        + #"b: add(input: {name: "u", data: \#(Shape.hugeInt)}) { name } } }"#
 
     @Test("a list for a JSON value, then an integer that no Int holds, runs no field of the composed document")
     func theThreeAliasShapeRunsNothingInTheComposedEndpoint() async throws {
         let probe = CompositionProbe()
 
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(query: Self.threeAliases, variables: [:], operationName: nil, viewer: nil)
-        }
+        let answer = try await Self.composed(Self.threeAliases, probe: probe)
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
     }
 
     @Test("tools.graphql runs no field of the document with that shape")
     func theThreeAliasShapeRunsNothingInASnippet() async throws {
         let probe = CompositionProbe()
 
-        let answer = try await Self.snippet(
-            Self.threeAliases, variables: [:], in: try Self.registry(probe, checks: [ArgumentRule()]))
+        let answer = try await Self.snippet(Self.threeAliases, in: try Self.registry(probe, checks: [ArgumentRule()]))
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
     }
 
     @Test(
-        "a document that the gate cannot judge gets a coded refusal",
-        arguments: [
-            (#"{ tags { list(first: 2147483648) { name } } }"#, "DOCUMENT_LIMIT"),
-            (#"{ tags { list(first: -2147483649) { name } } }"#, "DOCUMENT_LIMIT"),
-            (#"{ tags { list(first: 1e999) { name } } }"#, "DOCUMENT_LIMIT"),
-            (#"{ ... @include(if: true, x: {}) { tags { list { name } } } }"#, "GRAPHQL_VALIDATION_FAILED"),
-            (#"mutation { tags { add(input: {name: "t", data: {}, junk: 1}) { name } } }"#, "GRAPHQL_VALIDATION_FAILED"),
-        ])
-    func theRefusalHasACode(_ query: String, _ code: String) async throws {
-        let endpoint = try Self.composed(CompositionProbe())
-        let answer = try await Self.asModel {
-            try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: nil)
-        }
+        "with a rule that matches nothing, the document runs, so the rule is what refuses it",
+        arguments: [Shape.hugeInteger, .hugeFloat, .nestedHugeInteger, .nestedHugeFloat, .unsentListVariable])
+    func theDocumentRunsWithNoMatchingRule(_ shape: Shape) async throws {
+        let probe = CompositionProbe()
 
-        #expect(answer.contains(code), "answer: \(answer)")
+        let answer = try await Self.composed(
+            shape.document(Self.addTag), variables: shape.variables, probe: probe,
+            checks: [ArgumentRule(text: "no-such-text")])
+
+        #expect(probe.current.writes == ["tags.add \(Self.forbidden)"], "answer: \(answer)")
+    }
+
+    // MARK: - The numbers
+
+    @Test(
+        "a number that does not fit, and a value that is not valid after the break, get a coded refusal",
+        arguments: [
+            #"{ tags { list(first: 2147483648) { name } } }"#,
+            #"{ tags { list(first: -2147483649) { name } } }"#,
+            #"{ tags { list(first: 1e999) { name } } }"#,
+            #"{ ... @include(if: true, x: {}) { tags { list(first: "x") { name } } } }"#,
+        ])
+    func theRefusalHasACode(_ query: String) async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(query, probe: probe)
+
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
+        #expect(probe.current.runs.isEmpty, "answer: \(answer)")
     }
 
     @Test(
@@ -285,291 +314,48 @@ struct GraphQLGateBypassTests {
     func aValueThatFitsRuns(_ value: String) async throws {
         let probe = CompositionProbe()
 
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: #"mutation { tags { add(input: {name: "t", data: \#(value)}) { name } } }"#,
-                variables: [:], operationName: nil, viewer: nil)
-        }
+        let answer = try await Self.composed(
+            #"mutation { tags { add(input: {name: "t", data: \#(value)}) { name } } }"#, probe: probe)
 
         #expect(probe.current.writes == ["tags.add t"], "answer: \(answer)")
     }
 
     @Test(
-        "a number in a variables text that does not fit is refused",
-        arguments: [
-            #"{"v": 99999999999999999999999}"#, #"{"v": 2147483648}"#, #"{"v": 1e999}"#, #"{"v": [{"a": -1e999}]}"#,
-        ])
-    func aNumberInAVariablesTextIsRefused(_ text: String) throws {
-        let arguments = GeneratedContent(properties: ["query": "{ a }", "variables": text])
-
-        #expect(GraphQLDocumentLimits.refusal(ofArguments: arguments)?.limit == .numberOutOfRange)
-    }
-
-    @Test(
-        "a number in a variables text that fits is not refused, and a text in a string is no number",
-        arguments: [#"{"v": 2147483647}"#, #"{"v": -1.5e308}"#, #"{"v": "99999999999999999999999 1e999"}"#])
-    func aNumberInAVariablesTextThatFitsPasses(_ text: String) throws {
-        let arguments = GeneratedContent(properties: ["query": "{ a }", "variables": text])
-
-        #expect(GraphQLDocumentLimits.refusal(ofArguments: arguments) == nil)
-    }
-
-    @Test("a default of a variable does not hide an argument from the gate of Extras")
-    func aDefaultDoesNotHideAnArgumentFromAHostGate() async throws {
+        "a number in a variables text that does not fit does not hide an argument from the rule",
+        arguments: [Shape.hugeInt, "2147483648", "1e999", #"[{"a": -1e999}]"#])
+    func aNumberInAVariablesTextDoesNotHideAnArgument(_ number: String) async throws {
         let setup = FilesGraphTests.Setup()
-        let tool = Self.filesTool(setup)
-
-        let answer = try await Self.asModel {
-            try await tool.call(
-                arguments: GraphQLArguments(
-                    query: #"mutation($p: ID = "\#(Self.forbidden).txt") "#
-                        + #"{ addFile(input: {id: $p, content: "x"}) { id } }"#,
-                    variables: [:]))
-        }
-
-        let made = setup.root.appendingPathComponent("\(Self.forbidden).txt")
-        #expect(!FileManager.default.fileExists(atPath: made.path), "answer: \(answer)")
-    }
-
-    @Test(
-        "a package endpoint refuses a call whose variables the gate of a host would read with another value",
-        arguments: [
-            (#"mutation($a: JSON = "x") { addTag(input: {name: "n", data: [$a]}) { name } }"#, [:]),
-            (#"mutation($b: Boolean!) { addTag(input: {name: "n"}) @include(if: $b) { name } }"#, ["b": Map(1)]),
-        ] as [(String, [String: Map])])
-    func aValueThatTheGateReadsInAnotherWayIsRefused(_ query: String, _ variables: [String: Map]) throws {
-        let endpoint = try Self.tags(CompositionProbe()).endpoint(nil)
-
-        let refusal = GraphQLDocumentLimits.refusal(
-            query: query, variables: variables, operationName: nil, on: endpoint)
-
-        #expect(refusal != nil)
-    }
-
-    @Test("a number for a Boolean, which the engine reads as a truth value, is refused at a package endpoint")
-    func aNumberForABooleanIsRefused() throws {
-        let query = #"mutation($r: Boolean) { removeFolder(input: {path: "d", recursive: $r}) { path } }"#
-        let graph = FilesGraphTests.Setup().graph
-        let refusal = { (value: Map) in
-            GraphQLDocumentLimits.refusal(query: query, variables: ["r": value], operationName: nil, on: graph)?.code
-        }
-
-        #expect(refusal(1) == GraphQLDocumentRefusal.cannotCheckCode)
-        #expect(refusal(true) == nil)
-    }
-
-    @Test("an invalid document whose fragments spread each other under many fields gets the error of the engine")
-    func anInvalidFanOutOfFragmentsEnds() async throws {
-        let fields = { (spread: String) in (0..<10).map { index in "a\(index) { ...\(spread) }" }.joined(separator: " ") }
-        let fragments = (1..<14).map { index in "fragment F\(index) on Query { \(fields("F\(index + 1)")) }" }
-        let query = "{ ...F1 } " + fragments.joined(separator: " ") + " fragment F14 on Query { z }"
-
-        let endpoint = try Self.composed(CompositionProbe())
-        let answer = try await Self.asModel {
-            try await endpoint.execute(query: query, variables: [:], operationName: nil, viewer: nil)
-        }
-
-        #expect(answer.contains("\"errors\""), "answer: \(answer.prefix(500))")
-    }
-
-    @Test("the composed feed shows a rule the default of a variable that the call does not give")
-    func theComposedFeedGateReadsADefault() async throws {
-        let marks = ComposedGraphQLPrePassTests.marks
-        let endpoint = try ComposedGraphQLEndpoint(
-            groups: [CompositionGroups.notes(probe: CompositionProbe(), fieldMarks: marks)], gate: Self.ruleGate)
-
-        let stream = try await endpoint.subscribe(
-            query: #"subscription($a: String = "\#(Self.forbidden)") { notesChanged(after: $a) { cursor } }"#,
-            variables: [:], operationName: nil, viewer: nil)
-        var events = stream.makeAsyncIterator()
-        let answer = try #require(try await events.next())
-
-        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
-    }
-
-    @Test("a variable that can be null for the one field of a OneOf object does not pass the check of the values")
-    func aNullableVariableOfAOneOfObjectDoesNotPass() throws {
-        let schema = try buildSchema(
-            source: """
-                directive @oneOf on INPUT_OBJECT
-                input Choice @oneOf { a: String b: String }
-                type Query { pick(choice: Choice): String }
-                """)
-        let document = try GraphQLDocumentLimits.parse("query($v: String) { pick(choice: {a: $v}) }")
-
-        #expect(GraphQLLiteralCheck.refusal(of: document, on: schema) == .uncheckedValue)
-    }
-
-    @Test(
-        "a value that the engine changes to another form is refused: a number for an ID, one value for a list",
-        arguments: [
-            (#"mutation { trashFile(input: {id: 2024}) { id } }"#, [:]),
-            (#"mutation($p: ID!) { trashFile(input: {id: $p}) { id } }"#, ["p": Map(2024)]),
-            (#"mutation($p: ID = 2024) { trashFile(input: {id: $p}) { id } }"#, [:]),
-            (#"mutation { updateFile(input: {id: "a", find: "x", replace: "y"}) { id } }"#, [:]),
-            (#"mutation($r: [String!]) { updateFile(input: {id: "a", find: ["x"], replace: $r}) { id } }"#, ["r": Map("y")]),
-        ] as [(String, [String: Map])])
-    func aValueThatTheEngineChangesIsRefused(_ query: String, _ variables: [String: Map]) {
-        let graph = FilesGraphTests.Setup().graph
-
-        #expect(
-            GraphQLDocumentLimits.refusal(query: query, variables: variables, operationName: nil, on: graph) != nil)
-    }
-
-    @Test(
-        "the refusal of a valid form tells a model the exact form to write",
-        arguments: [
-            (#"mutation { trashFile(input: {id: 2024}) { id } }"#, #"write "2024", not 2024"#),
-            (#"mutation { updateFile(input: {id: "a", find: "x", replace: ["y"]}) { id } }"#, #"write ["x"], not "x""#),
-            (#"mutation($p: ID = "a") { trashFile(input: {id: $p}) { id } }"#, "Send the value in variables"),
-        ])
-    func theCorrectiveSaysTheFormToWrite(_ query: String, _ form: String) {
-        let refusal = GraphQLDocumentLimits.refusal(
-            query: query, variables: [:], operationName: nil, on: FilesGraphTests.Setup().graph)
-
-        #expect(refusal?.code == GraphQLDocumentRefusal.cannotCheckCode)
-        #expect(refusal?.correction?.contains(form) == true, "correction: \(refusal?.correction ?? "none")")
-    }
-
-    @Test("the refusal of a variable inside a JSON literal tells a model to send the whole value as one variable")
-    func theCorrectiveOfAJSONLiteralSaysTheFormToWrite() async throws {
-        let endpoint = try Self.composed(CompositionProbe())
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: #"mutation($m: JSON) { tags { add(input: {name: "t", data: {a: $m}}) { name } } }"#,
-                variables: ["m": true], operationName: nil, viewer: nil)
-        }
-
-        #expect(answer.contains("Send the whole JSON value as one variable"), "answer: \(answer)")
-    }
-
-    @Test(
-        "two operations or two fragments with one name are refused: the engine takes the last, the gate the first",
-        arguments: [
-            (
-                "mutation { ...F } "
-                    + #"fragment F on Mutation { addTag(input: {name: "harmless"}) { name } } "#
-                    + #"fragment F on Mutation { addTag(input: {name: "forbidden"}) { name } }"#, nil),
-            (
-                #"mutation M { addTag(input: {name: "harmless"}) { name } } "#
-                    + #"mutation M { addTag(input: {name: "forbidden"}) { name } }"#, "M"),
-        ] as [(String, String?)])
-    func aNameThatTwoDefinitionsHaveIsRefused(_ query: String, _ operationName: String?) throws {
-        let endpoint = try Self.tags(CompositionProbe()).endpoint(nil)
-
-        let refusal = GraphQLDocumentLimits.refusal(
-            query: query, variables: [:], operationName: operationName, on: endpoint)
-
-        #expect(refusal?.limit == .duplicateName)
-    }
-
-    @Test(
-        "a variable inside the literal of a JSON value, which the engine does not read, is refused",
-        arguments: ["{dryRun: $m}", "[$m]", "[{a: [$m]}]"])
-    func aVariableInsideAJSONLiteralIsRefused(_ value: String) async throws {
-        let probe = CompositionProbe()
-
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: #"mutation($m: JSON) { tags { add(input: {name: "t", data: \#(value)}) { name } } }"#,
-                variables: ["m": true], operationName: nil, viewer: nil)
-        }
-
-        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-    }
-
-    /// Two operations with one variable name: the query that does not run has a harmless default, and the mutation
-    /// that runs has the forbidden one.
-    private static let decoyBesideMutation =
-        #"query Decoy($t: String = "harmless") { tags { list { name } } } "#
-        + #"mutation Real($t: String! = "\#(forbidden)") { tags { add(input: {name: $t}) { name } } } "#
-        + #"query Last($t: String = "harmless") { tags { list { name } } }"#
-
-    @Test("the composed endpoint reads the defaults of the operation that runs, not of another one")
-    func theDefaultsAreOfTheOperationThatRuns() async throws {
-        let probe = CompositionProbe()
-
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: Self.decoyBesideMutation, variables: [:], operationName: "Real", viewer: nil)
-        }
-
-        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
-    }
-
-    @Test("a document with two operations and no operation name runs nothing")
-    func twoOperationsWithNoNameRunNothing() async throws {
-        let probe = CompositionProbe()
-
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: Self.decoyBesideMutation, variables: [:], operationName: nil, viewer: nil)
-        }
-
-        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains("\"errors\""), "answer: \(answer)")
-    }
-
-    @Test("a package endpoint behind a host gate does not take the default of another operation")
-    func aHostGateDoesNotReadTheDefaultOfAnotherOperation() async throws {
-        let setup = FilesGraphTests.Setup()
-        let tool = Self.filesTool(setup)
         let query =
-            #"query Decoy($p: ID = "harmless") { file(id: $p) { id } } "#
-            + #"mutation Real($p: ID = "\#(Self.forbidden).txt") { addFile(input: {id: $p, content: "x"}) { id } }"#
+            "mutation($p: ID!, $j: Int) { ... \(Shape.breaker) "
+            + #"{ addFile(input: {id: $p, content: "x", junk: $j}) { id } } }"#
+        let arguments = try GraphQLArguments(
+            GeneratedContent(
+                properties: ["query": query, "variables": #"{"p": "\#(Self.forbidden).txt", "j": \#(number)}"#]))
 
-        let answer = try await Self.asModel {
-            try await tool.call(arguments: GraphQLArguments(query: query, variables: [:], operationName: "Real"))
-        }
+        let answer = try await Self.files(setup, arguments)
 
-        let made = setup.root.appendingPathComponent("\(Self.forbidden).txt")
-        #expect(!FileManager.default.fileExists(atPath: made.path), "answer: \(answer)")
+        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+        #expect(answer.contains("\"code\""), "answer: \(answer)")
     }
 
-    @Test("the inner-call check gets the facts of the mutation that runs beside a query")
-    func theFactsAreOfTheMutationThatRuns() async throws {
-        let probe = CompositionProbe()
-        let denyChanges: InnerCallCheck = { call in
-            call.facts.contains(.change) ? .deny(code: "RULE_DENIED", message: "A rule denies the call.") : .allow
-        }
-        let query = String(decoding: try JSONEncoder().encode(Self.decoyBesideMutation), as: UTF8.self)
-
-        let tool = MultiTool(registry: try Self.registry(probe, checks: [], innerCallCheck: denyChanges))
-        let code = "try { return await tools.graphql(\(query), {}, \"Real\"); } catch (e) { return String(e); }"
-        let answer = try await Self.asModel {
-            try await tool.call(arguments: RunCodeArguments(code: code))
-        }
-
-        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
-        #expect(answer.contains("RULE_DENIED"), "answer: \(answer)")
-    }
-
-    @Test("a decoy operation does not make a call that runs a harmless operation fail")
-    func theArgumentsOfAnotherOperationDoNotCount() async throws {
-        let probe = CompositionProbe()
-        let query =
-            #"query Other($v: JSON) { tags { list { name } } } "#
-            + #"mutation Real { tags { add(input: {name: "t"}) { name } } }"#
-
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(query: query, variables: [:], operationName: "Real", viewer: nil)
-        }
-
-        #expect(probe.current.writes == ["tags.add t"], "answer: \(answer)")
-    }
-
-    /// Strings that the name rewrite of Extras reads past, before the engine: a quoted string with a raw line break
-    /// (LF, CR LF), which the rewrite repairs, and a block string with quotes and brackets.
+    /// Strings that hold a raw line break, quotes or brackets: a reader that loses its place in one of them does not
+    /// see what comes after it.
     private static let strings = [
         "\"one\ntwo\"", "\"one\r\ntwo\"", "\"one\n}}}) \\\" two\"",
         "\"\"\"say \"hi\" and \"\" }}}\n\\\"\"\" more\"\"\"",
     ]
+
+    @Test("a number after a string with a raw line break or with quotes does not run the mutation", arguments: strings)
+    func aNumberAfterAStringIsRefused(_ string: String) async throws {
+        let probe = CompositionProbe()
+        let query =
+            "mutation { ... \(Shape.breaker) { tags { add(input: {name: \"\(Self.forbidden)\", data: \(string), "
+            + "junk: \(Shape.hugeInt)}) { name } } } }"
+
+        let answer = try await Self.composed(query, probe: probe)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+    }
 
     @Test(
         "the depth after a string with a raw line break or with quotes is counted, and the document is refused",
@@ -583,31 +369,285 @@ struct GraphQLGateBypassTests {
     @Test("a bracket inside such a string does not count, so a document in the limits passes", arguments: strings)
     func theScanDoesNotCountInsideAString(_ string: String) {
         let brackets = String(repeating: "{", count: 60)
-        let query = "{ a(s: \(string), t: \"x\n\(brackets) 99999999999999999999999\") { b } }"
+        let query = "{ a(s: \(string), t: \"x\n\(brackets) \(Shape.hugeInt)\") { b } }"
 
         #expect(GraphQLDocumentLimits.refusal(ofDocument: query) == nil)
     }
 
-    @Test("a number after a string with a raw line break is still refused", arguments: strings)
-    func theScanReadsANumberAfterAString(_ string: String) {
-        let query = "{ a(s: \(string), n: 99999999999999999999999) { b } }"
+    // MARK: - The defaults
 
-        #expect(GraphQLDocumentLimits.refusal(ofDocument: query)?.limit == .numberOutOfRange)
+    @Test("a default of a variable does not hide an argument from the gate of Extras")
+    func aDefaultDoesNotHideAnArgumentFromAHostGate() async throws {
+        let setup = FilesGraphTests.Setup()
+
+        let answer = try await Self.files(
+            setup,
+            GraphQLArguments(
+                query: #"mutation($p: ID = "\#(Self.forbidden).txt") "#
+                    + #"{ addFile(input: {id: $p, content: "x"}) { id } }"#,
+                variables: [:]))
+
+        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
     }
 
     @Test("the composed endpoint shows a rule the default of a variable that the call does not give")
     func composedGateReadsADefault() async throws {
         let probe = CompositionProbe()
 
-        let endpoint = try Self.composed(probe)
-        let answer = try await Self.asModel {
-            try await endpoint.execute(
-                query: #"mutation($t: String! = "\#(Self.forbidden)") { tags { add(input: {name: $t}) { name } } }"#,
-                variables: [:], operationName: nil, viewer: nil)
-        }
+        let answer = try await Self.composed(
+            #"mutation($t: String! = "\#(Self.forbidden)") { tags { add(input: {name: $t, data: {}}) { name } } }"#,
+            probe: probe)
 
         #expect(probe.current.writes.isEmpty, "answer: \(answer)")
         #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test("the composed feed shows a rule the default of a variable that the call does not give")
+    func theComposedFeedGateReadsADefault() async throws {
+        let marks = ComposedGraphQLPrePassTests.marks
+        let endpoint = try ComposedGraphQLEndpoint(
+            groups: [CompositionGroups.notes(probe: CompositionProbe(), fieldMarks: marks)], gate: Self.gate())
+
+        let stream = try await endpoint.subscribe(
+            query: #"subscription($a: String = "\#(Self.forbidden)") { notesChanged(after: $a) { cursor } }"#,
+            variables: [:], operationName: nil, viewer: nil)
+        var events = stream.makeAsyncIterator()
+        let answer = try #require(try await events.next())
+
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    /// Three operations with one variable name: only the mutation `Real` has the forbidden default.
+    private static let decoyBesideMutation =
+        #"mutation Decoy($t: String! = "harmless") { tags { add(input: {name: $t, data: {}}) { name } } } "#
+        + #"mutation Real($t: String! = "\#(forbidden)") { tags { add(input: {name: $t, data: {}}) { name } } } "#
+        + #"mutation Last($t: String! = "harmless") { tags { add(input: {name: $t, data: {}}) { name } } }"#
+
+    @Test("the composed endpoint reads the defaults of the operation that runs, not of another one")
+    func theDefaultsAreOfTheOperationThatRuns() async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(Self.decoyBesideMutation, operationName: "Real", probe: probe)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test("a document with two operations and no operation name runs nothing")
+    func twoOperationsWithNoNameRunNothing() async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(Self.decoyBesideMutation, probe: probe)
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains("\"errors\""), "answer: \(answer)")
+    }
+
+    @Test("a package endpoint behind a host gate does not take the default of another operation")
+    func aHostGateDoesNotReadTheDefaultOfAnotherOperation() async throws {
+        let setup = FilesGraphTests.Setup()
+        let query =
+            #"query Decoy($p: ID = "harmless") { file(id: $p) { id } } "#
+            + #"mutation Real($p: ID = "\#(Self.forbidden).txt") { addFile(input: {id: $p, content: "x"}) { id } }"#
+
+        let answer = try await Self.files(
+            setup, GraphQLArguments(query: query, variables: [:], operationName: "Real"))
+
+        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+    }
+
+    @Test("the inner-call check gets the facts of the mutation that runs beside a query")
+    func theFactsAreOfTheMutationThatRuns() async throws {
+        let probe = CompositionProbe()
+        let query =
+            #"query Peek { tags { list { name } } } "#
+            + #"mutation Real { tags { add(input: {name: "t", data: {}}) { name } } }"#
+
+        let answer = try await Self.snippet(
+            query, operationName: "Real", in: try Self.registry(probe, checks: [], innerCallCheck: Self.denyChanges))
+
+        #expect(probe.current.writes.isEmpty, "answer: \(answer)")
+        #expect(answer.contains("RULE_DENIED"), "answer: \(answer)")
+    }
+
+    @Test("a decoy operation does not make a call that runs a harmless operation fail")
+    func theArgumentsOfAnotherOperationDoNotCount() async throws {
+        let probe = CompositionProbe()
+        let query =
+            #"mutation Other { tags { add(input: {name: "\#(Self.forbidden)", data: {}}) { name } } } "#
+            + #"mutation Real { tags { add(input: {name: "t", data: {}}) { name } } }"#
+
+        let answer = try await Self.composed(query, operationName: "Real", probe: probe)
+
+        #expect(probe.current.writes == ["tags.add t"], "answer: \(answer)")
+    }
+
+    // MARK: - The values that the engine reads in another form
+
+    @Test(
+        "a rule reads a number for an ID as the string that the resolver gets",
+        arguments: [
+            (#"mutation { trashFile(input: {id: 2024}) { id } }"#, [:]),
+            (#"mutation($p: ID!) { trashFile(input: {id: $p}) { id } }"#, ["p": Map(2024)]),
+            (#"mutation($p: ID = 2024) { trashFile(input: {id: $p}) { id } }"#, [:]),
+        ] as [(String, [String: Map])])
+    func aRuleReadsANumberForAnID(_ query: String, _ variables: [String: Map]) async throws {
+        let setup = FilesGraphTests.Setup()
+        try setup.write("2024", text: "x")
+
+        let answer = try await Self.files(
+            setup, GraphQLArguments(query: query, variables: variables), denied: #""id":"2024""#)
+
+        #expect(FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("2024").path))
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test(
+        "a rule reads one value where a list goes as the list that the resolver gets",
+        arguments: [
+            (#"mutation { updateFile(input: {id: "a", find: "x", replace: ["y"]}) { id } }"#, [:]),
+            (
+                #"mutation($r: [String!]) { updateFile(input: {id: "a", find: ["x"], replace: $r}) { id } }"#,
+                ["r": Map("y")]),
+        ] as [(String, [String: Map])])
+    func aRuleReadsOneValueForAList(_ query: String, _ variables: [String: Map]) async throws {
+        let setup = FilesGraphTests.Setup()
+        try setup.write("a", text: "x")
+        let denied = query.contains(#"find: "x""#) ? #""find":["x"]"# : #""replace":["y"]"#
+
+        let answer = try await Self.files(
+            setup, GraphQLArguments(query: query, variables: variables), denied: denied)
+
+        #expect(try String(contentsOf: setup.root.appendingPathComponent("a"), encoding: .utf8) == "x")
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test("a rule reads a number for a Boolean as the truth value that the resolver gets")
+    func aRuleReadsANumberForABoolean() async throws {
+        let setup = FilesGraphTests.Setup()
+        try setup.write("d/a", text: "x")
+
+        let answer = try await Self.files(
+            setup,
+            GraphQLArguments(
+                query: #"mutation($r: Boolean) { removeFolder(input: {path: "d", recursive: $r}) { path } }"#,
+                variables: ["r": 1]),
+            denied: #""recursive":true"#)
+
+        #expect(FileManager.default.fileExists(atPath: setup.root.appendingPathComponent("d/a").path))
+        #expect(answer.contains(ComposedGraphQLPrePassTests.ruleDeniedCode), "answer: \(answer)")
+    }
+
+    @Test(
+        "a variable inside the literal of a JSON value does not give the resolver a value that the rule did not read",
+        arguments: ["{dryRun: $m}", "[$m]", "[{a: [$m]}]"])
+    func aVariableInsideAJSONLiteralDoesNotHideAValue(_ value: String) async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(
+            #"mutation($m: JSON) { tags { add(input: {name: "t", data: \#(value)}) { name } } }"#,
+            variables: ["m": .string(Self.forbidden)], probe: probe)
+
+        #expect(!probe.current.writes.contains(GateTagsResolver.forbiddenData), "answer: \(answer)")
+    }
+
+    // MARK: - Two definitions with one name
+
+    /// The engine runs the last of two fragments or operations with one name, and the validation of GraphQL 4.4.0
+    /// does not report them.
+    private static let doubledNames: [(String, String?)] = [
+        (
+            "mutation { tags { ...F } } "
+                + #"fragment F on TagsMutation { add(input: {name: "harmless"}) { name } } "#
+                + #"fragment F on TagsMutation { add(input: {name: "forbidden"}) { name } }"#, nil),
+        (
+            "mutation { tags { ...F } } "
+                + #"fragment F on TagsMutation { add(input: {name: "forbidden"}) { name } } "#
+                + #"fragment F on TagsMutation { add(input: {name: "harmless"}) { name } }"#, nil),
+        (
+            #"mutation M { tags { add(input: {name: "harmless"}) { name } } } "#
+                + #"mutation M { tags { add(input: {name: "forbidden"}) { name } } }"#, "M"),
+    ]
+
+    @Test(
+        "two operations or two fragments with one name do not run a field that the rule did not read",
+        arguments: doubledNames)
+    func aDoubledNameDoesNotHideAField(_ query: String, _ operationName: String?) async throws {
+        let probe = CompositionProbe()
+
+        let answer = try await Self.composed(query, operationName: operationName, probe: probe)
+
+        #expect(!probe.current.writes.contains("tags.add \(Self.forbidden)"), "answer: \(answer)")
+    }
+
+    @Test("two fragments with one name do not run a field of a package endpoint that the rule did not read")
+    func aDoubledFragmentDoesNotHideAFieldOfAPackage() async throws {
+        let setup = FilesGraphTests.Setup()
+        let query =
+            "mutation { ...F } "
+            + #"fragment F on Mutation { addFile(input: {id: "harmless", content: "x"}) { id } } "#
+            + #"fragment F on Mutation { addFile(input: {id: "\#(Self.forbidden).txt", content: "x"}) { id } }"#
+
+        let answer = try await Self.files(setup, GraphQLArguments(query: query, variables: [:]))
+
+        #expect(!Self.madeForbiddenFile(in: setup), "answer: \(answer)")
+    }
+
+    /// The number of equal definitions at which the validation of GraphQL 4.4.0 ends the process: it keys a
+    /// dictionary by a definition, which has a structural `==` and a hash of its identity.
+    private static let equalDefinitions = 10
+
+    /// Documents with ten equal definitions: operations with no name, operations with one name, and fragments.
+    private static let equalDocuments: [(String, String?)] = {
+        let repeated = { (definition: String) in
+            Array(repeating: definition, count: equalDefinitions).joined(separator: " ")
+        }
+        return [
+            (repeated("{ tags { list { name } } }"), nil),
+            (repeated("query M { tags { list { name } } }"), "M"),
+            ("{ tags { ...F } } " + repeated("fragment F on TagsQuery { list { name } }"), nil),
+        ]
+    }()
+
+    @Test(
+        "the composed endpoint refuses equal definitions before the engine reads them",
+        arguments: equalDocuments)
+    func equalDefinitionsAreRefusedAtTheComposedEndpoint(_ query: String, _ operationName: String?) async throws {
+        let answer = try await Self.composed(query, operationName: operationName, probe: CompositionProbe())
+
+        #expect(answer.contains("GRAPHQL_VALIDATION_FAILED"), "answer: \(answer)")
+    }
+
+    @Test("tools.graphql refuses equal definitions before the engine reads them", arguments: equalDocuments)
+    func equalDefinitionsAreRefusedInASnippet(_ query: String, _ operationName: String?) async throws {
+        let answer = try await Self.snippet(
+            query, operationName: operationName, in: try Self.registry(CompositionProbe(), checks: []))
+
+        #expect(answer.contains("GRAPHQL_VALIDATION_FAILED"), "answer: \(answer)")
+    }
+
+    @Test("a package endpoint of this package refuses equal operations before the engine reads them")
+    func equalDefinitionsAreRefusedAtAPackageEndpoint() async throws {
+        let graph = FilesGraphTests.Setup().graph
+        let query = Array(repeating: "query M { cursor }", count: Self.equalDefinitions).joined(separator: " ")
+
+        let answer = try await Self.asModel {
+            try await graph.execute(query: query, variables: [:], operationName: "M", viewer: nil)
+        }
+
+        #expect(answer.contains("GRAPHQL_VALIDATION_FAILED"), "answer: \(answer)")
+    }
+
+    @Test("an invalid document whose fragments spread each other under many fields gets an error")
+    func anInvalidFanOutOfFragmentsEnds() async throws {
+        let fields = { (spread: String) in (0..<10).map { index in "a\(index) { ...\(spread) }" }.joined(separator: " ") }
+        let fragments = (1..<14).map { index in "fragment F\(index) on Query { \(fields("F\(index + 1)")) }" }
+        let query = "{ ...F1 } " + fragments.joined(separator: " ") + " fragment F14 on Query { z }"
+
+        let answer = try await Self.composed(query, probe: CompositionProbe())
+
+        #expect(answer.contains("\"errors\""), "answer: \(answer.prefix(500))")
     }
 }
 
@@ -623,10 +663,19 @@ struct GateTagInput: Codable, Sendable {
 
     /// A list of texts.
     let labels: [String?]?
+
+    /// A count, so that the composed schema has the type `Int` for a variable.
+    let count: Int?
+
+    /// A ratio, so that the composed schema has the type `Float` for a variable.
+    let ratio: Double?
 }
 
 /// The resolver of the package of these cases.
 struct GateTagsResolver: Sendable {
+    /// The write that records data that holds the forbidden text.
+    static let forbiddenData = "tags.data forbidden"
+
     /// The probe of the case.
     let probe: CompositionProbe
 
@@ -635,10 +684,17 @@ struct GateTagsResolver: Sendable {
         []
     }
 
-    /// Resolves `Mutation.addTag`, and records the write.
+    /// Resolves `Mutation.addTag`, and records the write, and the data when it holds the forbidden text.
     func addTag(context _: CompositionContext, arguments: CompositionInputArguments<GateTagInput>) -> CompositionTag {
-        probe.record { records in records.writes.append("tags.add \(arguments.input.name)") }
-        return CompositionTag(name: arguments.input.name)
+        let input = arguments.input
+        let holdsForbidden = String(describing: input.data).contains("forbidden")
+        probe.record { records in
+            records.writes.append("tags.add \(input.name)")
+            if holdsForbidden {
+                records.writes.append(Self.forbiddenData)
+            }
+        }
+        return CompositionTag(name: input.name)
     }
 }
 
@@ -668,6 +724,8 @@ struct GateTagsAPI: API {
                     InputField("name", at: \.name)
                     InputField("data", at: \.data)
                     InputField("labels", at: \.labels)
+                    InputField("count", at: \.count)
+                    InputField("ratio", at: \.ratio)
                 }
             }
             .addQuery {

@@ -89,34 +89,6 @@ public enum JSONTextCheck {
         return repeatsAKey(text) ? .duplicateKey : nil
     }
 
-    /// The bytes of a number of a JSON text.
-    private static let numberBytes = Set("+-.eE0123456789".utf8)
-
-    /// Tells if each number of a JSON text of the variables of a GraphQL call fits
-    /// (``GraphQLDocumentLimits/numberFits(_:)``): it reads the numbers outside the strings, and parses nothing else.
-    ///
-    /// - Parameter text: The text.
-    /// - Returns: True when each number fits.
-    static func numbersFit(inJSONText text: String) -> Bool {
-        let bytes = Array(text.utf8)
-        var index = 0
-        while index < bytes.count {
-            let byte = bytes[index]
-            if byte == UInt8(ascii: "\"") {
-                index = endOfString(in: bytes, from: index)
-            } else if byte == UInt8(ascii: "-") || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) {
-                let number = bytes[index...].prefix { next in numberBytes.contains(next) }
-                guard GraphQLDocumentLimits.numberFits(String(decoding: number, as: UTF8.self)) else {
-                    return false
-                }
-                index = number.endIndex
-            } else {
-                index += 1
-            }
-        }
-        return true
-    }
-
     /// Tells if an object of a JSON text gives one key two times. A key is a string in an object that a `:` follows,
     /// but not a string after a `?`: that is a string of a program, between `?` and `:`. Each other byte before a
     /// string leaves it a key, so that a text that a loose decoder reads is not missed. A key that does not decode

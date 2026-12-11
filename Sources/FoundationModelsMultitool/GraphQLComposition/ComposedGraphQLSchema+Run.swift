@@ -131,9 +131,7 @@ extension ComposedGraphQLSchema {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?, session: String?,
         gate: ComposedGraphQLGate, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
     ) async throws -> String {
-        if let limit = GraphQLDocumentLimits.refusal(
-            query: query, variables: variables, operationName: operationName, schema: { schema })
-        {
+        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
             return try limit.responseJSON()
         }
         let groups: [GraphQLCatalogGroup]
