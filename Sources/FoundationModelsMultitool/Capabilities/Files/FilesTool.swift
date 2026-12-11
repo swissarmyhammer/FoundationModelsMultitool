@@ -60,6 +60,9 @@ public struct FilesTool: Tool, OperationDescribing {
     /// The tool that resolves and dispatches each call.
     let operationTool: OperationTool<FileContext>
 
+    /// The session context of each operation, whose guard resolves the paths of a call.
+    private let context: FileContext
+
     /// The check of ``checkingContentReads(with:)``, or `nil`.
     private var contentReadCheck: InnerCallCheck?
 
@@ -106,6 +109,7 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     init(context: FileContext) throws {
+        self.context = context
         operationTool = try OperationTool(
             name: Self.toolName,
             description: FilesToolText.toolDescription,
@@ -115,8 +119,9 @@ public struct FilesTool: Tool, OperationDescribing {
             namesOperationsInTexts: true)
     }
 
-    /// A copy of the tool whose direct calls ask `check` about `read file`
-    /// before they edit a file by its content.
+    /// A copy of the tool whose direct calls ask `check` about the files that
+    /// they touch, and about `read file` before they edit a file by its
+    /// content.
     ///
     /// A host checks a direct call of the tool itself, with the one operation
     /// of the call, for example `edit file`. The answer of an edit by content
@@ -127,6 +132,14 @@ public struct FilesTool: Tool, OperationDescribing {
     /// the two. On a denial a find/replace edit, and a patch that updates the
     /// file, change nothing and give one refusal with the code
     /// `FILE_EDIT_NEEDS_READ`. A write of the whole content still runs.
+    ///
+    /// A call that names a file also asks `check` about its own operation
+    /// before it runs, with the real places of its files under `readPaths`
+    /// (``TouchedPaths``): the check of the host saw the paths only as the
+    /// caller wrote them. A patch that cannot be read is refused with the code
+    /// `PATHS_NOT_CHECKED`. A call that reaches files that its arguments do not
+    /// name, for example a search of the session folder, asks the check again
+    /// about them before it gives its answer.
     ///
     /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
     /// the check of the registry sees them.
@@ -187,7 +200,56 @@ public struct FilesTool: Tool, OperationDescribing {
         guard let contentReadCheck else {
             return try await operationTool.call(arguments: payload)
         }
-        return try await ReadAccess.asking(contentReadCheck) { try await operationTool.call(arguments: payload) }
+        return try await ReadAccess.asking(contentReadCheck) {
+            try await answer(to: payload, asking: contentReadCheck)
+        }
+    }
+
+    /// Runs a direct call under the check of the host: it asks about the call
+    /// with the files that it touches before it runs, and about the files that
+    /// it reached before its answer leaves.
+    ///
+    /// - Parameters:
+    ///   - payload: The payload that the operation tool runs.
+    ///   - check: The check of the host.
+    /// - Returns: The answer, or the text of the denial.
+    /// - Throws: What `OperationTool.call(arguments:)` and
+    ///   `OperationVerbTool.init` throw.
+    private func answer(to payload: GeneratedContent, asking check: @escaping InnerCallCheck) async throws -> String {
+        guard let operation = operationDescriptor(for: payload) else {
+            return try await operationTool.call(arguments: payload)
+        }
+        let verb = try OperationVerbTool(parent: self, descriptor: operation)
+        let gate = InnerCallGate(
+            check: check,
+            callName: InnerCallName(
+                path: "\(name).\(verb.name)", tool: name, op: operation.opString, identifierField: nil),
+            logger: MultitoolTelemetry.Scope.current.logger)
+        let written = ParameterReader.payload(of: payload).jsonString
+        let paths: [String]
+        do {
+            paths = try TouchedPaths.paths(
+                ofArguments: ArgumentsObject.object(of: written),
+                removing: operation.opString == TrashFile.opString, using: context.pathGuard)
+        } catch {
+            return InnerCallDenied(code: UnreadablePaths.code, message: error.message).description
+        }
+        let call = InnerCall(
+            path: gate.callName.path, op: gate.callName.op,
+            argumentsJSON: ArgumentsObject.json(written, reading: paths),
+            facts: InnerCallFacts.facts(of: operation), operation: operation)
+        let questions = ReadQuestions()
+        questions.add(gate.question(about: call))
+        do {
+            if !paths.isEmpty {
+                try await gate.ask(call)
+            }
+            return try await ReadReach.asking(questions) { try await operationTool.call(arguments: payload) }
+        } catch let denied as InnerCallDenied {
+            return denied.description
+        } catch let refusal as ReadReachRefusal {
+            return refusal.description
+        }
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -211,5 +273,12 @@ public struct FilesTool: Tool, OperationDescribing {
     ///   decode.
     private func normalized(_ arguments: GeneratedContent) throws -> GeneratedContent {
         try ToolInvoker.wrappingStringsInStringArrays(arguments, of: parameters, toolName: name)
+    }
+}
+
+extension FilesTool: FileTouching {
+    /// The guard of the files of the tool.
+    var touchedPathGuard: PathGuard {
+        context.pathGuard
     }
 }

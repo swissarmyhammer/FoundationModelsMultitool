@@ -370,7 +370,7 @@ extension GraphQLFieldWork {
     ///
     /// - Parameter paths: The files, each as an absolute path.
     /// - Returns: The work.
-    fileprivate func reading(_ paths: [String]) -> GraphQLFieldWork {
+    func reading(_ paths: [String]) -> GraphQLFieldWork {
         GraphQLFieldWork(
             endpoint: endpoint, field: field, operation: operation,
             argumentsJSON: ArgumentsObject.json(argumentsJSON, reading: paths), viewer: viewer, groupPath: groupPath,
@@ -405,15 +405,19 @@ extension GraphQLFieldWork {
 
 /// The arguments of a work or of a call as a JSON object.
 enum ArgumentsObject {
-    /// Adds the files that a call reaches to its arguments.
+    /// Adds the files that a call reaches to its arguments, after the files that they already have.
     ///
     /// - Parameters:
     ///   - json: The arguments, a JSON object.
     ///   - paths: The files, each as an absolute path.
     /// - Returns: The arguments with the files under ``ReadReach/pathsKey``.
     static func json(_ json: String, reading paths: [String]) -> String {
+        guard !paths.isEmpty else {
+            return json
+        }
         var arguments = object(of: json)
-        arguments[ReadReach.pathsKey] = paths
+        let named = arguments[ReadReach.pathsKey] as? [String] ?? []
+        arguments[ReadReach.pathsKey] = ReadReach.pathsOfQuestion(named + paths)
         return Self.json(arguments)
     }
 

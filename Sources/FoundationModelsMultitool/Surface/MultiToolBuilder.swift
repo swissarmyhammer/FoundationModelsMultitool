@@ -397,6 +397,14 @@ extension MultiTool {
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.
         ///
+        /// The arguments of a call that names files also have `readPaths`:
+        /// the real absolute path of each file and folder that the call
+        /// touches, from the paths of its arguments, the headers of a patch
+        /// and the files documents of `tools.graphql`, with each symbolic link
+        /// followed and, for a removal, the content of a folder. A patch that
+        /// cannot be read does not run (`PATHS_NOT_CHECKED`). A rule about a
+        /// folder reads these paths, not the paths as the caller wrote them.
+        ///
         /// The host checks the whole snippet first, and then each call with
         /// this check, for example with `RuleGate.check(_:inside:)` of
         /// FoundationModelsRules and the verdict of the whole snippet.
@@ -423,6 +431,10 @@ extension MultiTool {
         /// root field whose mark names an operation, before any group runs. A
         /// denial is the response, and no group runs. With no check, only the
         /// rules of the marks apply.
+        ///
+        /// The arguments of a field of the `files` or the `git` group that
+        /// names files also have `readPaths`, as the arguments of
+        /// ``withInnerCallCheck(_:)``.
         ///
         /// Give the checks before you read ``registrySource``, for the reason
         /// of ``withInnerCallCheck(_:)``.

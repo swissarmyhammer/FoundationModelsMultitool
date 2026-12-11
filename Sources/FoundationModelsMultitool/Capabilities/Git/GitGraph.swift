@@ -271,3 +271,10 @@ enum GitGraphError: CodedError, Equatable {
         }
     }
 }
+
+extension GitGraph: FileTouching {
+    /// The guard of the files that a field of the endpoint names.
+    var touchedPathGuard: PathGuard {
+        resolver.git.pathGuard
+    }
+}

@@ -23,7 +23,9 @@
 // - the host has a check, and none can be asked about the call: no result.
 //
 // A call that gives only the names of files and reads no content (`glob`, a
-// listing with no text) records nothing.
+// listing with no text) records nothing. The first question about a file
+// operation already has the files that its arguments name, under the same key
+// (`TouchedPaths`).
 //
 // This file copies no logic of a rule engine: the host decides what a path
 // means for its rules.
@@ -72,8 +74,10 @@ final class ReadQuestions: Sendable {
 /// that work records the files with the static functions, which do nothing in
 /// a call that no check of the host sees.
 final class ReadReach: Sendable {
-    /// The key of the reached files in the arguments of the second question:
-    /// a list of absolute paths.
+    /// The key of the files of a call in its arguments: a list of absolute
+    /// paths. The first question about a file operation has the files that its
+    /// arguments name, as they resolve (``TouchedPaths``). The second question
+    /// has those and the files that the call reached.
     static let pathsKey = "readPaths"
 
     /// The reach of the running call, or `nil` when no check sees the call.

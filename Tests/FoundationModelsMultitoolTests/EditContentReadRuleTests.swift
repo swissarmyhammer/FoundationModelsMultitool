@@ -526,7 +526,8 @@ struct EditContentReadRuleTests {
         #expect(fixture.deniedFiles() == before)
     }
 
-    @Test("a rule on each read of a folder refuses an edit by content", arguments: guesses.indices)
+    // The check gets the real path of the file with the first question, so the rule denies the call itself.
+    @Test("a rule on each read of a folder denies an edit by content", arguments: guesses.indices)
     func aFolderRuleOnReadsRefusesAnEdit(_ index: Int) async throws {
         let fixture = try Fixture()
         let before = fixture.deniedFiles()
@@ -534,7 +535,7 @@ struct EditContentReadRuleTests {
         let output = try await Door.snippetEdit.answer(
             to: Self.guesses[index], in: fixture, under: fixture.rule(.readsInFolder))
 
-        #expect(output.contains(Self.refusalCode), "output: \(output)")
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
         #expect(fixture.deniedFiles() == before)
     }
 

@@ -288,8 +288,10 @@ extension FilesGraphResolver {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The item as it was before the move: its id, its path, its
-    ///   name and its kind. Its size and its text are those of the item in the
-    ///   Trash, when the system gives its place there.
+    ///   name and its kind. It has no size and no text
+    ///   (``FilesGraphFile/init(removed:)``): a rule on the read of the file
+    ///   names its place in the session, and a read of the Trash would not meet
+    ///   it. A caller reads the file before it moves it.
     /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
@@ -304,8 +306,7 @@ extension FilesGraphResolver {
             let before = try writtenItem(at: url, path: path)
             let result = try await TrashFile(path: path, recursive: input.recursive).execute(in: self.context)
             try Self.require(no: result.correction)
-            let place = result.trashPath.map { URL(fileURLWithPath: $0) } ?? before.url
-            return FilesGraphFile(path: before.path, kind: before.kind, url: place)
+            return FilesGraphFile(removed: before)
         }
     }
 
@@ -768,7 +769,8 @@ extension FilesGraphAPI {
             }
             .description(
                 "Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. "
-                    + "Gives the item as it was before the move, or NOT_FOUND when nothing is at the path."
+                    + "Gives the id, the path, the name and the kind of the item as it was before the move, with a "
+                    + "null text and size: read a file before you trash it. NOT_FOUND when nothing is at the path."
                     + refusals),
         ]
     }

@@ -325,13 +325,14 @@ extension FilesGraphFile {
     ///   - context: The context of the call.
     ///   - arguments: The lines to give.
     /// - Returns: The text, empty for a range after the last line, or `nil`
-    ///   for a folder, a package and a file that is not UTF-8 text.
+    ///   for a folder, a package, a file that is not UTF-8 text and an item
+    ///   that left its place.
     /// - Throws: ``FilesGraphError/invalidFile(correction:)`` for a range that
     ///   names no line, and ``FilesGraphError/unreadableFile(path:reason:)``
     ///   when the file cannot be read.
     func text(context _: FilesGraphContext, arguments: FilesGraphTextArguments) throws -> String? {
         try FilesGraphResolver.require(no: arguments.rangeCorrection)
-        guard kind == .file else {
+        guard kind == .file, let url else {
             return nil
         }
         ReadReach.note([url.path(percentEncoded: false)])

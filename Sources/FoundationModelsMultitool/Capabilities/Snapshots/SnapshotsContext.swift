@@ -140,6 +140,44 @@ extension SnapshotStore {
         try await ReadReach.require(files)
     }
 
+    /// The changes of a snapshot with no diff of a file that the running call cannot read: a diff holds the content
+    /// of its file, so it meets `read file` of that file (``FileReadAccess``), also in the answer of a take or a
+    /// rollback. With no work tree for the timeline, no diff stays.
+    ///
+    /// - Parameters:
+    ///   - changes: The changes, with the paths relative to the work tree.
+    ///   - sessionKey: The session key of the timeline.
+    /// - Returns: The changes, in the same order.
+    func hidingUnreadableDiffs(
+        of changes: [SnapshotsGraphFileChange], sessionKey: String
+    ) async -> [SnapshotsGraphFileChange] {
+        let workTree = await workTree(sessionKey: sessionKey)
+        var shown: [SnapshotsGraphFileChange] = []
+        for change in changes {
+            if let workTree,
+                await FileReadAccess.canRead([workTree.appendingPathComponent(change.path).path(percentEncoded: false)])
+            {
+                shown.append(change)
+            } else {
+                shown.append(SnapshotsGraphFileChange(path: change.path, diff: SnapshotsGraphFileChange.hiddenDiff))
+            }
+        }
+        return shown
+    }
+
+    /// The work tree of the working directory that a timeline recorded.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline.
+    /// - Returns: The folder, or `nil` when it cannot be found.
+    private func workTree(sessionKey: String) async -> URL? {
+        guard let workingDirectory = try? await timelineSummary(sessionKey: sessionKey).workingDirectory,
+            case .success(let location) = GitContext.locateRepository(containing: workingDirectory)
+        else {
+            return nil
+        }
+        return location.workDirectory
+    }
+
     /// Each file of the work tree of a timeline, and each file that a checkpoint of it names, as absolute paths.
     ///
     /// The paths of a checkpoint are relative to the work tree of the working directory that the timeline recorded.
@@ -148,16 +186,15 @@ extension SnapshotStore {
     /// - Returns: The files, or `nil` when they cannot be listed.
     private func filesOfTimeline(sessionKey: String?) async -> [String]? {
         guard let sessionKey,
-            let workingDirectory = try? await timelineSummary(sessionKey: sessionKey).workingDirectory,
-            case .success(let location) = GitContext.locateRepository(containing: workingDirectory),
-            let listed = try? LibGit2Repository(discoveringFrom: location.workDirectory).listedFiles(),
+            let workTree = await workTree(sessionKey: sessionKey),
+            let listed = try? LibGit2Repository(discoveringFrom: workTree).listedFiles(),
             let checkpoints = try? await timelineCheckpoints(sessionKey: sessionKey)
         else {
             return nil
         }
         // By the bytes, so that the check gets each of two files whose paths Swift calls equal.
         return (listed + checkpoints.flatMap(\.files)).uniquedByBytes().map { file in
-            location.workDirectory.appendingPathComponent(file).path(percentEncoded: false)
+            workTree.appendingPathComponent(file).path(percentEncoded: false)
         }
     }
 }

@@ -49,6 +49,11 @@ public struct UnifiedGraphQLTool: Tool {
     /// The box that holds the current registry bundle, which this tool shares with `runCode` and `searchTools`.
     private let holder: MultiTool.RegistryHolder
 
+    /// The guard of each group of the current registry that touches files, by the name of the group.
+    var fileGuards: [String: PathGuard] {
+        holder.current.graphQL.fileGuards
+    }
+
     /// The composed endpoint of the current registry, which the facts of a call of a snippet read
     /// (``GraphQLQueryFacts``), or `nil` when the registry has no group or its groups do not compose one schema.
     var composedEndpoint: ComposedGraphQLEndpoint? {

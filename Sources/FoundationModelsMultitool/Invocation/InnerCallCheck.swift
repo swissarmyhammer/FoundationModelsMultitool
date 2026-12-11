@@ -60,6 +60,13 @@ public struct InnerCall: Sendable, Equatable {
     /// a session id is under `sessionReference`, and the call then has no
     /// session id: such a rule must select the call (fail closed).
     ///
+    /// A call of a file operation has `readPaths` from the first question: a
+    /// list with the real absolute path of each file and folder that its
+    /// arguments name (a patch: each header), each symbolic link followed, and
+    /// for a removal the content of a folder (`TouchedPaths`). A rule about a
+    /// folder reads these, because the other arguments hold the paths as the
+    /// caller wrote them.
+    ///
     /// The check gets a call that reads files a second time, after the work
     /// and before the result leaves it: the same call, whose arguments also
     /// have `readPaths`, a list with the absolute path of each file that the
@@ -205,9 +212,17 @@ struct InnerCallGate: Sendable {
                 ContentReads.tool(in: tool)?
                     .checkedArgumentsJSON(of: operation, argumentsJSON: argumentsJSON, caller: caller)
             } ?? argumentsJSON
+        // The check gets the files that the call touches, before the call runs (``TouchedPaths``).
+        let touching: String
+        do {
+            let paths = try InnerCallPaths.paths(of: tool, operation: operation, argumentsJSON: argumentsJSON)
+            touching = ArgumentsObject.json(checked, reading: paths)
+        } catch {
+            throw InnerCallDenied(code: UnreadablePaths.code, message: error.message)
+        }
         try await pass(
             facts: InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON), operation: operation,
-            argumentsJSON: checked)
+            argumentsJSON: touching)
         if let operation {
             try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)
         }
@@ -277,7 +292,7 @@ struct InnerCallGate: Sendable {
     /// - Parameter call: The call.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    private func ask(_ call: InnerCall) async throws {
+    func ask(_ call: InnerCall) async throws {
         if case .deny(let code, let message) = await check(call) {
             logger.log(
                 .toolInvocationDenied, level: .notice,
@@ -287,6 +302,60 @@ struct InnerCallGate: Sendable {
         }
         // A cancel that comes while the host asks the user ends the call before the tool starts.
         try Task.checkCancellation()
+    }
+}
+
+/// The files that a call of a binding of a snippet touches (``TouchedPaths``): of a verb of a file tool, and of a
+/// document of the `graphql` tool over a file group.
+enum InnerCallPaths {
+    /// The argument of the `graphql` tool that holds the document.
+    private static let queryKey = "query"
+
+    /// The argument of the `graphql` tool that holds the values of the variables.
+    private static let variablesKey = "variables"
+
+    /// The files of one call.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool of the call.
+    ///   - operation: The operation of the call, or `nil`.
+    ///   - argumentsJSON: The arguments of the call as JSON.
+    /// - Returns: The absolute paths, or none for a call of no file tool.
+    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read.
+    static func paths(
+        of tool: any Tool, operation: OperationDescriptor?, argumentsJSON: String
+    ) throws(UnreadablePaths) -> [String] {
+        let arguments = ArgumentsObject.object(of: argumentsJSON)
+        if let files = tool as? any FileTouching {
+            return try TouchedPaths.paths(
+                ofArguments: arguments, removing: tool is Delete || tool is RemoveDirectory,
+                using: files.touchedPathGuard)
+        }
+        if let verb = tool as? OperationVerbTool, let files = verb.parent as? any FileTouching {
+            return try TouchedPaths.paths(
+                ofArguments: arguments, removing: operation?.opString == TrashFile.opString,
+                using: files.touchedPathGuard)
+        }
+        guard let unified = tool as? UnifiedGraphQLTool, let document = arguments[queryKey] as? String else {
+            return []
+        }
+        let variables = arguments[variablesKey]
+        return try TouchedPaths.paths(
+            ofDocument: document,
+            variables: variables as? [String: Any]
+                ?? (variables as? String).map(ArgumentsObject.object(of:)) ?? [:],
+            groups: unified.fileGuards)
+    }
+
+    /// The guard of each group that touches files, by the name of the group.
+    ///
+    /// - Parameter groups: The groups.
+    /// - Returns: The guards.
+    static func guards(of groups: [GraphQLCatalogGroup]) -> [String: PathGuard] {
+        Dictionary(
+            groups.compactMap { group in
+                (group.endpoint(nil) as? any FileTouching).map { (group.name, $0.touchedPathGuard) }
+            }, uniquingKeysWith: { first, _ in first })
     }
 }
 
@@ -406,7 +475,7 @@ enum InnerCallFacts {
     ///   - queryFacts: Gives the facts of a call whose document holds only
     ///     queries.
     /// - Returns: The facts.
-    private static func graphQLFacts(
+    static func graphQLFacts(
         of argumentsJSON: String, queryFacts: (GraphQLArguments) -> [OperationFact]
     ) -> [OperationFact] {
         guard JSONTextCheck.refusal(ofJSONText: argumentsJSON) == nil,

@@ -394,7 +394,10 @@ struct InnerCallCheckTests {
             case "boolean": arguments[name] = true
             case "array": arguments[name] = ["x"]
             case "object": arguments[name] = [String: Any]()
-            default: arguments[name] = "x"
+            // A patch with no readable path is refused before the check (`PATHS_NOT_CHECKED`), so a sample patch
+            // is a whole envelope.
+            default:
+                arguments[name] = name == "patch" ? "*** Begin Patch\n*** Add File: sample.txt\n+x\n*** End Patch" : "x"
             }
         }
         let text = try JSONSerialization.data(withJSONObject: arguments, options: [.sortedKeys])
