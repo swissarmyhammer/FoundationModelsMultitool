@@ -28,6 +28,7 @@ import FoundationModels
 import FoundationModelsExtras
 import GraphQL
 import Logging
+import ULID
 
 /// One call inside a `runCode` snippet, before it runs.
 ///
@@ -35,8 +36,10 @@ import Logging
 /// time for each of them, with the operation of that read: a call of
 /// `tools.sessions.read` comes as `read session`, and then as `read message`.
 /// A direct call of a `sessions` tool with a check
-/// (`SessionsTool.checkingContentReads(with:)`) gives the check only those
-/// other reads, because the host checks the call itself.
+/// (`SessionsTool.checkingContentReads(with:)`) gives the check those other
+/// reads, because the host checks the call itself. It also gives the call
+/// itself when the host does not see its session in a proved form, for example
+/// a call that names no session.
 public struct InnerCall: Sendable, Equatable {
     /// The path of the call in the snippet, for example `shell.run` or
     /// `files.trash`. The call of a sandbox global has the name of the global,
@@ -58,6 +61,13 @@ public struct InnerCall: Sendable, Equatable {
     /// value: such a verb takes no secret value of this package, and a rule
     /// must read its command or its path. Only the value of an argument with
     /// the name of such a field, which the verb does not read, has the mark.
+    ///
+    /// A call of the `sessions` tool names its session here in a proved form,
+    /// so that a rule that is limited to one session can compare it. A call
+    /// that names no session and acts on the caller session has the id of the
+    /// caller session. A session id has the form of `ULID`. A name that is not
+    /// a session id is under `sessionReference`, and the call then has no
+    /// session id: such a rule must select the call (fail closed).
     ///
     /// The check gets a call that reads files a second time, after the work
     /// and before the result leaves it: the same call, whose arguments also
@@ -204,20 +214,26 @@ struct InnerCallGate: Sendable {
     ///   - arguments: The arguments of the call, from which an operation tool
     ///     resolves its operation.
     ///   - argumentsJSON: The arguments of the call as JSON.
+    ///   - caller: The session that makes the call, or `nil` for none.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String) async throws {
+    func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String, caller: ULID?) async throws {
         let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
         let operation = OperationLookup.operation(of: tool, arguments: arguments)
+        let checked =
+            operation.flatMap { operation in
+                ContentReads.tool(in: tool)?
+                    .checkedArgumentsJSON(of: operation, argumentsJSON: argumentsJSON, caller: caller)
+            } ?? argumentsJSON
         // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
         // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
         let redaction =
             InnerCallFacts.takesNoSecretValue(tool)
-            ? (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON), hidesText: false)
-            : SecretArgumentPaths.redaction(ofJSONText: argumentsJSON)
+            ? (text: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked), hidesText: false)
+            : SecretArgumentPaths.redaction(ofJSONText: checked)
         try await pass(facts: facts, operation: operation, redacted: redaction)
         if let operation {
-            try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON)
+            try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)
         }
     }
 
@@ -231,19 +247,22 @@ struct InnerCallGate: Sendable {
     ///   - operation: The operation of the call.
     ///   - argumentsJSON: The arguments of the call as JSON, with the names of
     ///     the parameters of `operation`.
+    ///   - caller: The session that makes the call, or `nil` for none.
     /// - Throws: ``InnerCallDenied`` for the first denied read, and
     ///   `CancellationError` when the run was cancelled during a check.
-    func passContentReads(of tool: any Tool, operation: OperationDescriptor, argumentsJSON: String) async throws {
+    func passContentReads(
+        of tool: any Tool, operation: OperationDescriptor, argumentsJSON: String, caller: ULID?
+    ) async throws {
         guard let reader = ContentReads.tool(in: tool) else {
             return
         }
-        for read in reader.contentReads(of: operation, argumentsJSON: argumentsJSON) {
+        for read in reader.contentReads(of: operation, argumentsJSON: argumentsJSON, caller: caller) {
             let name = InnerCallName(
                 path: callName.path, tool: callName.tool, op: read.operation.opString,
                 identifierField: callName.identifierField)
             try await InnerCallGate(check: check, callName: name, logger: logger)
                 .pass(
-                    facts: InnerCallFacts.facts(of: read.operation), operation: read.operation,
+                    facts: read.facts, operation: read.operation,
                     redacted: SecretArgumentPaths.redaction(ofJSONText: read.argumentsJSON))
         }
     }

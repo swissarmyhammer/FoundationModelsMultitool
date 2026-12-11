@@ -90,6 +90,9 @@ extension ComposedGraphQLSchema {
         guard errors.isEmpty else {
             return try refusal(errors)
         }
+        if let conflict = ResponseKeyConflict.first(in: document, on: schema) {
+            return try refusal([GroupPrePass.responseError(of: conflict)])
+        }
         guard
             let feed = Self.feed(of: document, operationName: operationName, variables: variables, groups: groups)
         else {

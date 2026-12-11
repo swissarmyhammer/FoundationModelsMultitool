@@ -485,7 +485,8 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
-        /// A call with no viewer (a model), or with an `.external` viewer, gave a secret value (the user's D100 (d)).
+        /// A call with no viewer (a model), or with an `.external` viewer, gave a secret value (the user's D100 (d)),
+        /// or has a text that the redaction hides, so that no check of the host can read it.
         case secretValueRefused
 
         /// The code of the kind.
@@ -508,6 +509,12 @@ struct MCPServersRefusal: CodedError {
     /// trust `.external` (the user's D100 (d): "No secret value goes through the endpoint or the tool: the user types
     /// a secret in the Settings scene, and the agent asks the user with an elicitation"). The text does not hold the
     /// value.
+    ///
+    /// It also refuses such a call that gives no secret value, when the redaction hides a text of its arguments, for
+    /// example a text that names a field of a secret value, in two places: at the composed endpoint when the host has
+    /// a field check (`SecretFreeArgumentsCheck`), and for a call inside a snippet of a GraphQL tool of a host that
+    /// can take a secret value, also with no field check
+    /// (`ModelSecretValueCheck.refusal(ofSnippetCall:argumentsJSON:)`).
     static let secretValueRefused = MCPServersRefusal(
         kind: .secretValueRefused,
         message: "Only a person can give the value of a secret, in the app. Nothing changed.",

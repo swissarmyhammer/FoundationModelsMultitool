@@ -898,7 +898,7 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `SECRET_VALUE_REFUSED` | A call with no viewer (a model), or with an `.external` viewer, gave a value in `headerSecrets` or `envSecrets`. Only a person on a device of the user gives a secret value. A token in a plain `env` value, `url` or `args` is not guarded (see the limit above). |
+| `SECRET_VALUE_REFUSED` | A call with no viewer (a model), or with an `.external` viewer, gave a value in `headerSecrets` or `envSecrets`. Only a person on a device of the user gives a secret value. A token in a plain `env` value, `url` or `args` is not guarded (see the limit above). The same code also refuses such a call with no secret value when an argument has a text that the redaction hides, for example a text that names `envSecrets`, because no check can read what is hidden: at the composed endpoint (`graphql`, `tools.graphql`) when the host has a field check, and for a call in a snippet of a GraphQL tool of the host that can take a secret value. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server

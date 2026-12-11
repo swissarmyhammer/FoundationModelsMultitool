@@ -8,8 +8,10 @@
 // key was closed. Sessions that share a working directory share one key, so
 // the feed records one change for EACH host session of the owners of the key
 // that the host knows, whoever made the snapshot, and each change names that
-// maker (as a host session) as its `owner`. Each caller gets each change: there
-// is one kind of connection, and a client with a valid token has full access.
+// maker (as a host session) as its `owner`. Each client gets each change of
+// each session whose snapshots are available: there is one kind of connection,
+// and a client with a valid token has full access. A caller whose snapshots are
+// not available is refused; a person is not such a caller (`SnapshotsGraph`).
 //
 // The log is Extras `KeyedChangeLog`, keyed by checkpoint: the session and the
 // index of the new snapshot (card ^442p8ys). The source is the feed contract:
@@ -275,11 +277,20 @@ struct SnapshotsGraphChangesArguments: Codable, Sendable {
 // MARK: - The subscriber
 
 extension SnapshotsGraphContext {
+    /// The session of a subscription: the session that `sessionId` names, or
+    /// else the session of the call when it is a caller. For a person
+    /// (``isOfAPerson``), only the named session.
+    ///
+    /// - Parameter arguments: The arguments of the subscription.
+    /// - Returns: The session, or `nil` for none.
+    func subscribedSession(of arguments: SnapshotsGraphChangesArguments) -> String? {
+        arguments.sessionId?.text ?? (isOfAPerson ? nil : callSession)
+    }
+
     /// Refuses a subscription whose caller has snapshots that are not
-    /// available (``requireCaller()``), or whose session has them. The session
-    /// of a subscription is the session that `sessionId` names, or else the
-    /// session of the call; a subscription with neither has no session to
-    /// refuse.
+    /// available (``requireCaller()``), or whose session has them
+    /// (``subscribedSession(of:)``); a subscription with no session has no
+    /// session to refuse.
     ///
     /// The start of a subscription runs it, and each change again: the state
     /// of the session can change while the subscription runs.
@@ -289,7 +300,7 @@ extension SnapshotsGraphContext {
     ///   of the session are not available.
     func requireSubscriber(of arguments: SnapshotsGraphChangesArguments) async throws {
         try await requireCaller()
-        if let session = arguments.sessionId?.text ?? callSession {
+        if let session = subscribedSession(of: arguments) {
             try await resolver.requireAvailable(session)
         }
     }
@@ -337,7 +348,7 @@ extension SnapshotsGraphResolver {
         let limit = arguments.sessionId.map { named in
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
-        let subscriber = arguments.sessionId?.text ?? context.callSession
+        let subscriber = context.subscribedSession(of: arguments)
         let changes = await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
         // A change of the session of the subscription stays: the check at each
         // change refuses it with its cause.

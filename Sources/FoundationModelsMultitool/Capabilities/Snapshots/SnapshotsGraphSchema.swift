@@ -21,8 +21,11 @@
 // The same check runs on the CALLER of a call, for each session that the call
 // names: a caller that the store does not trust acts on nothing (card
 // ^rvcqyr5). The caller is the session of the call, the session of the tool
-// context and the session of the hooks. A call with none of them, as the call
-// of a person, has no caller to check.
+// context and the session of the hooks. A call with none of them has no caller
+// to check. A person (a viewer with the trust `.userDevice`) is not a caller,
+// so their call is refused only for a session that a field reads or changes
+// (card ^8h11hhm). This rests on the trust `.userDevice`, which is an open
+// question of the user: a stdio connection with no header gets it.
 
 import Foundation
 import FoundationModelsExtras
@@ -179,10 +182,17 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     /// `sessionId` reads its timeline.
     let callSession: String?
 
-    /// Each session that makes the call: ``callSession``, the session of the
-    /// tool context and the session of the hooks. Empty for a call with no
-    /// caller session, as the call of a person.
+    /// Each session of the call: ``callSession``, the session of the tool
+    /// context and the session of the hooks. Empty for a call with no session.
+    /// They make the call, unless a person does (``isOfAPerson``).
     let callers: Set<String>
+
+    /// True when a person makes the call (`isPerson` of the viewer). The
+    /// sessions of such a call are not its callers: a person is refused only
+    /// for a session whose snapshots a field reads or changes. This rests on
+    /// the trust `.userDevice`, which is an open question of the user: a stdio
+    /// connection with no header gets it.
+    let isOfAPerson: Bool
 
     /// The session of the hooks of the call, or `nil` for none. Its own key
     /// and id are the values that the verbs of the capability give the store,
@@ -195,11 +205,15 @@ struct SnapshotsGraphContext: GraphQLRunContext {
     let resolver: SnapshotsGraphResolver
 
     /// Refuses a call whose caller has snapshots that are not available. Each
-    /// field runs it, whatever session the field names.
+    /// field runs it, whatever session the field names. A call of a person
+    /// (``isOfAPerson``) has no caller, so it is not refused here.
     ///
     /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` with its cause, or the coded error
     ///   of each other error of the check.
     func requireCaller() async throws {
+        guard !isOfAPerson else {
+            return
+        }
         if let hookSession {
             try await resolver.requireAvailable(
                 owner: hookSession.sessionID, key: hookSession.sessionKey, sessionId: hookSession.sessionID)
@@ -275,6 +289,10 @@ struct SnapshotsGraphResolver: Sendable {
     }
 
     /// Makes one change of the timeline of a session: a rollback or a take.
+    /// The named session gets the check of a read before the change
+    /// (``requireAvailable(_:)``): the store checks only the owner of the
+    /// change, so it does not see a Router session whose host session is not
+    /// available.
     ///
     /// - Parameters:
     ///   - sessionId: The session.
@@ -285,10 +303,10 @@ struct SnapshotsGraphResolver: Sendable {
     ///     store. It gives the new snapshot, or `nil` when the store adds
     ///     none.
     /// - Returns: The new snapshot, or `nil` when the store adds none.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller; `NOT_FOUND` of
-    ///   the toolkit for a session that the host does not know, or that has
-    ///   its session key not open; a ``SnapshotsGraphError`` for each other
-    ///   store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available; `NOT_FOUND` of the toolkit
+    ///   for a session that the host does not know, or that has its session
+    ///   key not open; a ``SnapshotsGraphError`` for each other store error.
     func changeTimeline(
         of sessionId: String, for context: SnapshotsGraphContext,
         change: (_ sessionKey: String, _ owner: String) async throws -> Checkpoint?
@@ -299,6 +317,8 @@ struct SnapshotsGraphResolver: Sendable {
         let owner = await liveOwner(of: sessionId)
         // Before the change, so that a denied change does not occur.
         try await store.requireReadsOfTimeline(sessionKey: key)
+        try await requireAvailable(sessionId)
+        // The last check: the state of a caller can change during each check before it.
         try await context.requireCaller()
         do {
             guard let checkpoint = try await change(key, owner) else {

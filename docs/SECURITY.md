@@ -327,6 +327,13 @@ access. The host checks the token before a call gets to an endpoint.
 - Each client sees each session, and changes each session, as the agent does.
   The `sessions` and `snapshots` endpoints apply no rule of an owner or of the
   connection that started a session.
+- One difference: when the snapshots of the session that makes a call are not
+  available, the `snapshots` endpoint refuses each field of the call. A person
+  (a viewer with the trust `userDevice`) is not such a caller, and still reads
+  and rolls back each session whose snapshots are available. This rests on the
+  `userDevice` trust, which is an open question: a stdio connection with no
+  header gets it, and `GraphQLViewer` of Extras gives it to a viewer by
+  default.
 - Each client reads and changes the servers of the `mcpServers` endpoint, and
   each client sends each mutation of the `files` endpoint.
 - The viewer of a call still identifies its client. For example, a message from

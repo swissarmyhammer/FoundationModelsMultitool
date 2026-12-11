@@ -61,9 +61,18 @@ import GraphQL
 /// gets the same refusal from each field, for each session that it names: a
 /// caller that the store does not trust acts on nothing. The caller is the
 /// session of the group endpoint, of the tool context or of the hooks; a call
-/// with none of them, as the call of a person, has no caller. A rollback
-/// needs the session key open for the session: a released or unknown session
-/// gives the `NOT_FOUND` of the toolkit.
+/// with none of them has no caller. A rollback needs the session key open for
+/// the session: a released or unknown session gives the `NOT_FOUND` of the
+/// toolkit.
+///
+/// A person (a viewer with the trust `.userDevice`) is not a caller: their
+/// call can carry a session whose snapshots are not available, and they still
+/// read and roll back a healthy session. Each other call, with no viewer (a
+/// model) or with another trust, has its callers (fail closed). A session
+/// whose snapshots are not available stays refused for each viewer, a person
+/// also, when a field reads or changes it. This rule rests on the trust
+/// `.userDevice`, which is an open question of the user: a stdio connection
+/// with no header gets that trust.
 ///
 /// An open limit of this rule: a session that is not an owner of the store key
 /// can still read the timeline of the key from disk. That is a session that
@@ -74,8 +83,9 @@ import GraphQL
 /// Hooks.
 ///
 /// There is one kind of connection: a client with a valid token has full
-/// access. Thus each caller, the agent or a client, reads and rolls back each
-/// session, and gets the `owner` of each snapshot.
+/// access. Thus the agent and each client read and roll back each session
+/// whose snapshots are available, and get the `owner` of each snapshot. Only
+/// the refusal of a caller, above, is different for a person.
 ///
 /// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
 /// field and argument has one name. A wrong name fails validation, with a
@@ -232,7 +242,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it, and a person (the trust `.userDevice`)
+    ///     is not a caller whose snapshots must be available.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -246,7 +258,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         ) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context)
+                formattedWith: .sortedKeys, context: context(of: viewer))
         }
     }
 
@@ -264,7 +276,8 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
     ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///     gate at the door reads it, and a person (the trust `.userDevice`)
+    ///     is not a caller whose snapshots must be available.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -278,7 +291,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         ) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context)
+                formattedWith: .sortedKeys, context: context(of: viewer))
         }
     }
 
@@ -296,15 +309,20 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, the callers, and the
-    /// change feed, the diff provider and the resolver of this endpoint. The
-    /// callers are read here, in the task of the call.
-    private var context: SnapshotsGraphContext {
+    /// The context of one call: the session of the call, the callers, if a
+    /// person makes it, and the change feed, the diff provider and the
+    /// resolver of this endpoint. The callers are read here, in the task of
+    /// the call.
+    ///
+    /// - Parameter viewer: The client that makes the call, or `nil` for the
+    ///   agent.
+    /// - Returns: The context.
+    private func context(of viewer: GraphQLViewer?) -> SnapshotsGraphContext {
         let hookSession = HookSession.current
         let callers = [callSession, ToolContext.current?.sessionID.ulidString, hookSession?.sessionID]
         return SnapshotsGraphContext(
             changes: changes, diff: diff, callSession: callSession, callers: Set(callers.compactMap(\.self)),
-            hookSession: hookSession, resolver: resolver)
+            isOfAPerson: viewer.isPerson, hookSession: hookSession, resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

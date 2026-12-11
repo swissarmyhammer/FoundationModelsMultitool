@@ -363,7 +363,8 @@ struct SessionsContentReadRuleTests {
 
         let reader = try #require(ContentReads.tool(in: RunToCompletionInnerTool(wrapped: verb)))
 
-        #expect(reader.contentReads(of: read, argumentsJSON: "{}").map(\.operation.opString) == [Self.readMessage])
+        let reads = reader.contentReads(of: read, argumentsJSON: "{}", caller: nil)
+        #expect(reads.map(\.operation.opString) == [Self.readMessage])
     }
 
     /// The `sessionId` that the rule got with `read message`.
