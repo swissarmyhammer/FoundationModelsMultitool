@@ -383,6 +383,37 @@ These give no second question:
 - a tool that is not a part of this package, for example a tool of an MCP
   server or a tool of the host.
 
+## The content in the answer of a change
+
+An edit and a patch also show content of their files: an edit that did not
+apply gives the lines near its find text, and an edit that applied gives the
+whole file. Before the answer shows it, the verb asks each check of the host
+about `read file`, with the absolute path of each file, as the caller wrote it
+and as it resolves, in `readPaths`. On a denial the change still runs. The
+answer keeps the status and the line numbers, and has no text of the file and
+nothing that comes from its text: no hash, size, encoding or line ending. This
+holds for `tools.files.edit` and `tools.files.patch` in a snippet, for
+`updateFile` and `patchFiles` of GraphQL, and for `edit file` of the `files`
+tool.
+
+A session that records changes also gives the model a progress event with the
+old and the new text of each change: of a write, an edit, a patch, a delete and
+a removed folder. The same question holds the text back from that event. The
+display diff and the attached record go only to the host, and keep it.
+
+- A host that calls the `files` tool directly gives it the check with
+  `FilesTool.checkingContentReads(with:)`. Without it the tool asks nothing.
+  `FilesTool.perform(_:)` asks nothing, and so do the verbs of
+  `FilesCapability.tools` that a host mounts itself.
+- **The status and the line numbers still tell about the text.** A caller that
+  can change a file and cannot read it can find its text with many edits that
+  do not apply: each answer tells if a text is in the file, and where. To stop
+  that, deny the change.
+- The question is about `read file`. A rule on that one operation does not stop
+  another read of the same text in a snippet (`grep`, `git show`, a shell
+  command), and a patch that moves a file does not read it. A rule on each read
+  of a folder stops those that name or reach a file of the folder.
+
 ## What is NOT guaranteed
 
 - **In-snippet tool-call arguments are not token-constrained.** Once the

@@ -112,6 +112,11 @@ extension EditArguments {
 /// `taggedContent`) are `nil` unless the `status` is `applied`: a
 /// structured retryable outcome commits nothing and leaves the file
 /// byte-identical.
+///
+/// A caller that cannot read the file (``FileReadAccess``) gets no content of
+/// it: an applied result has no `bytesWritten`, `encoding`, `lineEndings`,
+/// `hash` or `taggedContent`, and its `note` says so, and the candidates and
+/// near-misses of the `outcomes` have their line numbers and no text.
 @Generable(
     description:
         "the edit batch's status, per-pair outcomes, and commit envelope, or the correction that says why nothing was resolved."
@@ -164,11 +169,30 @@ struct EditResult {
 
     /// The committed content tagged with absolute `N:HH|text` hashline
     /// anchors, identical to a subsequent read's lines, or `nil` when
-    /// nothing was committed.
+    /// nothing was committed or the caller cannot read the file.
     var taggedContent: [String]?
 
     /// Why nothing was resolved, or `nil` when the batch fields stand.
     var correction: String?
+}
+
+extension EditResult {
+
+    /// This result for a caller that cannot read the file: an applied result
+    /// without its content and each field that comes from the content, with
+    /// the note that says so. Another result has none of them, and stays as it
+    /// is.
+    fileprivate var withoutCommittedContent: EditResult {
+        guard status == EditOutcomeProjection.appliedStatus else { return self }
+        var hidden = self
+        hidden.bytesWritten = nil
+        hidden.encoding = nil
+        hidden.lineEndings = nil
+        hidden.hash = nil
+        hidden.taggedContent = nil
+        hidden.note = [note, FileReadAccess.hiddenContentNote].compactMap(\.self).joined(separator: " ")
+        return hidden
+    }
 }
 
 extension Edit {
@@ -223,22 +247,6 @@ extension Edit {
         )
     }
 
-    // MARK: Outcome encoding
-
-    /// Encodes one wire outcome to its JSON text with sorted keys.
-    ///
-    /// ``EditOutcomeProjection`` maps each ``EditEngine/Resolution`` to its
-    /// `Encodable` wire type, and
-    /// ``EditOutcomeProjection/encodedText(_:)`` — the encoder this verb
-    /// shares with the patch verb — turns that wire value into the result's
-    /// text.
-    ///
-    /// - Parameter outcome: the wire outcome to encode.
-    /// - Returns: the JSON text.
-    private static func encodedOutcome(_ outcome: EditOutcome) -> String {
-        EditOutcomeProjection.encodedText(outcome)
-    }
-
     // MARK: Execution
 
     /// Edits the file and answers the batch status with its envelope, or
@@ -259,6 +267,10 @@ extension Edit {
     /// `correction` field of the result; nothing here throws for a bad
     /// payload, path, file, or commit.
     ///
+    /// The answer shows content of the file only when each check of the host
+    /// allows `read file` of it (``FileReadAccess``). A denial does not stop
+    /// the edit.
+    ///
     /// **The ambient context is read one time, at the start.** eventplan.md
     /// § "The ambient context" makes that rule mandatory: work that inherits
     /// no task local sees none, so a second read of the ambient context
@@ -278,14 +290,18 @@ extension Edit {
         case .success(let location): url = location
         case .failure(let violation): return Self.corrective(violation.correctiveMessage)
         }
+        let showsContent = await FileReadAccess.canRead(
+            [context.pathGuard.absolutePath(of: arguments.path), url.path])
+        let result: EditResult
         switch (arguments.content, arguments.hasPairs) {
         case (let content?, false):
-            return try await replaceContent(with: content, at: arguments.path)
+            result = try await replaceContent(with: content, at: arguments.path)
         case (nil, true):
-            return await applyPairs(of: arguments, to: url, through: toolContext)
+            result = await applyPairs(of: arguments, to: url, showsContent: showsContent, through: toolContext)
         case (_?, true), (nil, false):
-            return Self.corrective(Self.contentOrPairsMessage)
+            result = Self.corrective(Self.contentOrPairsMessage)
         }
+        return showsContent ? result : result.withoutCommittedContent
     }
 
     /// Replaces the whole file with the work of the `write` verb: the same
@@ -319,11 +335,12 @@ extension Edit {
     /// - Parameters:
     ///   - arguments: the arguments of the call, with the batch.
     ///   - url: the location that the guard gave for the path.
+    ///   - showsContent: whether the caller can read the file.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     /// - Returns: the batch status with its envelope, or the correction.
     private func applyPairs(
-        of arguments: EditArguments, to url: URL, through toolContext: ToolContext?
+        of arguments: EditArguments, to url: URL, showsContent: Bool, through toolContext: ToolContext?
     ) async -> EditResult {
         let shownPath = context.pathGuard.shownPath(arguments.path)
         return await PathCorrective.readData(at: url, path: shownPath)
@@ -349,10 +366,12 @@ extension Edit {
                 case .applied(let content, let edits):
                     result = await Self.commit(
                         content: content, edits: edits, to: url, decoded: decoded,
-                        lineEnding: lineEnding, path: shownPath, context: context,
+                        lineEnding: lineEnding, path: shownPath,
+                        spelledPath: context.pathGuard.absolutePath(of: arguments.path), context: context,
                         through: toolContext)
                 case .failed(_, let pair, let resolution):
-                    result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
+                    result = Self.unresolvedResult(
+                        path: url.path, pair: pair, resolution: resolution, showsContent: showsContent)
                 }
                 return Self.reporting(skipped: skipped, in: result)
             }
@@ -423,6 +442,8 @@ extension Edit {
     ///   - lineEnding: the detected line-ending convention to report, or `nil`.
     ///   - path: the requested path in the form that the reader sees, for a
     ///     corrective message.
+    ///   - spelledPath: the requested path made absolute, for the question of
+    ///     the journal about the read of the file.
     ///   - context: the session context whose journal commits the change.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
@@ -435,6 +456,7 @@ extension Edit {
         decoded: AtomicWriter.DecodedText,
         lineEnding: AtomicWriter.LineEnding?,
         path: String,
+        spelledPath: String,
         context: FileContext,
         through toolContext: ToolContext?
     ) async -> EditResult {
@@ -449,6 +471,7 @@ extension Edit {
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],
+            spelledPaths: [spelledPath],
             through: toolContext
         )
         return EditResult(
@@ -456,7 +479,8 @@ extension Edit {
             status: EditOutcomeProjection.appliedStatus,
             applied: edits.count,
             outcomes: edits.map {
-                encodedOutcome(EditOutcomeProjection.outcome(for: $0.resolution, find: $0.pair.find))
+                EditOutcomeProjection.encodedText(
+                    EditOutcomeProjection.outcome(for: $0.resolution, find: $0.pair.find))
             },
             bytesWritten: data.count,
             encoding: decoded.encoding.rawValue,
@@ -478,17 +502,21 @@ extension Edit {
     ///   - path: the resolved absolute path.
     ///   - pair: the pair that failed to resolve.
     ///   - resolution: the non-definite resolution that short-circuited the batch.
+    ///   - showsContent: whether the caller can read the file.
     /// - Returns: the structured, retryable ``EditResult``.
     private static func unresolvedResult(
         path: String,
         pair: EditEngine.Pair,
-        resolution: EditEngine.Resolution
+        resolution: EditEngine.Resolution,
+        showsContent: Bool
     ) -> EditResult {
         EditResult(
             path: path,
             status: EditOutcomeProjection.statusName(for: resolution),
             applied: 0,
-            outcomes: [encodedOutcome(EditOutcomeProjection.outcome(for: resolution, find: pair.find))],
+            outcomes: [
+                EditOutcomeProjection.encodedOutcome(for: resolution, find: pair.find, showsContent: showsContent)
+            ],
             bytesWritten: nil,
             encoding: nil,
             lineEndings: nil,
@@ -532,7 +560,8 @@ extension Edit {
 /// (a batch whose every pair is such a no-op among them), a path outside the
 /// root, a missing or binary file, a read-only target, a read-only session,
 /// and a failed commit each come back as a `correction` rather than as an
-/// error.
+/// error. A caller that cannot read the file gets the status and the line
+/// numbers with no content of it (``FileReadAccess``).
 ///
 /// The context it edits against is the context the files capability owns,
 /// thus each verb of one capability answers for the same session.

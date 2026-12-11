@@ -448,6 +448,21 @@ struct SandboxGlobalsTests {
         }
     }
 
+    @Test("status() and cancel() refuse a token that is not ASCII", arguments: ["status", "cancel"])
+    func aTokenThatIsNotASCIIIsRefused(_ global: String) async throws {
+        try await withStubRun(workingDirectory: nil) { stub in
+            // The Kelvin sign, which Swift calls equal to the `K` of a ULID.
+            let output = try await runSnippet(
+                """
+                try { await \(global)("01\u{212A}"); return "ran"; } catch (error) { return String(error); }
+                """,
+                under: stub.context
+            )
+
+            #expect(output.contains("\(global)(completionToken)"), "output: \(output)")
+        }
+    }
+
     // MARK: - notify() / progress()
 
     @Test("notify() and progress() reach the session's sink on the run's own correlation")

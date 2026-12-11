@@ -570,7 +570,7 @@ actor ShellState {
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The pid of the leader of the process group, or `nil`.
     func runningProcess(commandID: String) -> pid_t? {
-        processes[commandID]?.pid
+        processes[exactly: commandID]?.pid
     }
 
     /// The process group a cancel kills, waiting for it when no process has
@@ -602,8 +602,12 @@ actor ShellState {
     ///
     /// - Parameter commandID: The completion token of the run to cancel.
     /// - Returns: The process group to kill, or `nil` when the record of the
-    ///   command is final, or becomes final with no process to kill.
+    ///   command is final, or becomes final with no process to kill. `nil` also
+    ///   for a token that is not ASCII: a token is ASCII, and the stores below
+    ///   compare as Swift does, so a look-alike would reach the process of
+    ///   another token.
     func groupToCancel(commandID: String) async -> ProcessGroupKill? {
+        guard commandID.isASCIIText else { return nil }
         if unstartedCommandIDs.contains(commandID) { return nil }
         if let found = record(commandID: commandID), found.status != .running { return nil }
         if let group = processes[commandID] { return group }
@@ -618,12 +622,13 @@ actor ShellState {
     /// This is the one home of the match of a token against a record. Each
     /// other method reaches a record through it: the two methods that finalize
     /// a command read the `nil` as a no-operation, and `record` maps the index
-    /// to the record. Thus one predicate answers each lookup.
+    /// to the record. Thus one predicate answers each lookup. It compares the
+    /// bytes: a rule of the host reads the bytes of the token.
     ///
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The index of the record inside `commands`, or `nil`.
     private func indexOfCommand(commandID: String) -> Int? {
-        commands.firstIndex { $0.id == commandID }
+        commands.firstIndex { $0.id.hasSameBytes(as: commandID) }
     }
 
     /// Tells the store that the runner wrote output of a command. It ends each
@@ -793,7 +798,10 @@ actor ShellState {
     /// - Parameter token: The completion token of the holding run.
     /// - Returns: The records, oldest first.
     func records(heldBy token: String) -> [CommandRecord] {
-        commands.filter { $0.holdingRunToken == token && $0.id != token }
+        commands.filter { record in
+            record.holdingRunToken.map { holder in holder.hasSameBytes(as: token) } == true
+                && !record.id.hasSameBytes(as: token)
+        }
     }
 
     // MARK: - History questions
@@ -866,7 +874,9 @@ actor ShellState {
         } catch {
             throw ShellStateError.invalidPage(error)
         }
-        let records = await listCommands().filter { commandID == nil || $0.id == commandID }
+        let records = await listCommands().filter { record in
+            commandID.map { record.id.hasSameBytes(as: $0) } ?? true
+        }
         if let commandID, records.isEmpty { throw ShellStateError.unknownCommand(commandID) }
         let start = try Self.place(of: after, in: records)
         let regex = try Self.regex(of: pattern, literal: literal)
@@ -913,7 +923,7 @@ actor ShellState {
     private static func place(of cursor: PageCursor?, in records: [CommandRecord]) throws -> GrepPlace? {
         guard let cursor else { return nil }
         guard case .integer(let lineNumber) = cursor.orderValue,
-            let commandIndex = records.firstIndex(where: { $0.id == cursor.id })
+            let commandIndex = records.firstIndex(where: { $0.id.hasSameBytes(as: cursor.id) })
         else { throw ShellStateError.invalidPage(.invalidCursor) }
         return GrepPlace(commandIndex: commandIndex, lineNumber: Int(lineNumber))
     }

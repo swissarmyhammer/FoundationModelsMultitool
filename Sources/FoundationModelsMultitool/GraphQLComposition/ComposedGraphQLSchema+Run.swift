@@ -85,6 +85,10 @@ extension ComposedGraphQLSchema {
     /// them. An error of the planning run, for example a package document that the composer cannot write, also refuses
     /// the whole call: no group runs, also when the other groups have no error.
     ///
+    /// An answer of the run can show what another read gives (``ReadAccess``), only when each check of the gate allows
+    /// that read: the title and the folder of a session that no argument names, for example a match of an ambiguous
+    /// reference (``SessionShowAccess``), and the content of a file in the error of a mutation (``FileReadAccess``).
+    ///
     /// - Parameters:
     ///   - query: The document.
     ///   - variables: The values of the variables of the document.
@@ -101,6 +105,31 @@ extension ComposedGraphQLSchema {
         query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer?,
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
+    ) async throws -> String {
+        try await ReadAccess.asking(gate.checks, viewer: viewer) {
+            try await executeAsking(
+                query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
+                gate: gate, formattedWith: formatting)
+        }
+    }
+
+    /// Runs one document as ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)`` does,
+    /// inside the questions that it bound. The search of a group of the root field `search` is a run of this form:
+    /// it is inside the questions of its call, so a second binding would ask each check two times.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil`.
+    ///   - viewer: The client of the call, or `nil`.
+    ///   - session: The session of the call, or `nil`.
+    ///   - gate: The gate of the call.
+    ///   - formatting: The formatting of the JSON text.
+    /// - Returns: The response as JSON text.
+    /// - Throws: An error that is not a GraphQL error.
+    func executeAsking(
+        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?, session: String?,
+        gate: ComposedGraphQLGate, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
     ) async throws -> String {
         if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
             return try limit.responseJSON()

@@ -81,7 +81,7 @@ enum GraphQLToolFieldMarks {
     ///   - opString: The op string.
     ///   - tool: The tool that declares the operation.
     /// - Returns: The descriptor.
-    private static func descriptor(_ opString: String, of tool: any OperationDescribing) -> OperationDescriptor {
+    static func descriptor(_ opString: String, of tool: any OperationDescribing) -> OperationDescriptor {
         guard let descriptor = tool.operationDescriptors.first(where: { $0.opString == opString }) else {
             // Each op string of a table of marks is the `opString` of an
             // operation of its tool.

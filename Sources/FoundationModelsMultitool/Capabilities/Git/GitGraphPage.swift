@@ -55,6 +55,43 @@ extension GitGraphPage {
         return GitGraphPage(items: page.items, nextCursor: page.nextCursor, total: page.total)
     }
 
+    /// Cuts one page from a list in the order of a name of git: a path or a
+    /// branch name. Git keeps two names that Swift calls equal as two items,
+    /// so each one gets a key of its own (``pageKey(of:)``) and the list is in
+    /// the order of these keys. With the name as the key, a page that ends at
+    /// the one would skip the other.
+    ///
+    /// - Parameters:
+    ///   - items: The list.
+    ///   - arguments: The arguments `first` and `after` of the call.
+    ///   - name: Gives the name of an item.
+    ///   - list: The identity of the list.
+    /// - Returns: The page.
+    /// - Throws: The errors of ``cut(_:arguments:id:order:list:)``.
+    static func cut(
+        _ items: [Item], arguments: PageArguments, named name: @escaping @Sendable (Item) -> String, list: PageList
+    ) throws -> GitGraphPage {
+        let key = { @Sendable (item: Item) in pageKey(of: name(item)) }
+        return try cut(
+            items.sorted { first, second in key(first) < key(second) }, arguments: arguments, id: key,
+            order: PageOrder { item in .text(key(item)) }, list: list)
+    }
+
+    /// The key of a name of git in a page: the name itself when it is ASCII,
+    /// else the name, a zero byte and its bytes in hexadecimal digits.
+    ///
+    /// - Parameter name: The name.
+    /// - Returns: The key. Two names with other bytes have two keys.
+    private static func pageKey(of name: String) -> String {
+        guard !name.isASCIIText else {
+            return name
+        }
+        return name + "\u{0}" + name.utf8.map { byte in String(byte, radix: hexadecimalRadix) }.joined(separator: ".")
+    }
+
+    /// The base of the digits of ``pageKey(of:)``.
+    private static var hexadecimalRadix: Int { 16 }
+
     /// Checks the arguments `first` and `after` of a list that a git verb
     /// pages itself, before the verb reads them.
     ///

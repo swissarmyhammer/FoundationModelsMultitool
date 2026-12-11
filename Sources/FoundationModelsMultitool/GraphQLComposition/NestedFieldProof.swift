@@ -29,6 +29,8 @@ struct NestedFieldProof: Sendable {
     /// gives, or the item that holds each part of its answer, by the
     /// coordinate of the root field. A root field that makes a new item, for
     /// example `forkSession`, is not here: its argument names the source. The
+    /// share of a session has the id of the session, so the `id` of each
+    /// mutation of a share names the item that it gives. The
     /// `id` of `message` and of `updateMessage` names a message, and a read of
     /// a session takes `id` as a session, so only their `sessionId` is here.
     static let namingArguments: [String: String] = [
@@ -43,6 +45,9 @@ struct NestedFieldProof: Sendable {
         "Mutation.trashSession": "id",
         "Mutation.restoreSession": "id",
         "Mutation.updateMessage": "sessionId",
+        "Mutation.addShare": "id",
+        "Mutation.updateShare": "id",
+        "Mutation.removeShare": "id",
         "Query.file": "id",
         "Mutation.updateFile": "id",
         "Mutation.trashFile": "id",
@@ -54,11 +59,12 @@ struct NestedFieldProof: Sendable {
 
     /// The fields whose value is a part of the item that holds them, or that
     /// item itself: the pages of a transcript, of the messages to a session
-    /// and of the hits of a search of one session. A field that is not here
+    /// and of the hits of a search of one session, and the share that a remove
+    /// gives. A field that is not here
     /// can give another item, for example `Session.parent`.
     static let partFields: Set<String> = [
         "Session.messages", "TranscriptMessagePage.messages", "MessagePage.items", "SessionSearchConnection.items",
-        "SessionSearchResult.session", "SessionSearchResult.hits",
+        "SessionSearchResult.session", "SessionSearchResult.hits", "RemoveSharePayload.share",
     ]
 
     /// One nested field below the root fields of one group path.
@@ -122,20 +128,22 @@ struct NestedFieldProof: Sendable {
         let kept = unproven.contains(place) ? nil : proven[place]
         return GraphQLFieldWork(
             endpoint: work.endpoint, field: work.field, operation: work.operation,
-            argumentsJSON: Self.arguments(work, keeping: kept), viewer: work.viewer, groupPath: work.groupPath,
-            otherOperations: Array(work.operations.dropFirst()))
+            fieldArgumentsJSON: Self.arguments(work.fieldArgumentsJSON, of: work, keeping: kept),
+            rootArgumentsJSON: Self.arguments(work.rootArgumentsJSON, of: work, keeping: kept), viewer: work.viewer,
+            groupPath: work.groupPath, otherOperations: Array(work.operations.dropFirst()))
     }
 
     /// Gives the arguments of a work with no argument that names an item, but the one to keep.
     ///
     /// - Parameters:
+    ///   - argumentsJSON: The field arguments or the root arguments of the work.
     ///   - work: The work, whose keys are the names in the tool of the operation.
     ///   - kept: The argument of the endpoint to keep, or `nil` for none.
     /// - Returns: The arguments as a JSON object with the keys sorted. Arguments that are not a JSON object give an
     ///   empty object.
-    private static func arguments(_ work: GraphQLFieldWork, keeping kept: String?) -> String {
+    private static func arguments(_ argumentsJSON: String, of work: GraphQLFieldWork, keeping kept: String?) -> String {
         ArgumentsObject.json(
-            ArgumentsObject.object(of: work.argumentsJSON).filter { key, _ in
+            ArgumentsObject.object(of: argumentsJSON).filter { key, _ in
                 let name = work.operation.renamedParameters[key] ?? key
                 return !identityArguments.contains(name) || name == kept
             })
@@ -365,9 +373,8 @@ extension GraphQLFieldWork {
     /// - Parameter paths: The files, each as an absolute path.
     /// - Returns: The work.
     fileprivate func reading(_ paths: [String]) -> GraphQLFieldWork {
-        GraphQLFieldWork(
-            endpoint: endpoint, field: field, operation: operation,
-            argumentsJSON: ArgumentsObject.json(argumentsJSON, reading: paths), viewer: viewer, groupPath: groupPath,
+        mappingArguments(
+            { ArgumentsObject.json($0, reading: paths) }, operation: operation,
             otherOperations: Array(operations.dropFirst()))
     }
 
@@ -375,25 +382,37 @@ extension GraphQLFieldWork {
     ///
     /// The gate writes the arguments of a work in the names of its first operation. The first operation of a read of a
     /// transcript, and of the page of the messages to a session, is `read session`, whose `id` is a session, as the
-    /// `id` of `fork session` is. The `id` of `read message` is a message, and its session is `sessionId`. So such a
-    /// work is two works: the other operations with the arguments as they are, and `read message` with the session as
-    /// `sessionId` and no `id`.
+    /// `id` of `fork session` and of `add share` is. The `id` of `read message` is a message, and its session is
+    /// `sessionId`. So such a work is two works: the other operations with the arguments as they are, and `read
+    /// message` with the session as `sessionId` and no `id`.
     var worksByParameterNames: [GraphQLFieldWork] {
-        guard [ReadSession.opString, ForkSession.opString].contains(operation.op),
+        guard [ReadSession.opString, ForkSession.opString, AddShare.opString].contains(operation.op),
             let readMessage = operations.first(where: { $0.op == ReadMessage.opString })
         else {
             return [self]
         }
         let others = operations.dropFirst().filter { $0.op != ReadMessage.opString }
         return [
-            GraphQLFieldWork(
-                endpoint: endpoint, field: field, operation: operation, argumentsJSON: argumentsJSON, viewer: viewer,
-                groupPath: groupPath, otherOperations: Array(others)),
-            GraphQLFieldWork(
-                endpoint: endpoint, field: field, operation: readMessage,
-                argumentsJSON: ReadMessage.argumentsJSON(ofSessionRead: argumentsJSON), viewer: viewer,
-                groupPath: groupPath),
+            mappingArguments({ $0 }, operation: operation, otherOperations: Array(others)),
+            mappingArguments(ReadMessage.argumentsJSON(ofSessionRead:), operation: readMessage, otherOperations: []),
         ]
+    }
+
+    /// This work with other operations and with each of its two argument texts changed. A rule reads
+    /// ``fieldArgumentsJSON`` and ``rootArgumentsJSON``, so a change of the arguments is a change of both.
+    ///
+    /// - Parameters:
+    ///   - change: The change of one argument text.
+    ///   - operation: The first operation of the work.
+    ///   - otherOperations: The other operations of the work.
+    /// - Returns: The work.
+    func mappingArguments(
+        _ change: (String) -> String, operation: GraphQLFieldOperation, otherOperations: [GraphQLFieldOperation]
+    ) -> GraphQLFieldWork {
+        GraphQLFieldWork(
+            endpoint: endpoint, field: field, operation: operation, fieldArgumentsJSON: change(fieldArgumentsJSON),
+            rootArgumentsJSON: change(rootArgumentsJSON), viewer: viewer, groupPath: groupPath,
+            otherOperations: otherOperations)
     }
 }
 

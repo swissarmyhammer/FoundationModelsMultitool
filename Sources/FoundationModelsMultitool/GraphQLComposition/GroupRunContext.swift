@@ -184,6 +184,9 @@ struct GroupSelectionPlan: Sendable {
     /// The group.
     let group: GraphQLCatalogGroup
 
+    /// The operation of the composed document: a query, a mutation, or a subscription for a feed.
+    let operation: OperationType
+
     /// The path of the group selection, for example `mutation.notes`, or of the feed, for example
     /// `subscription.notesChanged`.
     let groupPath: String
@@ -220,6 +223,7 @@ struct GroupSelectionPlan: Sendable {
         let groupPath = operation.rawValue + "." + group.name
         self.responseKey = responseKey
         self.group = group
+        self.operation = operation
         self.groupPath = groupPath
         self.document = document
         fieldPaths = document?.groupFields.mapValues { field in groupPath + "." + field } ?? [:]
@@ -239,6 +243,7 @@ struct GroupSelectionPlan: Sendable {
         let groupPath = OperationType.subscription.rawValue + "." + feed
         self.responseKey = responseKey
         self.group = group
+        operation = .subscription
         self.groupPath = groupPath
         self.document = document
         fieldPaths = [responseKey: groupPath]

@@ -55,8 +55,8 @@ extension LibGit2Repository {
     /// - Throws: ``LibGit2Error`` when the index or the status cannot be
     ///   read.
     func listedFiles() throws(LibGit2Error) -> [String] {
-        var seen = Set<String>()
-        return try (indexPaths() + untrackedPaths()).filter { path in seen.insert(path).inserted }
+        // By the bytes: git keeps two paths that Swift calls equal as two files, and the check of a read gets each.
+        return try (indexPaths() + untrackedPaths()).uniquedByBytes()
     }
 
     /// Tells if the ignore rules exclude a folder of the work folder, or a

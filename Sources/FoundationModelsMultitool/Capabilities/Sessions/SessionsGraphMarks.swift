@@ -21,6 +21,9 @@
 // target of a message, the parent, the starter and the children of a session)
 // runs `show session`, and the count of its unread messages runs `read inbox`.
 //
+// A mutation that returns a session or a share also runs the read of each field
+// that it selects (`MutationReturnReads`).
+//
 // The tool gives the same content as the endpoint, so a call of the tool runs
 // the same reads (``SessionsGraph/toolContentFields``): the content decides,
 // not the door.
@@ -41,10 +44,12 @@ extension SessionsGraph {
     /// `read session`, with its `sessionId` as the `id` of that operation.
     /// `addShare` and `updateShare` give the link of a share, `addShare` also
     /// in its error for a share that exists, so each one runs `show share`
-    /// too. `forkSession` copies the transcript of its source to a new
-    /// session, which no rule of the source names, so it runs `read session`
-    /// and `read message`. `continueExternalSession` copies the session of
-    /// another agent so too: `read external session`.
+    /// too. The link of a share gives the transcript, so `addShare`, which
+    /// makes that link, runs `read session` and `read message` too.
+    /// `forkSession` copies the transcript of its source to a new session,
+    /// which no rule of the source names, so it runs the same two reads.
+    /// `continueExternalSession` copies the session of another agent so too:
+    /// `read external session`.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
@@ -67,7 +72,9 @@ extension SessionsGraph {
         "Mutation.sendMessage": [SendMessage.opString],
         "Mutation.replyMessage": [ReplyMessage.opString],
         "Mutation.updateMessage": [ReadInbox.opString],
-        "Mutation.addShare": [AddShare.opString, ShowShare.opString],
+        "Mutation.addShare": [
+            AddShare.opString, ShowShare.opString, ReadSession.opString, ReadMessage.opString,
+        ],
         "Mutation.updateShare": [EditShare.opString, ShowShare.opString],
         "Mutation.removeShare": [RemoveShare.opString],
         "Mutation.continueExternalSession": [ContinueExternalSession.opString, ReadExternalSession.opString],
@@ -140,7 +147,7 @@ extension SessionsGraph {
     /// recaps of `list sessions`, the titles of `list external sessions`, the
     /// copy that `fork session` and `continue external session` make, and the
     /// link of a share, which gives the transcript, from `add share` and `edit
-    /// share`.
+    /// share`. `add share` thus runs `read session` and `read message`.
     ///
     /// A call of such an operation runs each operation that
     /// ``rootFieldOperations``, ``contentFieldOperations`` or

@@ -238,12 +238,15 @@ extension RemoveDirectory {
     ///   - url: the canonical directory.
     ///   - recursive: whether a directory that is not empty may be removed.
     ///   - path: the requested path, echoed in a correction.
+    ///   - writtenPath: the path as the caller wrote it, for the question of
+    ///     the journal about the read of the files.
     ///   - toolContext: the ambient context the journal commits through.
     /// - Returns: the envelope, or the correction.
     private func removeDirectory(
         at url: URL,
         recursive: Bool,
         path: String,
+        writtenPath: String,
         toolContext: ToolContext?
     ) async -> RemoveDirectoryResult {
         guard recursive || Self.isEmptyDirectory(url) else {
@@ -251,17 +254,21 @@ extension RemoveDirectory {
         }
         let files = await FileWalker.collectFiles(walkRoot: url, respectGitIgnore: false)
         let changes = context.changes.isRecording ? Self.deleteChanges(of: files) : []
+        // Each file under the name of the folder that the caller wrote, which can be a symbolic link.
+        let spelledFolder = context.pathGuard.absolutePath(of: writtenPath) as NSString
+        let spelledPaths = files.map { spelledFolder.appendingPathComponent(String($0.dropFirst(url.path.count))) }
         do {
             try removal.remove(url)
         } catch {
             let gone = Set(files.filter { !FileManager.default.fileExists(atPath: $0) })
-            await context.changes.commit(changes.filter { gone.contains($0.path) }, through: toolContext)
+            await context.changes.commit(
+                changes.filter { gone.contains($0.path) }, spelledPaths: spelledPaths, through: toolContext)
             return Self.corrective(
                 PathCorrective.pathErrorMessage(description: Self.removalFailureDescription, path: path),
                 filesRemoved: gone.count
             )
         }
-        await context.changes.commit(changes, through: toolContext)
+        await context.changes.commit(changes, spelledPaths: spelledPaths, through: toolContext)
         return RemoveDirectoryResult(path: url.path, removed: true, filesRemoved: files.count, correction: nil)
     }
 
@@ -270,7 +277,8 @@ extension RemoveDirectory {
     ///
     /// Rejects a read-only session, then finds the entry through
     /// ``target(of:pathGuard:)``, then removes a link as a link or a
-    /// directory with ``removeDirectory(at:recursive:path:toolContext:)``.
+    /// directory with
+    /// ``removeDirectory(at:recursive:path:writtenPath:toolContext:)``.
     /// Each recoverable failure comes back as the `correction` field of the
     /// result; nothing here throws.
     ///
@@ -294,7 +302,8 @@ extension RemoveDirectory {
                     return removeLink(at: url, path: shownPath)
                 case .directory(let url):
                     return await removeDirectory(
-                        at: url, recursive: recursive, path: shownPath, toolContext: toolContext
+                        at: url, recursive: recursive, path: shownPath, writtenPath: arguments.path,
+                        toolContext: toolContext
                     )
                 }
             }

@@ -215,6 +215,11 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         groupNameHints = Self.describedNameHints(marks: fieldMarks)
     }
 
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        try? SnapshotsGraphAPI.builtSchema.get().schema
+    }
+
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.

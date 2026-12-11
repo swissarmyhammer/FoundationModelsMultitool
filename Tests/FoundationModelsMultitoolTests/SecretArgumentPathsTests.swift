@@ -241,6 +241,16 @@ struct SecretArgumentPathsTests {
         #expect(!"\(redacted.variables)".contains(Self.token), "variables: \(redacted.variables)")
     }
 
+    /// Gives variables as `GraphQLArguments` holds them: with the keys of each
+    /// object in sorted order. Two `Map` objects with other key orders are not
+    /// equal.
+    ///
+    /// - Parameter variables: The variables, as a test writes them.
+    /// - Returns: The variables of a `GraphQLArguments`.
+    private static func inKeyOrder(_ variables: [String: Map]) -> [String: Map] {
+        GraphQLArguments(query: "", variables: variables).variables
+    }
+
     @Test("redact keeps a call with no secret value")
     func redactKeepsACallWithNoSecretValue() {
         let query = Self.addDocument("{id: \"r\", url: \"https://example.com/mcp\", headerSecrets: null}")
@@ -248,7 +258,7 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: query, variables: variables))
 
-        #expect(redacted.query == query && redacted.variables == variables)
+        #expect(redacted.query == query && redacted.variables == Self.inKeyOrder(variables))
     }
 
     @Test(
@@ -323,7 +333,7 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
 
-        #expect(redacted.variables == kept)
+        #expect(redacted.variables == Self.inKeyOrder(kept))
     }
 
     @Test("redact replaces a secret value in nested lists of the variables")
@@ -332,7 +342,8 @@ struct SecretArgumentPathsTests {
 
         let redacted = SecretArgumentPaths.redact(GraphQLArguments(query: Self.inputDocument, variables: variables))
 
-        #expect(redacted.variables == ["inputs": [[["id": "r", "envSecrets": .string(SecretArgumentPaths.mark)]]]])
+        let kept: [String: Map] = ["inputs": [[["id": "r", "envSecrets": .string(SecretArgumentPaths.mark)]]]]
+        #expect(redacted.variables == Self.inKeyOrder(kept))
     }
 
     // MARK: - A JSON object

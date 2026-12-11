@@ -183,7 +183,11 @@ extension Write {
                                 path: context.pathGuard.shownPath(arguments.path), error: error,
                                 shownPath: context.pathGuard.shownPath(of:))))
                 }
-                if let change { await context.changes.commit([change], through: toolContext) }
+                if let change {
+                    await context.changes.commit(
+                        [change], spelledPaths: [context.pathGuard.absolutePath(of: arguments.path)],
+                        through: toolContext)
+                }
 
                 return .success(
                     WriteResult(

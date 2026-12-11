@@ -230,7 +230,7 @@ extension Changes {
                 .filter { path in !(isDenied?(path) ?? false) }
             return ChangesResult(
                 branch: target.branch, parentBranch: target.parent, range: committed.range,
-                files: Set(committedFiles + status.allFiles).sorted(), correction: nil)
+                files: (committedFiles + status.allFiles).uniquedByBytes().sorted(), correction: nil)
         }
     }
 

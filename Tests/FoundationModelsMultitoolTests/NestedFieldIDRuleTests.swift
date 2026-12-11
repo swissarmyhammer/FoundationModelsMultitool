@@ -40,12 +40,12 @@ struct NestedFieldIDRuleTests {
                 return nil
             }
             let arguments =
-                (try? JSONSerialization.jsonObject(with: Data(work.argumentsJSON.utf8))) as? [String: Any]
+                (try? JSONSerialization.jsonObject(with: Data(work.mergedArgumentsJSON.utf8))) as? [String: Any]
             let named = (arguments?["id"] ?? arguments?["sessionId"]) as? String
             guard named == nil || named == session else {
                 return nil
             }
-            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.argumentsJSON)
+            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.mergedArgumentsJSON)
         }
     }
 
@@ -130,14 +130,14 @@ struct NestedFieldIDRuleTests {
                 return nil
             }
             let arguments =
-                (try? JSONSerialization.jsonObject(with: Data(work.argumentsJSON.utf8))) as? [String: Any]
+                (try? JSONSerialization.jsonObject(with: Data(work.mergedArgumentsJSON.utf8))) as? [String: Any]
             if arguments?["id"] != nil {
-                return GraphQLFieldDenial(code: Self.wrongID, message: work.argumentsJSON)
+                return GraphQLFieldDenial(code: Self.wrongID, message: work.mergedArgumentsJSON)
             }
             guard arguments?["sessionId"] as? String == session else {
                 return nil
             }
-            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.argumentsJSON)
+            return GraphQLFieldDenial(code: NestedFieldIDRuleTests.denied, message: work.mergedArgumentsJSON)
         }
     }
 
@@ -192,10 +192,10 @@ struct NestedFieldIDRuleTests {
 
         let work = proof.provenWork(
             of: GraphQLFieldWork(
-                endpoint: "sessions", field: "Session.recap", operation: operation, argumentsJSON: #"{"id":"a"}"#,
-                viewer: nil, groupPath: path))
+                endpoint: "sessions", field: "Session.recap", operation: operation, fieldArgumentsJSON: #"{"id":"a"}"#,
+                rootArgumentsJSON: #"{"id":"a"}"#, viewer: nil, groupPath: path))
 
-        #expect(work.argumentsJSON == "{}")
+        #expect(work.argumentTexts == ["{}", "{}"])
     }
 
     /// Calls the tool `graphql` with the rule on one read of the secret

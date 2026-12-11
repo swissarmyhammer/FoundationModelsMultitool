@@ -180,7 +180,7 @@ struct GraphQLFieldMarksCoverageTests {
         ],
         .sessions: [
             openChange("addSession", in: .sessions, "add session"),
-            openChange("addShare", in: .sessions, "add share, show share"),
+            openChange("addShare", in: .sessions, "add share, show share, read session, read message"),
             openChange("continueExternalSession", in: .sessions, "continue external session, read external session"),
             openChange("emptyTrash", in: .sessions, "empty trash"),
             openChange("forkSession", in: .sessions, "fork session, read session, read message"),
@@ -288,7 +288,8 @@ struct GraphQLFieldMarksCoverageTests {
             "Mutation.sendMessage": (["send message"], [.read, .change, .send, .delegate]),
             "Mutation.replyMessage": (["reply message"], [.read, .change, .send, .delegate]),
             "Mutation.updateMessage": (["read inbox"], [.read, .change]),
-            "Mutation.addShare": (["add share", "show share"], [.read, .change, .send, .network]),
+            "Mutation.addShare": (
+                ["add share", "show share", "read session", "read message"], [.read, .change, .send, .network]),
             "Mutation.updateShare": (["edit share", "show share"], [.read, .change, .send, .network]),
             "Mutation.removeShare": (["remove share"], [.read, .change, .delete, .network]),
             "Mutation.continueExternalSession": (
@@ -474,7 +475,7 @@ struct GraphQLFieldMarksCoverageTests {
         /// - Returns: The denial.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             let facts = Set(work.operations.flatMap(\.facts)).map(\.rawValue).sorted()
-            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.argumentsJSON)
+            return GraphQLFieldDenial(code: facts.joined(separator: ","), message: work.mergedArgumentsJSON)
         }
     }
 

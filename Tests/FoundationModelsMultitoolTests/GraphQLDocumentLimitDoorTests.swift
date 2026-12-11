@@ -407,6 +407,21 @@ struct GraphQLDocumentLimitDoorTests {
         return (fragments + ["fragment f\(last) on \(type) { \(ending) }"]).joined(separator: " ")
     }
 
+    /// The leaf of a fan of fragments and the part of the answer that it gets.
+    /// The gate of Extras counts each field of a document with its fragments
+    /// written out, and refuses a document with more than 100,000 of them. It
+    /// does not count `__typename`.
+    struct FanOut: Sendable, CustomTestStringConvertible {
+        /// The selection of the last fragment.
+        let ending: String
+
+        /// A part of the answer.
+        let answer: String
+
+        /// The name of the case in the test report.
+        var testDescription: String { ending }
+    }
+
     @Test("a feed whose fragments spread each other many times gets its answer")
     func theFeedWalkReadsEachFragmentOneTime() async throws {
         let document =
@@ -419,16 +434,17 @@ struct GraphQLDocumentLimitDoorTests {
 
     @Test(
         "a group whose fragments spread each other many times gets its answer, with a field check or with none",
-        arguments: ["__typename", "cursor"], [false, true])
-    func theGroupWalksReadEachFragmentOneTime(_ ending: String, checked: Bool) async throws {
-        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: ending)
+        arguments: [FanOut(ending: "__typename", answer: "\"data\""),
+            FanOut(ending: "cursor", answer: "DOCUMENT_TOO_LARGE")], [false, true])
+    func theGroupWalksReadEachFragmentOneTime(_ fanOut: FanOut, checked: Bool) async throws {
+        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: fanOut.ending)
         let checks: [any GraphQLFieldCheck] = checked ? [ComposedGraphQLPrePassTests.RecordingCheck()] : []
         let gate = ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
         let endpoint = try Self.composed().with(session: nil, gate: gate)
 
         let answer = try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
 
-        #expect(answer.contains("\"data\""), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(fanOut.answer), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -650,6 +666,49 @@ struct GraphQLDocumentLimitDoorTests {
 
         #expect(hidden.hidesText)
         #expect(!hidden.text.contains("\"k\""), "text: \(hidden.text.prefix(200))")
+    }
+
+    @Test("a text that the decoder reads as UTF-16, whose brackets the depth scan cannot count, is not read")
+    func aTextThatReadsAsUTF16IsNotRead() {
+        // The low byte of U+0122 is the byte of a quote, so a scan of the bytes takes the brackets for a string.
+        let json = "{\"k\":\"\u{0122}\",\"x\":\(Self.list(500))}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit & 0xFF), UInt8(unit >> 8)] }
+        let text = String(decoding: bytes, as: UTF8.self)
+
+        let redaction = SecretArgumentPaths.redaction(of: .string(text))
+
+        #expect(!GraphQLDocumentLimits.isWithin(json: text, levels: GraphQLDocumentLimits.mostJSONDepth))
+        #expect(redaction.value == .string(SecretArgumentPaths.mark))
+    }
+
+    /// A JSON text that gives a secret value, as UTF-16 with the high byte first: it starts with a zero byte, not
+    /// with a bracket, and no code that reads its characters finds the name of the field.
+    private static let secretAsUTF16: String = {
+        let json = "{\"headerSecrets\": \"\(MCPSecretValueRefusalTests.token)\"}"
+        let bytes = json.utf16.flatMap { unit in [UInt8(unit >> 8), UInt8(unit & 0xFF)] }
+        return String(decoding: bytes, as: UTF8.self)
+    }()
+
+    @Test("a tool argument with a zero byte counts as a secret value, because the check cannot read it")
+    func aToolArgumentWithAZeroByteIsRefused() throws {
+        let arguments = try GeneratedContent(json: Self.json(["input": Self.secretAsUTF16]))
+
+        #expect(ModelSecretValueCheck.givesSecretValue(toolArguments: arguments))
+    }
+
+    @Test("a document with a zero byte gets the secret refusal, because the check cannot read it")
+    func aDocumentWithAZeroByteIsRefused() {
+        let refusal = ModelSecretValueCheck.refusal(query: Self.secretAsUTF16, variables: [:], viewer: nil)
+
+        #expect(refusal != nil)
+    }
+
+    @Test("the redaction of a text with a zero byte hides it, and says so")
+    func theRedactionOfATextWithAZeroByteHidesIt() {
+        let redaction = SecretArgumentPaths.redaction(of: .dictionary(["input": .string(Self.secretAsUTF16)]))
+
+        #expect(redaction.value == .dictionary(["input": .string(SecretArgumentPaths.mark)]))
+        #expect(redaction.hidesText)
     }
 
     // MARK: - The documents of this package

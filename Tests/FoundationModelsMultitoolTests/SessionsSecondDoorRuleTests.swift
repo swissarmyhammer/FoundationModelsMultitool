@@ -143,10 +143,27 @@ struct SessionsSecondDoorRuleTests {
     private static func answer(
         to call: Call, on path: Path, checkedBy check: @escaping InnerCallCheck, in world: World
     ) async throws -> String {
-        let fields = call.arguments.sorted { $0.key < $1.key }.map { ($0.key, world.filled($0.value)) }
+        var filled = call
+        filled.arguments = call.arguments.mapValues(world.filled)
+        return try await answer(to: filled, on: path, checkedBy: check, of: world.tool)
+    }
+
+    /// Runs one call of a tool with a check.
+    ///
+    /// - Parameters:
+    ///   - call: The call, with its arguments as the tool gets them.
+    ///   - path: The path of the call.
+    ///   - check: The check of the host.
+    ///   - tool: The `sessions` tool.
+    /// - Returns: The answer.
+    /// - Throws: A fault of the mount or of the call.
+    static func answer(
+        to call: Call, on path: Path, checkedBy check: @escaping InnerCallCheck, of tool: SessionsTool
+    ) async throws -> String {
+        let fields = call.arguments.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         switch path {
         case .direct:
-            return try await world.tool.checkingContentReads(with: check)
+            return try await tool.checkingContentReads(with: check)
                 .call(arguments: SessionsToolFixtures.payload(call.op, fields))
         case .snippet:
             let object = fields.map { name, value in "\(name): \"\(value)\"" }.joined(separator: ", ")
@@ -155,7 +172,7 @@ struct SessionsSecondDoorRuleTests {
                 catch (error) { return "refused: " + String(error); }
                 """
             let registry = try MultiTool.Builder(mode: .open)
-                .withSessions(world.tool)
+                .withSessions(tool)
                 .withInnerCallCheck(check)
                 .buildRegistry()
             return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -441,6 +458,8 @@ struct SessionsSecondDoorRuleTests {
             opString: "show session",
             selection: #"mutation { sessions { sendMessage(input: { to: "$secret", message: "hi" }) { target { title } } } }"#),
         Guarded(opString: "show share", selection: #"mutation { sessions { addShare(input: { id: "$secret" }) { url } } }"#),
+        Guarded(opString: "read session", selection: #"mutation { sessions { addShare(input: { id: "$secret" }) { url } } }"#),
+        Guarded(opString: "read message", selection: #"mutation { sessions { addShare(input: { id: "$secret" }) { url } } }"#),
         Guarded(opString: "show share", selection: #"mutation { sessions { updateShare(input: { id: "$secret" }) { url } } }"#),
     ]
 

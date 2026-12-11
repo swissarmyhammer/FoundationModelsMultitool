@@ -63,6 +63,9 @@ public struct FilesTool: Tool, OperationDescribing {
     /// The session context of each operation.
     let context: FileContext
 
+    /// The check of ``checkingContentReads(with:)``, or `nil`.
+    private var contentReadCheck: InnerCallCheck?
+
     /// Makes the `files` tool over one session root.
     ///
     /// The arguments are the arguments of ``FilesCapability``, and they have
@@ -120,6 +123,28 @@ public struct FilesTool: Tool, OperationDescribing {
             namesOperationsInTexts: true)
     }
 
+    /// A copy of the tool whose direct calls ask `check` about `read file`
+    /// before an answer shows content of a file that the call changes.
+    ///
+    /// A host checks a direct call of the tool itself, with the one operation
+    /// of the call, for example `edit file`. The answer of an edit also shows
+    /// lines of the file, which a rule on `read file` must stop. So the tool
+    /// asks `check` about `read file` of that file, as a call inside a
+    /// `runCode` snippet does (`MultiTool.Builder.withInnerCallCheck(_:)`):
+    /// give the same check to the two. On a denial the edit still runs, and its
+    /// answer has the reason and the line numbers with no content.
+    ///
+    /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
+    /// the check of the registry sees them.
+    ///
+    /// - Parameter check: The check of the host.
+    /// - Returns: The tool. It shares each state with this tool.
+    public func checkingContentReads(with check: @escaping InnerCallCheck) -> FilesTool {
+        var tool = self
+        tool.contentReadCheck = check
+        return tool
+    }
+
     /// The model-facing name of the tool: `files`.
     public var name: String {
         operationTool.name
@@ -168,7 +193,11 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Throws: The error of `OperationTool.call(arguments:)`, or of
     ///   ``normalized(_:)``.
     public func call(arguments: GeneratedContent) async throws -> String {
-        try await operationTool.call(arguments: normalized(arguments))
+        let payload = try normalized(arguments)
+        guard let contentReadCheck else {
+            return try await operationTool.call(arguments: payload)
+        }
+        return try await ReadAccess.asking(contentReadCheck) { try await operationTool.call(arguments: payload) }
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.

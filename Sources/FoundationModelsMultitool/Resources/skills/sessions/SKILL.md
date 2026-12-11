@@ -24,7 +24,7 @@ These forms name one session:
 - `@<short id>` or `<short id>`, for example `@v2w4abc`.
 - `@<slug>`, for example `@claude-code-2`. A slug always needs the `@`.
 
-The lookup tries the id, then the short id, then the slug. For a short id and a slug, it looks first in the folder of your session, then in all sessions. A session in the Trash matches only its id, except in `restore session` and `empty trash`, where the short id and the slug match only the sessions in the Trash. When two sessions match, the call does nothing (code `AMBIGUOUS_REFERENCE`), and the answer lists each match with its id, name and folder. Then use the id or the short id.
+The lookup tries the id, then the short id, then the slug. For a short id and a slug, it looks first in the folder of your session, then in all sessions. A session in the Trash matches only its id, except in `restore session` and `empty trash`, where the short id and the slug match only the sessions in the Trash. When two sessions match, the call does nothing (code `AMBIGUOUS_REFERENCE`), and the answer gives the number of matches and the id of each one, with its name and folder when you may use `show session` on it. Then use the id or the short id.
 
 ## A mention in a user prompt: the app already sent it
 

@@ -108,8 +108,7 @@ struct GitGraphChanges: Sendable {
     /// - Throws: ``PageError`` for a bad size or cursor.
     func files(context _: GitGraphContext, arguments: PageArguments) throws -> GitGraphPage<GitGraphChangedFile> {
         try GitGraphPage.cut(
-            result.files.map(GitGraphChangedFile.init(path:)), arguments: arguments, id: \.path,
-            order: PageOrder { file in .text(file.path) },
+            result.files.map(GitGraphChangedFile.init(path:)), arguments: arguments, named: { file in file.path },
             list: GitGraphPageList.of("changes", arguments: [result.branch, result.range]))
     }
 }
@@ -162,8 +161,7 @@ extension GitGraphResolver {
     ///   ``allBranches()``.
     func branches(context _: GitGraphContext, arguments: PageArguments) async throws -> GitGraphPage<GitGraphBranch> {
         try GitGraphPage.cut(
-            try await allBranches(), arguments: arguments, id: \.name, order: PageOrder { branch in .text(branch.name) },
-            list: PageList("branches"))
+            try await allBranches(), arguments: arguments, named: { branch in branch.name }, list: PageList("branches"))
     }
 
     /// Resolves `Query.branch`: one local branch.
@@ -194,7 +192,7 @@ extension GitGraphResolver {
     /// - Returns: The branch, or `nil` when no local branch has the name.
     /// - Throws: The errors of ``allBranches()``.
     func branch(named name: String) async throws -> GitGraphBranch? {
-        try await allBranches().first { branch in branch.name == name }
+        try await allBranches().first { branch in branch.name.hasSameBytes(as: name) }
     }
 
     /// The files that changed on a branch, by `Changes`.
