@@ -113,11 +113,6 @@ extension EditArguments {
 /// `taggedContent`) are `nil` unless the `status` is `applied`: a
 /// structured retryable outcome commits nothing and leaves the file
 /// byte-identical.
-///
-/// A caller that cannot read the file (``FileReadAccess``) gets no content of
-/// it: an applied result has no `bytesWritten`, `encoding`, `lineEndings`,
-/// `hash` or `taggedContent`, and its `note` says so, and the candidates and
-/// near-misses of the `outcomes` have their line numbers and no text.
 @Generable(
     description:
         "the edit batch's status, per-pair outcomes, and commit envelope, or the correction that says why nothing was resolved."
@@ -170,30 +165,11 @@ struct EditResult {
 
     /// The committed content tagged with absolute `N:HH|text` hashline
     /// anchors, identical to a subsequent read's lines, or `nil` when
-    /// nothing was committed or the caller cannot read the file.
+    /// nothing was committed.
     var taggedContent: [String]?
 
     /// Why nothing was resolved, or `nil` when the batch fields stand.
     var correction: String?
-}
-
-extension EditResult {
-
-    /// This result for a caller that cannot read the file: an applied result
-    /// without its content and each field that comes from the content, with
-    /// the note that says so. Another result has none of them, and stays as it
-    /// is.
-    fileprivate var withoutCommittedContent: EditResult {
-        guard status == EditOutcomeProjection.appliedStatus else { return self }
-        var hidden = self
-        hidden.bytesWritten = nil
-        hidden.encoding = nil
-        hidden.lineEndings = nil
-        hidden.hash = nil
-        hidden.taggedContent = nil
-        hidden.note = [note, FileReadAccess.hiddenContentNote].compactMap(\.self).joined(separator: " ")
-        return hidden
-    }
 }
 
 extension Edit {
@@ -253,7 +229,11 @@ extension Edit {
     /// Edits the file and answers the batch status with its envelope, or
     /// the correction that says why nothing was resolved.
     ///
-    /// Rejects a read-only session, then validates the path via the
+    /// Rejects a read-only session. Then each call but one with only the
+    /// full content needs the read of the file: when a check of the host
+    /// denies `read file` of it (``FileReadAccess``), the answer is
+    /// ``FileReadAccess/editRefusal``, and the verb does not look at the file.
+    /// Then it validates the path via the
     /// context's ``PathGuard`` for an edit (the file must exist and must
     /// not be read-only). A call gives the full content or a find/replace
     /// batch; a call with the two or with none of them is rejected. The full
@@ -268,10 +248,6 @@ extension Edit {
     /// `correction` field of the result; nothing here throws for a bad
     /// payload, path, file, or commit.
     ///
-    /// The answer shows content of the file only when each check of the host
-    /// allows `read file` of it (``FileReadAccess``). A denial does not stop
-    /// the edit.
-    ///
     /// **The ambient context is read one time, at the start.** eventplan.md
     /// § "The ambient context" makes that rule mandatory: work that inherits
     /// no task local sees none, so a second read of the ambient context
@@ -285,24 +261,24 @@ extension Edit {
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
+        let writesWholeContent = arguments.content != nil && !arguments.hasPairs
+        if !writesWholeContent, !(await FileReadAccess.canRead(arguments.path, using: context.pathGuard)) {
+            return Self.corrective(FileReadAccess.editRefusal)
+        }
 
         let url: URL
         switch context.pathGuard.validate(arguments.path, for: .edit) {
         case .success(let location): url = location
         case .failure(let violation): return Self.corrective(violation.correctiveMessage)
         }
-        let showsContent = await FileReadAccess.canRead(
-            [context.pathGuard.absolutePath(of: arguments.path), url.path])
-        let result: EditResult
         switch (arguments.content, arguments.hasPairs) {
         case (let content?, false):
-            result = try await replaceContent(with: content, at: arguments.path)
+            return try await replaceContent(with: content, at: arguments.path)
         case (nil, true):
-            result = await applyPairs(of: arguments, to: url, showsContent: showsContent, through: toolContext)
+            return await applyPairs(of: arguments, to: url, through: toolContext)
         case (_?, true), (nil, false):
-            result = Self.corrective(Self.contentOrPairsMessage)
+            return Self.corrective(Self.contentOrPairsMessage)
         }
-        return showsContent ? result : result.withoutCommittedContent
     }
 
     /// Replaces the whole file with the work of the `write` verb: the same
@@ -336,12 +312,11 @@ extension Edit {
     /// - Parameters:
     ///   - arguments: the arguments of the call, with the batch.
     ///   - url: the location that the guard gave for the path.
-    ///   - showsContent: whether the caller can read the file.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     /// - Returns: the batch status with its envelope, or the correction.
     private func applyPairs(
-        of arguments: EditArguments, to url: URL, showsContent: Bool, through toolContext: ToolContext?
+        of arguments: EditArguments, to url: URL, through toolContext: ToolContext?
     ) async -> EditResult {
         let shownPath = context.pathGuard.shownPath(arguments.path)
         return await PathCorrective.readData(at: url, path: shownPath)
@@ -371,8 +346,7 @@ extension Edit {
                         spelledPath: context.pathGuard.absolutePath(of: arguments.path), context: context,
                         through: toolContext)
                 case .failed(_, let pair, let resolution):
-                    result = Self.unresolvedResult(
-                        path: url.path, pair: pair, resolution: resolution, showsContent: showsContent)
+                    result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
                 }
                 return Self.reporting(skipped: skipped, in: result)
             }
@@ -503,20 +477,18 @@ extension Edit {
     ///   - path: the resolved absolute path.
     ///   - pair: the pair that failed to resolve.
     ///   - resolution: the non-definite resolution that short-circuited the batch.
-    ///   - showsContent: whether the caller can read the file.
     /// - Returns: the structured, retryable ``EditResult``.
     private static func unresolvedResult(
         path: String,
         pair: EditEngine.Pair,
-        resolution: EditEngine.Resolution,
-        showsContent: Bool
+        resolution: EditEngine.Resolution
     ) -> EditResult {
         EditResult(
             path: path,
             status: EditOutcomeProjection.statusName(for: resolution),
             applied: 0,
             outcomes: [
-                EditOutcomeProjection.encodedOutcome(for: resolution, find: pair.find, showsContent: showsContent)
+                EditOutcomeProjection.encodedText(EditOutcomeProjection.outcome(for: resolution, find: pair.find))
             ],
             bytesWritten: nil,
             encoding: nil,
@@ -566,8 +538,9 @@ extension Edit {
 /// (a batch whose every pair is such a no-op among them), a path outside the
 /// root, a missing or binary file, a read-only target, a read-only session,
 /// and a failed commit each come back as a `correction` rather than as an
-/// error. A caller that cannot read the file gets the status and the line
-/// numbers with no content of it (``FileReadAccess``).
+/// error. A caller that cannot read the file can only replace its whole
+/// content: each other call gets ``FileReadAccess/editRefusal``, the same text
+/// for each file and each find.
 ///
 /// The context it edits against is the context the files capability owns,
 /// thus each verb of one capability answers for the same session.

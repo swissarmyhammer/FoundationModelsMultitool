@@ -1,31 +1,54 @@
-// `FileReadAccess` — whether the answer of a running call can show the content
-// of a file (card ^fhcd3k2).
+// `FileReadAccess` — whether a running call can read the content of a file
+// (cards ^fhcd3k2 and ^kytx9nr).
 //
-// An edit and a patch are changes. Their answers also show content of the
-// file: an edit that did not apply gives the lines near its find text, and an
-// edit that applied gives the whole file. That content is what `read file`
-// gives. So the verb asks each check of the host about `read file` of the file
-// (`ReadAccess`), with the path as the arguments and as the reached files
-// (`ReadReach.pathsKey`), as a read gives them. A rule about a folder thus
-// selects it. The question gives each path as the caller wrote it, made
-// absolute, and as the guard resolved it, because a rule can name a symbolic
-// link or its target.
+// An edit by content is a change whose answer depends on the text of the file:
+// a find applies, or it does not, or it has two matches. Each answer is one
+// fact about the text, so many answers are the text. So `edit` and `patch` ask
+// each check of the host about `read file` of the file (`ReadAccess`), with the
+// path as the arguments and as the reached files (`ReadReach.pathsKey`), as a
+// read gives them. A rule about a folder thus selects it. The question gives
+// each path as the caller wrote it, made absolute, and as the guard resolved
+// it, because a rule can name a symbolic link or its target.
+//
+// On a denial the verb gives one refusal (``FileReadAccess/editRefusal``)
+// before it looks at the file: before it knows if the file is there, if it is
+// text, and if a find is in it. A write of the whole content reads nothing, so
+// it asks nothing.
 //
 // The same question comes before the progress event of a change, which the
 // model reads (`FileChangeJournal`).
-//
-// A denial does not stop the change. The answer keeps the reason and the line
-// numbers, and has no text of the file and nothing that comes from its text:
-// no hash, size, encoding or line ending.
 
 import FoundationModelsExtras
 
-/// The question about `read file` of the files of an answer.
+/// The question about `read file` of the files of a call.
 enum FileReadAccess {
-    /// The sentence of an answer that leaves out the content of a file.
-    static let hiddenContentNote =
-        "The content of the file is not shown, because you cannot read this file. Do not use more edits to find "
-        + "its text. Tell the user if you need it."
+    /// The code of the refusal of an edit by content.
+    static let editRefusalCode = FilesGraphError.Code.editNeedsRead.rawValue
+
+    /// What the refusal of an edit by content tells the model. It is one text
+    /// for each file and each edit, so it tells nothing about a file.
+    static let editRefusalReason =
+        "You cannot read this file, so this file may be written whole, not edited by its content. To change it, "
+        + "give its full new content. Do not try other edits. Tell the user if you need its text."
+
+    /// The correction of a verb that refuses an edit by content: the code and
+    /// the reason.
+    static let editRefusal = "\(editRefusalCode): \(editRefusalReason)"
+
+    /// Tells if the running call can read the file at one path of a call.
+    ///
+    /// - Parameters:
+    ///   - path: The path as the caller wrote it.
+    ///   - pathGuard: The guard that resolves it. A file that is not there
+    ///     resolves too, so the question does not depend on it.
+    /// - Returns: `true` when each check allows the read of it.
+    static func canRead(_ path: String, using pathGuard: PathGuard) async -> Bool {
+        var paths = [pathGuard.absolutePath(of: path)]
+        if case .success(let url) = pathGuard.validatePath(path, absentFolders: .accepted) {
+            paths.append(url.path)
+        }
+        return await canRead(paths)
+    }
 
     /// Tells if the running call can show the content of some files, as
     /// `read file` does.

@@ -249,6 +249,9 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
 
+        /// The code of ``FilesGraphError/editNeedsRead``.
+        case editNeedsRead = "FILE_EDIT_NEEDS_READ"
+
         /// The code of ``FilesGraphError/watchNotStarted``.
         case watchNotStarted = "WATCH_NOT_STARTED"
     }
@@ -290,6 +293,11 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
     /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
+    /// `FILE_EDIT_NEEDS_READ`: a check of the host denies the read of a file
+    /// that the call edits by its content (``FileReadAccess``). The call
+    /// looked at no file.
+    case editNeedsRead
+
     /// `WATCH_NOT_STARTED`: the folder watcher could not start the watch of
     /// the session folder, so the change feed gives no change of the disk.
     /// Each `changes` subscription ends with it. The error of the watcher goes
@@ -307,6 +315,7 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         case .readOnly: Code.readOnly.rawValue
         case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
+        case .editNeedsRead: Code.editNeedsRead.rawValue
         case .watchNotStarted: Code.watchNotStarted.rawValue
         }
     }
@@ -336,6 +345,8 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
             "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
+        case .editNeedsRead:
+            FileReadAccess.editRefusalReason
         case .watchNotStarted:
             "The watch of the session folder cannot start, so no change of the disk can come. "
                 + "Query the files to see the changes."
