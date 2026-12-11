@@ -190,7 +190,7 @@ final class ReadReach: Sendable {
     ///
     /// - Parameter paths: The paths.
     /// - Returns: The paths and their targets.
-    private static func withTargets(_ paths: some Sequence<String>) -> Set<String> {
+    static func withTargets(_ paths: some Sequence<String>) -> Set<String> {
         paths.reduce(into: Set<String>()) { all, path in
             all.insert(path)
             all.insert(resolvedPath(path))

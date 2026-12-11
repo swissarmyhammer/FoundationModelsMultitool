@@ -154,7 +154,7 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
+        try await ReadAccess.asking(gate.checks, viewer: viewer) {
             try await composed.execute(
                 query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
                 gate: gate)

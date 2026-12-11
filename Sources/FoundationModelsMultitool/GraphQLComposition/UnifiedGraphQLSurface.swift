@@ -134,7 +134,7 @@ extension MultiTool {
                         path: name, op: name, argumentsJSON: redaction.text, facts: [.read],
                         hidesText: redaction.hidesText)))
             do {
-                return try await SessionShowAccess.asking(check) {
+                return try await ReadAccess.asking(check) {
                     try await ReadReach.asking(questions, during: run)
                 }
             } catch let denied as InnerCallDenied {

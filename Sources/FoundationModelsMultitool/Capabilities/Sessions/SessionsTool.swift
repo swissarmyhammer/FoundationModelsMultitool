@@ -255,7 +255,7 @@ public struct SessionsTool: Tool, OperationDescribing {
         guard let contentReadCheck else {
             return try await answer(to: payload)
         }
-        return try await SessionShowAccess.asking(contentReadCheck) { try await answer(to: payload) }
+        return try await ReadAccess.asking(contentReadCheck) { try await answer(to: payload) }
     }
 
     /// Runs the operation of a payload.
