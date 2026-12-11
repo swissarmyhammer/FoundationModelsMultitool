@@ -276,14 +276,28 @@ struct LookalikeTextTests {
         let repository = try TemporaryGitRepository()
         try repository.write("text\n", to: "\(folder)/a.txt")
         try repository.commit(message: "one")
-        let location = try #require(
-            GitRepositoryLocation(
-                workDirectory: repository.workDirectory,
-                root: repository.workDirectory.appendingPathComponent(folder, isDirectory: true)))
+        let root = repository.workDirectory.appendingPathComponent(folder, isDirectory: true)
+        let location = try #require(GitRepositoryLocation(workDirectory: repository.workDirectory, root: root))
 
         let listed = try LibGit2Repository(discoveringFrom: repository.workDirectory).listedFiles()
+        let ofDisk = location.repositoryPath(ofFile: root.appendingPathComponent("a.txt"))
 
         #expect(listed.compactMap(location.rootRelativePath(fromRepositoryPath:)) == ["a.txt"], "listed: \(listed)")
+        #expect(
+            ofDisk.flatMap(location.rootRelativePath(fromRepositoryPath:)) == "a.txt",
+            "of the disk: \(ofDisk ?? "none")")
+    }
+
+    @Test("a root whose repository cannot be listed holds only its own spelling")
+    func aRootThatCannotBeListedKeepsItsBytes() throws {
+        let work = TestSupport.makeTemporaryDirectory(named: "LookalikeTextTests")
+        let root = work.appendingPathComponent(Self.decomposed, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let location = try #require(GitRepositoryLocation(workDirectory: work, root: root))
+
+        #expect(location.rootRelativePath(fromRepositoryPath: "\(Self.composed)/secret.txt") == nil)
+        #expect(location.rootRelativePath(fromRepositoryPath: "\(Self.decomposed)/open.txt") == "open.txt")
     }
 
     /// An e acute composed and decomposed.

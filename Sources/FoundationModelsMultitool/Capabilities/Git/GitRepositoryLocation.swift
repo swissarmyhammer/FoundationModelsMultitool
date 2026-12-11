@@ -40,6 +40,9 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// root is the work folder itself.
     private let rootComponents: [String]
 
+    /// The same parts as the disk spells them.
+    private let diskRootComponents: [String]
+
     /// Makes the location of `root` in the repository whose work folder is
     /// `workDirectory`, or `nil` when the root is not in that work folder.
     ///
@@ -54,10 +57,10 @@ struct GitRepositoryLocation: Equatable, Sendable {
         guard rootComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
         let workFolder = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
         self.workDirectory = workFolder
-        self.rootComponents = Self.repositoryParts(of: rootComponents.dropFirst(workComponents.count).map(String.init)) {
-            // A repository that cannot be listed gives no path, so each part takes its precomposed form, and each
-            // read of the verb then fails with its own error.
-            (try? LibGit2Repository(discoveringFrom: workFolder).listedFiles()) ?? []
+        let diskParts = rootComponents.dropFirst(workComponents.count).map(String.init)
+        self.diskRootComponents = diskParts
+        self.rootComponents = Self.repositoryParts(of: diskParts) {
+            try? LibGit2Repository(discoveringFrom: workFolder).listedFiles()
         }
     }
 
@@ -68,20 +71,21 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// decomposed form takes its precomposed form, unless the repository
     /// holds a path under the decomposed bytes. Then the two forms are two
     /// folders of the repository, and the root is the one with its own bytes.
-    /// Each other part stays as it is.
+    /// Each other part stays as it is. A repository that cannot be listed
+    /// leaves each part as it is, so the root accepts only its own bytes.
     ///
     /// - Parameters:
     ///   - parts: The parts of the path of the root, as the disk gives them.
-    ///   - listing: Gives the paths of the repository. It is read only when a
-    ///     part has two forms.
+    ///   - listing: Gives the paths of the repository, or `nil` when they
+    ///     cannot be read. It is read only when a part has two forms.
     /// - Returns: The parts, which a repository path must match byte for byte.
-    private static func repositoryParts(of parts: [String], listing: () -> [String]) -> [String] {
+    private static func repositoryParts(of parts: [String], listing: () -> [String]?) -> [String] {
         let hasTwoForms = { (part: String) in
             part.hasSameBytes(as: part.decomposedStringWithCanonicalMapping)
                 && !part.hasSameBytes(as: part.precomposedStringWithCanonicalMapping)
         }
-        guard parts.contains(where: hasTwoForms) else { return parts }
-        let paths = listing().map { path in PathContainment.components(of: path) }
+        guard parts.contains(where: hasTwoForms), let listed = listing() else { return parts }
+        let paths = listed.map { path in PathContainment.components(of: path) }
         return parts.reduce(into: []) { chosen, part in
             let folder = chosen + [part]
             let isListed = paths.contains { path in path.starts(with: folder, by: { $0.hasSameBytes(as: $1) }) }
@@ -135,7 +139,8 @@ struct GitRepositoryLocation: Equatable, Sendable {
     ///
     /// - Parameter file: The URL of a file.
     /// - Returns: The path relative to the work folder, as libgit2 reads it,
-    ///   or `nil` when the file is not below the work folder.
+    ///   or `nil` when the file is not below the work folder. The folders of
+    ///   the root have the spelling of the repository.
     func repositoryPath(ofFile file: URL) -> String? {
         let workComponents = PathContainment.components(of: resolvedPath(workDirectory.path)).map(String.init)
         guard let fileComponents = Self.realComponents(of: file),
@@ -144,7 +149,11 @@ struct GitRepositoryLocation: Equatable, Sendable {
         else {
             return nil
         }
-        return Self.joined(fileComponents.dropFirst(workComponents.count))
+        let parts = Array(fileComponents.dropFirst(workComponents.count))
+        guard parts.starts(with: diskRootComponents, by: { $0.hasSameBytes(as: $1) }) else {
+            return Self.joined(parts)
+        }
+        return Self.joined(rootComponents + parts.dropFirst(diskRootComponents.count))
     }
 
     /// The parts of the real path of a file.
