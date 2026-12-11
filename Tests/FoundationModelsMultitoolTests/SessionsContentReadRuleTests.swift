@@ -363,7 +363,8 @@ struct SessionsContentReadRuleTests {
 
         let reader = try #require(ContentReads.tool(in: RunToCompletionInnerTool(wrapped: verb)))
 
-        #expect(reader.contentReads(of: read, argumentsJSON: "{}").map(\.operation.opString) == [Self.readMessage])
+        let reads = reader.contentReads(of: read, argumentsJSON: "{}", caller: nil)
+        #expect(reads.map(\.operation.opString) == [Self.readMessage])
     }
 
     /// The `sessionId` that the rule got with `read message`.
@@ -382,9 +383,11 @@ struct SessionsContentReadRuleTests {
     func aCallWithNoContentAsksNoRead(_ path: Path) async throws {
         let rule = Rule(denying: nil)
 
-        _ = try await Self.run(ContentCall(op: "list sessions", verb: "list", arguments: [:]), on: path, under: rule)
+        let count = ContentCall(op: "count external sessions", verb: "countExternalSessions", arguments: [:])
+
+        _ = try await Self.run(count, on: path, under: rule)
 
         // The check of a direct call asks only for the reads of its content: the host checks the call itself.
-        #expect(rule.seen.map { $0.operation?.opString } == (path == .snippet ? ["list sessions"] : []))
+        #expect(rule.seen.map { $0.operation?.opString } == (path == .snippet ? ["count external sessions"] : []))
     }
 }

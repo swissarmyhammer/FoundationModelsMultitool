@@ -10,12 +10,16 @@
 // to a session runs `read message` and `read session`, and the content of the
 // session of another agent runs `read external session`. Thus a rule on one
 // of these operations stops a read of that content through the endpoint, at
-// each depth of a document and in a fragment. The facts of a session (its id,
-// its title, its state and its dates) run no read of their own: each root
-// field that gives a session runs one. A read of the messages to a session
-// runs its operation also with no text: the id, the sender and the date of a
-// message are data too. `inbox` and `messages` run `read inbox`, and
-// `message` runs `read message`.
+// each depth of a document and in a fragment. A read of the messages to a
+// session runs its operation also with no text: the id, the sender and the
+// date of a message are data too. `inbox` and `messages` run `read inbox`,
+// and `message` runs `read message`. The answer of a search (its sessions and
+// its counts) tells what a transcript says, so it runs `read session` and
+// `read message` too. The facts of a session (its id, its title, its state
+// and its dates) run no read of their own when a root field gives the session
+// itself. A session that a field gives beside another item (the sender and the
+// target of a message, the parent, the starter and the children of a session)
+// runs `show session`, and the count of its unread messages runs `read inbox`.
 //
 // The tool gives the same content as the endpoint, so a call of the tool runs
 // the same reads (``SessionsGraph/toolContentFields``): the content decides,
@@ -83,15 +87,18 @@ extension SessionsGraph {
     ///   transcript, and the text and the matched words of a hit of
     ///   `searchSessions`, `read session`. The `ranges` of a hit are places in
     ///   the snippet, not text, so they run no read.
+    /// - The answer of `searchSessions`: its results, with their hit counts,
+    ///   its total, its next cursor and its folders. Each of them tells if a
+    ///   text is in a transcript.
     /// - The text of a message to a session, from `inbox`, `message`,
     ///   `messages` and `updateMessage`: the GraphQL-only, read-only `read
     ///   message`, because a read of the text marks no message read, and
     ///   `read session`, so that a rule on the read of the sessions stops the
     ///   text too.
     /// - The prompts and the entries of the session of another agent: `read
-    ///   external session`. So do the title that an import found, which can be
-    ///   the first prompt, and the matches of a search in those sessions,
-    ///   which tell what a prompt says.
+    ///   external session`. So do its title and the title that an import
+    ///   found, which can be the first prompt, and the matches of a search in
+    ///   those sessions, which tell what a prompt says.
     /// - The transcript, its export, the text of a message of it and the text
     ///   of a hit run `read message` too (``transcriptContent``). The last
     ///   final message and the recap are texts of the agent, so they run
@@ -105,7 +112,12 @@ extension SessionsGraph {
         "TranscriptMessage.text": transcriptContent,
         "SessionSearchHit.snippet": transcriptContent,
         "SessionSearchHit.terms": transcriptContent,
+        "SessionSearchConnection.results": transcriptContent,
+        "SessionSearchConnection.total": transcriptContent,
+        "SessionSearchConnection.nextCursor": transcriptContent,
+        "SessionSearchConnection.unavailableFolders": transcriptContent,
         "Message.text": [ReadMessage.opString, ReadSession.opString],
+        "ExternalSession.title": [ReadExternalSession.opString],
         "ExternalSession.firstPrompt": [ReadExternalSession.opString],
         "ExternalSession.lastPrompt": [ReadExternalSession.opString],
         "ExternalSession.displayText": [ReadExternalSession.opString],
@@ -114,32 +126,41 @@ extension SessionsGraph {
         "SessionSearchConnection.externalSessions": [ReadExternalSession.opString],
     ]
 
-    /// The content field whose content a call of an operation of the tool
-    /// gives, by the op string of the operation: the transcript of `read
-    /// session`, the file of `export session`, the snippets of `search
-    /// sessions`, and the texts of the messages of `read inbox`.
+    /// The fields whose content a call of an operation of the tool gives, by
+    /// the op string of the operation: the transcript of `read session`, the
+    /// file of `export session`, the snippets and the sessions of other agents
+    /// of `search sessions`, the texts and the senders of the messages of
+    /// `read inbox`, the recap and the unread count of `show session`, the
+    /// recaps of `list sessions`, and the titles of `list external sessions`.
     ///
     /// A call of such an operation runs each operation that
-    /// ``contentFieldOperations`` gives for the field (``contentReads(ofToolOperation:)``),
-    /// so that this table holds no second list of reads.
-    static let toolContentFields: [String: String] = [
-        ReadSession.opString: "Session.messages",
-        ExportSession.opString: "Session.export",
-        SearchSessions.opString: "SessionSearchHit.snippet",
-        ReadInbox.opString: "Message.text",
+    /// ``contentFieldOperations`` or ``otherReadOperations`` gives for those
+    /// fields (``contentReads(ofToolOperation:)``), so that this table holds no
+    /// second list of reads.
+    static let toolContentFields: [String: [String]] = [
+        ReadSession.opString: ["Session.messages"],
+        ExportSession.opString: ["Session.export"],
+        SearchSessions.opString: ["SessionSearchHit.snippet", "SessionSearchConnection.externalSessions"],
+        ReadInbox.opString: ["Message.text", "Sender.session"],
+        ShowSession.opString: ["Session.recap", "Session.unreadCount"],
+        ListSessions.opString: ["Session.recap"],
+        ListExternalSessions.opString: ["ExternalSession.title"],
     ]
 
     /// The other operations whose content a call of an operation of the tool
-    /// gives: the operations of its content field (``toolContentFields``),
+    /// gives: the operations of its content fields (``toolContentFields``),
     /// but not the operation of the call, which a check of the host sees as
     /// the call itself.
     ///
     /// - Parameter opString: The op string of the operation of the call.
-    /// - Returns: The op strings, or none for an operation that gives no
-    ///   content of a transcript and no text of a message.
+    /// - Returns: The op strings, each one time, or none for an operation that
+    ///   gives no content of another read.
     static func contentReads(ofToolOperation opString: String) -> [String] {
-        let field = toolContentFields[opString]
-        return field.flatMap { contentFieldOperations[$0] }?.filter { $0 != opString } ?? []
+        let reads = (toolContentFields[opString] ?? []).flatMap { field in
+            contentFieldOperations[field] ?? otherReadOperations[field] ?? []
+        }
+        return reads.enumerated().filter { index, read in read != opString && !reads[..<index].contains(read) }
+            .map(\.element)
     }
 
     /// The name in the tool, then the name in the endpoint, of each
@@ -148,7 +169,8 @@ extension SessionsGraph {
     /// `agentId` and `cwd`, and the pages of the lists and of the searches
     /// write `limit` and `cursor` as `first` and `after`. A hit of
     /// `searchSessions` gets the session of the search, its argument
-    /// `session`, as the `id` of `read session`.
+    /// `session`, as the `id` of `read session`. So does each field of the
+    /// answer of a search (``searchAnswerParameters``).
     static let renamedParameters: [String: [String: String]] = [
         "Mutation.startSession": ["agent": "agentId", "folder": "cwd"],
         "Query.sessions": SessionNames.pageParameters,
@@ -158,7 +180,16 @@ extension SessionsGraph {
         "Query.\(SessionNames.messagesField)": ["id": "sessionId"],
         "SessionSearchHit.snippet": ["id": "session"],
         "SessionSearchHit.terms": ["id": "session"],
+        "SessionSearchConnection.results": searchAnswerParameters,
+        "SessionSearchConnection.total": searchAnswerParameters,
+        "SessionSearchConnection.nextCursor": searchAnswerParameters,
+        "SessionSearchConnection.unavailableFolders": searchAnswerParameters,
     ]
+
+    /// The renamed parameters of a field of the answer of a search: its page,
+    /// as `Query.searchSessions` names it, and its session as the `id` of
+    /// `read session`.
+    private static let searchAnswerParameters = SessionNames.pageParameters.merging(["id": "session"]) { page, _ in page }
 
     /// The fields that read under the name of an operation and are not its
     /// field, each with that operation, by the coordinate of the field
@@ -174,11 +205,22 @@ extension SessionsGraph {
     ///   `Query.share`.
     /// - The two feeds of changes give the ids and the facts that the lists
     ///   give: `list sessions` and `list external sessions`.
+    /// - The sender and the target of a message, and the parent, the starter
+    ///   and the children of a session, give the facts of a session that the
+    ///   root field does not name: `show session`.
+    /// - The unread count of a session is a count of its inbox: `read inbox`.
+    ///   It marks no message read.
     static let otherReadOperations: [String: [String]] = [
         "Query.inbox": [ReadInbox.opString],
         "Query.message": [ReadMessage.opString],
         "Query.\(SessionNames.messagesField)": [ReadInbox.opString, ReadMessage.opString],
         "Session.share": [ShowShare.opString],
+        "Session.parent": [ShowSession.opString],
+        "Session.startedBy": [ShowSession.opString],
+        "Session.children": [ShowSession.opString],
+        "Session.unreadCount": [ReadInbox.opString],
+        "Message.to": [ShowSession.opString],
+        "Sender.session": [ShowSession.opString],
         "Subscription.changes": [ListSessions.opString],
         "Subscription.externalSessionChanges": [ListExternalSessions.opString],
     ]

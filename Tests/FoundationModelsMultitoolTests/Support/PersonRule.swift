@@ -17,13 +17,19 @@
 // have it. A host gives it to an unresolved call (`InnerCall.isUnresolved`),
 // with each other fact (`RuleWork.unknownFacts`). A rule of this fixture with
 // `firstRead` does the same.
+//
+// A rule can also name operations, as the `commands` hint of a rule does, and
+// sessions. A rule that is limited to sessions selects a call whose arguments
+// name one of them, and a call whose arguments name none: it cannot prove that
+// such a call is about another session (fail closed).
 
 import Foundation
 import FoundationModelsExtras
 
 @testable import FoundationModelsMultitool
 
-/// A deny rule of a person: its actions and its folders.
+/// A deny rule of a person: its actions or its operations, its folders and
+/// its sessions.
 struct PersonRule: Sendable, CustomStringConvertible {
     /// The code of a call that the rule denies.
     static let deniedCode = "RULE_DENIED"
@@ -42,6 +48,31 @@ struct PersonRule: Sendable, CustomStringConvertible {
     /// unresolved call.
     let firstRead: Bool
 
+    /// The op strings of the operations that the rule selects, or none for a
+    /// rule about actions.
+    let commands: Set<String>
+
+    /// The ids of the sessions that the rule is limited to, or none for each
+    /// session.
+    let sessions: Set<String>
+
+    /// The keys of the arguments that name a session.
+    private static let sessionKeys = ["id", "sessionId", "session"]
+
+    /// Makes a rule about operations.
+    ///
+    /// - Parameters:
+    ///   - commands: The op strings of the operations that the rule selects.
+    ///   - sessions: The sessions that the rule is limited to. The default is
+    ///     none: each session.
+    init(commands: Set<String>, sessions: Set<String> = []) {
+        self.actions = []
+        self.folders = []
+        self.firstRead = false
+        self.commands = commands
+        self.sessions = sessions
+    }
+
     /// Makes a rule.
     ///
     /// - Parameters:
@@ -53,10 +84,15 @@ struct PersonRule: Sendable, CustomStringConvertible {
         self.actions = actions
         self.folders = folders
         self.firstRead = firstRead
+        self.commands = []
+        self.sessions = []
     }
 
     /// The actions and the folders of the rule, for the name of a case.
     var description: String {
+        guard commands.isEmpty else {
+            return "commands \(commands.sorted()) of sessions \(sessions.sorted())"
+        }
         let ruleOnly = firstRead ? ["first-read"] : []
         let names = (actions.map(\.rawValue) + ruleOnly).sorted().joined(separator: ", ")
         return folders.isEmpty ? "actions [\(names)]" : "actions [\(names)] in \(folders)"
@@ -77,10 +113,11 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///   with folders, one absolute path of its arguments is in one of the
     ///   folders.
     func selects(_ call: InnerCall) -> Bool {
-        guard !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
+        let isCommand = call.operation.map { commands.contains($0.opString) } ?? false
+        guard isCommand || !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
             return false
         }
-        return namesAFolder(call.argumentsJSON)
+        return namesAFolder(call.argumentsJSON) && canBeOfItsSessions(call.argumentsJSON)
     }
 
     /// The field check of the host with this rule: it denies each field that
@@ -101,11 +138,28 @@ struct PersonRule: Sendable, CustomStringConvertible {
         /// - Returns: The denial, or `nil`.
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             let facts = work.operations.flatMap(\.facts)
-            guard !rule.actions.isDisjoint(with: facts), rule.namesAFolder(work.argumentsJSON) else {
+            let isCommand = work.operations.contains { rule.commands.contains($0.op) }
+            guard isCommand || !rule.actions.isDisjoint(with: facts), rule.namesAFolder(work.argumentsJSON),
+                rule.canBeOfItsSessions(work.argumentsJSON)
+            else {
                 return nil
             }
             return GraphQLFieldDenial(code: PersonRule.deniedCode, message: PersonRule.deniedMessage)
         }
+    }
+
+    /// Tells whether arguments can be of the sessions of the rule.
+    ///
+    /// - Parameter argumentsJSON: The arguments as JSON text.
+    /// - Returns: `true` for a rule with no session, for arguments that name
+    ///   one of its sessions, and for arguments that name no session.
+    private func canBeOfItsSessions(_ argumentsJSON: String) -> Bool {
+        guard !sessions.isEmpty else {
+            return true
+        }
+        let object = (try? JSONSerialization.jsonObject(with: Data(argumentsJSON.utf8))) as? [String: Any]
+        let named = Self.sessionKeys.compactMap { object?[$0] as? String }
+        return named.isEmpty || named.contains(where: sessions.contains)
     }
 
     /// Tells whether arguments are in the folders of the rule.

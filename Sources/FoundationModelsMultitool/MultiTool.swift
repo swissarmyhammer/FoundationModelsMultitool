@@ -1643,13 +1643,15 @@ public struct MultiTool: GraphQLEndpointTool {
                     of: ArgumentMarshaler.notAnObjectExample,
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
+        // The session of the call, which the call runs as: the check gets it for a call that names no session.
+        let caller = binding?.context.sessionID ?? ToolContext.current?.sessionID
         let beforeCall = { @Sendable (content: GeneratedContent) in
             // A secret value is refused before the check of the host gets the arguments, and before the field
             // checks of a GraphQL tool get them, also in a registry with no check of the calls.
             if let refusal = ModelSecretValueCheck.refusal(ofSnippetCall: tool, arguments: content) {
                 throw InnerCallDenied(code: refusal.code, message: refusal.correction ?? refusal.message)
             }
-            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString)
+            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString, caller: caller)
         }
         let invoke: @Sendable () async throws -> (value: InterpreterValue, notes: [String]) = {
             let (output, notes) = try await ToolInvoker.invokeNoting(

@@ -256,8 +256,8 @@ struct SessionContentMarksTests {
         #expect(await Self.denialCode(of: document, denying: Self.readSession) == Self.denied)
     }
 
-    @Test("a search that selects only ids and places runs no read session")
-    func aSearchOfIdsIsNoRead() async throws {
+    @Test("a search that selects only ids and places runs read session: they tell what a transcript says")
+    func aSearchOfIdsIsARead() async throws {
         let document = #"""
             { searchSessions(query: "a") {
                 results { session { id } hitCount hits { entryId messageNumber ranges { start end } } }
@@ -265,7 +265,7 @@ struct SessionContentMarksTests {
             """#
         try FileContentMarksTests.requireValid(document, on: Self.sessions)
 
-        #expect(await Self.denialCode(of: document, denying: Self.readSession) == nil)
+        #expect(await Self.denialCode(of: document, denying: Self.readSession) == Self.denied)
     }
 
     @Test("session(id:) { id } runs no read session")
@@ -284,9 +284,9 @@ struct SessionContentMarksTests {
         #expect(await Self.denialCode(of: document, denying: Self.readMessage) == nil)
     }
 
-    @Test("externalSessions { sessions { title } } runs no read external session")
+    @Test("externalSessions { sessions { sourceId } } runs no read external session")
     func theFactsOfAnExternalSessionAreNoRead() async throws {
-        let document = "{ externalSessions { sessions { source sourceId title lastDate } } }"
+        let document = "{ externalSessions { sessions { source sourceId lastDate } } }"
         try FileContentMarksTests.requireValid(document, on: Self.sessions)
 
         #expect(await Self.denialCode(of: document, denying: Self.readExternalSession) == nil)
