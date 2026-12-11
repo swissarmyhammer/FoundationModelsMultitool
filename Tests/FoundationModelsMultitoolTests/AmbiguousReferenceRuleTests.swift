@@ -187,6 +187,21 @@ struct AmbiguousReferenceRuleTests {
         }
     }
 
+    @Test("a host that runs the composed schema with its gate gets the ids and the count only", arguments: documents)
+    func theComposedSchemaHidesTheTitles(_ document: String) async throws {
+        try await Self.inWorld { world in
+            let schema = try ComposedGraphQLSchema(
+                groups: [SessionsGraph.endpoint(of: world.directory).catalogGroup])
+
+            let json = try await schema.execute(
+                query: document, viewer: nil, session: nil,
+                gate: ComposedGraphQLGate(checks: [Self.showRule.fieldCheck]))
+
+            #expect(json.contains("AMBIGUOUS_REFERENCE"), "response: \(json)")
+            Self.expectOnlyIDs(json, of: world)
+        }
+    }
+
     @Test("graphql with only the check of the calls hides the titles that its show session rule protects")
     func graphQLAsksTheCheckOfTheCalls() async throws {
         try await Self.inWorld { world in

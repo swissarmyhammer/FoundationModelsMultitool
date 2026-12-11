@@ -170,7 +170,10 @@ extension ComposedGraphQLSchema {
             viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations))
         let engineResult: GraphQLResult
         do {
-            engineResult = try await self.engineResult(of: rewritten, operationName: operationName, in: run)
+            // An answer about sessions that no argument names asks the checks of the gate about each one.
+            engineResult = try await SessionShowAccess.asking(gate.checks, viewer: viewer) {
+                try await self.engineResult(of: rewritten, operationName: operationName, in: run)
+            }
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()], rewritten.rewrites, rewritten.warnings)
         }
