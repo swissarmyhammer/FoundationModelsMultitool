@@ -164,7 +164,7 @@ extension SnapshotsGraphResolver {
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the session of the
-    ///     call.
+    ///     call and the callers.
     ///   - arguments: The session, the filter and the page.
     /// - Returns: The page. With no `sessionId`, the snapshots of the session
     ///   of the call, and an empty page when the call has no session.
@@ -176,7 +176,7 @@ extension SnapshotsGraphResolver {
     ) async throws -> SnapshotsGraphPage {
         let sessionId = arguments.sessionId?.text ?? context.callSession
         let request = try PageRequest(size: arguments.first, cursor: arguments.after)
-        let snapshots = try await newestFirst(of: sessionId)
+        let snapshots = try await context.readingForCaller { try await newestFirst(of: sessionId) }
         // A filter can select the snapshots by the files that they changed.
         if CatalogListFilter.text(of: arguments.filter) != nil {
             for key in Set(snapshots.map(\.sessionKey)) {
@@ -195,56 +195,61 @@ extension SnapshotsGraphResolver {
     /// Resolves `Query.snapshot`.
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The query does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The id of the snapshot.
     /// - Returns: The snapshot, the baseline too, or `nil` for an id that
     ///   names no snapshot.
-    /// - Throws: A ``SnapshotsGraphError`` for each other store error.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, and a
+    ///   ``SnapshotsGraphError`` for each other store error.
     func snapshot(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphShowArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphShowArguments
     ) async throws -> SnapshotsGraphSnapshot? {
-        guard let parts = SnapshotsGraphSnapshot.parts(of: arguments.id.text) else {
-            return nil
+        try await context.readingForCaller {
+            guard let parts = SnapshotsGraphSnapshot.parts(of: arguments.id.text) else {
+                return nil
+            }
+            return try await timelineWithBaseline(of: parts.sessionId)?.first { $0.index == parts.index }
         }
-        return try await timelineWithBaseline(of: parts.sessionId)?.first { $0.index == parts.index }
     }
 
     /// Resolves `Mutation.takeSnapshot`: the work tree of the session becomes
     /// a new snapshot with the label.
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The mutation does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The session and the label.
     /// - Returns: The new snapshot, or `nil` when no file changed after the
     ///   last snapshot: then the store adds no snapshot.
-    /// - Throws: The errors of ``changeTimeline(of:change:)``.
+    /// - Throws: The errors of ``changeTimeline(of:for:change:)``.
     func takeSnapshot(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphTakeArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphTakeArguments
     ) async throws -> SnapshotsGraphSnapshot? {
+        try await context.requireCaller()
         let trigger = SnapshotTrigger.manual(label: arguments.input.label)
-        return try await changeTimeline(of: arguments.input.sessionId.text) { key, owner in
+        return try await changeTimeline(of: arguments.input.sessionId.text, for: context) { key, owner in
             try await store.take(sessionKey: key, owner: owner, trigger: trigger)
         }
     }
 
     /// Resolves `Mutation.rollbackSnapshot`: rolls the work tree back to the
-    /// snapshot of the id, the baseline too (``rollback(_:to:)``).
+    /// snapshot of the id, the baseline too (``rollback(_:to:for:)``).
     ///
     /// - Parameters:
-    ///   - context: The context of the call. The mutation does not read it.
+    ///   - context: The context of the call, which gives the callers.
     ///   - arguments: The id of the snapshot.
     /// - Returns: The new rollback snapshot, or `nil` when the work tree
     ///   already equals the snapshot.
     /// - Throws: `NOT_FOUND` of the toolkit for an id that holds no session
-    ///   and no index, and the errors of ``rollback(_:to:)``.
+    ///   and no index, and the errors of ``rollback(_:to:for:)``.
     func rollbackSnapshot(
-        context _: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackSnapshotArguments
+        context: SnapshotsGraphContext, arguments: SnapshotsGraphRollbackSnapshotArguments
     ) async throws -> SnapshotsGraphSnapshot? {
+        try await context.requireCaller()
         let id = arguments.input.id.text
         guard let parts = SnapshotsGraphSnapshot.parts(of: id) else {
             throw GraphQLToolkitError.notFound(kind: Self.snapshotKind, id: id)
         }
-        return try await rollback(parts.sessionId, to: parts.index)
+        return try await rollback(parts.sessionId, to: parts.index, for: context)
     }
 
     /// The snapshots of a session, newest first, with the baseline last.
