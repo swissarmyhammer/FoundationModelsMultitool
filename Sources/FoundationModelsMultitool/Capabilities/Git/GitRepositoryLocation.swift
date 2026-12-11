@@ -35,9 +35,13 @@ struct GitRepositoryLocation: Equatable, Sendable {
     /// The work folder of the repository, as a real path (`realpath`).
     let workDirectory: URL
 
-    /// The path parts of the root below ``workDirectory``. Empty when the
+    /// The path parts of the root below ``workDirectory``, in the spelling
+    /// of the repository (``repositoryParts(of:listing:)``). Empty when the
     /// root is the work folder itself.
     private let rootComponents: [String]
+
+    /// The same parts as the disk spells them.
+    private let diskRootComponents: [String]
 
     /// Makes the location of `root` in the repository whose work folder is
     /// `workDirectory`, or `nil` when the root is not in that work folder.
@@ -50,9 +54,43 @@ struct GitRepositoryLocation: Equatable, Sendable {
         let canonicalWorkDirectory = resolvedPath(workDirectory.path)
         let workComponents = PathContainment.components(of: canonicalWorkDirectory)
         let rootComponents = PathContainment.components(of: resolvedPath(root.path))
-        guard rootComponents.starts(with: workComponents) else { return nil }
-        self.workDirectory = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
-        self.rootComponents = rootComponents.dropFirst(workComponents.count).map(String.init)
+        guard rootComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
+        let workFolder = URL(fileURLWithPath: canonicalWorkDirectory, isDirectory: true)
+        self.workDirectory = workFolder
+        let diskParts = rootComponents.dropFirst(workComponents.count).map(String.init)
+        self.diskRootComponents = diskParts
+        self.rootComponents = Self.repositoryParts(of: diskParts) {
+            try? LibGit2Repository(discoveringFrom: workFolder).listedFiles()
+        }
+    }
+
+    /// The spelling in the repository of each part of the path of the root.
+    ///
+    /// On macOS git writes a name precomposed (`core.precomposeunicode`),
+    /// also when the folder on the disk has the decomposed form. So a part in
+    /// decomposed form takes its precomposed form, unless the repository
+    /// holds a path under the decomposed bytes. Then the two forms are two
+    /// folders of the repository, and the root is the one with its own bytes.
+    /// Each other part stays as it is. A repository that cannot be listed
+    /// leaves each part as it is, so the root accepts only its own bytes.
+    ///
+    /// - Parameters:
+    ///   - parts: The parts of the path of the root, as the disk gives them.
+    ///   - listing: Gives the paths of the repository, or `nil` when they
+    ///     cannot be read. It is read only when a part has two forms.
+    /// - Returns: The parts, which a repository path must match byte for byte.
+    private static func repositoryParts(of parts: [String], listing: () -> [String]?) -> [String] {
+        let hasTwoForms = { (part: String) in
+            part.hasSameBytes(as: part.decomposedStringWithCanonicalMapping)
+                && !part.hasSameBytes(as: part.precomposedStringWithCanonicalMapping)
+        }
+        guard parts.contains(where: hasTwoForms), let listed = listing() else { return parts }
+        let paths = listed.map { path in PathContainment.components(of: path) }
+        return parts.reduce(into: []) { chosen, part in
+            let folder = chosen + [part]
+            let isListed = paths.contains { path in path.starts(with: folder, by: { $0.hasSameBytes(as: $1) }) }
+            chosen.append(hasTwoForms(part) && !isListed ? part.precomposedStringWithCanonicalMapping : part)
+        }
     }
 
     /// Changes a repository path into a path relative to the root.
@@ -61,10 +99,11 @@ struct GitRepositoryLocation: Equatable, Sendable {
     ///   libgit2 gives it (for example `src/a.txt`).
     /// - Returns: The path relative to the root, `.` for the root itself, or
     ///   `nil` when the path is not below the root. A verb leaves such a path
-    ///   out, because the root is the boundary of the capability.
+    ///   out, because the root is the boundary of the capability. A part is
+    ///   the part of the root only with the same bytes.
     func rootRelativePath(fromRepositoryPath repositoryPath: String) -> String? {
         let components = PathContainment.components(of: repositoryPath).map(String.init)
-        guard components.starts(with: rootComponents) else { return nil }
+        guard components.starts(with: rootComponents, by: { $0.hasSameBytes(as: $1) }) else { return nil }
         return Self.joined(components.dropFirst(rootComponents.count))
     }
 
@@ -100,15 +139,21 @@ struct GitRepositoryLocation: Equatable, Sendable {
     ///
     /// - Parameter file: The URL of a file.
     /// - Returns: The path relative to the work folder, as libgit2 reads it,
-    ///   or `nil` when the file is not below the work folder.
+    ///   or `nil` when the file is not below the work folder. The folders of
+    ///   the root have the spelling of the repository.
     func repositoryPath(ofFile file: URL) -> String? {
-        let workComponents = PathContainment.components(of: workDirectory.path).map(String.init)
+        let workComponents = PathContainment.components(of: resolvedPath(workDirectory.path)).map(String.init)
         guard let fileComponents = Self.realComponents(of: file),
-            fileComponents.count > workComponents.count, fileComponents.starts(with: workComponents)
+            fileComponents.count > workComponents.count,
+            fileComponents.starts(with: workComponents, by: { $0.hasSameBytes(as: $1) })
         else {
             return nil
         }
-        return Self.joined(fileComponents.dropFirst(workComponents.count))
+        let parts = Array(fileComponents.dropFirst(workComponents.count))
+        guard parts.starts(with: diskRootComponents, by: { $0.hasSameBytes(as: $1) }) else {
+            return Self.joined(parts)
+        }
+        return Self.joined(rootComponents + parts.dropFirst(diskRootComponents.count))
     }
 
     /// The parts of the real path of a file.

@@ -350,8 +350,10 @@ enum FileWalker {
         }
         let exactDepth = exactDepth(of: directory, prefix: prefix, sessionFolder: sessionFolder)
         let folder = FilesGraphHeldFolder(prefix, under: workDirectory, exactDepth: exactDepth)
-        var known: Set<String> = []
-        let items = listed.compactMap(folder.listedItem(of:)).filter { item in known.insert(item.path).inserted }
+        // By the bytes: two paths that Swift calls equal can be two files of the repository.
+        var known: Set<[UInt8]> = []
+        let items = listed.compactMap(folder.listedItem(of:))
+            .filter { item in known.insert(Array(item.path.utf8)).inserted }
         let links = Set(items.flatMap { item in FilesGraphTree.folders(holding: item.path) })
             .filter { folder in isSymbolicLink(directory.appendingPathComponent(folder, isDirectory: false)) }
         return items.filter { item in

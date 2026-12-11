@@ -44,7 +44,7 @@ enum FileReadAccess {
                 path: readPath, toolName: FilesTool.toolName, operation: readDescriptor,
                 endpoint: FilesGraph.endpointName, field: readField, groupPath: readGroupPath,
                 argumentsJSON: ArgumentsObject.json([
-                    pathArgument: first, ReadReach.pathsKey: ReadReach.withTargets(paths).sorted(),
+                    pathArgument: first, ReadReach.pathsKey: ReadReach.pathsOfQuestion(paths),
                 ])))
     }
 

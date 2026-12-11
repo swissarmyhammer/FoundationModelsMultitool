@@ -499,7 +499,7 @@ extension Diff {
     func automaticChanges(of status: GitStatus) -> [SemanticFileChange] {
         Array(
             status.allFiles.lazy.prefix { _ in !Task.isCancelled }.map { path in
-                automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[path])
+                automaticChange(ofFile: path, renamedFrom: status.oldPathsOfRenamedFiles[exactly: path])
             })
     }
 

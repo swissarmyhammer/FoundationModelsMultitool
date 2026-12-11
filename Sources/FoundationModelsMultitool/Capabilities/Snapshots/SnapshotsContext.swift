@@ -155,7 +155,8 @@ extension SnapshotStore {
         else {
             return nil
         }
-        return Set(listed + checkpoints.flatMap(\.files)).map { file in
+        // By the bytes, so that the check gets each of two files whose paths Swift calls equal.
+        return (listed + checkpoints.flatMap(\.files)).uniquedByBytes().map { file in
             location.workDirectory.appendingPathComponent(file).path(percentEncoded: false)
         }
     }

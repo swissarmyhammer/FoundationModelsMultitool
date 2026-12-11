@@ -1655,6 +1655,13 @@ public final class JSCInterpreter: Interpreter {
         guard let data = jsonString.data(using: .utf8) else {
             throw InterpreterError(kind: .exception, message: "Could not encode the value as UTF-8 JSON.")
         }
+        // Two keys of an object that Swift calls equal become one key in the decode, and one value is lost with no
+        // error. `JSON.stringify` never writes one key two times, so only such a pair is refused here.
+        guard JSONTextCheck.refusal(ofJSONText: jsonString, levels: .max) != .duplicateKey else {
+            throw InterpreterError(
+                kind: .exception,
+                message: "Value has an object with two keys that are the same text in other characters, or a bad key.")
+        }
         do {
             return try JSONDecoder().decode(InterpreterValue.self, from: data)
         } catch {

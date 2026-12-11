@@ -132,7 +132,8 @@ extension Variables {
     /// - Returns: The one variable, or the correction for a name that is not
     ///   set.
     private static func result(naming name: String, in variables: [String: String]) -> VariablesResult {
-        guard let value = variables[name] else {
+        // By the bytes of the name, which a rule of the host reads.
+        guard let value = variables[exactly: name] else {
             return corrective(unsetCorrection(for: name))
         }
         return VariablesResult(variables: [EnvironmentVariable(name: name, value: value)], correction: nil)
@@ -149,7 +150,7 @@ extension Variables {
     private static func result(listing variables: [String: String], startingWith prefix: String?) -> VariablesResult {
         let listed =
             variables
-            .filter { name, _ in prefix.map { name.hasPrefix($0) } ?? true }
+            .filter { name, _ in prefix.map { name.utf8.starts(with: $0.utf8) } ?? true }
             .map { name, value in EnvironmentVariable(name: name, value: value) }
             .sorted { $0.name < $1.name }
         return VariablesResult(variables: listed, correction: nil)

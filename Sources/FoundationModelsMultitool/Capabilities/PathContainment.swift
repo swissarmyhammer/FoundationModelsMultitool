@@ -12,6 +12,10 @@
 // of a text. A string-prefix check wrongly reports `/a/bc` as inside `/a/b`,
 // because the two share text. These guards are security boundaries, thus the
 // weak form is not acceptable anywhere.
+//
+// Two components are the same only when their bytes are the same. `==` of
+// Swift also calls two canonically equivalent names equal, and a volume that
+// compares bytes keeps them as two folders.
 
 /// The component-wise path-containment check the package guards share.
 ///
@@ -41,9 +45,11 @@ enum PathContainment {
     ///   - path: the path to test for containment.
     ///   - root: the directory `path` must sit inside.
     /// - Returns: `true` when the components of `path` start with the
-    ///   components of `root`.
+    ///   components of `root`, byte for byte.
     static func path(_ path: String, isContainedBy root: String) -> Bool {
-        components(of: path).starts(with: components(of: root))
+        components(of: path).starts(with: components(of: root)) { component, rootComponent in
+            component.hasSameBytes(as: rootComponent)
+        }
     }
 
     /// Whether `path` is `root` itself, or sits below it, by the rule of a

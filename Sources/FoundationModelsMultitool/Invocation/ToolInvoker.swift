@@ -710,8 +710,9 @@ public enum ToolInvoker {
     private static func renamingArguments(
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
-        guard let properties = schema.properties,
-            case .structure(let fields, let orderedKeys) = content.kind,
+        guard let properties = schema.properties else { return content }
+        let content = try spelledAsDeclared(content, for: tool)
+        guard case .structure(let fields, let orderedKeys) = content.kind,
             !Set(fields.keys).isSubset(of: properties.keys)
         else { return content }
         let spellings = ArgumentSpellings.of(tool, parameters: properties.keys.sorted(), keys: Set(fields.keys))
@@ -750,6 +751,97 @@ public enum ToolInvoker {
                 properties: reading.merged,
                 orderedKeys: names.filter { seen.insert($0).inserted }))
     }
+
+    /// `content` with each key that Swift calls equal to a parameter of the
+    /// schema of `tool`, but with other bytes (the Kelvin sign for a `K`),
+    /// written with the bytes of the parameter, at each depth. The tool reads
+    /// such a key as the parameter, so the check of the host must read the
+    /// name of the parameter too.
+    ///
+    /// - Parameters:
+    ///   - content: The arguments of the call.
+    ///   - tool: The tool of the call.
+    /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
+    ///   they are: each parameter name of a tool of Swift that has a
+    ///   look-alike is ASCII, and its look-alike is not.
+    /// - Throws: ``JSONTextRefusal/overLimit`` for arguments that have such a
+    ///   key and are deeper than ``GraphQLDocumentLimits/mostJSONDepth``: the
+    ///   walk that writes the keys calls itself for each level.
+    private static func spelledAsDeclared(
+        _ content: GeneratedContent, for tool: any Tool
+    ) throws -> GeneratedContent {
+        guard holdsKeyThatIsNotASCII(content) else { return content }
+        guard GraphQLDocumentLimits.isWithin(content, levels: GraphQLDocumentLimits.mostJSONDepth) else {
+            throw JSONTextRefusal.overLimit
+        }
+        return spelling(parameterNames(of: tool.parameters), in: content)
+    }
+
+    /// Tells if an object of `content`, at any depth, has a key that is not
+    /// ASCII. It does not call itself.
+    ///
+    /// - Parameter content: The value.
+    /// - Returns: True when it has one.
+    private static func holdsKeyThatIsNotASCII(_ content: GeneratedContent) -> Bool {
+        var unread = [content]
+        while let value = unread.popLast() {
+            switch value.kind {
+            case .structure(let properties, _):
+                guard properties.keys.allSatisfy(\.isASCIIText) else { return true }
+                unread += properties.values
+            case .array(let items):
+                unread += items
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    /// The name of each property of a schema, at any depth, also of the types
+    /// that it refers to.
+    ///
+    /// - Parameter schema: The schema.
+    /// - Returns: The names. A schema that does not encode gives none.
+    private static func parameterNames(of schema: GenerationSchema) -> Set<String> {
+        let json = (try? JSONEncoder().encode(schema)).flatMap { data in try? JSONSerialization.jsonObject(with: data) }
+        var unread: [Any] = json.map { value in [value] } ?? []
+        var names: Set<String> = []
+        while let value = unread.popLast() {
+            if let object = value as? [String: Any] {
+                names.formUnion((object[propertiesKey] as? [String: Any])?.keys.map { $0 } ?? [])
+                unread += object.values
+            } else if let list = value as? [Any] {
+                unread += list
+            }
+        }
+        return names
+    }
+
+    /// `content` with each key that Swift calls equal to one of `names`
+    /// written with the bytes of that name.
+    ///
+    /// - Parameters:
+    ///   - names: The names.
+    ///   - content: The value.
+    /// - Returns: The value.
+    private static func spelling(_ names: Set<String>, in content: GeneratedContent) -> GeneratedContent {
+        switch content.kind {
+        case .structure(let properties, let keys):
+            let spelled = { (key: String) in names.firstIndex(of: key).map { index in names[index] } ?? key }
+            let respelled = Dictionary(
+                properties.map { key, value in (spelled(key), spelling(names, in: value)) }
+            ) { first, _ in first }
+            return GeneratedContent(kind: .structure(properties: respelled, orderedKeys: keys.map(spelled)))
+        case .array(let items):
+            return GeneratedContent(kind: .array(items.map { item in spelling(names, in: item) }))
+        default:
+            return content
+        }
+    }
+
+    /// The key of a JSON Schema that holds the properties of an object.
+    private static let propertiesKey = "properties"
 
     /// The argument that a single string stands for when no one string
     /// property is the main argument.

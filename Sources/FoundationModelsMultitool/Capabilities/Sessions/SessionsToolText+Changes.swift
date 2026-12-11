@@ -94,6 +94,15 @@ extension SessionsToolText {
     /// The corrective of a `tag session` or `untag session` call with no tag.
     static let noTags = "Give at least one tag in \(tagsParameter). \(tagRule)"
 
+    /// The corrective of a tag that only looks like a tag of the session: the same text in other characters.
+    ///
+    /// - Parameter tag: The tag of the call.
+    /// - Returns: The corrective.
+    static func lookalikeTag(_ tag: String) -> String {
+        "The tag \"\(tag)\" looks like a tag of the session, but it has other characters. Give the tag as the session "
+            + "has it. " + notChangedSentence
+    }
+
     /// The call that restores a session, which the answer of a trash and the
     /// corrective of a session in the Trash name (D204).
     static var restoreCall: String {

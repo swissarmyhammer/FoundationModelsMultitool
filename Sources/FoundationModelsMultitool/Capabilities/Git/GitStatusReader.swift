@@ -80,9 +80,9 @@ struct GitStatus: Equatable, Sendable {
     /// A port of `get_uncommitted_changes` of the `changes` operation of the
     /// source: the staged, unstaged, renamed, and untracked files, sorted,
     /// with no file two times. `tools.git.changes` adds this list to its
-    /// result.
+    /// result. Two paths with other bytes are two files.
     var allFiles: [String] {
-        Set(staged + unstaged + untracked + renamed).sorted()
+        (staged + unstaged + untracked + renamed).uniquedByBytes().sorted()
     }
 }
 
