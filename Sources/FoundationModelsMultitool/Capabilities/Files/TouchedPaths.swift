@@ -74,6 +74,9 @@ enum TouchedPaths {
     /// The names of the arguments that name a file or a folder.
     private static let pathKeys: Set = ["path", "id"]
 
+    /// The arguments of `git diff` that each name a file, as `path` or `path@ref`.
+    private static let diffSideKeys: Set = ["left", "right"]
+
     /// The name of the argument that holds a patch.
     private static let patchKey = "patch"
 
@@ -147,10 +150,9 @@ enum TouchedPaths {
         ofDocument document: String, variables: [String: Map], operationName: String?, schema: GraphQLSchema,
         rules: GraphQLNameRules, groups: [String: PathGuard]
     ) async throws(UnreadablePaths) -> [String] {
-        let values = withDefaults(variables, of: document, operationName: operationName)
         guard !groups.isEmpty,
             let rewritten = runnable(
-                document, variables: values, operationName: operationName, schema: schema, rules: rules)
+                document, variables: variables, operationName: operationName, schema: schema, rules: rules)
         else {
             return []
         }
@@ -159,10 +161,10 @@ enum TouchedPaths {
             // Only the part of the document that touches files, in the names of the rewrite: `select` reads each value
             // of a document that it gets, so a value of another group must not decide whether the files of this call
             // can be read.
+            let parsed = try GraphQLDocumentLimits.parse(trusted: rewritten.text)
+            let values = withDefaults(rewritten.variables, of: parsed, operationName: operationName)
             guard
-                let part = try fileDocument(
-                    of: try GraphQLDocumentLimits.parse(trusted: rewritten.text), operationName: operationName,
-                    variables: rewritten.variables, groups: groups)
+                let part = try fileDocument(of: parsed, operationName: operationName, variables: values, groups: groups)
             else {
                 return []
             }
@@ -198,15 +200,13 @@ enum TouchedPaths {
     ///
     /// - Parameters:
     ///   - variables: The values of the call.
-    ///   - document: The document. One that does not parse gives no default.
+    ///   - parsed: The document as it runs, after the name rewrite, which also
+    ///     repairs a raw line break in a string.
     ///   - operationName: The operation of the document to run, or `nil`.
     /// - Returns: The values.
     static func withDefaults(
-        _ variables: [String: Map], of document: String, operationName: String?
+        _ variables: [String: Map], of parsed: Document, operationName: String?
     ) -> [String: Map] {
-        guard let parsed = try? GraphQLDocumentLimits.parse(document) else {
-            return variables
-        }
         let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
         let selected = operationName.map { name in operations.filter { $0.name?.value == name } } ?? operations
         let defaults = selected.flatMap(\.variableDefinitions).compactMap { definition -> (String, Map)? in
@@ -393,6 +393,9 @@ enum TouchedPaths {
                 guard let text = object[key] as? String else {
                     return namedTexts(in: object[key] as Any)
                 }
+                if diffSideKeys.contains(key) {
+                    return [("path", DiffFileSpec(parsing: text).path)]
+                }
                 return pathKeys.contains(key) || key == patchKey ? [(key, text)] : []
             }
         case let list as [Any]:
@@ -517,6 +520,34 @@ extension Glob: FileTouching {
 
 extension Grep: FileTouching {
     /// The guard of the files of the verb.
+    var touchedPathGuard: PathGuard {
+        context.pathGuard
+    }
+}
+
+extension Blame: FileTouching {
+    /// The guard of the files that the verb names.
+    var touchedPathGuard: PathGuard {
+        context.pathGuard
+    }
+}
+
+extension Log: FileTouching {
+    /// The guard of the files that the verb names.
+    var touchedPathGuard: PathGuard {
+        context.pathGuard
+    }
+}
+
+extension Show: FileTouching {
+    /// The guard of the files that the verb names.
+    var touchedPathGuard: PathGuard {
+        context.pathGuard
+    }
+}
+
+extension Diff: FileTouching {
+    /// The guard of the files that the verb names.
     var touchedPathGuard: PathGuard {
         context.pathGuard
     }

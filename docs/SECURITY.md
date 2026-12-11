@@ -419,6 +419,12 @@ first question**. The key is `readPaths` in `InnerCall.argumentsJSON`, and in
   `endpoint.declaringTouchedPaths(checks)` and not `checks`. The package cannot
   add the paths to a gate that the host runs. Without it, a rule about a folder
   does not see a path in a patch or a path through a link.
+  The check of this line sees only the values of the call: an argument that
+  reads a default that the call does not send gets no path there, and the
+  endpoint then refuses to run that document (`GATE_CANNOT_CHECK`), so nothing
+  is read. The host sends each value in `variables`.
+- The verbs `tools.git.blame`, `log`, `show` and `diff`, and the sides of
+  `git diff`, give the files that they name from the first question too.
 
 What does not have it:
 
