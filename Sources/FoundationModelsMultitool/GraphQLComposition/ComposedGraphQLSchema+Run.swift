@@ -65,6 +65,10 @@ extension ComposedGraphQLSchema {
     /// A call with no viewer, or with an `.external` viewer, that gives a secret value of an MCP server gets
     /// `SECRET_VALUE_REFUSED` first, and no group runs.
     ///
+    /// A document whose response key has two meanings (``ResponseKeyConflict``) gets `GRAPHQL_VALIDATION_FAILED`,
+    /// and no group runs and no check of the host sees it: the engine would run it with other arguments than the
+    /// ones that the checks see.
+    ///
     /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for a call that
     /// has a session, then checks the scope of each group selection, then runs `GraphQLGate.check` on each
     /// package document. The first denial is the response, with no `data`, and no group runs. A call with no viewer is
@@ -121,11 +125,13 @@ extension ComposedGraphQLSchema {
                 rewritten.codedCallerResult(from: GraphQLResult(errors: rewritten.ties)).errors, rewritten.rewrites,
                 rewritten.warnings)
         }
+        let document: Document
         let typenameAlias: String
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: try parse(source: rewritten.text))
+            document = try parse(source: rewritten.text)
+            typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
             planning = try await engineResult(of: rewritten, operationName: operationName, in: planningRun)
@@ -136,6 +142,9 @@ extension ComposedGraphQLSchema {
             return try refusal(
                 rewritten.codedCallerResult(from: GraphQLResult(errors: planning.errors)).errors, rewritten.rewrites,
                 rewritten.warnings)
+        }
+        if let conflict = ResponseKeyConflict.first(in: document, on: schema) {
+            return try refusal([GroupPrePass.responseError(of: conflict)], rewritten.rewrites, rewritten.warnings)
         }
         let delegations: [String: GroupDelegation]
         do {

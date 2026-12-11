@@ -41,7 +41,10 @@ extension SessionsGraph {
     /// `read session`, with its `sessionId` as the `id` of that operation.
     /// `addShare` and `updateShare` give the link of a share, `addShare` also
     /// in its error for a share that exists, so each one runs `show share`
-    /// too.
+    /// too. `forkSession` copies the transcript of its source to a new
+    /// session, which no rule of the source names, so it runs `read session`
+    /// and `read message`. `continueExternalSession` copies the session of
+    /// another agent so too: `read external session`.
     static let rootFieldOperations: [String: [String]] = [
         "Query.sessions": [ListSessions.opString],
         "Query.pinnedSessions": [ListSessions.opString],
@@ -61,14 +64,14 @@ extension SessionsGraph {
         "Mutation.trashSession": [TrashSession.opString],
         "Mutation.restoreSession": [RestoreSession.opString],
         "Mutation.emptyTrash": [EmptyTrash.opString],
-        "Mutation.forkSession": [ForkSession.opString],
+        "Mutation.forkSession": [ForkSession.opString, ReadSession.opString, ReadMessage.opString],
         "Mutation.sendMessage": [SendMessage.opString],
         "Mutation.replyMessage": [ReplyMessage.opString],
         "Mutation.updateMessage": [ReadInbox.opString],
         "Mutation.addShare": [AddShare.opString, ShowShare.opString],
         "Mutation.updateShare": [EditShare.opString, ShowShare.opString],
         "Mutation.removeShare": [RemoveShare.opString],
-        "Mutation.continueExternalSession": [ContinueExternalSession.opString],
+        "Mutation.continueExternalSession": [ContinueExternalSession.opString, ReadExternalSession.opString],
         "Mutation.rebuildExternalSessionIndex": [RebuildExternalSessionIndex.opString],
         "Subscription.externalSessionUpdates": [ReadExternalSession.opString],
     ]
@@ -131,11 +134,14 @@ extension SessionsGraph {
     /// file of `export session`, the snippets and the sessions of other agents
     /// of `search sessions`, the texts and the senders of the messages of
     /// `read inbox`, the recap and the unread count of `show session`, the
-    /// recaps of `list sessions`, and the titles of `list external sessions`.
+    /// recaps of `list sessions`, the titles of `list external sessions`, the
+    /// copy that `fork session` and `continue external session` make, and the
+    /// link of a share, which gives the transcript, from `add share` and `edit
+    /// share`.
     ///
     /// A call of such an operation runs each operation that
-    /// ``contentFieldOperations`` or ``otherReadOperations`` gives for those
-    /// fields (``contentReads(ofToolOperation:)``), so that this table holds no
+    /// ``rootFieldOperations``, ``contentFieldOperations`` or
+    /// ``otherReadOperations`` gives for those fields (``contentReads(ofToolOperation:)``), so that this table holds no
     /// second list of reads.
     static let toolContentFields: [String: [String]] = [
         ReadSession.opString: ["Session.messages"],
@@ -145,6 +151,10 @@ extension SessionsGraph {
         ShowSession.opString: ["Session.recap", "Session.unreadCount"],
         ListSessions.opString: ["Session.recap"],
         ListExternalSessions.opString: ["ExternalSession.title"],
+        ForkSession.opString: ["Mutation.forkSession"],
+        ContinueExternalSession.opString: ["Mutation.continueExternalSession"],
+        AddShare.opString: ["Mutation.addShare"],
+        EditShare.opString: ["Mutation.updateShare"],
     ]
 
     /// The other operations whose content a call of an operation of the tool
@@ -157,7 +167,7 @@ extension SessionsGraph {
     ///   gives no content of another read.
     static func contentReads(ofToolOperation opString: String) -> [String] {
         let reads = (toolContentFields[opString] ?? []).flatMap { field in
-            contentFieldOperations[field] ?? otherReadOperations[field] ?? []
+            rootFieldOperations[field] ?? contentFieldOperations[field] ?? otherReadOperations[field] ?? []
         }
         return reads.enumerated().filter { index, read in read != opString && !reads[..<index].contains(read) }
             .map(\.element)
@@ -210,6 +220,8 @@ extension SessionsGraph {
     ///   root field does not name: `show session`.
     /// - The unread count of a session is a count of its inbox: `read inbox`.
     ///   It marks no message read.
+    /// - The target of a receipt of a sent message gives the facts of a
+    ///   session too: `show session`.
     static let otherReadOperations: [String: [String]] = [
         "Query.inbox": [ReadInbox.opString],
         "Query.message": [ReadMessage.opString],
@@ -221,6 +233,7 @@ extension SessionsGraph {
         "Session.unreadCount": [ReadInbox.opString],
         "Message.to": [ShowSession.opString],
         "Sender.session": [ShowSession.opString],
+        "SendReceipt.target": [ShowSession.opString],
         "Subscription.changes": [ListSessions.opString],
         "Subscription.externalSessionChanges": [ListExternalSessions.opString],
     ]

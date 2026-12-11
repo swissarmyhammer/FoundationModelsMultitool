@@ -148,7 +148,7 @@ struct GraphQLReadCoverageTests {
             Unchecked(type: "ExternalSessionUpdateBatch", fields: "entries", reason: externalFact),
             Unchecked(type: "ExternalSessionEntry", fields: "kind timestamp", reason: externalFact),
             Unchecked(type: "SessionChange", fields: "cursor at added changed removed", reason: event),
-            Unchecked(type: "SendReceipt", fields: "messageId target outcome reason", reason: mutationResult),
+            Unchecked(type: "SendReceipt", fields: "messageId outcome reason", reason: mutationResult),
             Unchecked(type: "EmptyTrashPayload", fields: "count ids", reason: mutationResult),
             Unchecked(type: "RemoveSharePayload", fields: "id share", reason: mutationResult),
         ],
