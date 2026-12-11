@@ -115,9 +115,9 @@ extension EditArguments {
 /// byte-identical.
 ///
 /// A caller that cannot read the file (``FileReadAccess``) gets no content of
-/// it: an applied result has no `bytesWritten`, `hash` or `taggedContent`, and
-/// its `note` says so, and the candidates and near-misses of the `outcomes`
-/// have their line numbers and no text.
+/// it: an applied result has no `bytesWritten`, `encoding`, `lineEndings`,
+/// `hash` or `taggedContent`, and its `note` says so, and the candidates and
+/// near-misses of the `outcomes` have their line numbers and no text.
 @Generable(
     description:
         "the edit batch's status, per-pair outcomes, and commit envelope, or the correction that says why nothing was resolved."
@@ -180,12 +180,15 @@ struct EditResult {
 extension EditResult {
 
     /// This result for a caller that cannot read the file: an applied result
-    /// without its content, its hash and its size, with the note that says so.
-    /// Another result has none of them, and stays as it is.
+    /// without its content and each field that comes from the content, with
+    /// the note that says so. Another result has none of them, and stays as it
+    /// is.
     fileprivate var withoutCommittedContent: EditResult {
         guard status == EditOutcomeProjection.appliedStatus else { return self }
         var hidden = self
         hidden.bytesWritten = nil
+        hidden.encoding = nil
+        hidden.lineEndings = nil
         hidden.hash = nil
         hidden.taggedContent = nil
         hidden.note = [note, FileReadAccess.hiddenContentNote].compactMap(\.self).joined(separator: " ")
@@ -288,7 +291,8 @@ extension Edit {
         case .success(let location): url = location
         case .failure(let violation): return Self.corrective(violation.correctiveMessage)
         }
-        let showsContent = await FileReadAccess.canRead([url.path])
+        let showsContent = await FileReadAccess.canRead(
+            [context.pathGuard.absolutePath(of: arguments.path), url.path])
         let result: EditResult
         switch (arguments.content, arguments.hasPairs) {
         case (let content?, false):
@@ -363,7 +367,8 @@ extension Edit {
                 case .applied(let content, let edits):
                     result = await Self.commit(
                         content: content, edits: edits, to: url, decoded: decoded,
-                        lineEnding: lineEnding, path: shownPath, context: context,
+                        lineEnding: lineEnding, path: shownPath,
+                        spelledPath: context.pathGuard.absolutePath(of: arguments.path), context: context,
                         through: toolContext)
                 case .failed(_, let pair, let resolution):
                     result = Self.unresolvedResult(
@@ -438,6 +443,8 @@ extension Edit {
     ///   - lineEnding: the detected line-ending convention to report, or `nil`.
     ///   - path: the requested path in the form that the reader sees, for a
     ///     corrective message.
+    ///   - spelledPath: the requested path made absolute, for the question of
+    ///     the journal about the read of the file.
     ///   - context: the session context whose journal commits the change.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
@@ -450,6 +457,7 @@ extension Edit {
         decoded: AtomicWriter.DecodedText,
         lineEnding: AtomicWriter.LineEnding?,
         path: String,
+        spelledPath: String,
         context: FileContext,
         through toolContext: ToolContext?
     ) async -> EditResult {
@@ -464,6 +472,7 @@ extension Edit {
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],
+            spelledPaths: [spelledPath],
             through: toolContext
         )
         return EditResult(

@@ -8,6 +8,11 @@
 // answer keeps the reason and the line numbers, and an edit that applies still
 // applies.
 //
+// The model reads the content of a change also in the progress event of a
+// session that records changes, so that event meets the same question. The
+// display diff and the attached record go only to the host, and keep the
+// content.
+//
 // Each case has a real folder with a file in a denied folder and an open file.
 // Each of the two holds a mark that no find text and no path holds.
 
@@ -15,6 +20,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import Testing
+import ULID
 
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
@@ -98,6 +104,47 @@ struct EditContentReadRuleTests {
             let url = root.appendingPathComponent(folder, isDirectory: true)
             let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
             return [url.path(percentEncoded: false), resolved, "/private" + resolved]
+        }
+
+        /// Moves the denied folder to another name, and puts a symbolic link
+        /// with its old name in its place.
+        ///
+        /// - Returns: The rule on `read file` in the folder under the name of
+        ///   the link, which no spelling of the target matches.
+        /// - Throws: An error of the file system.
+        func linkingTheDeniedFolder() throws -> PersonRule {
+            // Not a directory URL: its path has no slash at the end, also while a folder is there.
+            let link = root.appendingPathComponent(EditContentReadRuleTests.secretsFolder, isDirectory: false)
+            try FileManager.default.moveItem(at: link, to: root.appendingPathComponent("vault"))
+            try FileManager.default.createSymbolicLink(
+                atPath: link.path(percentEncoded: false), withDestinationPath: "vault")
+            return PersonRule(
+                commands: [EditContentReadRuleTests.readFile],
+                folders: [link.path(percentEncoded: false) + "/"])
+        }
+
+        /// Runs one call in a snippet of a session that records the changes
+        /// of the files, under a rule.
+        ///
+        /// - Parameters:
+        ///   - call: The call.
+        ///   - rule: The rule.
+        /// - Returns: The detail of each progress event of the session, which
+        ///   the model reads.
+        /// - Throws: An error of the build or of the snippet.
+        func progressDetails(of call: String, under rule: PersonRule) async throws -> [String] {
+            let registry = try MultiTool.Builder(mode: .open)
+                .withFiles(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withInnerCallCheck(rule.check)
+                .buildRegistry()
+            let sink = RecordingEventSink()
+            let context = ToolContext(
+                sessionID: ULID(), runPlane: RunPlane(userPresence: .interactive), sink: sink, tool: "test",
+                op: "test", completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+                inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: root)
+            _ = try await runSnippet("return await \(call);", over: registry, under: context)
+            return await sink.events.filter { $0.kind == .progress }.map(\.detail)
         }
 
         /// The rule of a denial.
@@ -192,14 +239,37 @@ struct EditContentReadRuleTests {
     /// The edits of a snippet that do not apply to the file in the denied
     /// folder, and the status of each.
     static let failedSnippetCalls = [
-        (
-            "tools.files.edit({ path: \(literal(secretFile)), find: [\(literal(ambiguousFind))], "
-                + "replace: [\(literal(replacement))] })", "ambiguous"
-        ),
-        (
-            "tools.files.edit({ path: \(literal(secretFile)), find: [\(literal(similarFind))], "
-                + "replace: [\(literal(replacement))] })", "nearMiss"
-        ),
+        FailedCall(code: edit(secretFile, find: ambiguousFind), status: "ambiguous"),
+        FailedCall(code: edit(secretFile, find: similarFind), status: "nearMiss"),
+    ]
+
+    /// A call of a snippet that does not apply.
+    struct FailedCall: Sendable {
+        /// The call.
+        let code: String
+
+        /// The status of its answer.
+        let status: String
+    }
+
+    /// The call of an edit in a snippet.
+    ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - find: The find text.
+    /// - Returns: The call.
+    static func edit(_ file: String, find: String) -> String {
+        "tools.files.edit({ path: \(literal(file)), find: [\(literal(find))], replace: [\(literal(replacement))] })"
+    }
+
+    /// The calls that change the file in the denied folder, each of which
+    /// records its old text.
+    static let recordedCalls = [
+        edit(secretFile, find: uniqueFind),
+        "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
+        "tools.files.patch({ patch: \(literal(patch(of: secretFile, find: uniqueFind))) })",
+        "tools.files.delete({ path: \(literal(secretFile)) })",
+        "tools.files.removeDirectory({ path: \(literal(secretsFolder)), recursive: true })",
     ]
 
     /// The mutations that do not apply to the file in the denied folder.
@@ -220,7 +290,7 @@ struct EditContentReadRuleTests {
     @Test(
         "a failed edit in a snippet gives the reason and the lines, and no content",
         arguments: failedSnippetCalls, Denial.allCases)
-    func aFailedSnippetEditHidesTheContent(_ call: (code: String, status: String), _ denial: Denial) async throws {
+    func aFailedSnippetEditHidesTheContent(_ call: FailedCall, _ denial: Denial) async throws {
         let fixture = try Fixture()
 
         let output = try await fixture.snippet(call.code, under: fixture.rule(denial))
@@ -255,6 +325,10 @@ struct EditContentReadRuleTests {
 
         let response = try await fixture.graphQL(document, of: registry)
 
+        // A rule on each read refuses a patch before it reads the file.
+        let refused = denial == .readsInFolder && document.contains("patchFiles")
+        let code = refused ? PersonRule.deniedCode : "INVALID_FILE"
+        #expect(response.contains(code), "response: \(response)")
         #expect(!response.contains(Self.mark), "response: \(response)")
         #expect(try fixture.text(of: Self.secretFile) == Self.content)
     }
@@ -298,8 +372,56 @@ struct EditContentReadRuleTests {
 
         #expect(output.contains("applied"), "output: \(output)")
         #expect(!output.contains(Self.mark), "output: \(output)")
-        #expect(!output.contains(#""hash""#), "output: \(output)")
+        for field in ["hash", "taggedContent", "bytesWritten", "encoding", "lineEndings"] {
+            #expect(!output.contains("\"\(field)\":"), "output: \(output)")
+        }
         #expect(try fixture.text(of: Self.secretFile).contains(Self.replacement))
+    }
+
+    @Test(
+        "an edit through a symbolic link meets a rule on the folder of the link",
+        arguments: [uniqueFind, similarFind])
+    func aRuleOnALinkedFolderHidesTheContent(_ find: String) async throws {
+        let fixture = try Fixture()
+        let rule = try fixture.linkingTheDeniedFolder()
+
+        let output = try await fixture.snippet(Self.edit(Self.secretFile, find: find), under: rule)
+
+        #expect(!output.contains(Self.mark), "output: \(output)")
+    }
+
+    @Test("a patch through a symbolic link meets a rule on the folder of the link")
+    func aRuleOnALinkedFolderHidesTheContentOfAPatch() async throws {
+        let fixture = try Fixture()
+        let rule = try fixture.linkingTheDeniedFolder()
+        let patch = Self.patch(of: Self.secretFile, find: Self.similarFind)
+
+        let output = try await fixture.snippet("tools.files.patch({ patch: \(Self.literal(patch)) })", under: rule)
+
+        #expect(output.contains("nearMiss"), "output: \(output)")
+        #expect(!output.contains(Self.mark), "output: \(output)")
+    }
+
+    @Test(
+        "the progress event of a change has no content of a file that the caller cannot read",
+        arguments: recordedCalls)
+    func theProgressEventHidesTheContent(_ call: String) async throws {
+        let fixture = try Fixture()
+
+        let details = try await fixture.progressDetails(of: call, under: fixture.rule(.readFile))
+
+        #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
+        #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
+    }
+
+    @Test("the progress event of a change of a readable file keeps its content")
+    func theProgressEventKeepsTheContentOfAReadableFile() async throws {
+        let fixture = try Fixture()
+
+        let details = try await fixture.progressDetails(
+            of: Self.edit(Self.openFile, find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
+
+        #expect(details.contains { $0.contains(Self.mark) }, "details: \(details)")
     }
 
     @Test("a rule on each read of a folder hides the content of an edit that applies")

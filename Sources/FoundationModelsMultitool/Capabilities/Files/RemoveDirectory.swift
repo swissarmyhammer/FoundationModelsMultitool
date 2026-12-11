@@ -248,17 +248,21 @@ extension RemoveDirectory {
         }
         let files = await FileWalker.collectFiles(walkRoot: url, respectGitIgnore: false)
         let changes = context.changes.isRecording ? Self.deleteChanges(of: files) : []
+        // Each file under the name of the folder that the caller wrote, which can be a symbolic link.
+        let spelledFolder = context.pathGuard.absolutePath(of: path)
+        let spelledPaths = files.map { spelledFolder + $0.dropFirst(url.path.count) }
         do {
             try removal.remove(url)
         } catch {
             let gone = Set(files.filter { !FileManager.default.fileExists(atPath: $0) })
-            await context.changes.commit(changes.filter { gone.contains($0.path) }, through: toolContext)
+            await context.changes.commit(
+                changes.filter { gone.contains($0.path) }, spelledPaths: spelledPaths, through: toolContext)
             return Self.corrective(
                 PathCorrective.pathErrorMessage(description: Self.removalFailureDescription, path: path),
                 filesRemoved: gone.count
             )
         }
-        await context.changes.commit(changes, through: toolContext)
+        await context.changes.commit(changes, spelledPaths: spelledPaths, through: toolContext)
         return RemoveDirectoryResult(path: url.path, removed: true, filesRemoved: files.count, correction: nil)
     }
 

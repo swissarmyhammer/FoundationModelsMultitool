@@ -412,9 +412,13 @@ struct PathGuard: Sendable {
     /// The absolute form of a raw path: an absolute path stays as it is, and
     /// a relative path joins ``root``.
     ///
+    /// A question to the host about a file gives this form too
+    /// (``FileReadAccess``), because a rule can name a folder by the name of a
+    /// symbolic link, which the resolved path does not have.
+    ///
     /// - Parameter path: the raw path string (absolute or relative to ``root``).
     /// - Returns: the absolute path, not canonicalized.
-    private func absolutePath(of path: String) -> String {
+    func absolutePath(of path: String) -> String {
         path.hasPrefix("/") ? path : Self.join(root.path, path)
     }
 

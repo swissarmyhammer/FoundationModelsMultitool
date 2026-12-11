@@ -142,7 +142,8 @@ extension Delete {
         } catch {
             return corrective(Self.deleteFailureDescription, path: path)
         }
-        await context.changes.commit(changes, through: toolContext)
+        await context.changes.commit(
+            changes, spelledPaths: [context.pathGuard.absolutePath(of: path)], through: toolContext)
         return DeleteResult(path: url.path, deleted: true, correction: nil)
     }
 
