@@ -59,7 +59,11 @@ import GraphQL
 /// `SNAPSHOTS_NOT_AVAILABLE` with its cause from each field: the queries, the
 /// `cursor` and `changes` of the session, the take and the rollback. It never
 /// gets the timeline of the key on disk, which can be the timeline of another
-/// work tree or of another writer. A rollback
+/// work tree or of another writer. A caller whose snapshots are not available
+/// gets the same refusal from each field, for each session that it names: a
+/// caller that the store does not trust acts on nothing. The caller is the
+/// session of the group endpoint, of the tool context or of the hooks; a call
+/// with none of them, as the call of a person, has no caller. A rollback
 /// needs the session key open for the session: a released or unknown session
 /// gives the `NOT_FOUND` of the toolkit.
 ///
@@ -246,10 +250,14 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, and the change feed,
-    /// the diff provider and the resolver of this endpoint.
+    /// The context of one call: the session of the call, the callers, and the
+    /// change feed, the diff provider and the resolver of this endpoint. The
+    /// callers are read here, in the task of the call.
     private var context: SnapshotsGraphContext {
-        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession, resolver: resolver)
+        let callers = [callSession, ToolContext.current?.sessionID.ulidString, HookSession.current?.sessionID]
+        return SnapshotsGraphContext(
+            changes: changes, diff: diff, callSession: callSession, callers: Set(callers.compactMap(\.self)),
+            resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

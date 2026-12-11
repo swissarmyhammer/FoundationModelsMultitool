@@ -44,7 +44,7 @@ extension SnapshotsGraphSnapshot {
     /// reads, for the session key that the diffs came from, and for the host
     /// session of a session ID that is an owner of the store: when the
     /// snapshots of the session are not available then, the field gives no
-    /// diff.
+    /// diff. The check of the caller runs after the reads too.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the diff provider
@@ -60,6 +60,7 @@ extension SnapshotsGraphSnapshot {
     {
         await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         let changes = try await readChanges(context: context)
+        try await context.requireCaller()
         try await context.resolver.requireAvailable(sessionId, key: sessionKey)
         try await context.resolver.requireAvailable(sessionId)
         return changes

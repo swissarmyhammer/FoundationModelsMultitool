@@ -1,0 +1,347 @@
+// `SnapshotsGraphCallerTests` — a session whose snapshots are not available, as
+// the CALLER of the `snapshots` endpoint, is refused `SNAPSHOTS_NOT_AVAILABLE`
+// for every session that it names (card ^rvcqyr5): a caller that the store
+// does not trust acts on nothing.
+//
+// The session of the fixture has the key open with two checkpoints, so its
+// snapshots are available. The caller opens the same key from another work
+// tree, so its open fails with a working-directory mismatch. The caller is the
+// session of the group endpoint, the session of the tool context, or the
+// session of the hooks. A call with no caller session, as the call of a person,
+// is not refused. No test reads a clock or waits for time to pass.
+
+import Foundation
+import FoundationModelsExtras
+import FoundationModelsHooks
+import GraphQL
+import Testing
+
+@testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
+
+/// Behavioral tests for the `snapshots` endpoint with a caller whose snapshots are not available.
+@Suite("SnapshotsGraphCallerTests", .ownsTemporaryDirectories)
+struct SnapshotsGraphCallerTests {
+
+    // MARK: - Fixtures
+
+    /// The suite whose fixture these tests use.
+    private typealias Base = SnapshotsGraphTests
+
+    /// The caller whose snapshots are not available.
+    private static let caller = "session-of-the-caller"
+
+    /// A session that the host does not know.
+    private static let unknownSession = "session-that-nothing-knows"
+
+    /// The code of the refusal.
+    private static let notAvailableCode = "SNAPSHOTS_NOT_AVAILABLE"
+
+    /// The file that a take of a test would record.
+    private static let newFile = "new-file.txt"
+
+    /// The number of the checkpoints of the setup.
+    private static let checkpointCount = 2
+
+    /// The selection of each snapshot that a test reads.
+    private static let selection = "{ id sessionId index files }"
+
+    /// The subscription of the changes of a named session after a cursor.
+    private static let changesSubscription =
+        "subscription($after: String, $sessionId: ID) { changes(after: $after, sessionId: $sessionId) "
+        + "{ cursor added } }"
+
+    /// The `snapshot` query of one id, with the diff of each file.
+    private static let showQuery = "query($id: ID!) { snapshot(id: $id) { index files changes { path diff } } }"
+
+    /// One query or mutation that names a session.
+    enum NamedCall: CaseIterable, CustomTestStringConvertible {
+        /// `snapshots(sessionId:)`.
+        case list
+
+        /// `snapshot(id:)`, with the diffs.
+        case show
+
+        /// The old root query `checkpoints`.
+        case checkpoints
+
+        /// The old root query `checkpoint`.
+        case checkpoint
+
+        /// `takeSnapshot`.
+        case take
+
+        /// `rollbackSnapshot` to the baseline.
+        case rollbackSnapshot
+
+        /// The old root mutation `rollbackTimeline` to the baseline.
+        case rollbackTimeline
+
+        /// `cursor`, which names no session.
+        case cursor
+
+        /// The name of the case in the test report.
+        var testDescription: String {
+            switch self {
+            case .list: "snapshots"
+            case .show: "snapshot"
+            case .checkpoints: "checkpoints"
+            case .checkpoint: "checkpoint"
+            case .take: "takeSnapshot"
+            case .rollbackSnapshot: "rollbackSnapshot"
+            case .rollbackTimeline: "rollbackTimeline"
+            case .cursor: "cursor"
+            }
+        }
+
+        /// The document of the call.
+        var document: String {
+            let selection = SnapshotsGraphCallerTests.selection
+            return switch self {
+            case .list: "query($sessionId: ID!) { snapshots(sessionId: $sessionId) { items \(selection) } }"
+            case .show: SnapshotsGraphCallerTests.showQuery
+            case .checkpoints: "query($sessionId: ID!) { checkpoints(sessionId: $sessionId) \(selection) }"
+            case .checkpoint: "query($sessionId: ID!) { checkpoint(sessionId: $sessionId, index: 1) \(selection) }"
+            case .take: "mutation($input: TakeSnapshotInput!) { takeSnapshot(input: $input) \(selection) }"
+            case .rollbackSnapshot:
+                "mutation($input: RollbackSnapshotInput!) { rollbackSnapshot(input: $input) \(selection) }"
+            case .rollbackTimeline:
+                "mutation($input: RollbackTimelineInput!) { rollbackTimeline(input: $input) \(selection) }"
+            case .cursor: "{ cursor }"
+            }
+        }
+
+        /// The variables of the call that names a session.
+        ///
+        /// - Parameter session: The session.
+        /// - Returns: The variables.
+        func variables(naming session: String) -> [String: Map] {
+            switch self {
+            case .list, .checkpoints, .checkpoint: ["sessionId": .string(session)]
+            case .show: ["id": .string("\(session):1")]
+            case .take: ["input": ["sessionId": .string(session)]]
+            case .rollbackSnapshot: ["input": ["id": .string("\(session):0")]]
+            case .rollbackTimeline: ["input": ["sessionId": .string(session), "index": 0]]
+            case .cursor: [:]
+            }
+        }
+    }
+
+    // MARK: - Setup
+
+    /// Makes a fixture with two checkpoints of its session, whose key `caller` then opens from another work tree.
+    ///
+    /// - Parameter caller: The session whose open fails.
+    /// - Returns: The fixture.
+    /// - Throws: What the repository, the store or the endpoint throws.
+    private static func fixture(refusing caller: String = caller) async throws -> Base.Fixture {
+        let fixture = try await Base.makeFixture(resolver: { session in
+            session == unknownSession ? nil : Base.sessionKey
+        })
+        try await Base.makeTwoCheckpoints(in: fixture)
+        try await failTheOpen(of: caller, on: fixture.store)
+        return fixture
+    }
+
+    /// Opens the key of the fixture for a session from another work tree: the open fails with a mismatch.
+    ///
+    /// - Parameters:
+    ///   - session: The session.
+    ///   - store: The store.
+    /// - Throws: What the repository throws.
+    private static func failTheOpen(of session: String, on store: SnapshotStore) async throws {
+        let otherTree = try TemporaryGitRepository()
+        await #expect(throws: SnapshotError.workingDirectoryMismatch) {
+            try await store.open(sessionKey: Base.sessionKey, owner: session, workingDirectory: otherTree.workDirectory)
+        }
+        withExtendedLifetime(otherTree) {}
+    }
+
+    /// Tells if a reply is the refusal of the caller: the one code `SNAPSHOTS_NOT_AVAILABLE`.
+    ///
+    /// - Parameter reply: The reply.
+    /// - Returns: `true` for that refusal.
+    private static func isRefusal(_ reply: GraphQLReply) -> Bool {
+        reply.codes == [notAvailableCode]
+    }
+
+    // MARK: - The queries and the mutations
+
+    @Test(
+        "a not-available caller is refused for a session whose snapshots are available",
+        arguments: NamedCall.allCases)
+    func theCallerIsRefused(_ call: NamedCall) async throws {
+        let fixture = try await Self.fixture()
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId),
+            on: fixture.graph.catalogGroup.endpoint(Self.caller))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test(
+        "a not-available caller is refused for a session that the host does not know",
+        arguments: [NamedCall.list, .show, .checkpoints, .checkpoint, .take, .rollbackSnapshot, .rollbackTimeline])
+    func theCallerIsRefusedForAnUnknownSession(_ call: NamedCall) async throws {
+        let fixture = try await Self.fixture()
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Self.unknownSession),
+            on: fixture.graph.catalogGroup.endpoint(Self.caller))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test(
+        "a take and a rollback of a not-available caller change nothing",
+        arguments: [NamedCall.take, .rollbackSnapshot, .rollbackTimeline])
+    func theCallerChangesNothing(_ call: NamedCall) async throws {
+        let fixture = try await Self.fixture()
+        try fixture.repository.write("new\n", to: Self.newFile)
+
+        _ = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId),
+            on: fixture.graph.catalogGroup.endpoint(Self.caller))
+
+        let count = try await fixture.store.timelineCheckpoints(sessionKey: Base.sessionKey).count
+        let keepsTheFile = FileManager.default.fileExists(
+            atPath: fixture.repository.workDirectory.appendingPathComponent(Base.firstFile).path)
+        #expect(count == Self.checkpointCount && keepsTheFile, "checkpoints: \(count), file: \(keepsTheFile)")
+    }
+
+    @Test("the composed endpoint refuses a not-available caller for another session")
+    func theComposedCallerIsRefused() async throws {
+        let fixture = try await Self.fixture()
+        let composed = try ComposedGraphQLEndpoint(groups: [fixture.graph.catalogGroup], gate: ComposedGraphQLGate())
+
+        let reply = try await GraphQLReply.run(
+            "query($sessionId: ID!) { snapshots { list(sessionId: $sessionId) { items \(Self.selection) } } }",
+            variables: NamedCall.list.variables(naming: Base.sessionId),
+            on: composed.with(session: Self.caller, gate: ComposedGraphQLGate()))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The caller of the tool context and of the hooks
+
+    @Test(
+        "the session of the tool context is a caller of the package endpoint",
+        arguments: [NamedCall.list, .checkpoints, .rollbackTimeline])
+    func theSessionOfTheToolContextIsACaller(_ call: NamedCall) async throws {
+        let session = LeasedSession()
+        let fixture = try await Self.fixture(refusing: session.sessionID.ulidString)
+
+        let reply = try await ToolContext.$current.withValue(session.context) {
+            try await GraphQLReply.run(
+                call.document, variables: call.variables(naming: Base.sessionId), on: fixture.graph)
+        }
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test(
+        "the session of the hooks is a caller of the package endpoint",
+        arguments: [NamedCall.list, .checkpoints, .rollbackTimeline])
+    func theSessionOfTheHooksIsACaller(_ call: NamedCall) async throws {
+        let fixture = try await Self.fixture()
+        let session = HookSession(
+            sessionID: Self.caller, sessionKey: Base.sessionKey, parentSessionID: nil,
+            workingDirectory: fixture.repository.workDirectory,
+            dataDirectory: TestSupport.makeTemporaryDirectory(named: "SnapshotsGraphCallerTests"))
+
+        let reply = try await HookSession.$current.withValue(session) {
+            try await GraphQLReply.run(
+                call.document, variables: call.variables(naming: Base.sessionId), on: fixture.graph)
+        }
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - The feed
+
+    @Test("the changes of a not-available caller are refused for another session")
+    func theChangesOfTheCallerAreRefused() async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        let cursor = try await GraphQLReply.cursor(of: fixture.graph)
+        try await Base.makeTwoCheckpoints(in: fixture)
+        try await Self.failTheOpen(of: Self.caller, on: fixture.store)
+        var responses = try await fixture.graph.catalogGroup.endpoint(Self.caller).subscribe(
+            query: Self.changesSubscription,
+            variables: ["after": .string(cursor), "sessionId": .string(Base.sessionId)], operationName: nil,
+            viewer: nil
+        ).makeAsyncIterator()
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    @Test("a running subscription refuses a change after its caller is not available", arguments: [true, false])
+    func aRunningSubscriptionRefusesItsCaller(namesASession: Bool) async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await fixture.store.open(
+            sessionKey: Base.sessionKey, owner: Self.caller, workingDirectory: fixture.repository.workDirectory)
+        var variables: [String: Map] = ["after": .string(try await GraphQLReply.cursor(of: fixture.graph))]
+        variables["sessionId"] = namesASession ? .string(Base.sessionId) : nil
+        var responses = try await fixture.graph.catalogGroup.endpoint(Self.caller).subscribe(
+            query: Self.changesSubscription, variables: variables, operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+        try await Self.failTheOpen(of: Self.caller, on: fixture.store)
+        try fixture.repository.write("new\n", to: Self.newFile)
+        _ = try await fixture.store.take(
+            sessionKey: Base.sessionKey, owner: Base.sessionId, trigger: .manual(label: nil))
+
+        let reply = try GraphQLReply(json: try #require(try await responses.next()))
+
+        #expect(Self.isRefusal(reply), "codes: \(reply.codes), data: \(String(describing: reply.data))")
+    }
+
+    // MARK: - A state that changes during a read
+
+    @Test("a caller that is not available after the read of a diff gets no diff")
+    func aCallerThatFailsDuringADiffReadIsRefused() async throws {
+        let fixture = try await Base.makeFixture(resolver: { _ in Base.sessionKey })
+        try await Base.makeTwoCheckpoints(in: fixture)
+        let store = fixture.store
+        try await store.open(
+            sessionKey: Base.sessionKey, owner: Self.caller, workingDirectory: fixture.repository.workDirectory)
+        let graph = SnapshotsGraph(
+            store: store, sessionKey: { _ in Base.sessionKey },
+            diff: { _, _, _ in
+                try await Self.failTheOpen(of: Self.caller, on: store)
+                return "diff"
+            })
+
+        let reply = try await GraphQLReply.run(
+            Self.showQuery, variables: NamedCall.show.variables(naming: Base.sessionId),
+            on: graph.catalogGroup.endpoint(Self.caller))
+
+        #expect(reply.codes.contains(Self.notAvailableCode), "codes: \(reply.codes)")
+    }
+
+    // MARK: - A call that is not refused
+
+    @Test("a call with no caller session, as the call of a person, reads the session that it names")
+    func aCallWithNoCallerReads() async throws {
+        let fixture = try await Self.fixture()
+
+        let reply = try await GraphQLReply.run(
+            NamedCall.list.document, variables: NamedCall.list.variables(naming: Base.sessionId), on: fixture.graph)
+
+        #expect(reply.codes.isEmpty, "codes: \(reply.codes)")
+    }
+
+    @Test(
+        "a caller whose snapshots are available reads the session that it names",
+        arguments: [NamedCall.list, .show, .checkpoints, .checkpoint, .cursor])
+    func anAvailableCallerReads(_ call: NamedCall) async throws {
+        let fixture = try await Self.fixture()
+
+        let reply = try await GraphQLReply.run(
+            call.document, variables: call.variables(naming: Base.sessionId),
+            on: fixture.graph.catalogGroup.endpoint(Base.sessionId))
+
+        #expect(reply.codes.isEmpty, "codes: \(reply.codes)")
+    }
+}
