@@ -50,13 +50,30 @@ struct ParameterSpellingSecurityTests {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "spelling-rule"))
         try Data(deniedText.utf8).write(to: root.appendingPathComponent(deniedFile))
         try Data("open\n".utf8).write(to: root.appendingPathComponent(openFile))
-        let seen = Seen()
-        let registry = try MultiTool.Builder(mode: .open)
+        let builder = MultiTool.Builder(mode: .open)
             .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        return try await run(code, in: builder) { $0.contains(deniedFile) }
+    }
+
+    /// Runs a snippet in a registry with a check of the host that records the
+    /// arguments of each question.
+    ///
+    /// - Parameters:
+    ///   - code: The snippet.
+    ///   - builder: The builder of the registry, with its tools.
+    ///   - denies: Whether the check denies the call with these arguments.
+    /// - Returns: The answer of `runCode`, and the arguments that the check
+    ///   got.
+    /// - Throws: An error of the registry or of the run.
+    private static func run(
+        _ code: String, in builder: MultiTool.Builder, denying denies: @escaping @Sendable (String) -> Bool
+    ) async throws -> (output: String, seen: [String]) {
+        let seen = Seen()
+        let registry = try builder
             .withInnerCallCheck { call in
                 seen.arguments.withLock { $0.append(call.argumentsJSON) }
-                return call.argumentsJSON.contains(deniedFile)
-                    ? .deny(code: "RULE_DENIED", message: "The file is denied.") : .allow
+                return denies(call.argumentsJSON)
+                    ? .deny(code: "RULE_DENIED", message: "The call is denied.") : .allow
             }
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -101,6 +118,58 @@ struct ParameterSpellingSecurityTests {
 
         #expect(output.contains("true"), "output: \(output)")
         #expect(seen.first == #"{"path": "."}"#, "seen: \(seen)")
+    }
+
+    // MARK: - An alias of a parameter of an operation
+
+    /// The names of the parameters of each question of the check, with the
+    /// text of each one.
+    ///
+    /// - Parameter seen: The arguments that the check got, as JSON.
+    /// - Returns: For each question, its fields.
+    /// - Throws: When the arguments of a question are no JSON object.
+    private static func fields(of seen: [String]) throws -> [[String: Any]] {
+        try seen.map { json in
+            try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }
+    }
+
+    /// `prompt` is an alias of the `message` that `fork session` declares
+    /// (card ^vmvcvjt). A rule of the host about the message must find it.
+    @Test("the check of the host reads the message of a fork that the call gives as prompt")
+    func theCheckReadsTheNameOfAParameterOfAnOperation() async throws {
+        let builder = MultiTool.Builder(mode: .open)
+            .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
+
+        let (output, seen) = try await Self.run(
+            #"return await tools.sessions.fork({ sessionId: "abc", prompt: "remove the build" });"#,
+            in: builder
+        ) { _ in true }
+
+        let questions = try Self.fields(of: seen)
+        #expect(
+            questions.map { $0 as? [String: String] } == [["id": "abc", "message": "remove the build"]],
+            "seen: \(seen), output: \(output)")
+    }
+
+    /// A search reads files that its arguments do not name, so the check gets
+    /// the call a second time, with those files (`ReadReach`). The two
+    /// questions have the names of the parameters.
+    @Test("each of the two questions about a read of an operation has the names of its parameters")
+    func theSecondQuestionHasTheNamesOfTheParameters() async throws {
+        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "spelling-reach"))
+        try Data("\(Self.deniedText)\n".utf8).write(to: root.appendingPathComponent(Self.openFile))
+        let files = try FilesTool(root: root, deniedPaths: .none)
+        let builder = MultiTool.Builder(mode: .open).withOperationTool(noun: files.name, tool: files)
+
+        let (output, seen) = try await Self.run(
+            #"return await tools.files.search({ regex: "denied", dir: "." });"#, in: builder
+        ) { _ in false }
+
+        let questions = try Self.fields(of: seen)
+        #expect(
+            questions.map { Set($0.keys) } == [["pattern", "path"], ["pattern", "path", ReadReach.pathsKey]],
+            "seen: \(seen), output: \(output)")
     }
 
     // MARK: - A secret key
