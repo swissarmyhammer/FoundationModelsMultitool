@@ -404,7 +404,7 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? SessionsGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -414,10 +414,10 @@ public final class SessionsGraph: GraphQLEndpoint {
         Self.schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``SessionsGraphAPI/builtSchema``), or the error of that
+    /// The schema that the process built one time in Swift (``SessionsGraphAPI/builtSchema``), or the error of that
     /// build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: SessionsGraphAPI.builtSchema)
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        SessionsGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.

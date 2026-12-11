@@ -138,6 +138,14 @@ struct SchemaOnlyGroupTests {
         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
     }
 
+    @Test("the schema-only endpoint gives the schema that runs the documents of its group", arguments: Group.allCases)
+    func theSchemaOnlyEndpointGivesItsRunningSchema(_ group: Group) throws {
+        let endpoint = try group.schemaOnlyGroup().endpoint(nil)
+
+        #expect(endpoint.executableSchema === group.liveGroup().endpoint(nil).executableSchema)
+        #expect(endpoint.executableSchema != nil)
+    }
+
     /// The start of each line of the output of the exit test that holds the fingerprint of one group.
     private static let fingerprintMark = "schema-only-group: "
 
@@ -273,6 +281,10 @@ enum GroupFingerprint {
     /// - Parameter value: The value.
     /// - Returns: The text.
     private static func text(ofValue value: Any) -> String {
+        // A schema is a graph of objects with cycles, which a walk of its children does not end: its SDL says it.
+        if let schema = value as? GraphQLSchema {
+            return printSchema(schema: schema)
+        }
         let mirror = Mirror(reflecting: value)
         let parts = mirror.children.map { child in "\(child.label ?? ""):\(text(ofValue: child.value))" }
         guard !parts.isEmpty else {

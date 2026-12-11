@@ -146,7 +146,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? MCPServersGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The SDL of the schema: ``sdl``.
@@ -160,10 +160,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
         schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``MCPServersGraphAPI/builtSchema``), or the error of
-    /// that build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: MCPServersGraphAPI.builtSchema)
+    /// The schema that the process built one time in Swift (``MCPServersGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        MCPServersGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs a query or a mutation.
