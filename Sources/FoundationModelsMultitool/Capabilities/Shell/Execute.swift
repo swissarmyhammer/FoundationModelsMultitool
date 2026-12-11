@@ -969,6 +969,10 @@ extension Execute {
     /// - Returns: The parsed map, or the correction.
     static func parsedEnvironment(_ text: String?) -> EnvironmentParse {
         guard let text, !text.isEmpty else { return .parsed([:]) }
+        // A key that the text gives two times would give one of its two values, and a rule of a host reads both.
+        if let refusal = JSONTextCheck.refusal(ofJSONText: text) {
+            return .invalid("environment: \(refusal.message) \(refusal.correction ?? "") Nothing was run.")
+        }
         guard let data = text.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data),
             let entries = object as? [String: Any]

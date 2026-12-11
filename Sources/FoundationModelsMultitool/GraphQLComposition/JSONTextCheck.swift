@@ -6,12 +6,15 @@
 // Each decoder of JSON here keeps the FIRST of the two values, but a log or a
 // rule of a host reads the text, and sees both: a text such as
 // `{"headerSecrets":null,"headerSecrets":"…"}` showed the redaction no secret
-// value. So each reader of this package checks a text here first, and fails
-// closed: the redaction hides the whole text, and a door refuses it.
+// value. So a text of arguments goes through this check before it is read, and
+// the reader fails closed: the redaction hides the whole text, and a door
+// refuses it.
 //
 // A limit: FoundationModels decodes the arguments of a direct call of a model
-// before the tool runs, so the tool never sees their text. Each reader in this
-// package then reads the same decoded value.
+// before the tool runs, and `GraphQLArguments` of Extras decodes a `variables`
+// text of such a call and drops the text. So the `graphql` tool does not refuse
+// a direct call for a duplicate key. Each reader in this package then reads the
+// same decoded value, and the redaction of the text of the call hides it.
 //
 // This moves to FoundationModelsExtras; it is removed here then.
 
@@ -25,7 +28,8 @@ public enum JSONTextRefusal: CodedError, Equatable, Sendable {
     /// The text is too deep to read, or it holds a zero byte.
     case overLimit
 
-    /// An object of the text gives one key two times.
+    /// An object of the text gives one key two times, or has a key that does not decode, so that no reader can tell
+    /// if it is another key.
     case duplicateKey
 
     /// The code: `DOCUMENT_LIMIT`, or `DUPLICATE_KEY`.
@@ -40,7 +44,7 @@ public enum JSONTextRefusal: CodedError, Equatable, Sendable {
     public var message: String {
         switch self {
         case .overLimit: "The JSON text was not read: it is too deep, or it holds a zero byte."
-        case .duplicateKey: "The JSON text was not read: an object in it gives one key two times."
+        case .duplicateKey: "The JSON text was not read: an object in it gives one key two times, or a bad key."
         }
     }
 
@@ -59,8 +63,9 @@ public enum JSONTextRefusal: CodedError, Equatable, Sendable {
 public enum JSONTextCheck {
     /// Checks a JSON text: its arrays and objects are at most 30 levels deep, it holds no zero byte, and no object
     /// in it gives a key two times, at any depth. Two keys are the same key when they decode to the same string, also
-    /// when one is written with an escape (`"a"` and `"a"`). It reads the text one time, does not call itself,
-    /// and parses nothing but the keys. It does not tell if the text is JSON.
+    /// when one is written with an escape (`"a"` and `"\u0061"`). It reads the text one time, does not call itself,
+    /// and parses nothing but the keys. A key that does not decode, for example a lone surrogate, gives
+    /// ``JSONTextRefusal/duplicateKey``. It does not tell if the text is JSON.
     ///
     /// This moves to FoundationModelsExtras; it is removed here then.
     ///
@@ -77,14 +82,19 @@ public enum JSONTextCheck {
     ///   - levels: The most levels.
     /// - Returns: The refusal, or `nil`.
     static func refusal(ofJSONText text: String, levels: Int) -> JSONTextRefusal? {
-        guard !text.utf8.contains(0), GraphQLDocumentLimits.isWithin(json: text, levels: levels) else {
+        // The scan of the depth refuses a zero byte too.
+        guard GraphQLDocumentLimits.isWithin(json: text, levels: levels) else {
             return .overLimit
         }
         return repeatsAKey(text) ? .duplicateKey : nil
     }
 
-    /// Tells if an object of a JSON text gives one key two times. A key is a string in an object that a `:` follows.
-    /// A key that does not decode counts as given two times (fail closed).
+    /// The bytes after which a key of an object starts: the `{` of the object, and the `,` after a member.
+    private static let bytesBeforeAKey: Set<UInt8> = [UInt8(ascii: "{"), UInt8(ascii: ",")]
+
+    /// Tells if an object of a JSON text gives one key two times. A key is a string in an object that comes after a
+    /// `{` or a `,`, and that a `:` follows. So a string of a program between `?` and `:` is not a key. A key that
+    /// does not decode counts as given two times (fail closed).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when an object gives a key two times.
@@ -92,9 +102,12 @@ public enum JSONTextCheck {
         let bytes = Array(text.utf8)
         // The keys of each open object, the innermost last. A list has `nil`.
         var open: [Set<String>?] = []
+        // The last byte before the place that is not white space or a control byte.
+        var previous: UInt8 = 0
         var index = 0
         while index < bytes.count {
-            switch bytes[index] {
+            let byte = bytes[index]
+            switch byte {
             case UInt8(ascii: "{"):
                 open.append([])
             case UInt8(ascii: "["):
@@ -103,16 +116,22 @@ public enum JSONTextCheck {
                 _ = open.popLast()
             case UInt8(ascii: "\""):
                 let end = endOfString(in: bytes, from: index)
-                if let innermost = open.indices.last, open[innermost] != nil, isColon(next: end, in: bytes) {
+                if let innermost = open.indices.last, open[innermost] != nil, bytesBeforeAKey.contains(previous),
+                    isColon(next: end, in: bytes)
+                {
                     guard let key = string(of: bytes[index..<end]), open[innermost]?.insert(key).inserted == true
                     else {
                         return true
                     }
                 }
+                previous = byte
                 index = end
                 continue
             default:
                 break
+            }
+            if byte > UInt8(ascii: " ") {
+                previous = byte
             }
             index += 1
         }

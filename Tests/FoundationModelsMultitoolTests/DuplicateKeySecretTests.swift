@@ -131,6 +131,7 @@ struct DuplicateKeySecretTests {
         "{\"a\":[\"b\",\"b\"],\"b\":\"a\"}",
         "{\"a\":\"\\\"a\\\":1\",\"b\":2}",
         "{\"a\\\\\":1,\"a\":2}",
+        "{ const a = x ? \"k\" : \"y\"; const b = z ? \"k\" : \"w\"; return a + b }",
     ]
 
     @Test("the redaction keeps a JSON text with no duplicate key", arguments: textsWithNoDuplicate)
@@ -149,20 +150,77 @@ struct DuplicateKeySecretTests {
             "{\(first),\(second)",
             "{\(first),\(second)} x",
             "{\(first),/* c */\(second)}",
+            "{\(first),// c\n\(second)}",
             "{\"headerSecrets\"/* c */:null,\(second)}",
             "{\"headerSecrets\"\u{0C}:null,\(second)}",
             "{\"headerSecrets\"\u{A0}:null,\(second)}",
+            "{\(first)],\(second)}",
             "\u{FEFF}{\(first),\(second)}",
             "{headerSecrets:null,headerSecrets:\"\(token)\"}",
             "{'headerSecrets':null,'headerSecrets':'\(token)'}",
         ]
     }()
 
+    @Test("the check refuses each text with a duplicate key that a decoder reads", arguments: looseTexts)
+    func aLooseTextThatADecoderReadsIsRefused(_ text: String) {
+        let decodes = (try? GeneratedContent(json: text)) != nil || (try? Map.decodingJSON(Data(text.utf8))) != nil
+
+        #expect(!decodes || JSONTextCheck.refusal(ofJSONText: text) != nil)
+    }
+
     @Test("the redaction never keeps the secret of a text that is not strict JSON", arguments: looseTexts)
     func aLooseTextHidesTheSecret(_ text: String) {
         let redaction = SecretArgumentPaths.redaction(of: .string(text))
 
         #expect(!"\(redaction.value)".contains(Self.token), "redacted: \(redaction.value)")
+    }
+
+    /// The characters that a reader of a `variables` text skips before it: a byte order mark and a zero width space.
+    static let skippedCharacters = ["\u{FEFF}", "\u{200B}"]
+
+    @Test(
+        "the redaction hides a variables text with a duplicate key after a character that a reader skips",
+        arguments: skippedCharacters)
+    func aSkippedCharacterHidesNothing(_ character: String) {
+        let query =
+            "mutation($v: [MCPServerSettingInput!]) "
+            + "{ addMCPServer(input: {id: \"remote\", headerSecrets: $v}) { name } }"
+        let variables = "\(character){\"v\":null,\"v\":\"\(Self.token)\"}"
+
+        let redaction = SecretArgumentPaths.redaction(of: ["query": .string(query), "variables": .string(variables)])
+
+        #expect(!"\(redaction.value)".contains(Self.token) && redaction.hidesText, "redacted: \(redaction.value)")
+    }
+
+    // MARK: - The other JSON texts of a model
+
+    @Test("the shell refuses an environment that gives a key two times")
+    func theEnvironmentIsRefused() {
+        let parsed = Execute.parsedEnvironment("{\"PATH\":\"/usr/bin\",\"PATH\":\"/tmp\"}")
+
+        guard case .invalid(let message) = parsed else {
+            Issue.record("parsed: \(parsed)")
+            return
+        }
+        #expect(message.contains("one key two times"), "message: \(message)")
+    }
+
+    @Test("the arguments of a GraphQL tool with two query keys have the unknown facts")
+    func twoQueryKeysHaveTheUnknownFacts() throws {
+        let tool = try Fixtures.Setup().graphQLTool()
+        let arguments = "{\"query\":\"{ __typename }\",\"query\":\"mutation { emptyTrash { __typename } }\"}"
+
+        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: arguments) == InnerCallFacts.unknown)
+    }
+
+    @Test("the graphql tool names the zero byte of a variables text")
+    func theRefusalNamesTheZeroByte() async throws {
+        let setup = try Fixtures.Setup()
+
+        let tool = try setup.graphQLTool()
+        let answer = "\(try await ToolInvoker.answer(tool, content: Self.content(variables: "{\"a\":1}\u{0}")))"
+
+        #expect(answer.contains("DOCUMENT_LIMIT") && answer.contains("zero byte"), "answer: \(answer)")
     }
 
     // MARK: - The public check
@@ -220,10 +278,18 @@ struct DuplicateKeySecretTests {
 
     // MARK: - The field check of the host
 
-    /// A check of the host that records the arguments that it receives, and allows each field.
+    /// A check of the host that records the arguments that it receives, and allows each call.
     private final class ArgumentsRecordingCheck: GraphQLFieldCheck {
-        /// The arguments of each field.
+        /// The arguments of each field and of each inner call.
         let seen = Mutex<[String]>([])
+
+        /// The check of each call inside a snippet, which records its arguments and allows it.
+        var innerCallCheck: InnerCallCheck {
+            { call in
+                self.seen.withLock { $0.append(call.argumentsJSON) }
+                return .allow
+            }
+        }
 
         func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
             seen.withLock { $0.append(work.argumentsJSON) }
@@ -264,6 +330,35 @@ struct DuplicateKeySecretTests {
 
         let seen = host.seen.withLock { $0 }
         #expect(seen.count == 1 && !seen.joined().contains(Self.token), "seen: \(seen)")
+    }
+
+    // MARK: - A snippet
+
+    /// An object that gives the key of the secret two times: first null, then the secret.
+    static let bareText = "{\"headerSecrets\":null,\"headerSecrets\":\"\(token)\"}"
+
+    @Test("the redaction hides a bare object that gives the key of the secret two times")
+    func theBareObjectIsHidden() {
+        let redaction = SecretArgumentPaths.redaction(of: .string(Self.bareText))
+
+        #expect(redaction == SecretRedaction(value: .string(SecretArgumentPaths.mark), hidesText: true))
+    }
+
+    @Test("no inner call check gets the secret of a variables text of tools.graphql that gives its key two times")
+    func theInnerCheckGetsNoSecret() async throws {
+        let setup = try Fixtures.Setup()
+        let check = ArgumentsRecordingCheck()
+        let session = try MultiTool.Builder(mode: .open).withOperationTool(noun: setup.tool.name, tool: setup.tool)
+            .withInnerCallCheck(check.innerCallCheck)
+            .buildRegistry()
+        let code =
+            "try { return await tools.graphql(`{ __typename }`, \(Self.literal(Self.bareText))); } "
+            + "catch (error) { return String(error); }"
+
+        let answer = try await MultiTool(registry: session).call(arguments: RunCodeArguments(code: code))
+
+        let seen = check.seen.withLock { $0 }
+        #expect(answer.contains(Fixtures.refusalCode) && !seen.joined().contains(Self.token), "seen: \(seen)")
     }
 
     // MARK: - A document

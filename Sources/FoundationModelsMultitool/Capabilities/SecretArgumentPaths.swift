@@ -229,7 +229,12 @@ struct SecretValueRedaction {
     private static let variablesKey = "variables"
 
     /// The first characters of a text that can be JSON or a document: an object, a list or a code fence.
-    private static let containerStarts: Set<Character> = ["{", "[", "`"]
+    private static let containerStarts: Set<Unicode.Scalar> = ["{", "[", "`"]
+
+    /// The characters that a reader of JSON text skips before it: the white space that Extras trims off a
+    /// `variables` text (with the zero width space), and the byte order mark that the decoder of Foundation skips.
+    private static let skippedBeforeJSON = CharacterSet.whitespacesAndNewlines.union(
+        CharacterSet(charactersIn: "\u{FEFF}\u{200B}"))
 
     /// Makes the redaction of a call from each text that its values hold.
     ///
@@ -576,12 +581,14 @@ struct SecretValueRedaction {
         GraphQLDocumentLimits.isWithin(value, levels: GraphQLDocumentLimits.mostJSONDepth)
     }
 
-    /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence.
+    /// Tells if a text starts as JSON text or a fenced text does: with `{`, `[` or a code fence, after the
+    /// characters that a reader skips (``skippedBeforeJSON``).
     ///
     /// - Parameter text: The text.
     /// - Returns: True when it starts so.
     static func looksLikeAContainer(_ text: String) -> Bool {
-        text.first { character in !character.isWhitespace }.map(containerStarts.contains) ?? false
+        text.unicodeScalars.first { scalar in !skippedBeforeJSON.contains(scalar) }.map(containerStarts.contains)
+            ?? false
     }
 
     /// The JSON object or list that a text holds, or `nil` for each other text, also for a text that the redaction

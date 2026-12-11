@@ -185,6 +185,9 @@ enum GraphQLDocumentLimits {
         guard case .string(let text) = variables.kind else {
             return isWithin(variables, levels: mostVariablesDepth) ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
         }
+        guard !text.utf8.contains(0) else {
+            return GraphQLDocumentRefusal(limit: .zeroByte)
+        }
         return JSONTextCheck.refusal(ofJSONText: text, levels: mostVariablesDepth).map { refusal in
             switch refusal {
             case .overLimit: GraphQLDocumentRefusal(limit: .valueDepth)
@@ -387,6 +390,9 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
 
         /// An object in the JSON text of the variables gives one key two times.
         case duplicateKey
+
+        /// The JSON text of the variables holds a zero byte.
+        case zeroByte
     }
 
     /// The code of a document that is over a limit or that the parser cannot read. FoundationModelsACPAgent uses the
@@ -400,7 +406,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// (``JSONTextRefusal/duplicateKey``).
     var code: String {
         switch limit {
-        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape:
+        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .zeroByte:
             Self.limitCode
         case .emptyEnumValue:
             GraphQLToolkitError.invalidVariables(received: "").code
@@ -426,6 +432,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                 "a variable gives an empty string for a value of an enum"
             case .duplicateKey:
                 "an object in the JSON text of its variables gives one key two times"
+            case .zeroByte:
+                "the JSON text of its variables holds a zero byte"
             }
         return "The document did not run: \(reason)."
     }
@@ -441,6 +449,8 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Send one of the values of the enum, null, or leave the variable out."
         case .duplicateKey:
             JSONTextRefusal.duplicateKey.correction
+        case .zeroByte:
+            "Remove the zero byte from the text of the variables, then send the call again."
         }
     }
 
