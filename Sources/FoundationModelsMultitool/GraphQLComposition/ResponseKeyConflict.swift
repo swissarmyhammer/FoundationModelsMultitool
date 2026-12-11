@@ -142,14 +142,15 @@ struct ResponseKeyConflict: CodedError {
         }
 
         /// Tells if two fields of one response key are not the same field with the same arguments. Two fields on
-        /// two different object types never meet in one object.
+        /// two different object types never meet in one object. The arguments are compared by their bytes: two texts
+        /// that Swift calls equal can be two different commands.
         ///
         /// - Parameter selected: The fields of one response key.
         /// - Returns: `true` for two meanings.
         private func hasTwoMeanings(_ selected: [Selected]) -> Bool {
-            var meanings: [String: String] = [:]
-            var shared: Set<String> = []
-            var all: Set<String> = []
+            var meanings: [String: [UInt8]] = [:]
+            var shared: Set<[UInt8]> = []
+            var all: Set<[UInt8]> = []
             for one in selected {
                 let meaning = Self.meaning(of: one.field)
                 all.insert(meaning)
@@ -165,13 +166,17 @@ struct ResponseKeyConflict: CodedError {
             return !shared.isEmpty && all.count > 1
         }
 
-        /// The name and the arguments of a field, in one form for each order of the arguments.
+        /// The name and the arguments of a field, in one form for each order of the arguments: a name binds an
+        /// argument, so the arguments are in the order of the bytes of their names. Each value stays as the caller
+        /// wrote it: the order of the fields of an object, the order of a list and the bytes of a text.
         ///
         /// - Parameter field: The field.
-        /// - Returns: The text.
-        private static func meaning(of field: GraphQL.Field) -> String {
-            let arguments = field.arguments.map { GraphQL.print(ast: $0) }.sorted()
-            return "\(field.name.value)(\(arguments.joined(separator: ", ")))"
+        /// - Returns: The bytes of the text.
+        private static func meaning(of field: GraphQL.Field) -> [UInt8] {
+            let arguments = field.arguments
+                .sorted { first, second in first.name.value.utf8.lexicographicallyPrecedes(second.name.value.utf8) }
+                .map { GraphQL.print(ast: $0) }
+            return Array("\(field.name.value)(\(arguments.joined(separator: ", ")))".utf8)
         }
     }
 }

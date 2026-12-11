@@ -129,7 +129,8 @@ extension LibGit2Repository {
             try LibGit2.checkCancellation()
             return git_diff_get_delta(diff, index)?.pointee.new_file.path.map { String(cString: $0) }
         }
-        return Set(paths.compactMap(\.self)).sorted()
+        // By the bytes: git keeps two paths that Swift calls equal as two files, and the check of a read gets each.
+        return paths.compactMap(\.self).uniquedByBytes().sorted()
     }
 
     /// The tree of the commit with the id `id`.

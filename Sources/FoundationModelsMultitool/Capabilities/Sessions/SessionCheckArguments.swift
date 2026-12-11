@@ -72,8 +72,9 @@ enum SessionCheckArguments {
             let written = sessionKeys.sorted().compactMap { arguments[$0] }.filter { !isBlank($0) }
             removeSessions(from: &arguments)
             if let name = written.first {
-                // Two different names prove no session.
-                let isOne = written.allSatisfy { "\($0)" == "\(name)" }
+                // Two different names prove no session. Two names with other bytes are different, also when Swift
+                // calls them equal.
+                let isOne = written.allSatisfy { "\($0)".hasSameBytes(as: "\(name)") }
                 prove(name, as: idKey, in: &arguments, isOne: isOne)
             } else if callerOperations.contains(opString) {
                 arguments[idKey] = caller?.ulidString
@@ -101,9 +102,10 @@ enum SessionCheckArguments {
     /// - Parameters:
     ///   - checked: The arguments of the check (``ofToolCall(_:argumentsJSON:caller:)``).
     ///   - written: The arguments of the call.
-    /// - Returns: `true` when a key that names a session has another value.
+    /// - Returns: `true` when a key that names a session has a value with other bytes.
     static func changesTheSession(_ checked: String, of written: String) -> Bool {
-        sessions(in: checked) != sessions(in: written)
+        let bytes = { (arguments: String) in sessions(in: arguments).mapValues { value in Array(value.utf8) } }
+        return bytes(checked) != bytes(written)
     }
 
     /// The arguments of one read of the content that a call of the tool gives.

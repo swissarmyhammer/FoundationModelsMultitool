@@ -76,7 +76,9 @@ extension LibGit2Repository {
         let names = try localBranchNames()
         let candidates = Self.candidates(among: names, forBranch: branch)
         if let best = try bestCandidate(among: candidates, forCommit: branchID) { return best }
-        guard candidates.isEmpty, let main = Self.mainBranchName(among: names), main != branch else { return nil }
+        guard candidates.isEmpty, let main = Self.mainBranchName(among: names), !main.hasSameBytes(as: branch) else {
+            return nil
+        }
         return main
     }
 
@@ -143,12 +145,14 @@ extension LibGit2Repository {
     ///   - names: The names of the local branches, in the order of libgit2.
     ///   - branch: The name of the branch.
     /// - Returns: The candidates, in the order of `names`.
-    private static func candidates(among names: [String], forBranch branch: String) -> [String] {
+    static func candidates(among names: [String], forBranch branch: String) -> [String] {
         let siblingPrefix = branch.firstIndex(of: branchNameSeparator).map { separator in
             String(branch[...separator])
         }
+        // By the bytes: git keeps two names that Swift calls equal as two branches.
         return names.filter { name in
-            name != branch && !(siblingPrefix.map { prefix in name.hasPrefix(prefix) } ?? false)
+            !name.hasSameBytes(as: branch)
+                && !(siblingPrefix.map { prefix in name.utf8.starts(with: prefix.utf8) } ?? false)
         }
     }
 

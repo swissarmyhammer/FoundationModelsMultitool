@@ -81,8 +81,9 @@ final class ReadReach: Sendable {
 
     /// The recorded files, and whether some files cannot be listed.
     private struct Reached {
-        /// The absolute paths.
-        var paths: Set<String> = []
+        /// The absolute paths, each as its UTF-8 bytes: two paths that Swift calls equal can be two files, for
+        /// example in a git repository, and a rule about each one must get it.
+        var paths: Set<[UInt8]> = []
 
         /// `true` when the call reached files that it cannot list.
         var isUnlisted = false
@@ -179,7 +180,7 @@ final class ReadReach: Sendable {
         guard isOpen, !paths.isEmpty else {
             return
         }
-        let all = withTargets(paths).sorted()
+        let all = texts(of: withTargets(paths))
         for reach in chain {
             try await reach.questions.ask(about: all)
         }
@@ -189,12 +190,21 @@ final class ReadReach: Sendable {
     /// symbolic link (`resolvedPath(_:)`).
     ///
     /// - Parameter paths: The paths.
-    /// - Returns: The paths and their targets.
-    private static func withTargets(_ paths: some Sequence<String>) -> Set<String> {
-        paths.reduce(into: Set<String>()) { all, path in
-            all.insert(path)
-            all.insert(resolvedPath(path))
+    /// - Returns: The paths and their targets, each as its UTF-8 bytes.
+    private static func withTargets(_ paths: some Sequence<String>) -> Set<[UInt8]> {
+        paths.reduce(into: Set<[UInt8]>()) { all, path in
+            all.insert(Array(path.utf8))
+            all.insert(Array(resolvedPath(path).utf8))
         }
+    }
+
+    /// The paths of a question, in the order of their bytes.
+    ///
+    /// - Parameter paths: The paths, each as its UTF-8 bytes.
+    /// - Returns: The paths as texts.
+    private static func texts(of paths: Set<[UInt8]>) -> [String] {
+        paths.sorted { first, second in first.lexicographicallyPrecedes(second) }
+            .map { path in String(decoding: path, as: UTF8.self) }
     }
 
     /// The reach of the running call, then of each call around it.
@@ -214,7 +224,7 @@ final class ReadReach: Sendable {
         guard !recorded.paths.isEmpty else {
             return
         }
-        try await questions.ask(about: recorded.paths.sorted())
+        try await questions.ask(about: Self.texts(of: recorded.paths))
         try Task.checkCancellation()
     }
 }
