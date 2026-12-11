@@ -73,7 +73,7 @@ struct FilesGraphGroupTests {
         let setup = Setup()
 
         #expect(
-            try FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher).graphQLGroups.map(\.name) == [
+            try FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .none).graphQLGroups.map(\.name) == [
                 FilesGraph.endpointName
             ])
     }

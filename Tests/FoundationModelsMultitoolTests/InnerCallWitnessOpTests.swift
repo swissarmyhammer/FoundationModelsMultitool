@@ -141,7 +141,7 @@ struct InnerCallWitnessOpTests {
     /// - Throws: What `buildRegistry()` throws.
     private func makeRegistry(root: URL) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }

@@ -109,7 +109,7 @@ struct SandboxedRegistryNoProcessTests {
         let builder = try await MultiTool.Builder(
             mode: .sandboxed, sandboxProbe: sandboxedProcess, spawnObserver: { spawns.increment() }
         )
-        .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
         .withGit(root: root, deniedPaths: .none)
         .withEnvironment(context: InjectedEnvironment.context())
         .withWeb(

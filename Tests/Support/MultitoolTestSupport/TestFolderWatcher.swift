@@ -9,6 +9,13 @@
 // unit test target and the nested `IntegrationTests` package take the same
 // watcher. A test that gives the events itself makes a watcher over a fake
 // FSEvents service (`FolderWatchTestSupport`) in its place.
+//
+// The unit tests give the files capability `FilesFolderWatch.none`, and not
+// this watcher, unless they test the watch of the disk. A real FSEvents stream
+// for each case made the suites that start a files capability about ten times
+// slower when the whole suite runs: `EditContentReadRuleTests` took 89 s with
+// the stream and 9.7 s with none, and a time limit counts that wait
+// (task ^h6csb4t). The integration package keeps the real watch.
 
 import FolderWatch
 import FoundationModelsMultitool

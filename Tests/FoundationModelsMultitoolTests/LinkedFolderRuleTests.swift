@@ -43,7 +43,7 @@ struct LinkedFolderRuleTests {
 
         /// Mounts the files capability of a folder.
         static func files(_ builder: MultiTool.Builder, root: URL) throws -> MultiTool.Builder {
-            try builder.withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            try builder.withFiles(root: root, deniedPaths: .none, folderWatch: .none)
         }
 
         /// The `files` tool of a folder.
@@ -61,7 +61,7 @@ struct LinkedFolderRuleTests {
         /// The endpoint `files` of a folder, which a host gates itself for its
         /// clients.
         static func endpoint(root: URL) throws -> any GraphQLEndpoint {
-            try FilesCapability(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher).graph
+            try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none).graph
         }
 
         /// Gates one call of the endpoint as the host does, and runs it.

@@ -33,7 +33,7 @@ struct OtherGroupPathWalkTests {
 
         /// Mounts the files capability of a folder.
         static func files(_ builder: MultiTool.Builder, root: URL) throws -> MultiTool.Builder {
-            try builder.withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            try builder.withFiles(root: root, deniedPaths: .none, folderWatch: .none)
         }
 
         /// Makes the endpoint give the schema that runs its documents, so that its gate reads no absent input.

@@ -286,7 +286,7 @@ struct FileChangeDisplayTests {
         try await Self.withGround { ground in
             let path = ground.path("snippet.txt")
             let registry = try MultiTool.Builder(mode: .open).withFiles(
-                root: ground.root, deniedPaths: .none, folderWatch: .testProcessWatcher
+                root: ground.root, deniedPaths: .none, folderWatch: .none
             ).buildRegistry()
             let multiTool = MultiTool(registry: registry)
             let mounted = ground.run.context.mount(multiTool, as: .synchronous, postingTo: ground.sink)

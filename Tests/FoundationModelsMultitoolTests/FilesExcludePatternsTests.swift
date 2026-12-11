@@ -235,7 +235,7 @@ import Testing
     @Test func capabilityGivesThePatternsToItsVerbs() async throws {
         let root = try Self.makeAgentTree()
         let capability = try FilesCapability(
-            root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .none)
         let glob = Glob(context: capability.context)
         let result = try await glob.call(arguments: GlobArguments(pattern: Self.jsonLinesPattern))
         #expect(result.files == [Self.notesPath])
@@ -246,7 +246,7 @@ import Testing
     @Test func builderGivesThePatternsToTheSnippetVerbs() async throws {
         let root = try Self.makeAgentTree()
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, excludePatterns: Self.agentFolderPatterns, deniedPaths: .none, folderWatch: .none)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

@@ -273,7 +273,7 @@ struct MCPCapabilityTests {
         try await MCPTestSupport.withConnection(of: server) {
             let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
             let builder = try await MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .withMCP(servers: [server])
 
             #expect {

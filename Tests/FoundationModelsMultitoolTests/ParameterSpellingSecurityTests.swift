@@ -51,7 +51,7 @@ struct ParameterSpellingSecurityTests {
         try Data(deniedText.utf8).write(to: root.appendingPathComponent(deniedFile))
         try Data("open\n".utf8).write(to: root.appendingPathComponent(openFile))
         let builder = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
         return try await run(code, in: builder) { $0.contains(deniedFile) }
     }
 
@@ -323,7 +323,7 @@ struct ParameterSpellingSecurityTests {
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(
                 root: TestSupport.makeTemporaryDirectory(named: "spelling-verb"), deniedPaths: .none,
-                folderWatch: .testProcessWatcher)
+                folderWatch: .none)
             .buildRegistry()
         return try #require(registry.tools["files.\(name)"])
     }

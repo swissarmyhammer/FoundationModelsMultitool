@@ -79,7 +79,7 @@ struct FilesAliasTests {
     /// - Returns: The answer of `runCode`.
     private static func run(_ code: String, in setup: Setup) async throws -> String {
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: setup.root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: setup.root, deniedPaths: .none, folderWatch: .none)
             .addTool(PathEchoTool())
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))

@@ -412,7 +412,7 @@ import Testing
     func builderGivesTheDeniedPathsToTheSnippetVerbs() async throws {
         let fixture = try DeniedPathsFixture(named: "FilesDeniedPathsTests")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: fixture.root, deniedPaths: fixture.deniedPaths, folderWatch: .testProcessWatcher)
+            .withFiles(root: fixture.root, deniedPaths: fixture.deniedPaths, folderWatch: .none)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

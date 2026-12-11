@@ -144,7 +144,7 @@ struct SymbolResultReadAsItemTests {
         let root = TestRunFolder.temporary.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
             .addGroup(named: "code", [SymbolReadGetSymbolTool(), SymbolReadEmptyGrepTool()] as [any Tool])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))

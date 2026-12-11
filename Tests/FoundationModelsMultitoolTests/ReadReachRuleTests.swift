@@ -97,7 +97,7 @@ struct ReadReachRuleTests {
         /// - Throws: An error of a capability.
         func builder() throws -> MultiTool.Builder {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .withGit(root: root, deniedPaths: .none)
         }
 

@@ -295,7 +295,7 @@ struct SnapshotsCapabilityTests {
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(
                 root: fixture.repository.workDirectory, readOnly: false, deniedPaths: .none,
-                folderWatch: .testProcessWatcher)
+                folderWatch: .none)
             .withCapability(try SnapshotsCapability(store: fixture.store))
             .buildRegistry()
         let multiTool = MultiTool(registry: registry)

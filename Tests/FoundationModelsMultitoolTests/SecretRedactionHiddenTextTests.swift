@@ -112,7 +112,7 @@ struct SecretRedactionHiddenTextTests {
                 true
             }
             let registry = try MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .withCapability(try ShellCapability(runner: runner))
                 .withOperationTool(noun: servers.name, tool: servers)
                 .withInnerCallCheck(recorder.check(refusing: word))

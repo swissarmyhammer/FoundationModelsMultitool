@@ -144,7 +144,7 @@ struct SharedArgumentAliasTests {
     /// The groups of verbs of this package.
     static let verbGroups = [
         VerbGroup(name: "files") {
-            try codeModeVerbs(of: FilesCapability(root: $0, deniedPaths: .none, folderWatch: .testProcessWatcher).tools)
+            try codeModeVerbs(of: FilesCapability(root: $0, deniedPaths: .none, folderWatch: .none).tools)
         },
         VerbGroup(name: "shell") {
             try codeModeVerbs(of: ShellCapability(storeDirectory: $0.appendingPathComponent(".shell")).tools)

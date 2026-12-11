@@ -166,7 +166,7 @@ struct FilesConformanceTests {
     func theVerbAndTheMutationGiveTheSameDisk(_ writeCase: WriteCase) async throws {
         let tool = try Self.makeSetup()
         let endpoint = try Self.makeSetup()
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: tool.root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: tool.root, deniedPaths: .none, folderWatch: .none)
             .buildRegistry()
 
         let answer = try await MultiTool(registry: registry).call(

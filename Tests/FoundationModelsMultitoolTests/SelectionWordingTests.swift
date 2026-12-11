@@ -85,7 +85,7 @@ struct SelectionWordingTests {
     private func makeSurface() throws -> APISurface {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         return try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
+            .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .none)
             .withShell(
                 storeDirectory: root.appendingPathComponent(
                     Self.shellStoreDirectoryName, isDirectory: true))
