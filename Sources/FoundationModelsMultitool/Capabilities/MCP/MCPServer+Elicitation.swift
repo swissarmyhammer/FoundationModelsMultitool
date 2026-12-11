@@ -10,42 +10,33 @@
 // FoundationModelsExtras are the one machinery; this file decodes the wire request
 // into the first, and encodes the second back onto the wire.
 //
-// **Three answerers, one order.** A question needs an answerer, and the verb
-// is a plain `Tool` that must work on a bare `LanguageModelSession` too:
-//
-// 1. The `ToolContext` the calling run captured — `MCPServer.call(name:arguments:)`
-//    records it in the in-flight table. The request goes to the call that
-//    its `_meta.progressToken` names, else to the one run that has all the
-//    calls in flight; never to a guess among several runs (see
-//    `callingContext(linkedBy:)`). `context.elicit(_:)` suspends the run on
-//    the run plane of the session. The answer is not held.
-// 2. Else the host's `elicitationHandler` — the bare-session path. Apple's
-//    tool call holds the turn while the user answers: the ordinary cost of a
-//    plain tool on a plain session.
-// 3. Else `cancel` to the server, with the reason in `_meta`, and a log
-//    record. Never a throw into the transport.
-//
-// A bound context wins when present, so a Router host never sets the handler.
+// **One answerer.** A question goes to one place: the `ToolContext` that the
+// calling run captured. `MCPServer.call(name:arguments:)` records it in the
+// in-flight table. The request goes to the call that its `_meta.progressToken`
+// names, else to the one run that has all the calls in flight; never to a
+// guess among several runs (see `callingContext(linkedBy:)`).
+// `context.elicit(_:)` suspends the run on the run plane of the session, and
+// the question is an item of the Needs Input list of that session. With no
+// such context, the server gets `cancel`, with the reason in `_meta`, and a
+// log record. Never a throw into the transport. No question goes to a person
+// by a way that the list does not see.
 //
 // **A headless session asks no one.** When the `userPresence` of this actor
 // is `.headless`, each request gets `cancel` at once, with
-// `RunPlane.noUserPresentReason` under the `reason` key of `_meta`. The
-// three answerers are not asked. Each decline and each cancel that gives a
-// reason carries it the same way. The `userPresence` of this actor is not
-// the user presence of the session. When an interactive server in a headless
-// session gets a question that `callingContext(linkedBy:)` links to a bound
-// context, the headless run plane of that context cancels it with the same
-// reason, at once. In the two cases, no elicitation event goes out and no
-// Needs Input item opens. A question that no context links goes to the
-// host's handler, or gets the cancel of step 3.
+// `RunPlane.noUserPresentReason` under the `reason` key of `_meta`. No run is
+// asked. Each decline and each cancel that gives a reason carries it the same
+// way. The `userPresence` of this actor is not the user presence of the
+// session. When an interactive server in a headless session gets a question
+// that `callingContext(linkedBy:)` links to a bound context, the headless run
+// plane of that context cancels it with the same reason, at once. In the two
+// cases, no elicitation event goes out and no Needs Input item opens.
 //
 // **A question of an old connection asks no one.** The handler of each
 // client carries the connect generation of the attempt that made the client.
 // When a disconnect or a newer connect moved the generation, a request that
 // the old client still delivers gets `cancel` at once, with
-// `oldConnectionQuestionReason` under the `reason` key of `_meta`. The three
-// answerers are not asked: the question must not open on a run or on the
-// handler of the new connection.
+// `oldConnectionQuestionReason` under the `reason` key of `_meta`. No run is
+// asked: the question must not open on a run of the new connection.
 //
 // **The restricted form schema.** eventplan.md: "Our boundary enforces the
 // restricted form schema for each elicitor." The wire schema is decoded by
@@ -58,55 +49,43 @@
 // `http` or `https` URL with a host — `Fetch.httpURL(_:)`, the same rule as
 // the `url` of a page that `tools.web` fetches. A request whose `url` does not obey it
 // answers `decline`, with `invalidURLReason` under the `reason` key of
-// `_meta`, and a log line. The context and the host's handler are not asked.
+// `_meta`, and a log line. No run is asked.
 //
-// **URL mode is a three-message flow**, and both answerers hold the accept
-// until the flow ends. Under a context, the `RunPlane` keeps the run
+// **URL mode is a three-message flow.** The `RunPlane` keeps the run
 // suspended after the accept until the flow completes, so the accept reaches
-// the wire only after the flow closed. Under the handler, this actor holds
-// the accept the same way until `complete(elicitationId:)`. A disconnect and
-// each new connect end the held accepts of the handler, and the open
-// questions of a context of an older connect generation: each such flow
-// answers `cancel`, with `connectionEndedReason` under the `reason` key of
-// `_meta`, because its completion can no longer arrive. A URL flow whose
-// connection ends before this actor holds the flow or opens its question —
-// an accept that the handler returns late, or a question whose replacement
-// step suspended — gets the same cancel at once: the end of the connection
-// ran already, thus nothing could end that flow. A newer URL flow
-// under a wire id that an earlier flow still uses ends the earlier flow the
-// same way, with `replacedByNewerFlowReason`. The two flows can be of
-// either kind: a held flow of the handler, or an open question of a
-// context. Thus a later completion of that id ends the newer flow, a held
-// flow never sends `accept` when its completion did not come, and each open
-// question of a context has the entry of its wire id.
+// the wire only after the flow closed. The sink of the run gets the
+// elicitation event, and then the completion. A disconnect and each new
+// connect end the open URL questions of an older connect generation: each such
+// flow answers `cancel`, with `connectionEndedReason` under the `reason` key
+// of `_meta`, because its completion can no longer arrive. A URL flow whose
+// connection ends before its question opens, because its replacement step
+// suspended, gets the same cancel at once: the end of the connection ran
+// already, thus nothing could end that flow. A newer URL flow under a wire id
+// that an earlier flow still uses ends the earlier flow the same way, with
+// `replacedByNewerFlowReason`. Thus a later completion of that id ends the
+// newer flow, and each open question has the entry of its wire id.
 //
 // **A cancel of the handler ends the question.** The swift-sdk client runs
 // each request handler in a task of its own. It cancels that task when the
 // server cancels the question, and when the client closes; the close waits
 // for the end of each handler. Thus the answer ends at once on the cancel,
-// and the question ends where it is held: the run plane of a bound context
-// ends the question of the run with a cancel that gives
-// `RunPlane.taskCancelledReason`, the host's handler gets the cancel of its
-// task, and a held URL flow of the handler ends. swift-sdk sends no
+// and the run plane of the bound context ends the question of the run with a
+// cancel that gives `RunPlane.taskCancelledReason`. swift-sdk sends no
 // response for a cancelled handler.
 //
 // **The relay of the completion.** The `DropObservingTransport` of the
 // attempt reads each `notifications/elicitation/complete` before the message
 // loop of the client does, and awaits `complete(elicitationId:generation:)`
 // before it yields the next frame. Thus the completion is in order with the
-// other frames of the connection. That function ends the flow in this order:
-//
-// 1. A held accept of the handler, keyed by the wire id.
-// 2. An open question of a bound context, keyed by the wire id in
-//    `pendingContextElicitations` and of the same connect generation: the
-//    completion goes to `ToolContext.complete(elicitationId:)` with the
-//    `ToolContext` id that this actor chose for the question.
-// 3. Else the completion is ignored, per the spec.
+// other frames of the connection. When an open question of a bound context
+// has the wire id in `pendingContextElicitations` and is of the same connect
+// generation, the completion goes to `ToolContext.complete(elicitationId:)`
+// with the `ToolContext` id that this actor chose for the question. Else the
+// completion is ignored, per the spec.
 //
 // A completion that comes before the accept gives `noPendingElicitation`, and
 // the entry stays. A completion after the run ended is ignored: the entry
-// left the map when `elicit(_:through:)` returned. `complete(elicitationId:)`
-// is the one end of a held flow, whether the host calls it or the relay does.
+// left the map when `elicit(_:through:)` returned.
 
 import Foundation
 import FoundationModelsExtras
@@ -116,11 +95,6 @@ import Synchronization
 import ULID
 
 extension MCPServer {
-    /// The host's answerer for a bare session — case 2 of the resolution
-    /// order in the header of this file. Never called while a `ToolContext`
-    /// is bound around the call the request belongs to.
-    public typealias ElicitationHandler = @Sendable (ElicitationRequest) async -> ElicitationResponse
-
     // MARK: - The handler the client calls
 
     /// Registers the `elicitation/create` handler on `client`, the new client
@@ -151,21 +125,20 @@ extension MCPServer {
     }
 
     /// Answers one `elicitation/create`: decodes the wire request into
-    /// an `ElicitationRequest`, resolves it in the order the header of
-    /// this file states, and encodes the answer back onto the wire.
+    /// an `ElicitationRequest`, resolves it as the header of this file
+    /// states, and encodes the answer back onto the wire.
     ///
     /// In a headless session (``userPresence`` is `.headless`), no person
     /// can answer. The answer is a cancel with `RunPlane.noUserPresentReason`
-    /// at once: before the schema decode, the context and the host's
-    /// handler.
+    /// at once: before the schema decode and the context.
     ///
     /// A request from the client of an old connection gets a cancel with
     /// ``oldConnectionQuestionReason`` at once, also before the schema
-    /// decode, the context and the host's handler. The connection is old when
+    /// decode and the context. The connection is old when
     /// `generation` is not the current ``connectGeneration``: a disconnect or
     /// a newer connect moved the generation, and the old client can still
     /// deliver a request while its teardown runs. Such a question must not
-    /// open on a run or a handler of the new connection: the completion of
+    /// open on a run of the new connection: the completion of
     /// its URL flow can come only on the old transport, whose relay names the
     /// old generation.
     ///
@@ -177,27 +150,19 @@ extension MCPServer {
     /// is set, and a relay keeps the two.
     ///
     /// A cancel of the calling task ends this function at once, also when the
-    /// answerer does not stop on the cancel. The client cancels the task of its
+    /// run does not stop on the cancel. The client cancels the task of its
     /// handler when the server cancels the question, and when the client
     /// closes. The close waits for the end of each handler, so a held question
     /// must not hold the close. swift-sdk sends no response for a cancelled
     /// handler, so the result of a cancel does not go to the server. A cancel
-    /// that came before this call starts no answerer. A later cancel reaches
-    /// the answerer, and ends the question there:
-    ///
-    /// - The run of a bound context gets a cancel from its run plane:
-    ///   `ToolContext.elicit(_:)` ends the question with a cancel that gives
-    ///   `RunPlane.taskCancelledReason`, the sink of the question gets the
-    ///   end, the run resumes, and the lease of its call is work again. A
-    ///   cancel that came before the question goes to the run opens no
-    ///   question and sends no event: the run plane checks the cancel in the
-    ///   same step that adds the question, thus no cancel lands between the
-    ///   check and the add.
-    /// - The host's handler gets the cancel of its task. A handler that does
-    ///   not stop on it ends later, and its answer has no effect.
-    /// - A URL flow that this actor holds for the host's handler ends: it
-    ///   leaves ``pendingHostElicitations``, thus a later completion of its
-    ///   wire id is ignored, and a newer flow can use the id.
+    /// that came before this call asks no run. A later cancel reaches the run
+    /// of the bound context: `ToolContext.elicit(_:)` ends the question with
+    /// a cancel that gives `RunPlane.taskCancelledReason`, the sink of the
+    /// question gets the end, the run resumes, and the lease of its call is
+    /// work again. A cancel that came before the question goes to the run
+    /// opens no question and sends no event: the run plane checks the cancel
+    /// in the same step that adds the question, thus no cancel lands between
+    /// the check and the add.
     ///
     /// Each cancel writes a log record.
     ///
@@ -275,12 +240,16 @@ extension MCPServer {
             let request = ElicitationRequest(
                 message: form.message, elicitationId: ULID(), requestedSchema: requestedSchema, source: name,
                 typedSource: .mcpServer(name))
+            // A form question of an MCP server is never sensitive, thus the
+            // request keeps `sensitive: false`: the MCP specification does
+            // not let a server ask for a secret in form mode. A server asks
+            // for a secret in URL mode, whose answer has no content here.
             return Self.wireResult(
                 of: await resolve(request, urlElicitationId: nil, linkedBy: form._meta, generation: generation))
         case .url(let url):
             // The url obeys the one URL rule of the web capability: an
             // absolute `http` or `https` URL with a host. Thus a relative url or a `javascript`
-            // url does not go on to the context or the host's handler.
+            // url does not go on to a run.
             guard let link = Fetch.httpURL(url.url) else {
                 // The url is content of the server, thus the record holds the
                 // wire id of the elicitation and not the url.
@@ -297,17 +266,15 @@ extension MCPServer {
         }
     }
 
-    // MARK: - The resolution order
+    // MARK: - The resolution
 
-    /// Resolves `request` through the first answerer that stands: the
-    /// calling run's context, else the host's handler, else `cancel` with
-    /// the reason.
+    /// Resolves `request` through the context of the calling run, else with a
+    /// `cancel` that gives the reason.
     ///
     /// - Parameters:
     ///   - request: The decoded request.
-    ///   - urlElicitationId: The wire `elicitationId` of a URL-mode request,
-    ///     which a held accept under the handler is keyed by; `nil` in form
-    ///     mode.
+    ///   - urlElicitationId: The wire `elicitationId` of a URL-mode request;
+    ///     `nil` in form mode.
     ///   - meta: The `_meta` of the request, which can name the call of the
     ///     question by its progress token.
     ///   - generation: The ``connectGeneration`` of the attempt whose client
@@ -316,40 +283,32 @@ extension MCPServer {
     private func resolve(
         _ request: ElicitationRequest, urlElicitationId: String?, linkedBy meta: Metadata?, generation: Int
     ) async -> ElicitationResponse {
-        if let context = callingContext(linkedBy: meta) {
-            // The call waits only for the answer of the user from here: its
-            // lease is not work until the answer came.
-            let lease = waitingCallLease(linkedBy: meta, of: context)
-            lease?.suspend()
-            defer { lease?.resume() }
-            guard let urlElicitationId else {
-                return await elicit(request, through: context)
-            }
-            guard
-                await openContextElicitation(
-                    urlElicitationId, request: request, context: context, generation: generation)
-            else {
-                return cancelFlowAfterConnectionEnd(of: urlElicitationId)
-            }
-            // The end of an old connection can take the entry out first, and
-            // a newer question can then use the same wire id and replace the
-            // entry. Thus only the entry of this question leaves the map here.
-            defer {
-                if pendingContextElicitations[urlElicitationId]?.id == request.elicitationId {
-                    pendingContextElicitations.removeValue(forKey: urlElicitationId)
-                }
-            }
-            return await elicit(request, through: context)
-        }
-        guard let elicitationHandler else {
+        guard let context = callingContext(linkedBy: meta) else {
             return cancelWithNoAnswerer()
         }
-        let response = await elicitationHandler(request)
-        guard let urlElicitationId, response.action == .accept else {
-            return response
+        // The call waits only for the answer of the user from here: its
+        // lease is not work until the answer came.
+        let lease = waitingCallLease(linkedBy: meta, of: context)
+        lease?.suspend()
+        defer { lease?.resume() }
+        guard let urlElicitationId else {
+            return await elicit(request, through: context)
         }
-        return await awaitHostCompletion(of: urlElicitationId, id: request.elicitationId, generation: generation)
-            ?? response
+        guard
+            await openContextElicitation(
+                urlElicitationId, request: request, context: context, generation: generation)
+        else {
+            return cancelFlowAfterConnectionEnd(of: urlElicitationId)
+        }
+        // The end of an old connection can take the entry out first, and a
+        // newer question can then use the same wire id and replace the entry.
+        // Thus only the entry of this question leaves the map here.
+        defer {
+            if pendingContextElicitations[urlElicitationId]?.id == request.elicitationId {
+                pendingContextElicitations.removeValue(forKey: urlElicitationId)
+            }
+        }
+        return await elicit(request, through: context)
     }
 
     /// The context of the call that a server elicitation belongs to, or
@@ -361,7 +320,7 @@ extension MCPServer {
     /// 2. Else, when all calls in flight were made under the context of one
     ///    run, that context. Thus one call in flight gives its context. A
     ///    token that names no call in flight comes to this rule too.
-    /// 3. Else `nil`: the host's handler, or a cancel, answers.
+    /// 3. Else `nil`: the server gets a cancel.
     ///
     /// Two contexts are of one run when their `holdingRunToken` is the same.
     /// That token is the completion token of the run that holds the call,
@@ -435,13 +394,13 @@ extension MCPServer {
         return context
     }
 
-    /// The cancel of a question that no context and no handler can answer,
-    /// with the reason, after a log record.
+    /// The cancel of a question that no run can answer, with the reason,
+    /// after a log record.
     ///
     /// When two or more calls are in flight and one of them has a context,
     /// the question cannot be linked to one of them: the calls are from
     /// different runs, and the `_meta` named none. Else no call of a run is
-    /// in flight, and the host has no handler.
+    /// in flight.
     ///
     /// - Returns: The cancel.
     private func cancelWithNoAnswerer() -> ElicitationResponse {
@@ -455,9 +414,8 @@ extension MCPServer {
         return .cancel(reason: Self.notLinkedReason(callCount: callCount))
     }
 
-    /// The reason of the cancel of a question that no run and no handler can
-    /// answer.
-    static let noAnswererReason = "no run and no host handler can answer the question"
+    /// The reason of the cancel of a question that no run can answer.
+    static let noAnswererReason = "no run can answer the question"
 
     /// The reason of the cancel of a question that cannot be linked to one
     /// of the calls in flight.
@@ -473,13 +431,11 @@ extension MCPServer {
     /// `context.elicit(_:)` posts the question. Thus a completion that the
     /// relay reads at any time after the post finds the entry.
     ///
-    /// When an earlier URL flow of either kind still uses `wireId` — an open
-    /// question of a context, or a held flow of the handler — the newer
-    /// question wins, the same rule as ``awaitHostCompletion(of:generation:)``:
-    /// ``replaceEarlierURLFlows(under:generation:)`` ends each earlier flow,
-    /// and then the entry of this question goes in. Thus each open question
-    /// has an entry, which a completion and the end of its connection can
-    /// end.
+    /// When an earlier URL question still uses `wireId`, the newer question
+    /// wins: ``replaceEarlierURLFlows(under:generation:)`` ends the earlier
+    /// one, and then the entry of this question goes in. Thus each open
+    /// question has an entry, which a completion and the end of its
+    /// connection can end.
     ///
     /// When the connection of `generation` ended before the entry can go
     /// in, no entry goes in, and the caller must not open the question: the
@@ -506,26 +462,22 @@ extension MCPServer {
         return true
     }
 
-    /// Ends each earlier URL flow that still uses `wireId`, before a newer
-    /// flow takes the id — the one replacement step of
-    /// ``openContextElicitation(_:request:context:generation:)`` and
-    /// ``awaitHostCompletion(of:generation:)``.
+    /// Ends each earlier URL question that still uses `wireId`, before a
+    /// newer question takes the id — the replacement step of
+    /// ``openContextElicitation(_:request:context:generation:)``.
     ///
-    /// The earlier flow can be of either kind, whichever kind the newer flow
-    /// is: a held flow of the handler, or an open question of a context.
-    /// For each one, this function writes a record with the wire id, and then
-    /// ends the flow with a cancel that gives ``replacedByNewerFlowReason``,
-    /// through the same end steps that the end of a connection uses:
-    /// ``endHeldHostElicitations(where:reason:)`` for a held flow, and
-    /// ``endContextElicitations(where:reason:)`` for an open question. The
-    /// completion of the earlier flow did not come, and a later completion of
-    /// that id ends the newer flow. Thus no earlier flow stays open with
-    /// nothing to end it.
+    /// This function writes a record with the wire id, and then ends the
+    /// earlier question with a cancel that gives
+    /// ``replacedByNewerFlowReason``, through
+    /// ``endContextElicitations(where:reason:)``, the end step that the end of
+    /// a connection uses too. The completion of the earlier flow did not come,
+    /// and a later completion of that id ends the newer flow. Thus no earlier
+    /// flow stays open with nothing to end it.
     ///
     /// The end of an open question suspends, and a further flow under the
     /// same id can come during that end. Thus the step repeats until no flow
     /// uses the id. Then the caller adds the entry of the newer flow with no
-    /// suspension between, thus no flow is lost from the maps.
+    /// suspension between, thus no flow is lost from the map.
     ///
     /// A disconnect or a newer connect can also come before this step, or
     /// during the end of an open question. Then the connection of the newer
@@ -542,13 +494,10 @@ extension MCPServer {
     ///   `generation` is still current. `false` when a disconnect or a newer
     ///   connect moved the generation.
     private func replaceEarlierURLFlows(under wireId: String, generation: Int) async -> Bool {
-        while generation == connectGeneration,
-            pendingHostElicitations[wireId] != nil || pendingContextElicitations[wireId] != nil
-        {
+        while generation == connectGeneration, pendingContextElicitations[wireId] != nil {
             record(
                 .mcpElicitationWireIdInUse, level: .warning,
                 metadata: [MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(wireId)"])
-            endHeldHostElicitations(where: { $0 == wireId }, reason: Self.replacedByNewerFlowReason)
             await endContextElicitations(
                 where: { openWireId, _ in openWireId == wireId }, reason: Self.replacedByNewerFlowReason)
         }
@@ -556,7 +505,7 @@ extension MCPServer {
     }
 
     /// The cancel of a URL flow whose connection ended before this actor
-    /// could hold the flow or open its question, after a log record with
+    /// could open its question, after a log record with
     /// the wire id. The end of that connection ran already, thus nothing
     /// could end the flow: the server gets the cancel with
     /// ``connectionEndedReason`` at once.
@@ -570,7 +519,7 @@ extension MCPServer {
         return .cancel(reason: Self.connectionEndedReason)
     }
 
-    /// Suspends the calling run on `request` through `context` — case 1.
+    /// Suspends the calling run on `request` through `context`.
     ///
     /// A cancel of the calling task ends the question in the run plane, and
     /// the answer is the cancel of ``answerThroughRun(_:)``.
@@ -617,8 +566,8 @@ extension MCPServer {
 
     /// The reason of the cancel when the client cancelled the handler of a
     /// question: the answer of ``answerElicitation(parameters:generation:)``,
-    /// the answer of ``answerThroughRun(_:)`` when the question of a bound
-    /// run throws `CancellationError`, and the end of a held URL flow.
+    /// and the answer of ``answerThroughRun(_:)`` when the question of a
+    /// bound run throws `CancellationError`.
     /// swift-sdk sends no response for a cancelled handler, so this reason
     /// does not go to the server. The question of a bound run ends in its run
     /// plane with `RunPlane.taskCancelledReason`, thus its run and its sink
@@ -650,162 +599,26 @@ extension MCPServer {
     /// the error.
     static let runFailedReason = "the calling run failed to ask the question"
 
-    // MARK: - The URL flow under the handler
+    // MARK: - The end of a URL flow
 
-    /// The reason of the cancel that ends a held URL flow of the handler, or
-    /// an open URL flow of a context, when its connection ends — see
-    /// ``endHeldHostElicitations()`` and ``endOldContextElicitations()``. A
-    /// URL flow whose connection ended before this actor could hold it or
-    /// open its question gets the same reason — see
-    /// ``cancelFlowAfterConnectionEnd(of:)``.
+    /// The reason of the cancel that ends an open URL flow when its
+    /// connection ends — see ``endOldContextElicitations()``. A URL flow
+    /// whose connection ended before this actor could open its question gets
+    /// the same reason — see ``cancelFlowAfterConnectionEnd(of:)``.
     static let connectionEndedReason = "the connection to the MCP server ended before the URL flow completed"
 
-    /// The reason of the cancel that ends a held URL flow of the handler, or
-    /// an open URL flow of a context, when a newer URL flow uses the same
-    /// wire id — see ``awaitHostCompletion(of:generation:)`` and
+    /// The reason of the cancel that ends an open URL flow when a newer URL
+    /// flow uses the same wire id — see
     /// ``openContextElicitation(_:request:context:generation:)``.
     static let replacedByNewerFlowReason = "a newer URL flow used the same elicitation id"
-
-    /// Holds a URL-mode accept the handler gave until ``complete(elicitationId:)``
-    /// names `elicitationId` — the third message of the flow, on the host's
-    /// side — or until the connection of the flow ends.
-    ///
-    /// When an earlier URL flow of either kind still uses the id — a held
-    /// flow of the handler, or an open question of a context — the newer flow
-    /// wins, the same rule as
-    /// ``openContextElicitation(_:request:context:generation:)``:
-    /// ``replaceEarlierURLFlows(under:generation:)`` ends each earlier flow,
-    /// and then this actor holds the newer flow. Thus no earlier flow waits
-    /// forever, and a held flow never sends an accept with no completion.
-    ///
-    /// The handler can return the accept after a disconnect or a newer
-    /// connect moved the generation. The end of that connection ran
-    /// already, thus nothing could end a flow that this actor holds then.
-    /// Such a flow gets the cancel with ``connectionEndedReason`` at once,
-    /// and this actor does not hold it.
-    ///
-    /// A task that is cancelled already gets that cancel at once: the flow is
-    /// not held, and it does not end an earlier flow under the same wire id.
-    /// A later cancel of the calling task ends the hold with a cancel that
-    /// gives ``handlerCancelledReason``, and the flow leaves
-    /// ``pendingHostElicitations``. Thus a later completion of the wire id is
-    /// ignored, and a newer flow can use the id. Only the hold of this flow
-    /// ends: a newer flow under the same wire id has a different `id`. The end
-    /// writes a log record with the wire id.
-    ///
-    /// - Parameters:
-    ///   - elicitationId: The wire id of the flow.
-    ///   - id: The id of the question of the flow, which tells this hold from
-    ///     a newer hold under the same wire id.
-    ///   - generation: The ``connectGeneration`` of the attempt whose client
-    ///     got the request.
-    /// - Returns: `nil` when the flow completed, thus the accept goes to the
-    ///   server. Else the cancel that ended the flow, which goes to the
-    ///   server in place of the accept.
-    private func awaitHostCompletion(of elicitationId: String, id: ULID, generation: Int) async -> ElicitationResponse? {
-        // A cancelled flow must not end a live earlier flow under the same
-        // wire id, thus the check comes before the replacement.
-        guard !Task.isCancelled else {
-            recordCancelledHold(of: elicitationId)
-            return .cancel(reason: Self.handlerCancelledReason)
-        }
-        guard await replaceEarlierURLFlows(under: elicitationId, generation: generation) else {
-            return cancelFlowAfterConnectionEnd(of: elicitationId)
-        }
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else {
-                    // A cancel during the replacement of earlier flows: no hold starts, and the record says so.
-                    recordCancelledHold(of: elicitationId)
-                    continuation.resume(returning: .cancel(reason: Self.handlerCancelledReason))
-                    return
-                }
-                pendingHostElicitations[elicitationId] = (id: id, continuation: continuation)
-                hostElicitationHeldWaiters.resume(where: { $0 == elicitationId }, with: true)
-            }
-        } onCancel: {
-            Task { await self.endCancelledHold(of: elicitationId, id: id) }
-        }
-    }
-
-    /// Ends the held URL flow of the wire id `elicitationId` with a cancel
-    /// that gives ``handlerCancelledReason``, when the hold is the hold of the
-    /// question `id`. A no-op when the flow ended before, or when a newer flow
-    /// holds the wire id.
-    ///
-    /// - Parameters:
-    ///   - elicitationId: The wire id of the flow.
-    ///   - id: The id of the question of the flow.
-    private func endCancelledHold(of elicitationId: String, id: ULID) {
-        guard pendingHostElicitations[elicitationId]?.id == id else { return }
-        endHeldHostElicitations(where: { $0 == elicitationId }, reason: Self.handlerCancelledReason)
-        recordCancelledHold(of: elicitationId)
-    }
-
-    /// Writes the log record of a URL flow of the host's handler that a cancel
-    /// of the handler ended, before its hold or during it.
-    ///
-    /// - Parameter elicitationId: The wire id of the flow.
-    private func recordCancelledHold(of elicitationId: String) {
-        record(
-            .mcpElicitationURLHoldCancelled, level: .debug,
-            metadata: [MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(elicitationId)"])
-    }
-
-    /// Waits until this actor holds the URL-mode flow named `elicitationId`
-    /// — the event a test waits on in place of a poll of
-    /// ``pendingHostElicitationIds``. Returns at once when the flow is
-    /// already held.
-    ///
-    /// A cancel of the calling task ends the wait, also a cancel that came
-    /// before the call. Thus a test that cancels its wait when the flow
-    /// ended with no hold leaves no continuation open.
-    ///
-    /// Internal, for `@testable import`: no product code waits here.
-    ///
-    /// - Parameter elicitationId: The wire id of the flow.
-    /// - Returns: `true` when this actor holds the flow. `false` when a
-    ///   cancel ended the wait first.
-    @discardableResult
-    func waitUntilHostElicitationHeld(elicitationId: String) async -> Bool {
-        await TestHookWait.suspend(
-            on: self,
-            in: { server, access in access(&server.hostElicitationHeldWaiters) },
-            detail: elicitationId,
-            cancelValue: false,
-            resolvedValue: { pendingHostElicitations[elicitationId] != nil ? true : nil },
-            didRecord: {
-                hostElicitationHeldWaitRecordedWaiters.resume(where: { $0 == elicitationId }, with: ())
-            })
-    }
-
-    /// Waits until ``hostElicitationHeldWaiters`` records a wait of
-    /// ``waitUntilHostElicitationHeld(elicitationId:)`` for `elicitationId` —
-    /// the event a test waits on before it cancels that wait. Returns at once
-    /// when such a wait is recorded already. A cancel of the calling task
-    /// ends the wait, also a cancel that came before the call.
-    ///
-    /// Internal, for `@testable import`: no product code waits here.
-    ///
-    /// - Parameter elicitationId: The wire id of the flow that the recorded
-    ///   wait waits for.
-    func waitUntilHostElicitationHeldWaitIsRecorded(elicitationId: String) async {
-        await TestHookWait.suspend(
-            on: self,
-            in: { server, access in access(&server.hostElicitationHeldWaitRecordedWaiters) },
-            detail: elicitationId,
-            cancelValue: (),
-            resolvedValue: { hostElicitationHeldWaiters.contains(where: { $0 == elicitationId }) ? () : nil })
-    }
 
     /// Ends the URL-mode flow named `elicitationId`. The host calls this when
     /// the out-of-band interaction ends, and the relay of
     /// `notifications/elicitation/complete` calls it too.
     ///
-    /// The order is the order of the header of this file: a held accept of
-    /// the host's handler goes to the server; else an open question of a
-    /// bound `ToolContext` of the current connect generation completes
-    /// through that context; else the id is ignored, per the spec.
+    /// An open question of a bound `ToolContext` of the current connect
+    /// generation completes through that context. Else the id is ignored, per
+    /// the spec.
     ///
     /// - Parameter elicitationId: The wire id of the flow.
     public func complete(elicitationId: String) async {
@@ -827,10 +640,6 @@ extension MCPServer {
         let metadata: Logger.Metadata = [
             MultitoolTelemetry.LogMetadataKey.elicitationID.rawValue: "\(elicitationId)"
         ]
-        if let held = pendingHostElicitations.removeValue(forKey: elicitationId) {
-            held.continuation.resume(returning: nil)
-            return
-        }
         guard let open = pendingContextElicitations[elicitationId], open.generation == generation else {
             record(.mcpElicitationCompletionIgnored, level: .debug, metadata: metadata)
             return
@@ -843,41 +652,6 @@ extension MCPServer {
             ]) { wireId, _ in wireId })
     }
 
-    /// Ends each URL-mode flow that the handler accepted and this actor
-    /// holds, with a cancel that gives ``connectionEndedReason``. The
-    /// handler of each flow then returns that cancel to the server, in place
-    /// of the accept.
-    ///
-    /// A held flow waits for a completion that only its connection can
-    /// carry. `disconnect()` and each new connect end that connection, and
-    /// each calls this first. Thus no handler waits for ever, and the
-    /// teardown of the old client, which waits for its handlers, can end.
-    func endHeldHostElicitations() {
-        endHeldHostElicitations(where: { _ in true }, reason: Self.connectionEndedReason)
-    }
-
-    /// Ends each held URL-mode flow of the handler whose wire id `isEnded`
-    /// selects, with a cancel that gives `reason` — the one end step of a
-    /// held flow. ``endHeldHostElicitations()`` selects each flow, and
-    /// ``replaceEarlierURLFlows(under:generation:)`` selects the flow of one
-    /// wire id.
-    ///
-    /// The selected flows leave ``pendingHostElicitations`` before the first
-    /// resume. Thus no completion can reach a flow that this call ends.
-    ///
-    /// - Parameters:
-    ///   - isEnded: Gives `true` for the wire id of each flow to end.
-    ///   - reason: The reason of the cancel.
-    private func endHeldHostElicitations(where isEnded: (_ wireId: String) -> Bool, reason: String) {
-        let ended = pendingHostElicitations.filter { isEnded($0.key) }
-        for wireId in ended.keys {
-            pendingHostElicitations.removeValue(forKey: wireId)
-        }
-        for held in ended.values {
-            held.continuation.resume(returning: .cancel(reason: reason))
-        }
-    }
-
     /// Ends each open URL-mode question of a bound context whose connect
     /// generation is older than ``connectGeneration``, with a cancel that
     /// gives ``connectionEndedReason``, and takes its entry out of
@@ -886,8 +660,7 @@ extension MCPServer {
     /// `complete(elicitationId:generation:)` drops a completion of an old
     /// generation, thus the flow of such a question can never complete.
     /// `disconnect()` and each new connect move the generation first, and
-    /// then each calls this, after ``endHeldHostElicitations()``. The end goes
-    /// through `ToolContext.endElicitation(_:with:)`: the sink of the
+    /// then each calls this. The end goes through `ToolContext.endElicitation(_:with:)`: the sink of the
     /// question gets the end, and the run then gets the cancel with its
     /// reason. Thus the handler of the question returns that cancel to the
     /// server. The entries leave the map before the first end, thus no
@@ -923,12 +696,6 @@ extension MCPServer {
         for open in ended.values {
             await open.context.endElicitation(open.id, with: .cancel(reason: reason))
         }
-    }
-
-    /// The wire ids of the URL-mode flows the handler accepted and this actor
-    /// still holds — what a test reads to know a flow is held.
-    var pendingHostElicitationIds: [String] {
-        Array(pendingHostElicitations.keys)
     }
 
     // MARK: - The wire shapes

@@ -904,25 +904,27 @@ these codes:
 ### Questions from an MCP server
 
 An attached MCP server can ask the user a question with
-`elicitation/create`. `MCPServer` answers it in this order:
+`elicitation/create`. `MCPServer` gives it to the `ToolContext` of the call
+that the question is for, and the question is an item of the Needs Input list
+of that session. There is no other way to a person. Each `tools/call` sends its
+request id as `_meta.progressToken`. When the server sends that token back in
+the `_meta` of `elicitation/create`, the question goes to that call. When the
+server sends no token, or a token that names no call in flight, the question
+goes to the one run that holds each call in flight. Two inner calls of one
+snippet are of one run. Calls in flight from two or more runs are not linked to
+one of them. A question that no run can answer ends with `cancel`: for example
+a call on a bare `LanguageModelSession`, which has no `ToolContext`.
 
-1. The `ToolContext` of the call that the question is for. Each `tools/call`
-   sends its request id as `_meta.progressToken`. When the server sends that
-   token back in the `_meta` of `elicitation/create`, the question goes to
-   that call. When the server sends no token, or a token that names no call in
-   flight, the question goes to the one run that holds each call in flight.
-   Two inner calls of one snippet are of one run. Calls in flight from two or
-   more runs are not linked to one of them.
-2. Else the `elicitationHandler` of the host, on a bare session.
-3. Else `cancel`.
+A form question of a server is never sensitive: the MCP specification does not
+let a server ask for a secret in form mode.
 
 The question tells the host that the server asks: its `typedSource` is
 `.mcpServer(<name of the server>)`, and its `source` text is that name.
 
 `userPresence` is a required argument of `MCPServer`, with no default. Each
 host must tell if a person can answer. With `.interactive`, the client
-declares the elicitation capability with `form` and `url`, and questions go to
-the answerers above. With `.headless`, the client does not declare the
+declares the elicitation capability with `form` and `url`, and a question goes
+to a run as above. With `.headless`, the client does not declare the
 elicitation capability, and each question ends at once with `cancel` and a
 reason.
 
@@ -932,9 +934,9 @@ it makes itself: for example a headless session, a question with no answerer
 or with no link to one call, a form schema outside the supported subset, or a
 URL that is not valid. A URL flow that waits for its completion ends with
 `cancel` and a reason when the connection disconnects or reconnects, because
-its completion cannot come. A newer URL flow of the host's handler under the
-same elicitation id ends the earlier flow the same way, with `cancel` and a
-reason, and never with `accept`.
+its completion cannot come. A newer URL flow under the same elicitation id
+ends the earlier flow the same way, with `cancel` and a reason, and never with
+`accept`.
 
 ### Sessions
 

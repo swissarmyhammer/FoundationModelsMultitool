@@ -523,7 +523,7 @@ struct LiveCatalogTests {
         let held = HeldCall()
         await scripted.addTool(Self.changingTool(of: scripted, holding: held))
         let server = try await MCPTestSupport.connectedMCPServer(
-            to: scripted, over: kind, name: Self.serverName, elicitationHandler: { _ in .decline })
+            to: scripted, over: kind, name: Self.serverName)
         try await MCPTestSupport.withConnection(of: server) {
             #expect(await server.tool(named: Self.addedToolName) == nil)
             try await ensuring({ held.release.open() }) {
