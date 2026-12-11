@@ -42,8 +42,8 @@ private let storeHoldsTheNoteCheckName = "storeHoldsTheNote"
 /// declare. Card `^3vtvrzg` removed two more, because each declared the same
 /// verb as a query that stays and so proved nothing more (approximately 7 s
 /// of selection each on the CI runner `mini`): "attach a label to a note"
-/// (`tagNote`, the same as "put the tag urgent on note-2") and "show every
-/// note" (`listNote`, the same as "how many notes are there").
+/// (`tag`, the same as "put the tag urgent on note-2") and "show every
+/// note" (`list`, the same as "how many notes are there").
 let operationToolQueries = [
     GradedDiscoveryQuery(
         task: "add a note titled Groceries",

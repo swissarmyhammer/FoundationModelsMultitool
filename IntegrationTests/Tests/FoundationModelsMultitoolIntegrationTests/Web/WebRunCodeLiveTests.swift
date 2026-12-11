@@ -3,9 +3,8 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// The live test of the snippet of web.md § "Goal", through a real
-/// `MultiTool` and with no model (web.md § "Testing", Level 2, the
-/// `WebRunCodeLiveTests` row).
+/// The live test of the search-then-fetch snippet (docs/GUIDE.md, the `web`
+/// capability), through a real `MultiTool` and with no model.
 ///
 /// The registry comes from `MultiTool.Builder(mode: .open).withWeb(configuration:
 /// .keyless)`, the public mount of a host, with the default `.ephemeral`
@@ -51,6 +50,22 @@ struct WebRunCodeLiveTests {
           url: p.url, title: p.title, head: p.content.slice(0, 80), correction: p.correction }));
         """
 
+    /// A live search decodes as ``SnippetSearch`` only when a provider blocks
+    /// it. This test holds that form to the page of the product with no
+    /// network, thus a change of the page fails each run, and not only a
+    /// blocked one.
+    @Test("the page of a search with a correction decodes as the search of the snippet")
+    func aCorrectedPageDecodesAsTheSearch() throws {
+        let correction = "No search provider gave results."
+        let page = WebSearchPage(provider: "", items: [], correction: correction).generatedContent.jsonString
+
+        guard case .search(let search) = try RunOutput.decoded(GoalSnippetOutput.self, from: page) else {
+            Issue.record("the page decoded as pages: \(page)")
+            return
+        }
+        #expect(search.result.correction == correction)
+    }
+
     @Test("the goal snippet returns pages with a URL and a title, one with content, or a recognized block")
     func goalSnippetReturnsPages() async throws {
         let registry = try MultiTool.Builder(mode: .open)
@@ -95,14 +110,14 @@ private enum GoalSnippetOutput: Decodable {
     }
 }
 
-/// The result of `tools.web.search` as the snippet returns it, with the
-/// fields of `SearchResult`.
+/// The page of `tools.web.search` as the snippet returns it, with the
+/// fields of `WebSearchPage`.
 private struct SnippetSearch: Decodable {
     /// The provider that gave the hits. Empty on a correction.
     let provider: String
 
-    /// The hits.
-    let results: [SnippetHit]
+    /// The hits of the page.
+    let items: [SnippetHit]
 
     /// The notes, or `nil` when there are none.
     let notes: [String]?
@@ -113,7 +128,7 @@ private struct SnippetSearch: Decodable {
     /// The same facts as the `SearchResult` that ``BlockedProviderRule``
     /// reads.
     var result: SearchResult {
-        SearchResult(provider: provider, results: results.map(\.hit), notes: notes, correction: correction)
+        SearchResult(provider: provider, results: items.map(\.hit), notes: notes, correction: correction)
     }
 }
 

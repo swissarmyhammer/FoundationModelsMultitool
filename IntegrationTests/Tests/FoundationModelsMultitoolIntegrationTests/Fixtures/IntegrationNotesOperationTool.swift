@@ -257,14 +257,15 @@ enum IntegrationNotesTool {
     /// The description of the fused tool.
     static let description = "Manage the user's notes: add, get, list, delete, and tag them."
 
-    /// The catalog path of the `add note` verb.
-    static let addNotePath = "\(name).addNote"
+    /// The catalog path of the `add note` verb. The noun of the operation is
+    /// the noun of the tool, thus the verb alone names it.
+    static let addNotePath = "\(name).add"
 
     /// The catalog path of the `list note` verb.
-    static let listNotePath = "\(name).listNote"
+    static let listNotePath = "\(name).list"
 
     /// The catalog path of the `tag note` verb.
-    static let tagNotePath = "\(name).tagNote"
+    static let tagNotePath = "\(name).tag"
 
     /// Fuses the five operations over `store`.
     ///

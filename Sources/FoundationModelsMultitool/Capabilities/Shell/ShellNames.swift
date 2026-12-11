@@ -56,8 +56,11 @@ enum ShellNames {
 
     /// The other names of ``runVerb``: its verb family (the user decision of
     /// 2026-12-08: `start`, `run` and `use` are one verb family), then the
-    /// names of `execute` in the words of a shell.
-    static let runVerbAliases = ["start", "use", executeVerb, "exec", "sh", "bash"]
+    /// names of `execute` in the words of a shell, which ``command`` lists,
+    /// without ``runVerb`` itself. Thus each name that runs a command is also
+    /// a row of ``VerbSynonyms``, and a made-up path with it gets the runner.
+    static let runVerbAliases =
+        ["start", "use", executeVerb] + (command.verbs[executeVerb] ?? []).filter { $0 != runVerb }
 
     /// The other name of ``readVerb``: the verb of `tools.shell` that reads
     /// stored output.
