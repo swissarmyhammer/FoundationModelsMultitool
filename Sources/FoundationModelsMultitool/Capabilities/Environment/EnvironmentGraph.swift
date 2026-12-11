@@ -138,7 +138,7 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? EnvironmentGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -148,9 +148,10 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         Self.schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``EnvironmentGraphAPI/builtSchema``), or the error of that build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: EnvironmentGraphAPI.builtSchema)
+    /// The schema that the process built one time in Swift (``EnvironmentGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        EnvironmentGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.

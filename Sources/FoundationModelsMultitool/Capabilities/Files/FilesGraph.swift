@@ -130,7 +130,7 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? FilesGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -140,10 +140,10 @@ public struct FilesGraph: GraphQLEndpoint {
         Self.schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``FilesGraphAPI/builtSchema``), or the error of that
+    /// The schema that the process built one time in Swift (``FilesGraphAPI/builtSchema``), or the error of that
     /// build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: FilesGraphAPI.builtSchema)
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        FilesGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.

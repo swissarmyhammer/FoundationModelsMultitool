@@ -179,7 +179,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? GitGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -189,9 +189,10 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         Self.schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``GitGraphAPI/builtSchema``), or the error of that build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: GitGraphAPI.builtSchema)
+    /// The schema that the process built one time in Swift (``GitGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        GitGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.

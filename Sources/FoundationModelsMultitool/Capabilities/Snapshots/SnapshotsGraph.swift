@@ -217,7 +217,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
     public var executableSchema: GraphQLSchema? {
-        try? SnapshotsGraphAPI.builtSchema.get().schema
+        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -227,10 +227,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         Self.schemaText
     }
 
-    /// The SDL of the schema that the process built one time (``SnapshotsGraphAPI/builtSchema``), or the error of
-    /// that build.
-    static var builtSDL: Result<String, any Error> {
-        GraphQLCatalogGroup.sdl(of: SnapshotsGraphAPI.builtSchema)
+    /// The schema that the process built one time in Swift (``SnapshotsGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        SnapshotsGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.
