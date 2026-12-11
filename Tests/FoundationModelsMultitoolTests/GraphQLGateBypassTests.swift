@@ -514,6 +514,37 @@ struct GraphQLGateBypassTests {
         #expect(probe.current.writes == ["tags.add t"], "answer: \(answer)")
     }
 
+    /// Strings that the name rewrite of Extras reads past, before the engine: a quoted string with a raw line break
+    /// (LF, CR LF), which the rewrite repairs, and a block string with quotes and brackets.
+    private static let strings = [
+        "\"one\ntwo\"", "\"one\r\ntwo\"", "\"one\n}}}) \\\" two\"",
+        "\"\"\"say \"hi\" and \"\" }}}\n\\\"\"\" more\"\"\"",
+    ]
+
+    @Test(
+        "the depth after a string with a raw line break or with quotes is counted, and the document is refused",
+        arguments: strings)
+    func theScanReadsPastAString(_ string: String) {
+        let query = "{ a(s: \(string)) \(GraphQLDocumentLimitDoorTests.selections(60)) }"
+
+        #expect(GraphQLDocumentLimits.refusal(ofDocument: query)?.limit == .selectionDepth)
+    }
+
+    @Test("a bracket inside such a string does not count, so a document in the limits passes", arguments: strings)
+    func theScanDoesNotCountInsideAString(_ string: String) {
+        let brackets = String(repeating: "{", count: 60)
+        let query = "{ a(s: \(string), t: \"x\n\(brackets) 99999999999999999999999\") { b } }"
+
+        #expect(GraphQLDocumentLimits.refusal(ofDocument: query) == nil)
+    }
+
+    @Test("a number after a string with a raw line break is still refused", arguments: strings)
+    func theScanReadsANumberAfterAString(_ string: String) {
+        let query = "{ a(s: \(string), n: 99999999999999999999999) { b } }"
+
+        #expect(GraphQLDocumentLimits.refusal(ofDocument: query)?.limit == .numberOutOfRange)
+    }
+
     @Test("the composed endpoint shows a rule the default of a variable that the call does not give")
     func composedGateReadsADefault() async throws {
         let probe = CompositionProbe()
