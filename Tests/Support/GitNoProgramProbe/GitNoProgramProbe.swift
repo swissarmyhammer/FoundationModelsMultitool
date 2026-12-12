@@ -164,8 +164,8 @@ enum NoProgramProbe {
         correction.map { "correction: \($0)" }
     }
 
-    /// Runs each git engine of the `git` group of `GitCapability(root:
-    /// deniedPaths: .none)` over the work folder of `repository`.
+    /// Runs each git engine of the `git` group of `GitCapability(root:)` over
+    /// the work folder of `repository`.
     ///
     /// - Parameter repository: The repository.
     /// - Returns: One result for each engine.
