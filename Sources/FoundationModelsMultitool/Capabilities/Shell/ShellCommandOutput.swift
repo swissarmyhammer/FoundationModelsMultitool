@@ -46,9 +46,6 @@ final class ShellCommandOutput: Sendable {
     /// The byte before the line end of a CRLF line.
     private static let carriageReturnByte = UInt8(ascii: "\r")
 
-    /// The line that a truncated capture gets at its end.
-    private static let truncationMarker = "[Output truncated - exceeded size limit]"
-
     /// The start of each file name.
     private static let fileLabel = "shell"
 
@@ -76,10 +73,9 @@ final class ShellCommandOutput: Sendable {
     /// - Parameters:
     ///   - commandID: The completion token of the command.
     ///   - folder: The folder of the files.
-    ///   - maxSize: The cap on the stored bytes of the two streams together.
     /// - Throws: ``ShellStateError/outputNotMade(reason:)`` when the folder or a
     ///   file cannot be made.
-    init(commandID: String, in folder: URL, maxSize: Int) throws {
+    init(commandID: String, in folder: URL) throws {
         func create(_ file: OutputFile) throws -> ToolOutputFile {
             let pathExtension = file == .index ? Self.linesExtension : Self.bytesExtension
             do {
@@ -97,7 +93,7 @@ final class ShellCommandOutput: Sendable {
         self.urls = [.stdout: stdout.url, .stderr: stderr.url, .index: lines.url]
         self.state = Mutex(
             State(
-                cap: OutputCap(maxSize: maxSize),
+                capture: OutputCapture(),
                 handles: Handles(
                     streams: StreamPair(stdout: stdout.handle, stderr: stderr.handle), lines: lines.handle)))
     }
@@ -127,16 +123,16 @@ final class ShellCommandOutput: Sendable {
         }
         guard isWritable else { return }
         try write { state, handles throws(WriteError) in
-            let wasBinary = state.cap.binaryDetected
-            let admitted = bytes.prefix(state.cap.admit(bytes))
-            guard !admitted.isEmpty else { return [] }
-            try handles.write(Data(admitted), to: OutputFile(stream))
+            let wasBinary = state.capture.binaryDetected
+            guard !bytes.isEmpty else { return [] }
+            try handles.write(Data(bytes), to: OutputFile(stream))
+            state.capture.store(bytes)
 
             let start = state.streams[stream].stored
-            state.streams[stream].stored += admitted.count
+            state.streams[stream].stored += bytes.count
             guard !wasBinary else { return [] }
             var records: [LineRecord] = []
-            let text = admitted.prefix { $0 != OutputCap.nullByte }
+            let text = bytes.prefix { $0 != OutputCapture.nullByte }
             for (index, byte) in text.enumerated() where byte == Self.newlineByte {
                 records.append(state.endLine(of: stream, at: start + index))
             }
@@ -152,16 +148,13 @@ final class ShellCommandOutput: Sendable {
     func finish() throws {
         guard state.withLock({ $0.handles != nil }) else { return }
         try write { state, _ in
-            if state.cap.binaryDetected {
-                return [LineRecord(kind: .binary, offset: 0, length: state.cap.storedByteCount)]
+            if state.capture.binaryDetected {
+                return [LineRecord(kind: .binary, offset: 0, length: state.capture.storedByteCount)]
             }
             var records: [LineRecord] = []
             for stream in ShellOutputStream.allCases
             where state.streams[stream].stored > state.streams[stream].lineStart {
                 records.append(state.endLine(of: stream, at: state.streams[stream].stored))
-            }
-            if state.cap.truncated {
-                records.append(LineRecord(kind: .truncated, offset: 0, length: 0))
             }
             return records
         }
@@ -260,7 +253,7 @@ final class ShellCommandOutput: Sendable {
     /// `ShellOutputLoss`.
     var loss: ShellOutputLoss? { state.withLock { $0.loss } }
 
-    /// Tells if a write failed. A size limit or binary content is also a
+    /// Tells if a write failed. Binary content is also a
     /// ``loss``, but it is not a failure.
     var hasFailedWrite: Bool { state.withLock { $0.failure != nil } }
 
@@ -275,8 +268,8 @@ final class ShellCommandOutput: Sendable {
             let loss = state.loss
             return ShellOutputInfo(
                 stdout: info(of: .stdout), stderr: info(of: .stderr),
-                binaryDetected: state.cap.binaryDetected,
-                truncated: state.cap.truncated || state.failure != nil && (loss?.unstoredByteCount ?? 0) > 0,
+                binaryDetected: state.capture.binaryDetected,
+                truncated: state.failure != nil && (loss?.unstoredByteCount ?? 0) > 0,
                 outputLoss: loss)
         }
     }
@@ -361,7 +354,6 @@ final class ShellCommandOutput: Sendable {
         case .stdout: file = streams.stdout
         case .stderr: file = streams.stderr
         case .binary: return "[Binary content: \(record.length) bytes]"
-        case .truncated: return Self.truncationMarker
         }
         var bytes = try file.read(count: record.length, at: record.offset)
         if bytes.last == Self.carriageReturnByte { bytes.removeLast() }
@@ -470,7 +462,7 @@ extension ShellCommandOutput {
     private struct StreamCounts {
         /// The bytes of this stream in its file.
         var stored = 0
-        /// The bytes that arrived, the bytes past the cap included.
+        /// The bytes that arrived, the bytes that a failed write did not store included.
         var arrived = 0
         /// The offset of the line that has no record yet.
         var lineStart = 0
@@ -515,7 +507,7 @@ extension ShellCommandOutput {
     /// What the writer and the readers share.
     private struct State {
         /// The rules of the capture.
-        var cap: OutputCap
+        var capture: OutputCapture
         /// The files, or `nil` when the output is at its end.
         var handles: Handles?
         /// The counts of each stream.
@@ -530,21 +522,18 @@ extension ShellCommandOutput {
             let cause: ShellOutputLoss.Cause
             if let failure {
                 cause = .failedWrite(reason: failure.reason, stoppedCommand: failure.stoppedCommand)
-            } else if cap.truncated {
-                cause = .sizeLimit(byteCount: cap.maxSize)
-            } else if cap.binaryDetected {
+            } else if capture.binaryDetected {
                 cause = .binaryContent
             } else {
                 return nil
             }
             // A failed write and a null byte end the records, thus the bytes
-            // from the last record are missing. A cut alone does not.
-            let recordsEnded = failure != nil || cap.binaryDetected
+            // from the last record are missing.
             let counts = [streams.stdout, streams.stderr]
             let unstored = counts.reduce(0) { $0 + $1.arrived - $1.stored }
             return ShellOutputLoss(
                 cause: cause,
-                missingByteCount: recordsEnded ? counts.reduce(0) { $0 + $1.arrived - $1.lineStart } : unstored,
+                missingByteCount: counts.reduce(0) { $0 + $1.arrived - $1.lineStart },
                 unstoredByteCount: unstored)
         }
 
@@ -574,8 +563,6 @@ extension ShellCommandOutput {
             /// The line in place of binary content. The length is the count of
             /// the stored bytes.
             case binary
-            /// The line that tells of a cut.
-            case truncated
         }
 
         /// The size of one word.

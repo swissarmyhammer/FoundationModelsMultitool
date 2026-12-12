@@ -165,42 +165,39 @@ struct ShellOutputLossTests {
         #expect(!found.generatedContent.jsonString.contains(Self.lossField))
     }
 
-    /// The cut takes the end of the JSON text, where `outputNote` and `status`
-    /// are.
-    @Test("a report that the budget cuts keeps the loss")
-    func aCutReportKeepsTheLoss() async throws {
+    /// The lines that do not fit are left out, not the fields of the report:
+    /// the loss stays, and the report fits.
+    @Test("a report that the budget shortens keeps the loss")
+    func aShortenedReportKeepsTheLoss() async throws {
         let run = try await Self.run(
             "printf lost", first: Self.longLine, ofIndex: true, budget: .units(Self.cutBudget))
 
-        let shown = try #require(shownPart(of: run.report), "the report was: \(run.report)")
-        #expect(shown.contains("could not be written"), "the report was: \(run.report)")
-        #expect(!shown.contains("\"status\""), "the cut must lose the end of the report")
+        #expect(run.report.contains("could not be written"), "the report was: \(run.report)")
+        #expect(run.report.contains("\"status\""), "the report keeps its fields")
+        #expect(run.report.utf16.count <= Self.cutBudget, "the report was: \(run.report)")
     }
 
     // MARK: - A part that the store does not keep as lines
 
-    /// The cap of the stored output of ``cutCapability(size:)``, in bytes.
-    private static let smallCap = 14
+    /// A command whose output has binary content: a line, a null byte, and a
+    /// line that the store does not keep as a line.
+    private static let binaryCommand = "printf 'line1\\n\\000\\nline3\\n'"
 
-    /// Makes a capability whose store keeps only `size` bytes of a command.
-    private static func cutCapability(size: Int = smallCap) throws -> (ShellCapability, ShellRunner) {
+    /// Makes a capability over a new store.
+    private static func shellCapability() throws -> (ShellCapability, ShellRunner) {
         let directory = TestSupport.makeTemporaryDirectory(named: "ShellOutputLossTests")
         let state = try ShellState(preferredDirectory: directory.appendingPathComponent(".shell"))
         var runner = ShellRunner(state: state, registry: ProcessRegistry())
-        runner.maxOutputSize = size
         runner.defaultWorkingDirectory = directory.path
         return (try ShellCapability(runner: runner), runner)
     }
 
     /// The search gives no match, and the line that it looks for was printed.
-    @Test(
-        "a verb tells the part that is not in the lines, and the status stays completed",
-        arguments: [
-            ("printf 'line1\\nline2\\nline3\\n'", "limit of 14 bytes"),
-            ("printf 'a\\n\\000\\nline3\\n'", "binary content"),
-        ])
-    func eachVerbTellsAPartWithNoLines(command: String, cause: String) async throws {
-        let (_, runner) = try Self.cutCapability()
+    @Test("a verb tells the part that is not in the lines, and the status stays completed")
+    func eachVerbTellsAPartWithNoLines() async throws {
+        let command = Self.binaryCommand
+        let cause = "binary content"
+        let (_, runner) = try Self.shellCapability()
         let report = try await Execute(runner: runner).call(arguments: ExecuteArguments(command: command))
         let record = try #require(await runner.state.listCommands().first)
         let lines = try await GetLines(state: runner.state).call(arguments: GetLinesArguments(commandID: record.id))
@@ -217,7 +214,7 @@ struct ShellOutputLossTests {
     // MARK: - A snippet that returns only a text
 
     /// Each way a snippet gives the output of a command and leaves the field of
-    /// the loss out. The command `C` prints more than ``smallCap`` bytes.
+    /// the loss out. The command `C` prints binary content.
     private static let snippets: [String] = [
         "const r = await tools.shell.run({ command: C }); return r.stdout;",
         "const r = await tools.shell.run({ command: C }); return r.text;",
@@ -233,23 +230,22 @@ struct ShellOutputLossTests {
         "await tools.shell.run({ command: C }); return (await tools.shell.search({ pattern: 'line3' })).total;",
         // Python: a value before the cut, a value line that the cut divides, no
         // value line, and a failure.
-        "import atexit\natexit.register(lambda: print('x' * 500))\nreturn 1",
-        "import os\nreturn 'x' * 500",
-        "import os\nprint('x' * 500)\nreturn 1",
-        "import os\nprint('x' * 500)\nraise ValueError('boom')",
+        "import atexit\natexit.register(lambda: print('x' * 500))\nprint('\\0')\nreturn 1",
+        "import os\nprint('\\0')\nreturn 'x' * 500",
+        "import os\nprint('\\0')\nprint('x' * 500)\nreturn 1",
+        "import os\nprint('\\0')\nprint('x' * 500)\nraise ValueError('boom')",
     ]
 
     @Test("the answer of runCode tells the loss, also when the snippet returns only a text", arguments: snippets)
     func theAnswerOfASnippetTellsTheLoss(snippet: String) async throws {
         let isPython = snippet.hasPrefix("import")
-        // The line with the value of the Python program is shorter than 60 bytes.
-        let (capability, _) = try Self.cutCapability(size: isPython ? 60 : Self.smallCap)
+        let (capability, _) = try Self.shellCapability()
         let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
-        let code = isPython ? snippet : "const C = \"printf 'line1\\\\nline2\\\\nline3\\\\n'\"; " + snippet
+        let code = isPython ? snippet : "const C = \"printf 'line1\\\\n\\\\000\\\\nline3\\\\n'\"; " + snippet
 
         let answer = try await tool.call(arguments: RunCodeArguments(code: code))
 
-        #expect(answer.contains("is longer than the limit of"), "the answer was: \(answer)")
+        #expect(answer.contains("has binary content"), "the answer was: \(answer)")
         #expect(answer.contains(PythonSnippet.note) == isPython, "the answer was: \(answer)")
         // Only the snippet that throws has a JavaScript error.
         #expect(answer.contains("The snippet failed") == snippet.contains("throw new"), "the answer was: \(answer)")
@@ -257,7 +253,7 @@ struct ShellOutputLossTests {
 
     @Test("a Python snippet whose first write fails tells the loss, with no stored line")
     func aPythonSnippetWithNoStoredLineTellsTheLoss() async throws {
-        let (capability, runner) = try Self.cutCapability(size: ShellRunner.defaultMaxOutputSize)
+        let (capability, runner) = try Self.shellCapability()
         let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
         let gate = try ShellCommandGate()
         // The encoded command has no word that looks like JavaScript.
@@ -282,7 +278,7 @@ struct ShellOutputLossTests {
 
     @Test("a snippet with no loss has no note about one")
     func aSnippetWithNoLossHasNoNote() async throws {
-        let (capability, _) = try Self.cutCapability()
+        let (capability, _) = try Self.shellCapability()
         let tool = MultiTool(registry: try MultiTool.Builder(mode: .open).withCapability(capability).buildRegistry())
         let answer = try await tool.call(
             arguments: RunCodeArguments(code: "return (await tools.shell.run({ command: 'echo whole' })).stdout;"))

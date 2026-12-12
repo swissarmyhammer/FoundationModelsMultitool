@@ -4,23 +4,16 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// Behavioral tests for `ShellCommandOutput` — the files with the output of one
-/// command — and for the rules of its cap (`OutputCap`).
+/// command — and for its capture of binary content (`OutputCapture`).
 @Suite("ShellCommandOutputTests")
 struct ShellCommandOutputTests {
 
     /// Owns the temporary directories this test makes.
     private let scratch = TestScratch()
 
-    /// The line of a capture that was cut.
-    private static let marker = "[Output truncated - exceeded size limit]"
-
-    /// The cap of a test that does not fill the store.
-    private static let spaciousCap = 1_000_000
-
     /// Makes an empty output.
-    private func makeOutput(maxSize: Int = spaciousCap) throws -> ShellCommandOutput {
-        try ShellCommandOutput(
-            commandID: "test", in: scratch.makeDirectory(prefix: "command-output-tests"), maxSize: maxSize)
+    private func makeOutput() throws -> ShellCommandOutput {
+        try ShellCommandOutput(commandID: "test", in: scratch.makeDirectory(prefix: "command-output-tests"))
     }
 
     /// The texts of all lines that a reader gets now.
@@ -118,61 +111,38 @@ struct ShellCommandOutputTests {
         #expect(try output.bytes(of: .stderr, from: 10, count: 3) == [10, 11, 12])
     }
 
-    // MARK: - The cap
+    // MARK: - No size limit
 
-    @Test("an output that fills the cap exactly is whole")
-    func anOutputThatFillsTheCapIsWhole() throws {
-        let output = try makeOutput(maxSize: 12)
-        try output.append(bytes("line1\nline2\n"), from: .stdout)
+    /// The count of the lines of the long output. With ``longLineLength`` it is
+    /// more than the 10 MiB that an earlier cap kept.
+    private static let longLineCount = 11_000
+
+    /// The length of one line of the long output, with its line end.
+    private static let longLineLength = 1_024
+
+    @Test("an output longer than the cap of an earlier version is stored whole, with no loss and no marker")
+    func aLongOutputIsStoredWhole() throws {
+        let output = try makeOutput()
+        let line = String(repeating: "x", count: Self.longLineLength - 1) + "\n"
+        for _ in 0..<Self.longLineCount { try output.append(bytes(line), from: .stdout) }
         try output.finish()
 
+        #expect(output.info.stdout.storedByteCount == Self.longLineCount * Self.longLineLength)
+        #expect(output.info.stdout.arrivedByteCount == output.info.stdout.storedByteCount)
+        #expect(output.loss == nil)
         #expect(!output.info.truncated)
-        #expect(try texts(of: output) == ["line1", "line2"])
+        #expect(try texts(of: output).count == Self.longLineCount)
     }
 
-    @Test("the cut is at the last line end that fits, and the marker is the last line")
-    func theCutIsAtALineEnd() throws {
-        let output = try makeOutput(maxSize: 14)
-        try output.append(bytes("line1\nline2\nline3\n"), from: .stdout)
-        try output.finish()
-
-        #expect(try texts(of: output) == ["line1", "line2", Self.marker])
-        #expect(output.info.stdout == .init(storedByteCount: 12, arrivedByteCount: 18))
-        #expect(
-            output.loss == ShellOutputLoss(cause: .sizeLimit(byteCount: 14), missingByteCount: 6, unstoredByteCount: 6))
-        #expect(!output.hasFailedWrite)
-    }
-
-    @Test("a cut with no line end does not cut a code point")
-    func aCutKeepsACodePointWhole() throws {
-        // Three bytes for each character, and the cap is inside the second one.
-        let output = try makeOutput(maxSize: 5)
-        try output.append(bytes("€€€"), from: .stdout)
-
-        #expect(try stored(.stdout, of: output) == bytes("€"))
-    }
-
-    @Test("one cap holds the two streams together")
-    func oneCapHoldsTheTwoStreams() throws {
-        let output = try makeOutput(maxSize: 8)
+    @Test("the two streams are both stored whole")
+    func theTwoStreamsAreStoredWhole() throws {
+        let output = try makeOutput()
         try output.append(bytes("aaaaa\n"), from: .stdout)
         try output.append(bytes("bbbbb\n"), from: .stderr)
         try output.finish()
 
-        #expect(output.info.truncated)
-        #expect(try texts(of: output) == ["aaaaa", "b", Self.marker])
-    }
-
-    /// The cut stores fewer bytes than the cap has room for, and the next chunk
-    /// fits after the hole.
-    @Test("a later chunk can stand after a hole")
-    func aLaterChunkCanStandAfterAHole() throws {
-        let output = try makeOutput(maxSize: 10)
-        try output.append(bytes("abcdefghij\nk"), from: .stdout)
-        try output.append(bytes("\nZZZ"), from: .stdout)
-
-        #expect(try stored(.stdout, of: output) == bytes("abcdefghi\n"))
-        #expect(output.info.stdout.arrivedByteCount == 16)
+        #expect(output.loss == nil)
+        #expect(try texts(of: output) == ["aaaaa", "bbbbb"])
     }
 
     // MARK: - Binary content

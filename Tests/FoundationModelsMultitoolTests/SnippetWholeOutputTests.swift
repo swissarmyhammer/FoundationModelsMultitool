@@ -115,7 +115,11 @@ struct SnippetWholeOutputTests {
         }
         let whole = try await verb.call(arguments: ExecuteArguments(command: Self.longLine))
 
-        #expect(shownPart(of: cut)?.isEmpty == false, "the report was: \(cut)")
+        // The one line does not fit in the room: the report leaves it out, names
+        // the range of it, and fits in the room.
+        let cutReport = try ShellExecuteVerb.report(of: cut)
+        #expect((cutReport["output"] as? [String])?.isEmpty == true, "the report was: \(cut)")
+        #expect((cutReport["outputNote"] as? String)?.contains("start 1 and end 1") == true, "the report was: \(cut)")
         #expect(cut.utf16.count <= 1_000)
         #expect(whole.contains(String(repeating: "x", count: 5000)))
     }
@@ -177,15 +181,17 @@ struct SnippetWholeOutputTests {
         return note
     }
 
-    @Test("a snippet that returns r still gets the 32-line tail")
-    func returningTheReportKeepsTheTail() async throws {
+    /// The report has no count of lines with no source: with no room limit, it
+    /// holds every line and has no note about the rest.
+    @Test("a snippet that returns r gets every line in the report, and no note about a rest")
+    func returningTheReportKeepsEveryLine() async throws {
         let output = try await Self.run(
             #"const r = await tools.shell.run({ command: \#(Self.jsString(Self.hundredLines)) }); return r;"#)
 
         #expect(output.contains(#""lineCount":100"#), "output was: \(output)")
         #expect(output.contains(#""100: line 100""#), "output was: \(output)")
-        #expect(!output.contains(#""line 5""#) && !output.contains("FAIL: test_x"), "output was: \(output)")
-        #expect(output.contains("outputNote"), "output was: \(output)")
+        #expect(output.contains(#""10: FAIL: test_x""#), "output was: \(output)")
+        #expect(!output.contains("outputNote"), "output was: \(output)")
     }
 
     @Test("checked24 13710: maxOutputChars is not an argument, and the result says so")

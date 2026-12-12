@@ -361,7 +361,8 @@ struct Log: Tool {
         that file or a file below that folder. limit is the largest number of commits on the \
         page: \(ListPaging.defaultSize) when omitted, and a given limit has no upper bound. skip \
         leaves out that number of commits from the start of this log, in its order and after its \
-        path filter. total is the number of commits of the whole log, and null with a path. When \
+        path filter. total is the number of commits of the whole log, and null with a path, because a path costs \
+        one tree diff for each commit of the history. When \
         isCapped is true, more commits follow: give nextCursor as cursor, with the same path and \
         limit and with no ref and no skip, to read the next page. A new commit between two calls \
         does not move the pages. Each call walks the whole history: to read the whole log in a \
