@@ -75,8 +75,12 @@ struct ToolParameterDescriptionTests {
             try tool.operationDescriptors.map { try OperationVerbTool(parent: tool, descriptor: $0) }
         }
         let registry = try builder.buildRegistry()
-        // The mount of a session: `searchTools`, `runCode` and `graphql`.
-        return registered + verbs + (try registry.makeSessionToolsAndStaging(selection: nil).tools)
+        // The three doors of the mount of a session: `searchTools`, `runCode` and `graphql`. The direct tools after
+        // them are the tools of `mcpServers`, `sessions` and `ask`, which `registered` already holds.
+        let doors = try registry.makeSessionToolsAndStaging(selection: nil).tools.filter {
+            MultiTool.siblingToolPaths.contains($0.name)
+        }
+        return registered + verbs + doors
     }
 
     /// The paths of the properties with no description in a JSON schema.
