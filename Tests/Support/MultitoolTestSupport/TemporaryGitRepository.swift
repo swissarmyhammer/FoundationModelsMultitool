@@ -68,6 +68,10 @@ final class TemporaryGitRepository {
     /// The open repository handle. This instance owns it.
     private let repository: OpaquePointer
 
+    /// The folders of the linked work trees that ``addLinkedWorkTree(named:)``
+    /// made. The helper removes them when it is released.
+    private var linkedWorkTrees: [URL] = []
+
     /// Makes an empty repository with a work folder in a new temporary
     /// folder, and points HEAD at ``defaultBranch``.
     ///
@@ -89,6 +93,29 @@ final class TemporaryGitRepository {
     deinit {
         git_repository_free(repository)
         try? FileManager.default.removeItem(at: workDirectory)
+        linkedWorkTrees.forEach { folder in try? FileManager.default.removeItem(at: folder) }
+    }
+
+    /// Adds a linked work tree to the repository (`git worktree add`): a new
+    /// work folder with its own HEAD and index, whose refs and objects are
+    /// the data of this repository. Its `.git` is a file that names a folder
+    /// below the `.git` folder of this repository.
+    ///
+    /// - Parameter name: The name of the work tree, and of the new branch that
+    ///   its HEAD names. The branch starts at the commit that HEAD names now.
+    /// - Returns: The folder of the linked work tree.
+    /// - Throws: ``LibGit2Error`` when libgit2 cannot add the work tree.
+    func addLinkedWorkTree(named name: String) throws -> URL {
+        let folder = TestRunFolder.temporary
+            .appendingPathComponent("\(Self.directoryNamePrefix)-\(name)-\(UUID().uuidString)", isDirectory: true)
+        var options = git_worktree_add_options()
+        try LibGit2.check(git_worktree_add_options_init(&options, UInt32(GIT_WORKTREE_ADD_OPTIONS_VERSION)))
+        let worktree = try LibGit2.makeHandle { worktree in
+            git_worktree_add(&worktree, repository, name, folder.path, &options)
+        }
+        git_worktree_free(worktree)
+        linkedWorkTrees.append(folder)
+        return folder
     }
 
     /// Writes `contents` to the file at `path` in the work folder, and makes

@@ -31,13 +31,21 @@ import FoundationModelsExtras
 ///
 /// ```swift
 /// let surface = try MultiTool.Builder(mode: .open)
-///     .withGit(root: workspaceURL)        // the group `git`
+///     .withGit(root: workspaceURL, folderWatch: .watcher(folderWatcher))  // the group `git`
 ///     .build()
 /// ```
 ///
-/// `MultiTool.Builder.withGit(root:)` is the short form of
-/// `withCapability(GitCapability(root:))`. Register this type
+/// `MultiTool.Builder.withGit(root:folderWatch:)` is the short form of
+/// `withCapability(GitCapability(root:folderWatch:))`. Register this type
 /// directly where a host builds the capability one time and hands it on.
+///
+/// **The change feed needs the folder watcher of the host.** The `git` group
+/// has the `cursor` query and the `gitChanged` subscription, and the source of
+/// their changes is a watch of the work folder and the `.git` folder with the
+/// ONE `FolderWatcher` of the host process (`FilesFolderWatch`, the value of the
+/// files capability). The package makes no watcher. A host that gives none
+/// (`.none`, the default) gets a group with no change feed: `cursor` and
+/// `changes` refuse with `NO_CHANGE_FEED`.
 public struct GitCapability: Capability {
 
     /// The noun of the capability.
@@ -56,10 +64,15 @@ public struct GitCapability: Capability {
     /// of the group gets this context.
     let context: GitContext
 
+    /// The `git` GraphQL endpoint over ``context``, with the change feed of
+    /// the folder watcher that the host gave. The capability makes it one time,
+    /// so the group and each caller share one feed.
+    let graph: GitGraph
+
     /// The GraphQL catalog groups of the capability: the group `git` of the
     /// `git` endpoint over ``context`` (``GitGraph/catalogGroup``).
     public var graphQLGroups: [GraphQLCatalogGroup] {
-        [GitGraph(context: context).catalogGroup]
+        [graph.catalogGroup]
     }
 
     /// Makes the git capability over one session root.
@@ -72,7 +85,13 @@ public struct GitCapability: Capability {
     ///   - root: The session working directory: the boundary every path is
     ///     confined to, and the base a relative path resolves against. The
     ///     root can be a subfolder of the repository.
-    public init(root: URL) {
+    ///   - folderWatch: How the change feed of the `git` GraphQL endpoint
+    ///     watches the repository. Give `.watcher(_:)` with the ONE
+    ///     `FolderWatcher` of the host process. The default is `.none`: the
+    ///     package makes no watcher, and the group has no change feed
+    ///     (`NO_CHANGE_FEED`).
+    public init(root: URL, folderWatch: FilesFolderWatch = .none) {
         context = GitContext(root: root)
+        graph = GitGraph(context: context, folderWatch: folderWatch)
     }
 }

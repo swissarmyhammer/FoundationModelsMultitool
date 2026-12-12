@@ -23,6 +23,10 @@ import GraphQL
 struct GitGraphContext: GraphQLRunContext {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
+
+    /// The change feed of the repository, for the `cursor` query and the
+    /// `changes` subscription. A subscription holds it through its context.
+    let changes: GitChangeFeed
 }
 
 // MARK: - Resolver
@@ -205,6 +209,7 @@ struct GitGraphAPI: API {
                     of: GitGraphEntityChange.self, itemType: entityChangeTypeName,
                     description: "One page of the changes of a semantic diff.")
                 diffType()
+                repositoryChangeType()
             }
             .addQuery {
                 statusField()
@@ -215,6 +220,10 @@ struct GitGraphAPI: API {
                 changesField()
                 blameField()
                 diffField()
+                cursorField()
+            }
+            .addSubscription {
+                feedChangesField()
             }
             .build()
     }

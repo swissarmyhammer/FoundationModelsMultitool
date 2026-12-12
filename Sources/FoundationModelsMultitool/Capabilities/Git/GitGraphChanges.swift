@@ -1,0 +1,373 @@
+// The change feed of the `git` GraphQL endpoint (card `^dc0cpe0`, EXTRAS-9
+// rule 9): the `changes(after:)` subscription, the root `cursor` query, and the
+// one change log of the repository.
+//
+// The watch is a watch of the `FolderWatcher` (package FolderWatch) that the
+// host gives (`FilesFolderWatch`, the same value as for the files capability).
+// The feed watches the work folder of the repository, which holds the `.git`
+// folder of a normal repository, and for a linked work tree or a submodule it
+// also watches the folder of the shared repository data. It reads no path and
+// no flag of its batches: at each batch it reads the state of the repository
+// again (`GitRepositoryState`), and it compares it with the state that it read
+// before. The ids of the difference say WHAT changed (`head`, `branch:<name>`,
+// `status:<path>`), and the client reads those objects again. The log keeps
+// the newest change of each id, and no count (`IDChangeLog`). A read that finds
+// no difference records no change.
+//
+// The reads run one after the other. A batch that comes while a read that a
+// batch started waits for its turn starts no read of its own: the read that
+// waits starts after it, so it finds its change. Thus a checkout of a large
+// tree gives at most one read that waits.
+//
+// With no folder watcher (`FilesFolderWatch.none`) the repository has no watch,
+// and no change could come: the feed refuses with `NO_CHANGE_FEED`. A host
+// that wants the feed gives its one folder watcher. A watch that cannot start
+// ends the feed with `WATCH_NOT_STARTED`.
+
+import Foundation
+import FolderWatch
+import FoundationModelsExtras
+import Graphiti
+import GraphQL
+
+// MARK: - The change feed
+
+/// The change log of one repository, and the reads of its state that feed it.
+///
+/// The endpoint holds the feed, and a running subscription holds it through its
+/// context. The task that reads the batches of the watch holds the feed only
+/// weakly, so the last release of the feed stops the watch.
+actor GitChangeFeed {
+    /// The change log. Its key is the id of a change (``GitRepositoryState``).
+    private let log = IDChangeLog()
+
+    /// The state of the watch of the repository.
+    private enum WatchState {
+        /// The feed gives no change: the error is what each `cursor` and each
+        /// `changes` subscription gets.
+        case refused(GitGraphError)
+
+        /// The watch did not start yet. The first ``start()`` starts it with
+        /// this folder watcher.
+        case notStarted(FolderWatcher)
+
+        /// The watch runs. The state holds the watched folders to keep the
+        /// watch alive: their release stops it and ends their batches. Each
+        /// reader is the task that reads the batches of one folder, and the
+        /// release of the feed cancels it.
+        case watching([WatchedFolder], readers: [Task<Void, Never>])
+    }
+
+    /// The state of the watch.
+    private var watch: WatchState
+
+    /// The place of the session folder in its repository, or `nil` when the
+    /// session folder is in no repository (the watch is then ``WatchState/refused``).
+    private let location: GitRepositoryLocation?
+
+    /// The state that the last read gave, or `nil` before the first read and
+    /// after a read that failed.
+    private var state: GitRepositoryState?
+
+    /// The start: the watch and the first read. Each later call of
+    /// ``start()`` waits for the same task.
+    private var starting: Task<Void, Never>?
+
+    /// The last read that a caller asked for. The next read waits for it.
+    private var lastRead: Task<Void, Never>?
+
+    /// `true` while a read that a batch started waits for its turn. A batch in
+    /// that time starts no read of its own.
+    private var isBatchReadWaiting = false
+
+    /// Makes the feed of a repository. It starts nothing: the first
+    /// ``readyLog()`` starts the watch and reads the first state.
+    ///
+    /// - Parameters:
+    ///   - context: The git context of the session folder.
+    ///   - folderWatch: How the feed watches the repository: with the folder
+    ///     watcher of the host, or with no watch.
+    init(context: GitContext, folderWatch: FilesFolderWatch) {
+        switch (context.repository, folderWatch) {
+        case (.failure(let rejection), _):
+            location = nil
+            watch = .refused(.gitFailed(reason: rejection.correctiveMessage))
+        case (.success(let found), .none):
+            location = found
+            watch = .refused(.noChangeFeed)
+        case (.success(let found), .watcher(let watcher)):
+            location = found
+            watch = .notStarted(watcher)
+        }
+    }
+
+    deinit {
+        if case .watching(_, let readers) = watch {
+            readers.forEach { reader in reader.cancel() }
+        }
+    }
+
+    /// `true` while the watch of the disk runs. A test reads it to know that a
+    /// feed with no watcher starts no stream.
+    var isWatchingTheDisk: Bool {
+        guard case .watching = watch else {
+            return false
+        }
+        return true
+    }
+
+    /// The change log, once the watch runs and the first state is read.
+    ///
+    /// - Returns: The log.
+    /// - Throws: The error that the feed refuses with: ``GitGraphError/gitFailed(reason:)``,
+    ///   ``GitGraphError/noChangeFeed`` or ``GitGraphError/watchNotStarted``.
+    func readyLog() async throws -> IDChangeLog {
+        await start()
+        if case .refused(let refusal) = watch {
+            throw refusal
+        }
+        return log
+    }
+
+    /// The changes after a cursor, once the watch runs and the first state is
+    /// read.
+    ///
+    /// - Parameter cursor: The cursor to resume after, or `nil` for the changes
+    ///   from now on.
+    /// - Returns: The stream of the entries. When the feed refuses, the stream
+    ///   ends at once with the error of ``readyLog()``.
+    func changes(after cursor: String?) async -> IDChangeLog.Changes {
+        do {
+            return try await readyLog().changes(after: cursor)
+        } catch {
+            return IDChangeLog.Changes { continuation in continuation.finish(throwing: error) }
+        }
+    }
+
+    /// Reads the state again, and records the difference as one change. A test
+    /// calls this to know when each change is in the log. The batches of the
+    /// watch take their own turn.
+    func rescan() async {
+        await start()
+        await takeTurn().value
+    }
+
+    /// Starts the watch and reads the first state, one time. Each caller waits
+    /// for the end of the first read.
+    ///
+    /// The start runs in a task of its own, which nothing cancels: a cancel of
+    /// the task of a caller does not stop it. Thus `FolderWatcher.watch(_:)`
+    /// does not throw `FolderWatchError.cancelled` here.
+    private func start() async {
+        let task = starting ?? Task { await self.watchAndReadFirstState() }
+        starting = task
+        await task.value
+    }
+
+    /// Starts the watch, then reads the first state. The watch starts first,
+    /// so a change during the read starts one more read.
+    private func watchAndReadFirstState() async {
+        guard case .notStarted(let watcher) = watch, let location else {
+            return
+        }
+        watch = await startWatch(of: location, with: watcher)
+        if state == nil {
+            state = try? GitRepositoryState.read(location: location)
+        }
+    }
+
+    /// Starts the watch of the folders of the repository, and a task that reads
+    /// the batches of each one. The task holds the feed only weakly.
+    ///
+    /// - Parameters:
+    ///   - location: The place of the session folder in its repository.
+    ///   - watcher: The folder watcher.
+    /// - Returns: The state of the watch: it runs, or it could not start.
+    private func startWatch(of location: GitRepositoryLocation, with watcher: FolderWatcher) async -> WatchState {
+        var folders: [WatchedFolder] = []
+        for url in Self.foldersToWatch(of: location) {
+            do {
+                folders.append(try await watcher.watch(url))
+            } catch {
+                MultitoolTelemetry.logger.log(
+                    .gitWatchNotStarted, level: .error, metadata: MultitoolTelemetry.errorMetadata(of: error))
+                return .refused(.watchNotStarted)
+            }
+        }
+        let readers = folders.map { folder in
+            Task.detached { [weak self, batches = folder.changes] in
+                for await _ in batches {
+                    guard let self else {
+                        return
+                    }
+                    await self.takeBatch()
+                }
+            }
+        }
+        return .watching(folders, readers: readers)
+    }
+
+    /// The folders that hold the files of the repository: the work folder, and
+    /// the folder of the shared repository data when it is not in the work
+    /// folder (a linked work tree or a submodule).
+    ///
+    /// - Parameter location: The place of the session folder in its repository.
+    /// - Returns: The folders, the work folder first.
+    private static func foldersToWatch(of location: GitRepositoryLocation) -> [URL] {
+        let common = (try? LibGit2Repository(discoveringFrom: location.workDirectory))?.commonDirectory
+        guard let common,
+            !PathContainment.path(resolvedPath(common.path), isContainedBy: resolvedPath(location.workDirectory.path))
+        else {
+            return [location.workDirectory]
+        }
+        return [location.workDirectory, common]
+    }
+
+    /// Takes one batch of the watch: it puts a read in the line, and the read
+    /// records the difference as one change. The feed reads no path of the
+    /// batch. When a read of a batch waits for its turn already, the batch puts
+    /// no read in the line: that read starts after the batch.
+    private func takeBatch() {
+        guard !isBatchReadWaiting else {
+            return
+        }
+        isBatchReadWaiting = true
+        _ = takeTurn()
+    }
+
+    /// Puts one read at the end of the line.
+    ///
+    /// - Returns: The task of the read.
+    private func takeTurn() -> Task<Void, Never> {
+        let previous = lastRead
+        let turn = Task {
+            await previous?.value
+            await self.readAndRecord()
+        }
+        lastRead = turn
+        return turn
+    }
+
+    /// Reads the state, and appends the difference from the last read to the
+    /// log when there is one. A read that fails keeps the last state: the next
+    /// read finds the difference.
+    private func readAndRecord() async {
+        isBatchReadWaiting = false
+        guard let location, let next = try? GitRepositoryState.read(location: location) else {
+            return
+        }
+        let previous = state
+        state = next
+        guard let previous else {
+            return
+        }
+        await log.append(next.change(since: previous))
+    }
+}
+
+// MARK: - The arguments and the resolvers
+
+/// The arguments of `Subscription.changes`.
+struct GitGraphFeedArguments: Codable, Sendable {
+    /// The cursor to resume after, or `nil` for the changes from now on.
+    let after: String?
+}
+
+extension GitGraphResolver {
+    /// Resolves `Query.cursor`: the cursor of the newest change.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call, which holds the change feed.
+    ///   - arguments: No argument.
+    /// - Returns: The cursor.
+    /// - Throws: The error that the feed refuses with.
+    func feedCursor(context: GitGraphContext, arguments _: NoArguments) async throws -> String {
+        try await context.changes.readyLog().cursor
+    }
+
+    /// Resolves the source stream of `Subscription.changes`: the changes after
+    /// the cursor.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call, which holds the change feed.
+    ///   - arguments: The cursor to resume after.
+    /// - Returns: The stream of the entries. It ends with `RESYNC_REQUIRED`
+    ///   when the log cannot resume after the cursor, with `NO_CHANGE_FEED`
+    ///   when the host gave no folder watcher, and with `WATCH_NOT_STARTED`
+    ///   when the watch could not start.
+    func feedChanges(
+        context: GitGraphContext, arguments: GitGraphFeedArguments
+    ) async -> IDChangeLog.Changes {
+        await context.changes.changes(after: arguments.after)
+    }
+}
+
+// MARK: - The schema
+
+extension GitGraphAPI {
+    /// The name of the type of one change of the feed. It is not `GitChanges`,
+    /// which is the files that changed on a branch.
+    static let repositoryChangeTypeName = "GitRepositoryChange"
+
+    /// The `GitRepositoryChange` type.
+    ///
+    /// - Returns: The type.
+    static func repositoryChangeType() -> SchemaType {
+        Type(IDChange.self, as: repositoryChangeTypeName) {
+            Field("cursor", at: \.cursor).description("The cursor that resumes the subscription after this change.")
+            Field("at", at: \.at).description("The time of the change.")
+            Field("added", at: \.added)
+                .description(
+                    "The ids that are new: branch:<name> for a new local branch, and status:<path> for a file that "
+                        + "now differs from HEAD.")
+            Field("changed", at: \.changed)
+                .description(
+                    "The ids that changed: head when HEAD names another branch or commit, branch:<name> when a "
+                        + "branch has another commit, and status:<path> when a file that differs from HEAD changed.")
+            Field("removed", at: \.removed)
+                .description(
+                    "The ids that went away: branch:<name> for a deleted branch, and status:<path> for a file that "
+                        + "no longer differs from HEAD.")
+        }
+        .description(
+            "One change of the repository. Each id says what to read again: head and branch:<name> with branches or "
+                + "commits, status:<path> with status. A path is relative to the session folder.")
+    }
+
+    /// The `Query.cursor` field.
+    ///
+    /// - Returns: The field.
+    static func cursorField() -> SchemaField {
+        Field("cursor", at: GitGraphResolver.feedCursor)
+            .description(
+                GraphQLChangeFeedText.cursor
+                    + " It gives NO_CHANGE_FEED when the host gave no folder watcher to the git capability: "
+                    + "then the group has no change feed, so query status, branches and commits again.")
+    }
+
+    /// The `Subscription.changes` field.
+    ///
+    /// - Returns: The field.
+    static func feedChangesField() -> SchemaField {
+        SubscriptionField(
+            "changes",
+            at: { (entry: KeyedChangeLogEntry<ChangedIDs, String>) in
+                { (_: GitGraphContext, _: GitGraphFeedArguments) async throws -> IDChange in
+                    IDChange(entry)
+                }
+            },
+            atSub: GitGraphResolver.feedChanges
+        ) {
+            Argument("after", at: \.after)
+                .description("The cursor to resume after, from the cursor query or a change. None: from now.")
+        }
+        .description(
+            "The changes of the repository after a cursor: HEAD, the local branches, and the files that differ "
+                + "from HEAD. You can get a change that your state already has: read each id again. After a long "
+                + "time you get only the newest change of each id. RESYNC_REQUIRED ends it when the endpoint "
+                + "cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and "
+                + "your state. NO_CHANGE_FEED ends it when the host gave no folder watcher to the git capability, "
+                + "and WATCH_NOT_STARTED ends it when the watch cannot start: query status, branches and commits "
+                + "to see the changes. \(GraphQLChangeFeedText.order)")
+    }
+}

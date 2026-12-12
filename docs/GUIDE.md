@@ -520,8 +520,9 @@ replaces the first: the last call wins. A key stays in Swift: no parameter of
 
 ### Git
 
-The git capability is off by default. Call `withGit(root:)` on the
-builder to mount it. Git is a GraphQL group only (Extras
+The git capability is off by default. Call `withGit(root:folderWatch:)` on the
+builder to mount it. `folderWatch` is optional: the default is `.none` (see the
+change feed below). Git is a GraphQL group only (Extras
 `docs/SHARED-SURFACES.md`, "The unified namespace", part 3): the capability
 mounts no tool, so no `tools.git.*` verb renders and the search of the tools
 has no git entry. The model reads the repository through the tool `graphql`,
@@ -551,6 +552,26 @@ These are the rules of the group:
   later commit removed.
 - The capability links libgit2. It does not need the `git` command on the
   machine.
+- The group has a change feed: the root query `cursor`, and the subscription
+  `changes(after:)` (the feed `gitChanged` in the composed namespace). The source
+  of its changes is a watch of the work folder and the `.git` folder with the ONE
+  `FolderWatcher` of the host process: give the same watcher that `withFiles`
+  takes, as `withGit(root: workspaceURL, folderWatch: .watcher(folderWatcher))`
+  (the value is `FilesFolderWatch`). A linked work tree or a submodule also
+  watches the folder that holds its refs. A change has the lists `added`,
+  `changed` and `removed` of ids, and an id says what to read again: `head` (HEAD
+  names another branch or commit: `status`, `commits`), `branch:<name>` (a local
+  branch is new, has another commit, or is gone: `branches`), and `status:<path>`
+  (a file differs from HEAD that did not, differs in another way, or is clean
+  again: `status`; the path is relative to the root). The feed reads the state of
+  the repository after each batch of the watch, so a commit is one change with
+  `head` and `branch:<name>`, and an event that changes none of these (an object
+  file, a refresh of the index, an ignored file) gives no change. A client
+  follows the usual order: query `cursor`, then the state, then subscribe with
+  that cursor. With no folder watcher (the default `.none`), the group has no
+  change feed: `cursor` and `changes` refuse with `NO_CHANGE_FEED`, and the
+  client queries `status`, `branches` and `commits` again. A watch that cannot
+  start ends each `changes` subscription with `WATCH_NOT_STARTED`.
 
 The `diff` of the group compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
@@ -578,8 +599,8 @@ with no parent branch, and needs no `branch` argument.
 
 `GitGraph(root:)` is the `git` GraphQL endpoint: the repository as
 a graph, with the session-folder scope. The git capability gives it as the
-group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
-and a field for each root query field. The schema is in
+group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with a
+change feed (`cursor` and `gitChanged`), and a field for each other root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
@@ -594,11 +615,13 @@ and a field for each root query field. The schema is in
 - `Query.status` is the working tree: its `branch`, its `head` commit, and
   its changed `files`, each with the diff that the `files` endpoint gives.
 - Each list gives pages with `first` and `after`. The endpoint only reads: it
-  has no mutation. It has no `changes` subscription, because the git
-  capability has no watch source of the repository.
+  has no mutation. `Subscription.changes` gives the change feed of the
+  repository (above), and `Query.changes` is the files that changed on a branch.
 - A path outside the session folder gives `PATH_REFUSED`, a folder in no
-  repository gives `GIT_FAILED`, and a request that the engine corrects gives
-  `INVALID_GIT_REQUEST`.
+  repository gives `GIT_FAILED`, a request that the engine corrects gives
+  `INVALID_GIT_REQUEST`, a host with no folder watcher gives `NO_CHANGE_FEED`
+  at `cursor` and `changes`, and a watch that cannot start gives
+  `WATCH_NOT_STARTED`.
 
 ### Environment
 

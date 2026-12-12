@@ -2,9 +2,10 @@
 // unified GraphQL namespace (step 3, the first half; card
 // 01M9B5X64DK068DCEC7DGYHW6Q).
 //
-// Each one is a group of the form `graph` with no changes and no model tool.
-// The capability gives it as a group only: its `graphQLEndpoints` stay as they
-// are. No test reads a clock or waits for time to pass.
+// Each one is a group of the form `graph` and no model tool. `environment` has
+// no changes; `git` has a change feed (card `^dc0cpe0`). The capability gives it
+// as a group only: its `graphQLEndpoints` stay as they are. No test reads a
+// clock or waits for time to pass.
 
 import Foundation
 import FoundationModelsExtras
@@ -82,17 +83,20 @@ struct GraphQLGraphGroupTests {
     }
 
     /// The group has a field of the same name for each root query field of its
-    /// endpoint.
+    /// endpoint: the standard field `cursor` of a group with changes, and the
+    /// other fields.
     @Test("the group has a field for each root query field", arguments: Case.allCases)
     func theGroupHasEachRootQueryField(_ testCase: Case) throws {
         let group = try Self.group(of: testCase)
         let rootFields = try #require(try buildSchema(source: group.sdl).queryType?.fields().keys)
 
-        #expect(group.extraFields.query == Dictionary(uniqueKeysWithValues: rootFields.map { ($0, $0) }))
+        #expect(
+            group.standardFields.query.merging(group.extraFields.query) { first, _ in first }
+                == Dictionary(uniqueKeysWithValues: rootFields.map { ($0, $0) }))
     }
 
-    /// The group check finds no problem: the group is a graph with no
-    /// changes, so it needs no standard field, no feed and no cursor.
+    /// The group check finds no problem: the group is a graph, so it needs no
+    /// standard field; `git` has changes, and has its `cursor` and its feed.
     @Test("the group check finds no problem", arguments: Case.allCases)
     func theGroupCheckFindsNoProblem(_ testCase: Case) async throws {
         let problems = await GraphQLCatalogGroupConformance.problems(

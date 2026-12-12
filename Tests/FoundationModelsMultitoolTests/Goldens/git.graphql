@@ -460,6 +460,32 @@ type GitDiff {
   ): GitEntityChangePage!
 }
 
+"""
+One change of the repository. Each id says what to read again: head and branch:<name> with branches or commits, status:<path> with status. A path is relative to the session folder.
+"""
+type GitRepositoryChange {
+  """The cursor that resumes the subscription after this change."""
+  cursor: String!
+
+  """The time of the change."""
+  at: DateTime!
+
+  """
+  The ids that are new: branch:<name> for a new local branch, and status:<path> for a file that now differs from HEAD.
+  """
+  added: [ID!]!
+
+  """
+  The ids that changed: head when HEAD names another branch or commit, branch:<name> when a branch has another commit, and status:<path> when a file that differs from HEAD changed.
+  """
+  changed: [ID!]!
+
+  """
+  The ids that went away: branch:<name> for a deleted branch, and status:<path> for a file that no longer differs from HEAD.
+  """
+  removed: [ID!]!
+}
+
 type Query {
   """
   The working tree of the session folder. A session folder in no git repository gives GIT_FAILED.
@@ -578,4 +604,21 @@ type Query {
     """
     language: String
   ): GitDiff!
+
+  """
+  The cursor of the newest change. To follow the changes: Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor. You can get a change that the state already has: read the changed object again. It gives NO_CHANGE_FEED when the host gave no folder watcher to the git capability: then the group has no change feed, so query status, branches and commits again.
+  """
+  cursor: String!
+}
+
+type Subscription {
+  """
+  The changes of the repository after a cursor: HEAD, the local branches, and the files that differ from HEAD. You can get a change that your state already has: read each id again. After a long time you get only the newest change of each id. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and your state. NO_CHANGE_FEED ends it when the host gave no folder watcher to the git capability, and WATCH_NOT_STARTED ends it when the watch cannot start: query status, branches and commits to see the changes. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  """
+  changes(
+    """
+    The cursor to resume after, from the cursor query or a change. None: from now.
+    """
+    after: String
+  ): GitRepositoryChange!
 }
