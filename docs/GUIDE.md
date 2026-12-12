@@ -267,6 +267,12 @@ same path guard and the same change journal:
   rest. A `find` whose lines all start with a line number, as `read file`
   shows it, gets a note that the line numbers are not part of the file. Send
   the exact text.
+- A diff of a changed region of more than one million line pairs (the table of
+  the line alignment grows with their product) is shown as one whole
+  replacement: every old line removed, every new line added. The diff of a
+  file in a change set and the near-miss diff of an edit then have one line,
+  "Note: a region is too large to align line by line, so the diff shows it as
+  a whole replacement.", so a reader does not take the diff for a minimal one.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
@@ -1314,10 +1320,13 @@ Each other background tool of the session, for example `run shell` of the
 `tools.*` call of a snippet does not wait for a period: it always runs to
 completion, so an `await` in a snippet always gives the real result. In a
 snippet, `tools.shell.run` gives an object, so `r.exitCode`, `r.output` and
-`r.commandID` are values. `r.lines` is the same array as `r.output` (the last
-lines of the output, each `N: text`), as `lines` is in `tools.shell.read` and
-`tools.files.read`. `r.lineCount` is the count of
-lines the command printed. `r.incompleteOutput` is there only when a part of
+`r.commandID` are values. `r.lines` is the same array as `r.output` (each line
+`N: text`), as `lines` is in `tools.shell.read` and `tools.files.read`. In a
+snippet, and in a call with no limit of the host, they hold every line. A call
+that a host mounts directly with a limit gets the last lines that fit in it, and
+`r.outputNote` names the range of the rest, which `tools.shell.read` gives with
+`start` and `end`: no count of lines bounds the report. `r.lineCount` is the
+count of lines the command printed. `r.incompleteOutput` is there only when a part of
 the output is not in the stored lines: a write failed (for example on a full
 disk), the output is longer than the size limit of the store, or it has binary
 content. Its text tells the cause. This does not change `r.exitCode`.

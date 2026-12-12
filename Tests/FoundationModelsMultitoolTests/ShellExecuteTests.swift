@@ -866,9 +866,7 @@ struct ShellExecuteTests {
     /// The free tokens of the overlong run.
     private static let budgetTokens = 2_000
 
-    /// How many lines the overlong command writes. It is the number of lines
-    /// the tail of a report holds, thus every line of the output goes into
-    /// the report before the budget cuts it.
+    /// How many lines the overlong command writes: more than the room holds.
     private static let overlongLineCount = 32
 
     /// The length of one line of the overlong command. The lines together are
@@ -876,10 +874,10 @@ struct ShellExecuteTests {
     private static let overlongLineLength = 100
 
     /// Router commit f3b72f5 removed its tail cut of a run's `detail`, and the
-    /// detail comes back to the model as mail. The tail of the report holds a
-    /// fixed count of lines, but a line has no length limit. Thus the report
-    /// fits in the budget of the host, and the `commandID` stays, so the model
-    /// can still read the rest with `read shell`.
+    /// detail comes back to the model as mail. The report holds the last lines
+    /// that fit in the budget of the host, and a line has no length limit.
+    /// Thus the report fits in the budget of the host, and the `commandID`
+    /// stays, so the model can still read the rest with `read shell`.
     @Test("the mail of a background run with too much output fits in the budget and keeps the commandID")
     func anOverlongBackgroundRunGivesAMailWithinTheBudget() async throws {
         let command =
@@ -890,9 +888,11 @@ struct ShellExecuteTests {
             of: ShellExecuteVerb.makeVerb(over: try makeState()), calledWith: ExecuteArguments(command: command),
             budget: .units(Self.budgetTokens), workingDirectory: nil)
 
-        let shown = try #require(shownPart(of: terminal.detail), "the mail was: \(terminal.detail)")
-        #expect(shown.contains(terminal.correlationID))
-        #expect(terminal.detail.contains("Call read shell with the commandID \(terminal.correlationID)"))
+        let report = try Self.report(terminal.detail)
+        #expect(report["commandID"] as? String == terminal.correlationID)
+        #expect((report["outputNote"] as? String)?.contains("to read the rest") == true)
+        let shown = try #require(report["output"] as? [String])
+        #expect(shown.count < Self.overlongLineCount)
         #expect(terminal.detail.utf16.count <= Self.budgetTokens)
     }
 

@@ -260,7 +260,7 @@ extension Execute: SnippetOutputShaping {
     ) async {
         do {
             let stored = try await state.getLines(commandID: completionToken)
-            setOutput(tail: stored.suffix(tailLineCount), of: stored.count, in: &fields)
+            setOutput(lines: stored[...], of: stored.count, in: &fields)
             fields[wholeOutputField] = .array(stored.map { .string($0.text) })
             await state.setReportReadFailure(nil, commandID: completionToken)
         } catch {
@@ -277,11 +277,6 @@ extension Execute: SnippetOutputShaping {
 // MARK: - Running one command
 
 extension Execute {
-
-    /// How many trailing stored lines the answer echoes back, so that the
-    /// ordinary "run a command, read its tail" case takes one round trip. The
-    /// whole output stays in the store, where `tools.shell.read` reads it.
-    private static let tailLineCount = 32
 
     /// The exit code of a command that ended with success.
     private static let successExitCode = 0
@@ -446,8 +441,8 @@ extension Execute {
         stream.finish()
         await pump.value
 
-        var fields = await Self.reportFields(of: request.completionToken, in: runner.state)
-        if let note { fields[Self.noteField] = .string(note) }
+        let fields = try await Self.fittedReportFields(
+            of: request.completionToken, in: runner.state, note: note, budget: context?.modelTextBudget)
         let value = InterpreterValue.object(fields)
         let failure = Self.failureValue(of: ended)
         // The report goes before the terminal event and before the return, thus
@@ -636,9 +631,12 @@ extension Execute {
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
     ///   - state: The store the run recorded into.
+    ///   - shownCount: How many of the last lines the report shows, or `nil`
+    ///     for every stored line.
+    ///   - note: A note on how the call was read, or `nil` for none.
     /// - Returns: The fields of the report.
     static func reportFields(
-        of completionToken: String, in state: ShellState
+        of completionToken: String, in state: ShellState, showingLast shownCount: Int? = nil, note: String? = nil
     ) async -> [String: InterpreterValue] {
         let record = await state.record(commandID: completionToken)
         var fields: [String: InterpreterValue] = [
@@ -655,34 +653,63 @@ extension Execute {
         if let loss = record?.output.loss {
             fields[lossField] = .string(loss.note)
         }
+        if let note { fields[noteField] = .string(note) }
         do {
-            // Only the tail is read, however long the output is.
+            // Only the lines that are shown are read, however long the output is.
             let lineCount = record?.lineCount ?? 0
-            let tail = try await state.getLines(
-                commandID: completionToken, start: max(1, lineCount - tailLineCount + 1), end: lineCount)
-            setOutput(tail: tail[...], of: lineCount, in: &fields)
+            let shown = min(shownCount ?? lineCount, lineCount)
+            let lines = try await state.getLines(
+                commandID: completionToken, start: lineCount - shown + 1, end: lineCount)
+            setOutput(lines: lines[...], of: lineCount, in: &fields)
         } catch {
             await setUnreadOutput(error, of: completionToken, in: state, to: &fields)
         }
         return fields
     }
 
-    /// Writes the output fields of a report: the tail, the count of the lines,
-    /// and the note when the tail is not the whole output.
+    /// The fields of the report of one run with the last lines that fit in the
+    /// room of the model.
+    ///
+    /// The lines are the most that fit: no count with a source of its own
+    /// bounds them. A call with no budget, and a host whose room is not known,
+    /// get every stored line. Each probe of the search reads only the lines
+    /// that it shows, and the count of the shown lines doubles, thus a long
+    /// output costs the reads of the lines that fit.
     ///
     /// - Parameters:
-    ///   - tail: The last lines of the run, at most ``tailLineCount``.
+    ///   - completionToken: The completion token of the run.
+    ///   - state: The store the run recorded into.
+    ///   - note: A note on how the call was read, or `nil` for none.
+    ///   - budget: The budget of the call, or `nil` for no limit.
+    /// - Returns: The fields of the report.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    private static func fittedReportFields(
+        of completionToken: String, in state: ShellState, note: String?, budget: ModelTextBudget?
+    ) async throws -> [String: InterpreterValue] {
+        let lineCount = await state.record(commandID: completionToken)?.lineCount ?? 0
+        let shownCount = try await ModelTextRoom.fittingTailCount(of: lineCount, in: budget) { count in
+            ResultRenderer.serialize(
+                .object(await reportFields(of: completionToken, in: state, showingLast: count, note: note)))
+        }
+        return await reportFields(of: completionToken, in: state, showingLast: shownCount, note: note)
+    }
+
+    /// Writes the output fields of a report: the lines, the count of the
+    /// stored lines, and the note when the lines are not the whole output.
+    ///
+    /// - Parameters:
+    ///   - lines: The lines of the run that the report shows: the last ones.
     ///   - lineCount: The count of all stored lines of the run.
     ///   - fields: The fields of the report. The old output fields go away.
     private static func setOutput(
-        tail: ArraySlice<LogLine>, of lineCount: Int, in fields: inout [String: InterpreterValue]
+        lines: ArraySlice<LogLine>, of lineCount: Int, in fields: inout [String: InterpreterValue]
     ) {
-        let shown = InterpreterValue.array(tail.map { .string("\($0.lineNumber): \($0.text)") })
+        let shown = InterpreterValue.array(lines.map { .string("\($0.lineNumber): \($0.text)") })
         fields["output"] = shown
         fields["lines"] = shown
         fields["lineCount"] = .number(Double(lineCount))
         fields[outputNoteField] =
-            lineCount > tailLineCount ? .string(tailNote(shown: tailLineCount, of: lineCount)) : nil
+            lines.count < lineCount ? .string(tailNote(shown: lines.count, of: lineCount)) : nil
     }
 
     /// The name of the field that tells that a part of the output is not in the
@@ -723,13 +750,16 @@ extension Execute {
 
     /// What the answer says when it carries the tail of a longer output.
     ///
+    /// The rest is the range from the first line to the line before the
+    /// shown ones, which `read shell` gives with `start` and `end`.
+    ///
     /// - Parameters:
     ///   - shown: How many lines the answer carries.
     ///   - total: How many lines the store holds.
     /// - Returns: The note.
     private static func tailNote(shown: Int, of total: Int) -> String {
-        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this "
-            + "commandID to read the rest."
+        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this commandID, "
+            + "start 1 and end \(total - shown), to read the rest."
     }
 
     /// The empty answer one correction stands in place of. The `read shell`
@@ -744,10 +774,11 @@ extension Execute {
 
     /// Renders the report of one run.
     ///
-    /// The tail of the output has ``tailLineCount`` lines, but one line has no
+    /// The report shows the last lines that fit in the budget
+    /// (``fittedReportFields(of:in:note:budget:)``), but one line has no
     /// length limit, and Router carries the terminal detail to the model as
     /// mail with no cut of its own. Thus the report fits in the budget of the
-    /// call. The sorted keys put `commandID` first, and the mark of the cut
+    /// call, also when no line of the output fits. The sorted keys put `commandID` first, and the mark of the cut
     /// names it too. A loss of output is before the lines for the same reason
     /// (``lossField``), and the mark tells it too.
     /// An inner call of a snippet has no budget, and gets the
@@ -888,8 +919,9 @@ struct Execute: Tool {
         r.exitCode, r.output and r.commandID. In the snippet, r.output is every line the command \
         printed, as raw text, so r.output.filter(l => /^FAIL/.test(l)) finds a line anywhere in it; \
         r.lines is the same lines, each "N: text"; r.text is the output as one string; and \
-        r.lineCount is how many lines it printed in all. A report you return or read shows only \
-        the last 32 lines, so filter in the snippet and return what you found. \
+        r.lineCount is how many lines it printed in all. A report you return or read shows the \
+        last lines that fit in your room, and r.outputNote names the lines it leaves out, so filter in \
+        the snippet and return what you found. \
         When r.incompleteOutput is there, a part of the output is missing from these lines, for \
         example because it is too long to store, and the text tells why; r.exitCode is still correct. \
         When the output could not be read, r.output, r.lines, r.text and r.lineCount are null, and \
