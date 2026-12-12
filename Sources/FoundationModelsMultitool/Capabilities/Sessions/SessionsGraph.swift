@@ -10,8 +10,7 @@
 // `SessionsGraphProvenance.swift`, its external session query, subscriptions
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
 // `SessionsGraphTypes.swift`, its change feed and `changes` subscription
-// are in `SessionsGraphChanges.swift`, and its field marks are in
-// `SessionsGraphMarks.swift`. This file holds the endpoint and the one
+// are in `SessionsGraphChanges.swift`. This file holds the endpoint and the one
 // endpoint of each directory.
 
 import Foundation

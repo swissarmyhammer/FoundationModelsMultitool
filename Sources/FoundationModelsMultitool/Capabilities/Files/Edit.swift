@@ -511,10 +511,7 @@ extension Edit {
 /// (a batch whose every pair is such a no-op among them), a path outside the
 /// root, a missing or binary file,
 /// and a failed commit each come back as a `correction` rather than as an
-/// error. A caller that cannot read the file can only replace its whole
-/// content: each other call gets ``FileReadAccess/editRefusal``, the same text
-/// for each file and each find.
-///
+/// error. ///
 /// The context it edits against is the context the files capability owns,
 /// thus each verb of one capability answers for the same session.
 struct Edit: Tool {

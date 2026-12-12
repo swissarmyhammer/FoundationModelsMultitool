@@ -52,10 +52,6 @@ import Operations
 /// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`` makes one time and `reply message`
 /// reads.
 ///
-/// A host with deny rules gives the tool its check with
-/// ``checkingContentReads(with:)``, so that a rule on a read stops each direct
-/// call that gives the content of that read.
-///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
 /// endpoint, ``SessionsGraph``, over the same directory (D75). This package
 /// reads the group (`graphQLGroups`); a host reads the endpoint, for example

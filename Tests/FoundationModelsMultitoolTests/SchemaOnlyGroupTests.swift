@@ -154,9 +154,6 @@ struct SchemaOnlyGroupTests {
     /// fingerprint of the groups and of their endpoints. This test then makes the groups with free descriptors, and
     /// the two fingerprints must be the same: a maker that hides a failed `open` gives another group or endpoint.
     ///
-    /// A known limit: the marks of `files`, `git` and `snapshots` read the `read file` operation from a `files`
-    /// tool over the temporary folder (`FileContentMarks.describingTool()`), whose change journal resolves that path
-    /// with `realpath(3)`. That lookup uses no descriptor and changes no group, so no test of the groups sees it.
     @Test("each schema-only group made with no free file descriptor is the group made with free descriptors")
     func theGroupsOpenNoFile() async throws {
         let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {

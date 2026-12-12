@@ -81,8 +81,6 @@ struct OperationVerbTool: Tool, Sendable {
     /// This init builds the short-name table of `parent` for each call
     /// (``modelName(of:in:)``). The registry builds the table one time for
     /// each tool and gives the name to ``init(parent:descriptor:name:)``.
-    /// A direct call of the `sessions` tool with a check makes one verb at a
-    /// time with this init (`SessionsTool.checkingContentReads(with:)`).
     ///
     /// - Parameters:
     ///   - parent: The tool every call goes to.
