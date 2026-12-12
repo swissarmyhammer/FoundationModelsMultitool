@@ -1218,6 +1218,62 @@ call (`withInnerCallCheck(_:)` for a snippet, the check of the tool call for a
 direct call), or gives the session only the groups that it may select
 (`ComposedGraphQLGate.sessionGroups`, `UNKNOWN_GROUP`).
 
+### A GraphQL group of the host that has no tool
+
+A host that holds a catalog of its own, for example the elicitations that its
+agents ask, adds its group to the one namespace with
+`MultiTool.Builder.withGraphQLGroup(_:)`:
+
+```swift
+let builder = MultiTool.Builder(mode: .open)
+    .withEnvironment()
+    .withGraphQLGroup(elicitationsGroup)   // a GraphQLCatalogGroup of the host
+let registry = try builder.buildRegistry()
+// registry.graphQLGroups: the groups of the capabilities, then elicitationsGroup
+```
+
+The parameter is a `GraphQLCatalogGroup` of FoundationModelsExtras. The group
+has no tool: it adds nothing to the catalog of `tools.*`. Its name, its version
+and its endpoint are the group's own:
+
+- The group composes with the groups of the capabilities into the one schema of
+  the model tool `graphql` and of the endpoint `sah`. `ComposedGraphQLSchema`
+  and `ComposedGraphQLEndpoint(groups: registry.graphQLGroups, gate:)` take the
+  groups of the registry; the endpoint `sah` of the host is that closure. A
+  query, a mutation and a subscription of the group run through it as for each
+  other group, and `subscribe` passes the events of the feed through. Two
+  groups that give one type name with two different definitions fail the
+  composition with `typeClash`, so the standard types of a noun, for example
+  `ElicitationPage` and `EmptyTrashElicitationsInput` of the noun
+  `elicitation`, merge when each group gives the same definition.
+- `buildRegistry()` refuses a wrong group with a `MultiToolBuilderError`:
+  `.illegalGroupName` for a name that is not a legal TypeScript identifier,
+  `.illegalGroupVersion` for a version that `GraphQLCatalogGroup.isValidVersionPart(_:)`
+  refuses, and `.duplicateGroup` for a second group of one name, whether the
+  first group is of a capability or of the host. The error names the owner:
+  "the capability `x`" or "the host (`withGraphQLGroup(_:)`)". One endpoint
+  instance of a class given two times under one name is one group.
+- The closure `group.endpoint` of the host gets the session id of the call, or
+  `nil` for a call with no session. `buildRegistry()` calls it one time with
+  `nil` to read the version.
+- The scope of the group decides what a call needs, and the seam adds nothing.
+  A group of the scope `server`, for example `elicitations`, has no session
+  folder: `SESSION_REQUIRED` does not apply, and a call with no session runs
+  it. A group of the scope `sessionFolder` still needs a session.
+- Every session has the group: the group set of the model tool `graphql` is
+  the set of the names of `registry.graphQLGroups`, so `UNKNOWN_GROUP` lists
+  it and never names it. A host that composes its own endpoint states the set
+  of the gate (`ComposedGraphQLGate.sessionGroups`) and adds the name of its
+  group to it, or gives `nil`.
+- A rule of the host sees a mutation of the group, for example `answer`, as a
+  part of one `graphql` or `sah` call, as for each other group. The group has
+  no viewer-only mark: a coordinator agent may answer as a person may, under
+  the rule of the host.
+- The link to a session is a plain field, `sessionId: ID!`. A type of the group
+  does not name a type of another group.
+- The groups of the host come after the groups of the capabilities, in the
+  order of the calls, and `rebuildRegistry()` keeps them.
+
 ### Injected globals
 
 The only globals beyond JavaScriptCore's standard ECMAScript environment that
