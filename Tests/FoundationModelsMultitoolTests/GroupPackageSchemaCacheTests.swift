@@ -1,4 +1,5 @@
 import FoundationModelsExtras
+import GraphQL
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -42,6 +43,12 @@ struct GroupPackageSchemaCacheTests {
         _ = try GroupPackageSchema(group: Self.group(), cache: cache)
         _ = try GroupPackageSchema(group: Self.group(sdl: "type Query { pong: String }"), cache: cache)
         #expect(cache.builds == 2)
+    }
+
+    @Test("the schema of a group is the one shared schema of its SDL")
+    func schemaIsTheSharedSchema() throws {
+        let package = try GroupPackageSchema(group: Self.group(), cache: GroupPackageSchemaCache())
+        #expect(try package.schema === GraphQLSharedSchema.schema(forSource: Self.sdl))
     }
 
     @Test("an SDL that does not build refuses each build with the group and the reason")

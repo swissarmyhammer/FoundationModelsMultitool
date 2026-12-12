@@ -8,7 +8,8 @@ import GraphQL
 ///
 /// The AST documents and the schema of the GraphQL library are immutable after the build, and the composition only
 /// reads them (the resolvers of the composed schema are installed on its own types, never on these), so the copies
-/// of the composition can share one built SDL across threads.
+/// of the composition can share one built SDL across threads. The schema is the one shared schema of the SDL
+/// (`GraphQLSharedSchema`): it is read only, as the composition reads it.
 struct BuiltGroupSDL: @unchecked Sendable {
     /// The SDL of the built schema, parsed (``GroupPackageSchema/document``).
     let document: Document
@@ -22,7 +23,7 @@ struct BuiltGroupSDL: @unchecked Sendable {
     /// - Returns: The built SDL, or the reason of the refusal of the GraphQL engine.
     static func build(_ sdl: String) -> Result<BuiltGroupSDL, BuildFailure> {
         do {
-            let schema = try buildASTSchema(documentAST: try GraphQL.parse(source: sdl))
+            let schema = try GraphQLSharedSchema.schema(forSource: sdl)
             return .success(
                 BuiltGroupSDL(document: try GraphQL.parse(source: printSchema(schema: schema)), schema: schema))
         } catch {

@@ -137,19 +137,19 @@ struct GroupNameHintsTests {
     /// How many endpoints each group of the test makes after the first.
     private static let repeatedEndpointCount = 100
 
-    @Test("an endpoint of a group builds no new schema for its name hints")
-    func endpointBuildsNoNewSchema() {
+    @Test("an endpoint of a group makes no new name hints")
+    func endpointMakesNoNewHints() {
         let groups = [Group.files, .git, .environment, .snapshots]
         for group in groups {
             _ = group.endpoint()
         }
-        let before = GroupNameHints.schemaBuildCount.load(ordering: .relaxed)
+        let before = GroupNameHints.hintMakeCount.load(ordering: .relaxed)
         for group in groups {
             for _ in 0..<Self.repeatedEndpointCount {
                 _ = group.endpoint()
             }
         }
-        #expect(GroupNameHints.schemaBuildCount.load(ordering: .relaxed) == before)
+        #expect(GroupNameHints.hintMakeCount.load(ordering: .relaxed) == before)
     }
 
     // MARK: - The hints of each group

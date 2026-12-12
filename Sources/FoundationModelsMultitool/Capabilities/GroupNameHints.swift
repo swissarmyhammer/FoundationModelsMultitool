@@ -20,7 +20,8 @@
 //    (`getCommit` → `commit`).
 // A wrong name that is a real name, or that an earlier step gave, gets no
 // hint. The hints depend only on the static SDL and tables of an endpoint, so
-// an endpoint makes them one time and keeps them.
+// an endpoint makes them one time and keeps them. They read the shared schema
+// of the SDL of the group and never change it.
 
 import FoundationModelsExtras
 import GraphQL
@@ -39,9 +40,10 @@ struct GroupNameHints: Sendable {
     /// gives them to `API.respond(nameHints:)` and `API.subscribe(nameHints:)`.
     let package: [String: String]
 
-    /// How many schemas the hints of this process built. GraphQLSwift never frees a schema type, so each build is a
-    /// leak for the life of the process: a test asserts that the count does not grow with the number of endpoints.
-    static let schemaBuildCount = Atomic<Int>(0)
+    /// How many times the hints of this process were made. Each one reads the shared schema of the SDL of its group
+    /// (`GraphQLSharedSchema`, which builds a source one time and never changes it), so a test asserts that the count
+    /// does not grow with the number of endpoints.
+    static let hintMakeCount = Atomic<Int>(0)
 
     /// No hint: the start of the hints of a group, and the hints of a group whose SDL does not build.
     private static let none = GroupNameHints(group: [:], package: [:])
@@ -72,9 +74,9 @@ struct GroupNameHints: Sendable {
         fieldVerbs: [String: [String]] = [:]
     ) {
         let schema: GraphQLSchema
-        Self.schemaBuildCount.add(1, ordering: .relaxed)
+        Self.hintMakeCount.add(1, ordering: .relaxed)
         do {
-            schema = try buildSchema(source: group.sdl)
+            schema = try GraphQLSharedSchema.schema(forSource: group.sdl)
         } catch {
             Self.reportFault("the SDL of the group \(group.name) does not build, so the group has no name hint")
             self = .none
