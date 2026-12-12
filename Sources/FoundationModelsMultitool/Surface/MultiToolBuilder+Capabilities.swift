@@ -333,9 +333,18 @@ extension MultiTool.Builder {
     /// already under the noun, the failure is `.duplicateName`. Otherwise the
     /// failure is `.duplicateNoun`.
     ///
-    /// The host can give the same instance as a top-level tool of the
-    /// session too. Then a direct call of the top-level tool does not go
-    /// through `runCode`.
+    /// **The direct tool.** The tool of the noun is also a direct tool of the
+    /// session, with no step of the host: when `tool` has at least one
+    /// operation with tool exposure (`hasModelOperations`),
+    /// `Registry.makeSessionTools(selection:embedder:sample:)` mounts this same
+    /// instance after the three doors, in the order of the registrations, and the
+    /// host does not mount its own. The model sees only the operations with tool
+    /// exposure in it, and a call of a verb in a snippet calls the same
+    /// instance. A tool whose operations all state `.graphQL` is no direct
+    /// tool. A direct call does not go through `runCode`: the host checks it at
+    /// its tool-call event, and `InnerCallCheck` does not see it. A tool name
+    /// that another direct tool or a door has makes `buildRegistry()` fail with
+    /// `.duplicateName`.
     ///
     /// - Parameters:
     ///   - noun: the namespace the verbs render under. Must be a legal
@@ -353,10 +362,12 @@ extension MultiTool.Builder {
     /// **Sessions is OFF by default.** A builder that never calls this
     /// renders no `tools.sessions` namespace.
     ///
-    /// The host gives the same instance that is a top-level tool of the
-    /// session (session.md MT-9, D76). A call of a verb goes through the
-    /// registry and the `runCode` path, so the check of the snippet sees it; a
-    /// direct call of the top-level tool does not.
+    /// The tool is also a direct tool of the session: the registry mounts this
+    /// instance after the three doors, with the operations that have tool
+    /// exposure (session.md MT-9, D76; see ``withOperationTool(noun:tool:)``).
+    /// A call of a verb goes through the registry and the `runCode` path, so
+    /// the check of the snippet sees it; a direct call is one event of the
+    /// session, and the host checks it there.
     ///
     /// The noun is owned, as for ``withOperationTool(noun:tool:)``: a second
     /// registration under `sessions` makes `buildRegistry()` fail.
@@ -373,7 +384,8 @@ extension MultiTool.Builder {
     ///
     /// **Ask is OFF by default, and a host turns it on only when a person is
     /// present.** Call this only when the user presence of the session is not
-    /// `.headless`, and give the same instance as a direct tool of the session.
+    /// `.headless`. The registry mounts the same instance as a direct tool of the
+    /// session after the three doors (see ``withOperationTool(noun:tool:)``).
     /// A builder that never calls this renders no `tools.ask` namespace, and a
     /// `tools.ask` call in a headless run gets the no-user hint (see
     /// ``AskToolHint``).

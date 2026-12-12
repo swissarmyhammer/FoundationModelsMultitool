@@ -1360,8 +1360,8 @@ text then gives the same pending text that each pending result gives.
 
 A model asks the user a question with the `ask` tool, not with a global: a
 direct tool of the session, and `tools.ask.<verb>` in a snippet. A host mounts it only when a person is present: it calls `MultiTool.Builder.withAsk(_:)`
-and gives the same `AskTool` as a direct tool only when the user presence of the
-session is not `.headless`. The tool has six operations. Each one is tool only.
+only when the user presence of the session is not `.headless`, and the registry
+then mounts the same `AskTool` as a direct tool (see "One mount" below). The tool has six operations. Each one is tool only.
 The noun `ask` is the noun of the tool, thus the `op` of a direct call is the
 verb alone (`ask({ op: "confirm", message })`), and the snippet name is the
 camelCase of the verb:
@@ -1545,6 +1545,35 @@ beside the signatures. When no sample passes the check in the attempts of
 attempts and the last failure. When the librarian and the calling session use the
 same model, the `searchTools` call fails with the refusal of the generation
 queue. Use a different flash model.
+
+### One mount
+
+`registry.makeSessionTools(selection:embedder:sample:)` mounts the three
+doors, `searchTools`, `runCode` and `graphql` (`runCode` and `graphql` in direct
+mode), and then the **direct tools**: the tool of each noun that the host
+registered with `withOperationTool(noun:tool:)`, `withSessions(_:)` or
+`withAsk(_:)` and that has at least one operation with tool exposure. They come
+in the order of the registrations, and each one is the instance that the host
+gave. A host mounts this array and no tool of its own for these nouns: its list
+of always-on tools is the names of the three doors and of
+`registry.directTools`. `registry.affordances` gives the same names.
+
+- A direct tool shows the model only the operations with tool exposure. The
+  verbs `tools.<noun>.<verb>` of a snippet call the same instance.
+- A noun whose operations all state `.graphQL` adds no tool: the model reaches
+  it through `graphql`. A capability of this package (`files`, `shell`, `web`,
+  `git`, `snapshots`, an MCP server), a group and a standalone tool add no
+  direct tool either, because the host did not register them as the tool of a
+  noun. A model reaches them with `runCode`.
+- A direct call is one event of the session, as a `graphql` call and a `runCode`
+  call are: the host checks it at its tool-call event, with the name of the
+  tool and its arguments. `OperationLookup` of Extras gives the operation of
+  that call, and it is the operation that `InnerCallCheck` gets for the call
+  of its verb in a snippet. The direct tool does not ask `InnerCallCheck`.
+- A tool name that another direct tool or a door has makes `buildRegistry()`
+  fail with `.duplicateName`.
+- The list is stable for a mount. A staged registry is rebuilt from the same
+  registrations, so a swap does not change it.
 
 ### A new registry in a live session
 

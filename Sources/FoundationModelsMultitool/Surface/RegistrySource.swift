@@ -165,8 +165,8 @@ extension MultiTool {
         /// on a noun keep their own errors.
         ///
         /// - Returns: the rendered catalog paired with its live tool
-        ///   instances and the GraphQL catalog groups of its capabilities,
-        ///   in
+        ///   instances, the GraphQL catalog groups of its capabilities,
+        ///   and its direct tools (``directTools()``), in
         ///   `.directMode() == false` (both `runCode` and `searchTools`
         ///   surfaced).
         /// - Throws: `ToolModeError.openModeInSandbox` when ``mode`` is
@@ -187,7 +187,9 @@ extension MultiTool {
         ///   noun a capability claimed. `MultiToolBuilderError` of kind
         ///   `.illegalGroupName`, `.illegalGroupVersion` or `.duplicateGroup`
         ///   for a GraphQL catalog group, of a capability or of the host, that
-        ///   ``validatedGroups(_:)`` refuses.
+        ///   ``validatedGroups(_:)`` refuses. `MultiToolBuilderError` of kind
+        ///   `.duplicateName` when two direct tools, or a direct tool and a
+        ///   door, have one name (``directTools()``).
         public func buildRegistry() throws -> MultiTool.Registry {
             try validateToolMode()
             let groupsToExamine = ownedGroups()
@@ -255,7 +257,8 @@ extension MultiTool {
                 surface: APISurface(entries: entries),
                 tools: toolsByPath,
                 graphQLGroups: graphQLGroups,
-                innerCallCheck: innerCallCheck
+                innerCallCheck: innerCallCheck,
+                directTools: try directTools()
             )
         }
 

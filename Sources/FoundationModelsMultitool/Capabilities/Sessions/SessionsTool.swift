@@ -6,9 +6,9 @@
 //
 // The tool has the shape of the `agents` tool of FoundationModelsAgents: a
 // public struct that holds an `OperationTool` of its operations. A host gives
-// the same instance as a top-level tool of the session and to
-// `MultiTool.Builder.withSessions(_:)`, which mounts each operation as
-// `tools.sessions.<verb>` (D76).
+// the instance to `MultiTool.Builder.withSessions(_:)`, which mounts each
+// operation as `tools.sessions.<verb>` (D76), and the registry mounts the same
+// instance as a direct tool of the session (`MultiTool.Registry.directTools`).
 
 import Foundation
 import FoundationModels

@@ -45,6 +45,20 @@ extension MultiTool {
         /// for no check — see `Builder.withInnerCallCheck(_:)`.
         public let innerCallCheck: InnerCallCheck?
 
+        /// The direct tools of this registry: the tool of each noun that the host registered with
+        /// `Builder.withOperationTool(noun:tool:)` (also `withSessions(_:)` and `withAsk(_:)`) and
+        /// that has at least one operation with tool exposure (`hasModelOperations`), in the order of the
+        /// registrations.
+        ///
+        /// Each one is the instance that the host gave, and it is the same instance that the verbs of its
+        /// noun call, so `tools.<noun>.<verb>` and a direct call run one tool. A tool shows the model
+        /// only its model view (the operations with tool exposure): that is the rule of its `call`.
+        /// A noun whose operations all state `.graphQL` is not in this list, because a model reaches
+        /// it with the tool `graphql`. A capability of this package, a group and a standalone tool are not
+        /// in this list either: a model reaches them with `runCode`.
+        /// `makeSessionTools(selection:embedder:sample:)` mounts them after the three doors.
+        public let directTools: [any OperationDescribing]
+
         /// Creates a registry pairing a rendered surface with its live tool
         /// instances.
         ///
@@ -66,18 +80,25 @@ extension MultiTool {
         ///     of this registry. Defaults to `[]`.
         ///   - innerCallCheck: the check of the host before each call inside a
         ///     snippet. Defaults to `nil`: each call runs with no check.
+        ///   - directTools: the direct tools that `makeSessionTools(selection:embedder:sample:)`
+        ///     mounts after the three doors — see ``directTools``. Defaults to `[]`.
+        ///     `MultiTool.Builder.buildRegistry()` refuses a name that two of them, or one of
+        ///     them and a door, would have. This initializer does not examine the names, so
+        ///     the host that builds the list by hand keeps each name unique.
         public init(
             surface: APISurface,
             tools: [String: any Tool],
             isDirectMode: Bool = false,
             graphQLGroups: [GraphQLCatalogGroup] = [],
-            innerCallCheck: InnerCallCheck? = nil
+            innerCallCheck: InnerCallCheck? = nil,
+            directTools: [any OperationDescribing] = []
         ) {
             self.surface = surface
             self.tools = tools
             self.isDirectMode = isDirectMode
             self.graphQLGroups = graphQLGroups
             self.innerCallCheck = innerCallCheck
+            self.directTools = directTools
         }
 
         /// Returns a copy of this registry in **direct mode**: `runCode` is
@@ -88,19 +109,20 @@ extension MultiTool {
         /// Direct mode takes discovery away and nothing else. Every mounted
         /// `runCode` call still goes to the background, and a settled run
         /// still comes back to the session as mail. The executable surface
-        /// itself (`surface`/`tools`) and the `graphQLGroups` are unchanged —
-        /// only the affordance metadata
+        /// itself (`surface`/`tools`), the `graphQLGroups` and the ``directTools``
+        /// are unchanged — only the affordance metadata
         /// (`isDirectMode`, `affordances`, `supportsSearchTools`) flips. The
-        /// model tool `graphql` stays.
+        /// model tool `graphql` and the direct tools stay.
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,
-                innerCallCheck: innerCallCheck)
+                innerCallCheck: innerCallCheck, directTools: directTools)
         }
 
         /// The session-facing operations this registry surfaces —
         /// `["runCode", "graphql"]` in direct mode,
-        /// `["runCode", "searchTools", "graphql"]` otherwise. Plain, checkable
+        /// `["runCode", "searchTools", "graphql"]` otherwise, and then the
+        /// name of each of the ``directTools``. Plain, checkable
         /// metadata for a caller or a test to read without knowing
         /// `isDirectMode`'s exact semantics.
         ///
@@ -110,13 +132,15 @@ extension MultiTool {
         /// mode. No `wait` tool is in either list: a settled background run
         /// comes back to the session as mail.
         ///
-        /// The order is not the mount order, and this property is not the
-        /// place to learn one — see
+        /// The order of the three doors is not the mount order, and this
+        /// property is not the place to learn one — see
         /// `makeSessionTools(selection:embedder:sample:)`, which owns it.
         public var affordances: [String] {
-            isDirectMode
+            let doors =
+                isDirectMode
                 ? [MultiTool.runCodePath, MultiTool.graphQLPath]
                 : [MultiTool.runCodePath, MultiTool.searchToolsPath, MultiTool.graphQLPath]
+            return doors + directTools.map(\.name)
         }
 
         /// Whether this registry surfaces `searchTools` discovery — `false` in
@@ -128,8 +152,9 @@ extension MultiTool {
         /// Builds the tools a host mounts on its session, in the order the
         /// model reads them.
         ///
-        /// `searchTools` comes first, `runCode` second and `graphql` third. A
-        /// session's tool
+        /// `searchTools` comes first, `runCode` second and `graphql` third, and
+        /// the direct tools of the host come after the three doors (see
+        /// below). A session's tool
         /// list is read as a whole before the model picks its opening move, so
         /// the list is itself the first statement of what an answer looks like
         /// here: discover what exists, then execute against what came back.
@@ -168,6 +193,34 @@ extension MultiTool {
         /// `profile.standard.makeSession(workingDirectory:tools:discoveryPriming:)` with no
         /// instructions, then drains `streamEvents`.
         ///
+        /// **The direct tools.** After the three doors the result holds the direct
+        /// tool of each noun that the host registered with
+        /// `Builder.withOperationTool(noun:tool:)` (also `withSessions(_:)` and
+        /// `withAsk(_:)`) and that has at least one operation with tool exposure
+        /// (``directTools``), in the order of the registrations. A host that
+        /// mounts this result has one mount: it adds no tool of these nouns of
+        /// its own, and its list of always-on tools is the names of the doors
+        /// and of ``directTools``. Each one is the instance that the host gave:
+        /// it shows the model only the operations with tool exposure, and the
+        /// verbs `tools.<noun>.<verb>` of a snippet call the same instance. A
+        /// noun whose operations all state `.graphQL` adds no tool.
+        ///
+        /// A direct call is one event of the session, as a call of `graphql` and
+        /// a call of `runCode` are: the host checks it at its tool-call event,
+        /// with the name of the tool and its arguments. `OperationLookup` of
+        /// FoundationModelsExtras gives the operation of that call from the
+        /// mounted tools, and it is the operation that a call of the verb gives
+        /// to `InnerCallCheck`. The direct tool does not ask `InnerCallCheck`:
+        /// that check is for the calls inside a snippet, and a second ask would
+        /// give the host two events for one call.
+        ///
+        /// The list is stable for a mount. A name cannot change in a live
+        /// session, and a registry that a refresher stages (see
+        /// ``makeSessionToolsAndStaging(selection:embedder:sample:)``) is
+        /// rebuilt from the same registrations, so it has the same direct
+        /// tools: the swap does not read ``directTools``. A host that registers
+        /// another noun tool makes new tools and calls `replaceTools(_:)`.
+        ///
         /// The order here is deliberately not `affordances`'s. That property
         /// is a capability list, not a mount order, and only this method's
         /// result reaches the model.
@@ -201,7 +254,7 @@ extension MultiTool {
         ///     ``SampleSnippetConfig/model``. Unused in direct mode.
         /// - Returns: `searchTools`, `runCode` and `graphql` — or `runCode` and
         ///   `graphql` in direct mode, which takes discovery away but not the
-        ///   background.
+        ///   background — and then the ``directTools``, in registration order.
         /// - Throws: whatever
         ///   `SearchToolsTool.init(registry:selection:embedder:limit:sample:)`
         ///   throws.
@@ -219,7 +272,8 @@ extension MultiTool {
         /// registry on.
         ///
         /// The mounted `runCode`, `searchTools` and `graphql` share one
-        /// `RegistryHolder`. A registry staged on the returned `staging` is
+        /// `RegistryHolder`. The direct tools hold no registry: they are the
+        /// instances of the host, and a swap leaves them. A registry staged on the returned `staging` is
         /// applied when the session calls `runCode`'s `submissionWillBegin()`,
         /// and from that tick each tool reads the new surface: `tools.*`,
         /// `help()`, `docs()`, discovery, the description of `runCode`, and
@@ -247,6 +301,7 @@ extension MultiTool {
             sample: SampleSnippetConfig? = nil
         ) throws -> (tools: [any Tool], staging: any RegistryStaging) {
             CatalogEmbedding.reportIfNotShared(embedder)
+            let direct: [any Tool] = directTools
             // No `wait` tool in either mode. A wait inside a submission holds
             // the model for every session on it, and a settled background run
             // comes back to the session as mail (Router `generation-queue.md`
@@ -257,7 +312,8 @@ extension MultiTool {
                         registry: self,
                         shape: RegistryBundleShape(
                             bindsSearchTools: false, discovery: .none, embedder: embedder)))
-                return ([MultiTool(holder: holder), UnifiedGraphQLTool(holder: holder)], holder)
+                let doors: [any Tool] = [MultiTool(holder: holder), UnifiedGraphQLTool(holder: holder)]
+                return (doors + direct, holder)
             }
             let holder = RegistryHolder(
                 current: RegistryBundle(
@@ -274,7 +330,8 @@ extension MultiTool {
             // reaches for it mid-run. One instance means one selection tier and
             // one sample generator, so the two doors cannot answer differently.
             let runCode = MultiTool(holder: holder, searchTools: searchTools)
-            return ([searchTools, runCode, UnifiedGraphQLTool(holder: holder)], holder)
+            let doors: [any Tool] = [searchTools, runCode, UnifiedGraphQLTool(holder: holder)]
+            return (doors + direct, holder)
         }
     }
 }

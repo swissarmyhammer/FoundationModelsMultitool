@@ -7,10 +7,10 @@
 // GraphQL field, because a UI does not ask itself a question.
 //
 // **A host mounts the tool only when a person is present.** The host gives
-// the same instance as the direct tool of the session and to
-// `MultiTool.Builder.withAsk(_:)`, and it does both only when the user
-// presence of the session is not `.headless` ("elicit should not be installed
-// unless a person is present"). Multitool keeps the run-time rule of the user
+// the instance to `MultiTool.Builder.withAsk(_:)`, and the registry mounts the
+// same instance as the direct tool of the session (`MultiTool.Registry.directTools`).
+// The host does it only when the user presence of the session is not
+// `.headless` ("elicit should not be installed unless a person is present"). Multitool keeps the run-time rule of the user
 // presence only for the hint of a `tools.ask` call in a headless run (see
 // `AskToolHint`).
 //
@@ -28,8 +28,8 @@ import Operations
 ///
 /// ```swift
 /// let ask = try AskTool()
-/// builder.withAsk(ask)        // tools.ask.<verb> in a runCode snippet
-/// // and give `ask` as a direct tool of the session.
+/// builder.withAsk(ask)        // tools.ask.<verb> in a runCode snippet,
+///                             // and a direct tool of the session.
 /// // The model calls: ask({ op: "confirm", message: "Delete the branch?" })
 /// ```
 ///

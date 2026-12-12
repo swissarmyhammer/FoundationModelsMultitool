@@ -51,7 +51,12 @@ struct ExposureOperationTool: OperationDescribing {
     /// The key of the `op` string in a payload.
     private static let opParameter = "op"
 
-    let name = "items"
+    /// The name of a tool that the init gives no name.
+    static let defaultName = "items"
+
+    /// The name of the tool, which is the name of the direct tool of its noun. The default is
+    /// ``defaultName``.
+    let name: String
 
     let description = "Keeps items. Each operation has a different exposure."
 
@@ -78,9 +83,12 @@ struct ExposureOperationTool: OperationDescribing {
 
     /// Makes a tool with the operations of `operationDescriptors`.
     ///
-    /// - Parameter operationDescriptors: The full list of operations. The
-    ///   default is one operation for each exposure.
-    init(operationDescriptors: [OperationDescriptor] = Self.eachExposureDescriptors) {
+    /// - Parameters:
+    ///   - name: The name of the tool. The default is ``defaultName``.
+    ///   - operationDescriptors: The full list of operations. The
+    ///     default is one operation for each exposure.
+    init(name: String = Self.defaultName, operationDescriptors: [OperationDescriptor] = Self.eachExposureDescriptors) {
+        self.name = name
         self.operationDescriptors = operationDescriptors
     }
 
