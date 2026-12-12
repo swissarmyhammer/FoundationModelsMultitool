@@ -87,14 +87,6 @@ final class FullTextStore: Sendable {
         texts.withLock { $0[source.id] = source.text }
     }
 
-    /// The id of each text of the store that `code` states.
-    ///
-    /// - Parameter code: The code of a snippet.
-    /// - Returns: The ids, in the order of the ids.
-    func ids(statedIn code: String) -> [String] {
-        texts.withLock { texts in texts.keys.filter { code.contains($0) }.sorted() }
-    }
-
     /// Reads one full text.
     ///
     /// - Parameter id: The id from the mark of the cut.

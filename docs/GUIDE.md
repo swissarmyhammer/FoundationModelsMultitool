@@ -1115,16 +1115,15 @@ whole snippet. With no check, each call runs as before.
   `notify` and `progress` have `send`; `fullText` has `read`. The arguments
   are `completionToken`, `detail` or `id`. `help()`, `docs()` and `console`
   do not pass the check.
-- A denied `status` or `cancel` rejects its promise. A denied notice does not
-  reach the person, and the result of the run says so, because `notify()` and
-  `progress()` do not wait. `fullText(id)` gives its text at once, so the check
-  runs before the snippet, for each id that the code states. An id that the
-  code does not state is not handed off, and gives its text.
+- A denied `status`, `cancel` or `fullText` rejects its promise. A denied
+  notice does not reach the person, and the result of the run says so, because
+  `notify()` and `progress()` do not wait. `fullText(id)` gives a promise: it
+  goes to the check at its call, one time, with its id.
 - A snippet that only stands by gets the list of the open runs only when the
   check allows `status`.
 - The check gets an `InnerCall`: the `path` (for example `shell.run`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, `isUnresolved`, and `operation`
+  Extras), `isReadOnly`, and `operation`
   (`OperationDescriptor` of Extras). The arguments are the whole call as the
   tool runs with it, one time: a `graphql` call has its document text in them.
   `operation` is the operation that the call runs: `edit file` for
@@ -1166,13 +1165,10 @@ whole snippet. With no check, each call runs as before.
 - Each tool of an MCP server has each fact, with or without hints. A hint is
   the claim of the server that the rules check, so it removes no fact. Thus a
   host that asks a judge asks it for each MCP call that a rule can select.
-- `isUnresolved` is true for a call that has each fact of `OperationFact`: a
-  tool of an MCP server, a tool of no known kind (also a tool inside a
-  wrapper), an operation that changes something and declares no facts, a
-  `graphql` call, and a shell command.
-  A host with more facts than `OperationFact` gives them to such a call too:
-  with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
-  `first-read`.
+- A call has each fact of `OperationFact` when its tool declares none: a tool
+  of an MCP server, a tool of no known kind (also a tool inside a wrapper), an
+  operation that changes something and declares no facts, a `graphql` call, and
+  a shell command.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
@@ -1206,10 +1202,10 @@ a fresh `runCode` sandbox can reach:
 - `progress`
 - `fullText`
 
-`fullText(id)` gives the full text of a `runCode` result that did not fit in the
+`await fullText(id)` gives the full text of a `runCode` result that did not fit in the
 context of the model. The host gives the limit (`ToolContext.modelTextBudget`),
 and with no limit there is no cut. The mark at the end of a cut result gives the
-call that reads the rest, for example `return fullText("01K…").slice(5120);`. The
+call that reads the rest, for example `return (await fullText("01K…")).slice(5120);`. The
 offset counts UTF-16 units, the same as a JavaScript string.
 
 When the JSON text of a returned string does not fit, the model gets the string with

@@ -171,7 +171,10 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
+        if let corrective = Self.secretInputCorrective(of: arguments) {
+            return corrective
+        }
+        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -180,7 +183,30 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The refusal of `OperationTool.perform(_:)`.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
+        if let corrective = Self.secretInputCorrective(of: arguments) {
+            return corrective
+        }
+        return OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
+    }
+
+    /// The corrective for a call that gives `headerSecrets` or `envSecrets`, or `nil` for each other call.
+    ///
+    /// The operations of this tool have no such input, and the operation tool drops a key that an operation does not
+    /// have: the call would then look as if it stored the secret. This is not a guard: the `mcpServers` endpoint
+    /// takes those inputs and stores them in the Keychain, and this text says where a secret is given on this tool.
+    ///
+    /// - Parameter arguments: The payload of the call.
+    /// - Returns: The corrective, or `nil`.
+    private static func secretInputCorrective(of arguments: GeneratedContent) -> String? {
+        guard case .structure(let properties, _) = arguments.kind,
+            properties.keys.contains(where: { [MCPServersGraph.headerSecretsField, MCPServersGraph.envSecretsField].contains($0) })
+        else {
+            return nil
+        }
+        return "This tool takes no secret value, and nothing changed. Name the header or the env variable that needs "
+            + "a secret in secretHeaderNames or secretEnvNames, and the user gives the value outside this conversation, "
+            + "or use the \(MCPSecretKey.keychainPrefix)<name> reference of a secret that the Keychain has already in "
+            + "headers or env."
     }
 }
 

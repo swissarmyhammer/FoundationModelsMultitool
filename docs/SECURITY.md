@@ -334,7 +334,7 @@ such event.
   of an MCP server, a shell command, a `graphql` call and a tool of no known
   kind have each fact, because what they do is not known. The sandbox globals
   `status()`, `cancel()`, `notify()`, `progress()` and `fullText()` go to the same
-  check. `fullText()` goes to it for each id that the code of the snippet states.
+  check. `fullText()` goes to it at its call, one time, with its id.
 - **Secrets stay in the Keychain.** A config file of an MCP server names a
   Keychain item (`keychain:<name>`), and never holds a value. A header value
   that is not such a name is refused (`LITERAL_SECRET`). This package does not

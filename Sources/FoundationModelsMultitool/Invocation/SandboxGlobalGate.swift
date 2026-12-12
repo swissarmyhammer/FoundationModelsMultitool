@@ -9,10 +9,9 @@
 // asks the check before its work. `notify()` and `progress()` give nothing and
 // do not wait, so the check runs before the delivery of the notice
 // (`SandboxNoticeOutbox`): a denied notice reaches no person, and the result
-// of the run says so. `fullText()` gives its text at once, so the check runs
-// before the snippet, for each id that the code of the snippet states. The
-// hand-off is plain: nothing is proved, and an id that the code does not state
-// is not handed off.
+// of the run says so. `fullText()` gives a promise too, so it asks the check at
+// its call, with its id. The hand-off is plain: each call goes to the check one
+// time, and nothing is proved.
 
 import Foundation
 import FoundationModelsExtras
@@ -92,25 +91,5 @@ struct SandboxGlobalGate: Sendable {
         } catch is InnerCallDenied {
             return false
         }
-    }
-
-    /// Asks the check about the read of each full text of `ids`, before the
-    /// snippet runs.
-    ///
-    /// - Parameter ids: The ids that the code of the snippet states.
-    /// - Returns: The answer of the check for each id.
-    /// - Throws: What ``pass(_:arguments:)`` throws but ``InnerCallDenied``,
-    ///   which is the answer of its id.
-    func fullTextVerdicts(of ids: [String]) async throws -> [String: Result<Void, InnerCallDenied>] {
-        var verdicts: [String: Result<Void, InnerCallDenied>] = [:]
-        for id in ids {
-            do {
-                try await pass(.fullText, arguments: ["id": .string(id)])
-                verdicts[id] = .success(())
-            } catch let denied as InnerCallDenied {
-                verdicts[id] = .failure(denied)
-            }
-        }
-        return verdicts
     }
 }

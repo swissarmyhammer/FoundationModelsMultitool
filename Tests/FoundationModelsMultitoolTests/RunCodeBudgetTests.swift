@@ -47,7 +47,7 @@ struct RunCodeBudgetTests {
     /// The id and the offset that the mark of a cut names.
     private static func rest(in text: some StringProtocol) throws -> (id: String, offset: Int) {
         let match = try #require(
-            String(text).firstMatch(of: /fullText\("([0-9A-Z]+)"\)\.slice\(([0-9]+)\)/), "the text was: \(text)")
+            String(text).firstMatch(of: /\(await fullText\("([0-9A-Z]+)"\)\)\.slice\(([0-9]+)\)/), "the text was: \(text)")
         return (String(match.1), try #require(Int(match.2)))
     }
 
@@ -132,7 +132,7 @@ struct RunCodeBudgetTests {
         let console = try Self.rest(in: sections[1])
         #expect(try Self.rest(in: sections[0]).id != console.id)
         #expect(
-            try await Self.run(#"return fullText("\#(console.id)") === "c".repeat(2000);"#, on: runCode, in: nil)
+            try await Self.run(#"return (await fullText("\#(console.id)")) === "c".repeat(2000);"#, on: runCode, in: nil)
                 == "true")
     }
 
@@ -148,7 +148,7 @@ struct RunCodeBudgetTests {
         #expect(shown.utf16.count == rest.offset)
         let isEqual = try await Self.run(
             """
-            return \(ToolAPIRenderer.jsStringLiteral(shown)) + fullText("\(rest.id)").slice(\(rest.offset)) === \(original);
+            return \(ToolAPIRenderer.jsStringLiteral(shown)) + (await fullText("\(rest.id)")).slice(\(rest.offset)) === \(original);
             """, on: runCode, in: nil)
         #expect(isEqual == "true")
     }
@@ -171,7 +171,7 @@ struct RunCodeBudgetTests {
             read += read.isEmpty ? shown : try Self.string(in: shown)
             ids.insert(rest.id)
             text = try await Self.run(
-                "return fullText(\"\(rest.id)\").slice(\(rest.offset));", on: runCode, in: 500)
+                "return (await fullText(\"\(rest.id)\")).slice(\(rest.offset));", on: runCode, in: 500)
         }
         // The last part fits, as the JSON text of a string or as the string
         // itself.
@@ -186,7 +186,7 @@ struct RunCodeBudgetTests {
         let runCode = try Self.makeRunCode()
         let copy = runCode
         let rest = try Self.rest(in: await Self.run(#"return "x".repeat(900);"#, on: runCode, in: 300))
-        let code = #"return fullText("\#(rest.id)").length;"#
+        let code = #"return (await fullText("\#(rest.id)")).length;"#
 
         #expect(try await Self.run(code, on: copy, in: nil) == "900")
         let other = try await Self.run(code, on: try Self.makeRunCode(), in: nil)
@@ -200,7 +200,7 @@ struct RunCodeBudgetTests {
     @Test("a fork reads the full texts from before the fork, and no session reads the later texts of the other")
     func aForkHasItsOwnStore() async throws {
         let source = try Self.makeRunCode()
-        let fullText = { (id: String) in #"return fullText("\#(id)").length;"# }
+        let fullText = { (id: String) in #"return (await fullText("\#(id)")).length;"# }
         let before = try Self.rest(in: await Self.run(#"return "a".repeat(901);"#, on: source, in: 300)).id
         let fork = try #require(source.forked() as? MultiTool)
         let ofSource = try Self.rest(in: await Self.run(#"return "b".repeat(902);"#, on: source, in: 300)).id
@@ -228,7 +228,7 @@ struct RunCodeBudgetTests {
     @Test("fullText with no id throws an error that the snippet can catch")
     func malformedID() async throws {
         let text = try await Self.run(
-            "try { fullText(3); } catch (error) { return String(error); }", on: try Self.makeRunCode(), in: nil)
+            "try { await fullText(3); } catch (error) { return String(error); }", on: try Self.makeRunCode(), in: nil)
 
         #expect(text.contains("needs the id string"), "the text was: \(text)")
     }
@@ -271,7 +271,7 @@ struct RunCodeBudgetTests {
         #expect(text.hasSuffix(RepairDirective.repairSnippet.closingLine))
         #expect(text.utf16.count <= 700)
         let rest = try Self.rest(in: text)
-        let length = try await Self.run(#"return fullText("\#(rest.id)").length;"#, on: runCode, in: nil)
+        let length = try await Self.run(#"return (await fullText("\#(rest.id)")).length;"#, on: runCode, in: nil)
         #expect(length == "\("tools.answer: ".count + 3000 + 1)")
     }
 

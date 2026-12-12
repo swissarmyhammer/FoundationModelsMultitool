@@ -167,7 +167,7 @@ struct SandboxGlobalGateTests {
     /// - Parameter id: The JavaScript expression of the id.
     /// - Returns: The snippet.
     private static func lengthSnippet(_ id: String) -> String {
-        "try { return String(fullText(\(id)).length); } catch (error) { return String(error); }"
+        "try { return String((await fullText(\(id))).length); } catch (error) { return String(error); }"
     }
 
     @Test("a rule about a read stops fullText()")
@@ -196,10 +196,9 @@ struct SandboxGlobalGateTests {
         #expect(recorder.seen.first?.argumentsJSON == #"{"id":"\#(id)"}"#)
     }
 
-    /// The check of the host runs before the snippet, so it sees only an id that the code of the snippet states. An
-    /// id that the code does not state is not handed off, and gives its text.
-    @Test("fullText() of an id that the code does not state is not handed off, and gives its text")
-    func aBuiltIDIsNotHandedOff() async throws {
+    /// An id that the snippet builds at run time is handed off at the call, one time, as any other id.
+    @Test("fullText() of an id that the snippet builds at run time reaches the check one time")
+    func aBuiltIDIsHandedOffOnce() async throws {
         let recorder = Recorder()
         let runCode = try Self.runCode(checking: recorder.check)
         let id = try await Self.cutTextID(on: runCode)
@@ -210,7 +209,22 @@ struct SandboxGlobalGateTests {
             in: LeasedSession(workingDirectory: nil))
 
         #expect(output.contains(String(Self.longLength)), "output: \(output)")
-        #expect(recorder.seen.map(\.path) == [])
+        #expect(recorder.seen.map(\.path) == [MultiTool.fullTextGlobalName])
+        #expect(recorder.seen.first?.argumentsJSON == #"{"id":"\#(id)"}"#)
+    }
+
+    @Test("a rule about a read stops fullText() of an id that the snippet builds at run time")
+    func aRuleStopsABuiltID() async throws {
+        let runCode = try Self.runCode(checking: PersonRule(actions: [.read]).check)
+        let id = try await Self.cutTextID(on: runCode)
+        let split = id.index(after: id.startIndex)
+
+        let output = try await Self.run(
+            Self.lengthSnippet("\"\(id[..<split])\" + \"\(id[split...])\""), on: runCode,
+            in: LeasedSession(workingDirectory: nil))
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
+        #expect(!output.contains(String(Self.longLength)), "output: \(output)")
     }
 
     // MARK: - The standby answer

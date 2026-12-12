@@ -50,23 +50,10 @@ public struct InnerCall: Sendable, Equatable {
     /// network call reads ``facts``, not this value.
     public let isReadOnly: Bool
 
-    /// `true` when the call is unresolved: it has each fact of
-    /// `OperationFact`, because what it does is not known (a tool of an MCP
-    /// server, a tool of no known kind, a GraphQL document, an operation that
-    /// changes something and declares no facts) or because it can do each
-    /// thing (a shell command).
-    ///
-    /// A host whose rules have a fact that `OperationFact` does not have
-    /// gives that fact to such a call too. With FoundationModelsRules, the
-    /// host gives `RuleWork.unknownFacts`, which has `first-read`, in place of
-    /// ``facts``. Without this, a rule about `first-read` does not see the
-    /// call.
-    public let isUnresolved: Bool
-
-    /// What the call does, for the deny rules. A call whose facts are not
-    /// known has each fact (`OperationFact.allCases`), so that each deny rule
-    /// sees it: the rule gate fails closed for an unresolved operation. See
-    /// ``isUnresolved``.
+    /// What the call does, for the deny rules: the facts that its tool declares. A call whose tool declares no facts
+    /// has each fact (`OperationFact.allCases`): a tool of an MCP server, a tool of no known kind, a `graphql` call
+    /// (it is one call, whatever its document says), and an operation that changes something and declares no facts.
+    /// A shell command has each fact too, because a command can do each thing.
     public let facts: [OperationFact]
 
     /// The operation that the call runs, as `OperationLookup` of Extras gives
@@ -98,7 +85,6 @@ public struct InnerCall: Sendable, Equatable {
         self.facts = facts
         self.operation = operation
         isReadOnly = !facts.isEmpty && facts.allSatisfy(InnerCallFacts.readOnlyFacts.contains)
-        isUnresolved = Set(facts).isSuperset(of: InnerCallFacts.unknown)
     }
 }
 
@@ -203,13 +189,9 @@ enum InnerCallFacts {
     /// The facts that change nothing that a later call can see.
     static let readOnlyFacts: Set<OperationFact> = [.read, .network]
 
-    /// The facts of a call that nothing declares: each fact, also `read`.
-    /// The host cannot know what such a call does, so each deny rule sees it,
-    /// also a rule about a read: the rule gate fails closed for an unresolved
-    /// operation (the decision of the user, 2026-12-07). The call is not
-    /// refused: it runs when the check allows it. `RuleWork.unknownFacts` of
-    /// FoundationModelsRules is the same set, with the fact `first-read` that
-    /// only Rules has: `InnerCall.isUnresolved` tells the host to give it.
+    /// The facts of a call whose tool declares none: each fact, also `read`.
+    /// This package cannot know what such a call does, so each deny rule sees
+    /// it. The call is not refused: it runs when the check allows it.
     static let unknown = OperationFact.allCases
 
     /// The facts of a shell command: each fact, because a command can read,

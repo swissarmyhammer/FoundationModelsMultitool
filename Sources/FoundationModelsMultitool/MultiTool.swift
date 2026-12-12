@@ -660,17 +660,14 @@ public struct MultiTool: Tool {
         let records = InnerCallRecords(
             ledger: ledger, toolErrors: toolErrors, lostRuns: lostRuns, inFlight: inFlight, pendingCalls: pendingCalls,
             outputLosses: outputLosses, snippetEnd: snippetEnd)
-        // `fullText()` gives its text at once, thus the check runs now, for
-        // each id that the code states.
-        let fullTextVerdicts = try await globalGate?.fullTextVerdicts(of: fullTexts.ids(statedIn: arguments.code))
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry)
                 + [Self.makeReadArgumentsHostFunction(for: bundle.registry)]
                 + Self.makeNoticeHostFunctions(outbox: notices)
-                + Self.makeFullTextHostFunctions(reading: fullTexts, allowedBy: fullTextVerdicts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
+                + Self.makeFullTextHostFunctions(reading: fullTexts, gate: globalGate)
                 + Self.makeBackgroundRunHostFunctions(
                     binding: binding, reportingTo: outputLosses, over: bundle.shellStores, gate: globalGate),
             using: interpreter,

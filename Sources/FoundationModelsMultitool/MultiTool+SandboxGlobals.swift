@@ -159,7 +159,7 @@ extension MultiTool {
     static let fullTextGlobalName = "fullText"
 
     /// The globals that a snippet does not await.
-    static let synchronousGlobalNames = voidGlobalNames + [fullTextGlobalName]
+    static let synchronousGlobalNames = voidGlobalNames
 
     // MARK: - The docs() page: the contract, reached on demand
 
@@ -250,7 +250,7 @@ extension MultiTool {
              * in a searchTools result and nothing has to be discovered before
              * calling them. Await the ones that return a promise:
              * \(awaited). `notify()` and `progress()` return nothing, so never
-             * await those. `\(fullTextGlobalName)()` returns its text at once.
+             * await those.
              *
              * Two fields tell the shapes apart, and an object carries one or the
              * other, never both: `state` says what a run is doing — "error" means
@@ -349,34 +349,34 @@ extension MultiTool {
              * throws when this session does not have the text now. Run the snippet that made
              * the result again.
              * @returns string
-             * @example return \(fullTextGlobalName)(id).slice(5120);
+             * @example return (await \(fullTextGlobalName)(id)).slice(5120);
              */
-            declare function \(fullTextGlobalName)(id: string): string;
+            declare function \(fullTextGlobalName)(id: string): Promise<string>;
             """
     )
 
-    /// Builds the synchronous global that gives the full text of a cut result.
+    /// Builds the global that gives the full text of a cut result.
     ///
     /// A string is kept in the form that the model got: the string itself, or
     /// its JSON text when only that form fits (see ``SnippetAnswer``). Each other
     /// value is kept as its JSON text, thus a snippet can also use
-    /// `JSON.parse(fullText(id))`.
+    /// `JSON.parse(await fullText(id))`. The call goes to the check of the host
+    /// one time, with its id, as the other globals do, and the text comes only
+    /// when the check allows it.
     ///
     /// - Parameters:
     ///   - store: The store of the session (see ``FullTextStore``).
-    ///   - verdicts: The answer of the check of the host for each id that the
-    ///     code of the snippet states, or `nil` for no check (see
-    ///     ``SandboxGlobalGate/fullTextVerdicts(of:)``). An id that the code
-    ///     does not state was not handed off, and gives its text.
+    ///   - gate: The check of the host for the sandbox globals, or `nil` for no
+    ///     check.
     /// - Returns: one host function, named ``fullTextGlobalName``.
     static func makeFullTextHostFunctions(
-        reading store: FullTextStore, allowedBy verdicts: [String: Result<Void, InnerCallDenied>]?
-    ) -> [HostFunction] {
+        reading store: FullTextStore, gate: SandboxGlobalGate?
+    ) -> [AsyncHostFunction] {
         [
-            HostFunction(name: fullTextGlobalName) { arguments in
+            AsyncHostFunction(name: fullTextGlobalName) { arguments in
                 guard case .string(let id)? = arguments.first else { throw SandboxGlobalError.malformedFullTextID }
                 guard let text = store.text(withID: id) else { throw SandboxGlobalError.fullTextGone(id: id) }
-                try verdicts?[id]?.get()
+                try await gate?.pass(.fullText, arguments: ["id": .string(id)])
                 return .string(text)
             },
         ]

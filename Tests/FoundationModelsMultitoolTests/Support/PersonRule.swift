@@ -10,9 +10,8 @@
 // the rule selects.
 //
 // The action `first-read` is a fact of Rules only: `OperationFact` does not
-// have it. A host gives it to an unresolved call (`InnerCall.isUnresolved`),
-// with each other fact (`RuleWork.unknownFacts`). A rule of this fixture with
-// `firstRead` does the same.
+// have it. Rules gives it to a call that has each fact (`RuleWork.unknownFacts`).
+// A rule of this fixture with `firstRead` does the same.
 //
 // A rule can also name operations, as the `commands` hint of a rule does, and
 // sessions. A rule that is limited to sessions selects a call whose arguments
@@ -101,7 +100,7 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///   the operations of the rule.
     func selects(_ call: InnerCall) -> Bool {
         let isCommand = call.operation.map { commands.contains($0.opString) } ?? false
-        guard isCommand || !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
+        guard isCommand || !actions.isDisjoint(with: call.facts) || (firstRead && Set(call.facts) == Set(OperationFact.allCases)) else {
             return false
         }
         return canBeOfItsSessions([call.argumentsJSON])
