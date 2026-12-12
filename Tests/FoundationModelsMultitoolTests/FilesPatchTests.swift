@@ -78,7 +78,7 @@ import Testing
         for file in files {
             try Data(file.contents.utf8).write(to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        return (FileContext(root: root, recordsChanges: recordsChanges), root)
+        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), root)
     }
 
     /// The raw on-disk bytes of a file, or `nil` when it does not exist.
@@ -280,7 +280,7 @@ import Testing
     /// is written: the context flag forbids the mutating verbs up front.
     @Test func readOnlyContextIsCorrectiveAndWritesNothing() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesPatchTests")
-        let context = FileContext(root: root, readOnly: true)
+        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
         let target = TestSupport.path("blocked.txt", in: root)
         let body = "*** Add File: \(target)\n+nope"
         let result = try await Self.patch(Self.envelope(body), in: context)

@@ -50,7 +50,7 @@ type GitCommit {
   parents: [GitCommit!]!
 
   """
-  The files that the commit changed against its first parent, in path order, with the paths of the session folder. A file outside the session folder is not in the list.
+  The files that the commit changed against its first parent, in path order, with the paths of the session folder. A file outside the session folder is not in the list. A file in a path that the host denies is not in it.
   """
   files(
     """The most items of the page. The default is 10."""
@@ -61,11 +61,11 @@ type GitCommit {
   ): GitCommitFilePage!
 
   """
-  The unified diff of the commit against its first parent, as git show prints it, with the paths of the repository. Empty for a commit that changed no file of the path.
+  The unified diff of the commit against its first parent, as git show prints it, with the paths of the repository. Empty for a commit that changed no file of the path. A file in a path that the host denies is not in it.
   """
   diff(
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. None: each file of the session folder.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. None: each file of the session folder.
     """
     path: String
   ): String!
@@ -75,7 +75,7 @@ type GitCommit {
   """
   blame(
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
 
@@ -86,7 +86,7 @@ type GitCommit {
     endLine: Int
 
     """
-    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    The most lines to give. None: each line of the range. nextStartLine then reads the rest.
     """
     limit: Int
   ): GitBlame!
@@ -124,6 +124,11 @@ type GitCommitPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """One page of the files that a commit changed."""
@@ -135,6 +140,11 @@ type GitCommitFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """One local branch of the repository of the session folder."""
@@ -177,9 +187,14 @@ type GitBranchPage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
-"""The files that changed on a branch, as tools.git.changes gives them."""
+"""The files that changed on a branch."""
 type GitChanges {
   """
   The branch: its name, or HEAD for a detached HEAD, which has no parent.
@@ -193,7 +208,7 @@ type GitChanges {
   range: String
 
   """
-  Each changed file, relative to the session folder, in path order: the committed files and each uncommitted file (staged, unstaged, renamed or untracked).
+  Each changed file, relative to the session folder, in path order: the committed files and each uncommitted file (staged, unstaged, renamed or untracked). A file in a path that the host denies is not in it.
   """
   files(
     """The most items of the page. The default is 10."""
@@ -222,6 +237,11 @@ type GitChangedFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """The working tree of the session folder: its uncommitted files."""
@@ -237,7 +257,9 @@ type GitStatus {
   """True when no file below the session folder differs from HEAD."""
   isClean: Boolean!
 
-  """Each uncommitted file below the session folder, in path order."""
+  """
+  Each uncommitted file below the session folder, in path order. A file in a path that the host denies is not in it.
+  """
   files(
     """The most items of the page. The default is 10."""
     first: Int = 10
@@ -287,6 +309,11 @@ type GitStatusFilePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
 """Where a line of a blame comes from."""
@@ -303,9 +330,7 @@ enum GitBlameState {
   UNTRACKED
 }
 
-"""
-The lines of one file, each with the commit that last changed it, as tools.git.blame gives them.
-"""
+"""The lines of one file, each with the commit that last changed it."""
 type GitBlame {
   """The path of the file, relative to the session folder."""
   path: String!
@@ -415,16 +440,19 @@ type GitEntityChangePage {
   The cursor of the next page, for the argument after. Null on the last page.
   """
   nextCursor: String
+
+  """
+  The count of the items that match the request, when the list can count them with no extra read. Null when it cannot.
+  """
+  total: Int
 }
 
-"""
-A semantic diff, as tools.git.diff gives it: the counts and the changes of the entities.
-"""
+"""A semantic diff: the counts and the changes of the entities."""
 type GitDiff {
   """The counts of the changes."""
   summary: GitDiffSummary!
 
-  """The changes, file by file, in the order of tools.git.diff."""
+  """The changes, file by file."""
   changes(
     """The most items of the page. The default is 10."""
     first: Int = 10
@@ -462,7 +490,7 @@ type Query {
   ): GitCommit
 
   """
-  The commits that a ref reaches, newest first, as tools.git.log gives them. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
+  The commits that a ref reaches, newest first. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
   """
   commits(
     """
@@ -471,7 +499,7 @@ type Query {
     ref: String
 
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. Only the commits that change the file, or a file below the folder.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. Only the commits that change the file, or a file below the folder.
     """
     path: String
 
@@ -483,7 +511,7 @@ type Query {
   ): GitCommitPage!
 
   """
-  The files that changed on a branch, as tools.git.changes gives them. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
+  The files that changed on a branch. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
   """
   changes(
     """
@@ -498,7 +526,7 @@ type Query {
   ): GitChanges!
 
   """
-  Each line of one file, with the commit that last changed it, as tools.git.blame gives them. A bad line range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.
+  Each line of one file, with the commit that last changed it. A bad line range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.
   """
   blame(
     """
@@ -507,7 +535,7 @@ type Query {
     ref: String
 
     """
-    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED.
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
 
@@ -518,13 +546,13 @@ type Query {
     endLine: Int
 
     """
-    The most lines to give. None: each line to endLine, or 1000 lines when endLine is none too. nextStartLine then reads the rest.
+    The most lines to give. None: each line of the range. nextStartLine then reads the rest.
     """
     limit: Int
   ): GitBlame!
 
   """
-  A semantic diff, as tools.git.diff gives it: of two texts, of two files, or with no argument of each uncommitted file against HEAD. A missing side and a side that cannot be read give INVALID_GIT_REQUEST.
+  A semantic diff: of two texts, of two files, or with no argument of each uncommitted file against HEAD. A missing side and a side that cannot be read give INVALID_GIT_REQUEST.
   """
   diff(
     """

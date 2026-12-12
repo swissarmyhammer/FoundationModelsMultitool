@@ -244,17 +244,20 @@ struct MailProbeContainer: LoadedLLMContainer {
 /// shared reference would give this session the container of another test.
 ///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools, or `nil` when the tools have no folder.
 ///   - runCode: The `runCode` the session mounts.
 ///   - prompts: Where the backend records each prompt.
 ///   - step: What each submission does.
 /// - Returns: The session.
 /// - Throws: What resolving the stub profile throws.
 func makeMailProbeSession(
-    mounting runCode: MultiTool, prompts: MailProbePrompts, step: @escaping MailProbeStep
+    workingDirectory: URL?, mounting runCode: MultiTool, prompts: MailProbePrompts, step: @escaping MailProbeStep
 ) async throws -> any RoutedSession {
     let loader = StubModelLoader(container: MailProbeContainer(prompts: prompts, step: runCodeStep(step)))
     return try await makeStubSession(
-        mounting: [runCode], loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())")
+        workingDirectory: workingDirectory, mounting: [runCode], loader: loader,
+        standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())")
     ).session
 }
 
@@ -296,16 +299,19 @@ func mailProbeEnvelope(_ rendered: String) throws -> PendingRunEnvelope {
 /// sets the settle period of every background tool of the session.
 ///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools, or `nil` when the tools have no folder.
 ///   - tools: The tools the session mounts.
 ///   - inlineSettleGrace: The settle period of the session, in seconds. The
-///     default is the hosting default.
+///     default is ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
 ///   - prompts: Where the backend records each prompt.
 ///   - step: What each submission does.
 /// - Returns: The session.
 /// - Throws: What resolving the stub profile throws.
 func makeMailProbeSession(
+    workingDirectory: URL?,
     mounting tools: [any Tool],
-    inlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
     prompts: MailProbePrompts,
     step: @escaping MailProbeToolsStep
 ) async throws -> any RoutedSession {
@@ -313,5 +319,7 @@ func makeMailProbeSession(
     let profile = try await makeStubProfile(
         loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"))
     return profile.standard.makeSession(
-        configuration: SessionConfiguration(tools: tools, inlineSettleGrace: inlineSettleGrace))
+        configuration: SessionConfiguration(
+            workingDirectory: workingDirectory, tools: tools, inlineSettleGrace: inlineSettleGrace,
+            correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink()))
 }

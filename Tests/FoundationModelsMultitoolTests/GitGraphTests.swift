@@ -103,10 +103,9 @@ struct GitGraphTests {
     @Test("the endpoint conforms to the conventions")
     func theEndpointConformsToTheConventions() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let probe = GraphQLAliasProbe(query: "{ getCommit(ref: \"HEAD\") { sha } }", from: "getCommit", to: "commit")
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, probes: [probe], codes: GitGraphError.codes,
+            of: GitGraph(root: repository.workDirectory, deniedPaths: .none), scope: .sessionFolder, codes: GitGraphError.codes,
             exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
         // The repository deletes its folder when it goes, thus it stays to the end of the check.
         withExtendedLifetime(repository) {}
@@ -114,13 +113,13 @@ struct GitGraphTests {
         #expect(problems.isEmpty, "problems: \(problems)")
     }
 
-    /// The git capability does not give the endpoint: nothing attaches it
-    /// until the group of step 3.
-    @Test("the git capability gives no GraphQL endpoint")
-    func theGitCapabilityGivesNoEndpoint() throws {
+    /// Git is a GraphQL group only: the capability gives no tool, so no
+    /// `tools.git.*` verb renders (`GraphQLGraphGroupTests` checks the group).
+    @Test("the git capability gives no tool")
+    func theGitCapabilityGivesNoTool() throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        #expect(GitCapability(root: repository.workDirectory).graphQLEndpoints.isEmpty)
+        #expect(GitCapability(root: repository.workDirectory, deniedPaths: .none).tools.isEmpty)
     }
 
     // MARK: - Commits
@@ -158,15 +157,26 @@ struct GitGraphTests {
         #expect(reply.codes.isEmpty && reply.isNull("commit"), "errors: \(reply.messages)")
     }
 
-    /// `sha` is a name of the argument `ref`, from the one alias table of the
-    /// noun `commit`.
-    @Test("commit takes sha for ref")
-    func commitTakesShaForRef() async throws {
+    /// `sha` is a name of the parameter `ref` of the git verbs only: a
+    /// document is strict, so the endpoint refuses it.
+    @Test("commit refuses sha with a correction that names ref")
+    func commitRefusesSha() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
 
-        let commit = try await Self.object("{ commit(sha: \"\(shas[0])\") { subject } }", key: "commit", in: repository)
+        let reply = try await Self.run("{ commit(sha: \"\(shas[0])\") { subject } }", in: repository)
 
-        #expect(commit["subject"] as? String == "first")
+        #expect(reply.refusesWrongName(correctingTo: "ref"), "errors: \(reply.messages)")
+    }
+
+    /// `getCommit` is the old long name of `commit`: a document is strict, so
+    /// the endpoint refuses it.
+    @Test("getCommit is refused with a correction that names commit")
+    func getCommitIsRefused() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let reply = try await Self.run("{ getCommit(ref: \"HEAD\") { sha } }", in: repository)
+
+        #expect(reply.refusesWrongName(correctingTo: "commit"), "errors: \(reply.messages)")
     }
 
     /// `commits` gives the commits that the ref reaches, newest first.
@@ -205,6 +215,29 @@ struct GitGraphTests {
         #expect(Self.subjects(of: page) == ["second"])
     }
 
+    /// With no path, `commits` gives the number of commits of the whole log as
+    /// `total`, as `tools.git.log` does.
+    @Test("commits with no path gives the total of the log")
+    func commitsWithNoPathGivesTheTotalOfTheLog() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object(
+            "{ commits(first: \(Self.pageSize)) { total } }", key: "commits", in: repository)
+
+        #expect(page["total"] as? Int == shas.count)
+    }
+
+    /// With a path, `commits` gives a null `total`.
+    @Test("commits with a path gives a null total")
+    func commitsWithAPathGivesANullTotal() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object(
+            "{ commits(path: \"\(Self.secondFile)\") { total } }", key: "commits", in: repository)
+
+        #expect(page["total"] is NSNull)
+    }
+
     /// A page size below one gives `INVALID_PAGE_SIZE`.
     @Test("commits with first 0 gives INVALID_PAGE_SIZE")
     func commitsWithFirstZeroGivesInvalidPageSize() async throws {
@@ -236,6 +269,24 @@ struct GitGraphTests {
         let files = try #require((commit["files"] as? [String: Any])?["items"] as? [[String: Any]])
 
         #expect(files.map { "\($0["path"] ?? ""):\($0["status"] ?? "")" } == ["\(Self.firstFile):MODIFIED"])
+    }
+
+    /// The files of a commit give the number of files of the commit as
+    /// `total`, as `tools.git.commit` does: also the files after a page that
+    /// is smaller than the commit.
+    @Test("the files of a commit give the total of the files")
+    func theFilesOfACommitGiveTheTotalOfTheFiles() async throws {
+        let repository = try TemporaryGitRepository()
+        let paths = ["a.txt", "b.txt", "c.txt"]
+        for path in paths {
+            try repository.write("\(path)\n", to: path)
+        }
+        try repository.commit(message: "three files")
+
+        let commit = try await Self.object(
+            "{ commit(ref: \"HEAD\") { files(first: 1) { total } } }", key: "commit", in: repository)
+
+        #expect((commit["files"] as? [String: Any])?["total"] as? Int == paths.count)
     }
 
     /// The diff of a commit is the unified diff against its first parent.
@@ -289,7 +340,7 @@ struct GitGraphTests {
         }
 
         let problems = await GraphQLPageConformance.problems(
-            ofList: "branches", on: GitGraph(root: repository.workDirectory))
+            ofList: "branches", on: GitGraph(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
@@ -472,7 +523,7 @@ struct GitGraphTests {
     func aFolderInNoRepositoryGivesGitFailed() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let reply = try await GraphQLReply.run("{ status { isClean } }", on: GitGraph(root: outside))
+        let reply = try await GraphQLReply.run("{ status { isClean } }", on: GitGraph(root: outside, deniedPaths: .none))
 
         #expect(reply.codes == [GitGraphError.Code.gitFailed.rawValue])
     }
@@ -484,7 +535,7 @@ struct GitGraphTests {
     /// - Returns: The endpoint.
     /// - Throws: When the history cannot be made.
     private static func makeGraph() throws -> GitGraph {
-        GitGraph(root: try GitTestHistory.makeThreeCommits().repository.workDirectory)
+        GitGraph(root: try GitTestHistory.makeThreeCommits().repository.workDirectory, deniedPaths: .none)
     }
 
     /// Runs one document on an endpoint over a repository.
@@ -495,7 +546,7 @@ struct GitGraphTests {
     /// - Returns: The response.
     /// - Throws: What the endpoint throws.
     private static func run(_ document: String, in repository: TemporaryGitRepository) async throws -> GraphQLReply {
-        try await GraphQLReply.run(document, on: GitGraph(root: repository.workDirectory))
+        try await GraphQLReply.run(document, on: GitGraph(root: repository.workDirectory, deniedPaths: .none))
     }
 
     /// Runs one document that must give no error, and reads one object of

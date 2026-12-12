@@ -7,7 +7,9 @@
 // `sessionKey` names the timeline, and its `sessionID` is the owner that the
 // store checks. Router binds `HookSession.current` for each model call, and a
 // fork in a different working directory has its own key. A session that did
-// not open the key never gets the checkpoints of another owner of the key.
+// not open the key cannot take or roll back a snapshot of another owner of the
+// key. The reads of the `snapshots` GraphQL group need no owner: they also
+// read the timeline of a closed key (`SnapshotsGraphSchema.swift`).
 //
 // A failure stays IN BAND, as a `correction`. It is never thrown: a call with
 // no bound session, each `SnapshotError` of the store, and an error of libgit2
@@ -27,33 +29,33 @@ struct SnapshotsContext: Sendable {
     /// owner. The owners of the store are the sessions of Router, and a host
     /// can replace the Router session of one of its own sessions (a switch
     /// of the model), so the model reads the host session as the maker of a
-    /// checkpoint.
+    /// snapshot.
     var hostSession: @Sendable (String) async -> String? = { _ in nil }
 
-    /// The checkpoint that the model reads, with its owner mapped to the host
+    /// The snapshot that the model reads, with its owner mapped to the host
     /// session.
     ///
-    /// - Parameter checkpoint: The checkpoint of the store.
-    /// - Returns: The checkpoint for the model.
-    func modelCheckpoint(_ checkpoint: Checkpoint) async -> SnapshotCheckpoint {
-        SnapshotCheckpoint(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
+    /// - Parameter checkpoint: The snapshot of the store.
+    /// - Returns: The snapshot for the model.
+    func modelCheckpoint(_ checkpoint: Checkpoint) async -> SnapshotRecord {
+        SnapshotRecord(checkpoint, owner: await hostSession(checkpoint.owner) ?? checkpoint.owner)
     }
 
-    /// The checkpoint that the model reads, or `nil` for no checkpoint.
+    /// The snapshot that the model reads, or `nil` for no snapshot.
     ///
-    /// - Parameter checkpoint: The checkpoint of the store, or `nil`.
-    /// - Returns: The checkpoint for the model, or `nil`.
-    func modelCheckpoint(_ checkpoint: Checkpoint?) async -> SnapshotCheckpoint? {
+    /// - Parameter checkpoint: The snapshot of the store, or `nil`.
+    /// - Returns: The snapshot for the model, or `nil`.
+    func modelCheckpoint(_ checkpoint: Checkpoint?) async -> SnapshotRecord? {
         guard let checkpoint else { return nil }
         return await modelCheckpoint(checkpoint)
     }
 
-    /// The checkpoints that the model reads, in the same order.
+    /// The snapshots that the model reads, in the same order.
     ///
-    /// - Parameter checkpoints: The checkpoints of the store.
-    /// - Returns: The checkpoints for the model.
-    func modelCheckpoints(_ checkpoints: [Checkpoint]) async -> [SnapshotCheckpoint] {
-        var mapped: [SnapshotCheckpoint] = []
+    /// - Parameter checkpoints: The snapshots of the store.
+    /// - Returns: The snapshots for the model.
+    func modelCheckpoints(_ checkpoints: [Checkpoint]) async -> [SnapshotRecord] {
+        var mapped: [SnapshotRecord] = []
         for checkpoint in checkpoints {
             mapped.append(await modelCheckpoint(checkpoint))
         }
@@ -74,6 +76,16 @@ struct SnapshotsContext: Sendable {
     ///   there is no value.
     /// - Throws: `CancellationError` when the calling task is cancelled. Each
     ///   other error becomes a correction.
+    /// Asks each check about the files of the timeline of the call, before a take or a rollback
+    /// (`SnapshotStore.requireReadsOfTimeline(sessionKey:)`). A call with no session changes nothing, and
+    /// ``perform(_:)`` gives its correction.
+    ///
+    /// - Throws: The denial of a check, or ``ReadReachRefusal``.
+    func requireReads() async throws {
+        guard let session = HookSession.current else { return }
+        try await store.requireReadsOfTimeline(sessionKey: session.sessionKey)
+    }
+
     func perform<Value: Sendable>(
         _ operation: @Sendable (SnapshotStore, String, String) async throws -> Value
     ) async throws -> Result<Value, CorrectiveRejection> {
@@ -96,7 +108,104 @@ struct SnapshotsContext: Sendable {
     /// - Parameter error: The error that the store threw.
     /// - Returns: The correction that the model reads.
     private static func failureCorrection(for error: any Error) -> String {
-        "The snapshot operation failed: \(error). Call tools.snapshots.list to see the checkpoints."
+        "The snapshot operation failed: \(error). \(seeCheckpoints)"
+    }
+
+    /// The sentence that tells the model where to read the checkpoints: the
+    /// field `list` of the `snapshots` GraphQL group, through the tool
+    /// `graphql`.
+    static let seeCheckpoints =
+        "Read `{ snapshots { list { items { index trigger files } } } }` with the `graphql` tool to see the "
+        + "checkpoints."
+
+}
+
+extension SnapshotStore {
+
+    /// Records the files that a result about the changed files of a timeline reaches (`ReadReach`).
+    ///
+    /// The list of the changed files of a checkpoint tells of each file of the work tree whether it changed. When
+    /// the files cannot be listed, the result does not leave the call.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline, or `nil` when it is not known.
+    func noteReadsOfTimeline(sessionKey: String?) async {
+        guard ReadReach.isOpen else { return }
+        guard let files = await filesOfTimeline(sessionKey: sessionKey) else {
+            ReadReach.noteUnlisted()
+            return
+        }
+        ReadReach.note(files)
+    }
+
+    /// Asks each check about the files of a timeline before a change of it: a take or a rollback. The change reads,
+    /// and a rollback writes, files that no argument names.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline.
+    /// - Throws: The denial of a check, or ``ReadReachRefusal``.
+    func requireReadsOfTimeline(sessionKey: String) async throws {
+        guard ReadReach.isOpen else { return }
+        guard let files = await filesOfTimeline(sessionKey: sessionKey) else {
+            throw ReadReachRefusal.unlistedFiles
+        }
+        try await ReadReach.require(files)
+    }
+
+    /// The changes of a snapshot with no diff of a file that the running call cannot read: a diff holds the content
+    /// of its file, so it meets `read file` of that file (``FileReadAccess``), also in the answer of a take or a
+    /// rollback. With no work tree for the timeline, no diff stays.
+    ///
+    /// - Parameters:
+    ///   - changes: The changes, with the paths relative to the work tree.
+    ///   - sessionKey: The session key of the timeline.
+    /// - Returns: The changes, in the same order.
+    func hidingUnreadableDiffs(
+        of changes: [SnapshotsGraphFileChange], sessionKey: String
+    ) async -> [SnapshotsGraphFileChange] {
+        let workTree = await workTree(sessionKey: sessionKey)
+        var shown: [SnapshotsGraphFileChange] = []
+        for change in changes {
+            if let workTree,
+                await FileReadAccess.canRead([workTree.appendingPathComponent(change.path).path(percentEncoded: false)])
+            {
+                shown.append(change)
+            } else {
+                shown.append(SnapshotsGraphFileChange(path: change.path, diff: SnapshotsGraphFileChange.hiddenDiff))
+            }
+        }
+        return shown
+    }
+
+    /// The work tree of the working directory that a timeline recorded.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline.
+    /// - Returns: The folder, or `nil` when it cannot be found.
+    private func workTree(sessionKey: String) async -> URL? {
+        guard let workingDirectory = try? await timelineSummary(sessionKey: sessionKey).workingDirectory,
+            case .success(let location) = GitContext.locateRepository(containing: workingDirectory)
+        else {
+            return nil
+        }
+        return location.workDirectory
+    }
+
+    /// Each file of the work tree of a timeline, and each file that a checkpoint of it names, as absolute paths.
+    ///
+    /// The paths of a checkpoint are relative to the work tree of the working directory that the timeline recorded.
+    ///
+    /// - Parameter sessionKey: The session key of the timeline, or `nil`.
+    /// - Returns: The files, or `nil` when they cannot be listed.
+    private func filesOfTimeline(sessionKey: String?) async -> [String]? {
+        guard let sessionKey,
+            let workTree = await workTree(sessionKey: sessionKey),
+            let listed = try? LibGit2Repository(discoveringFrom: workTree).listedFiles(),
+            let checkpoints = try? await timelineCheckpoints(sessionKey: sessionKey)
+        else {
+            return nil
+        }
+        // By the bytes, so that the check gets each of two files whose paths Swift calls equal.
+        return (listed + checkpoints.flatMap(\.files)).uniquedByBytes().map { file in
+            workTree.appendingPathComponent(file).path(percentEncoded: false)
+        }
     }
 }
 
@@ -109,8 +218,8 @@ extension SnapshotError: CorrectiveFailure {
     /// The correction that tells the model why the operation gave no value,
     /// and what to do next.
     ///
-    /// The verbs of this capability call only the list, take and rollback
-    /// operations of the store. Thus ``sessionKeyOpen``, ``invalidSessionKey``
+    /// The operations and the fields of this capability call only the list,
+    /// take and rollback operations of the store. Thus ``sessionKeyOpen``, ``invalidSessionKey``
     /// and ``unreadableTimeline`` come only from an open or a remove that a
     /// caller of ``SnapshotsContext/perform(_:)`` runs, and ``noTimeline``
     /// comes only from `SnapshotStore.timelineSummary(sessionKey:)`, which no
@@ -137,8 +246,7 @@ extension SnapshotError: CorrectiveFailure {
                 + Self.stopCallingSnapshots
         case .invalidCheckpoint(let index):
             "There is no checkpoint \(index). A valid index is from 0 (the baseline, the state when the "
-                + "session opened) to the count of checkpoints. Call tools.snapshots.list to see the checkpoints "
-                + "and their indexes."
+                + "session opened) to the count of checkpoints. \(SnapshotsContext.seeCheckpoints)"
         case .workingDirectoryMismatch:
             "The snapshots of this session key belong to a different working folder, thus no snapshot is "
                 + "available for this working folder."
@@ -151,13 +259,13 @@ extension SnapshotError: CorrectiveFailure {
                 + "available for this session. \(Self.stopCallingSnapshots)"
         case .sessionKeyOpen:
             "The snapshots of this session cannot be removed while a session has them open. The checkpoints did "
-                + "not change. Call tools.snapshots.list to see the checkpoints."
+                + "not change. \(SnapshotsContext.seeCheckpoints)"
         case .invalidSessionKey:
             "The session key of this session is not a valid name for its snapshots, thus no snapshot is "
                 + "available for this session. \(Self.stopCallingSnapshots)"
         case .fileNotInCheckpoint(let path):
-            "The file \(path) is not one of the files that this checkpoint changed. Call tools.snapshots.list to "
-                + "see the files of each checkpoint."
+            "The file \(path) is not one of the files that this checkpoint changed. "
+                + SnapshotsContext.seeCheckpoints
         }
     }
 }

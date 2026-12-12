@@ -1,9 +1,25 @@
+shell: run shell
+  Run one shell command with /bin/sh -c: the test suite, one failing test, the build, a script, git status, git diff, or any other program.
+files: write file
+  Write the whole content of one file.
+files: edit file
+  Change one file: replace each find text with its replace text, or replace the whole content.
+files: trash file
+  Move one file or one folder to the Trash.
+snapshots: take snapshot
+  Record the state of the work tree as a new checkpoint, with an optional label.
+snapshots: rollback snapshot
+  Make the whole work tree equal to the point after one checkpoint: restore each changed file and delete each file that did not exist at that point.
 mcpServers: add mcp server
   Add an MCP server, whose program runs or whose url connects in the sessions, after the user approves it.
 mcpServers: edit mcp server
   Change the given fields of one MCP server, where a given env replaces the whole old env, and a change between command and url removes the old settings, each with its secrets and with no undo.
-mcpServers: remove mcp server
-  Delete one MCP server with all its settings from this Mac, with no undo.
+mcpServers: trash mcp server
+  Move one MCP server with all its settings from this Mac to the Trash.
+mcpServers: restore mcp server
+  Put one MCP server back from the Trash, at its old place in the list.
+mcpServers: empty trash
+  Delete for good the MCP servers in the Trash.
 mcpServers: enable mcp server
   Turn on one MCP server, so that later sessions run its program or connect to its url with no new approval.
 mcpServers: disable mcp server
@@ -26,8 +42,12 @@ sessions: tag session
   Add tags to a session, so that a message to one of these tags can reach it.
 sessions: untag session
   Remove tags from a session, so that a message to one of these tags does not reach it.
-sessions: remove session
-  Archive a session: stop all its work, also its background runs, and hide it from the lists until an `edit session` with archived false.
+sessions: trash session
+  Move a session to the Trash: stop all its work, also its background runs, and hide it from the lists.
+sessions: restore session
+  Restore a session from the Trash: it shows in the lists again.
+sessions: empty trash
+  Delete sessions in the Trash for good, with their subagent sessions.
 sessions: fork session
   Copy the history of a session to a new session in the same folder, which can change files; a source that is not live opens too, and the messages that wait in its inbox can then start a turn of the source.
 sessions: export session
@@ -42,13 +62,3 @@ sessions: continue external session
   Make a new session of this server from a copy of a session of another agent, which does not change.
 sessions: rebuild external session index
   Delete the index of the sessions of one other agent and build it again, so that lists and searches miss sessions until it is complete.
-files: write file
-  Write the whole content of one file.
-files: edit file
-  Change one file: replace each find text with its replace text, or replace the whole content.
-files: trash file
-  Move one file or one folder to the Trash.
-shell: run shell
-  Run one shell command with /bin/sh -c: the test suite, one failing test, the build, a script, git status, git diff, or any other program.
-snapshots: take snapshot
-  Record the state of the work tree as a new checkpoint, with an optional label.

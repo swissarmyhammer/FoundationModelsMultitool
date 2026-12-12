@@ -28,7 +28,7 @@ public struct SearchToolsArguments: Sendable {
 /// The discovery tool a session searches for its mounted functions.
 ///
 /// A host mounts this tool with
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// which presents it before `runCode`.
 ///
 /// The selection tier, when one is configured, answers only *what* is
@@ -95,7 +95,7 @@ public struct SearchToolsTool: Tool {
     /// whatever mode that searcher was assembled in.
     ///
     /// The searcher `makeSearcher(over:selection:embedder:)` builds for
-    /// `init(registry:selection:embedder:limit:sampleModel:)` comes
+    /// `init(registry:selection:embedder:limit:sample:)` comes
     /// through here as well, and a test's scripted or keyword-only searcher
     /// comes through here too.
     ///
@@ -213,18 +213,19 @@ public struct SearchToolsTool: Tool {
     ///   - limit: the maximum number of matches to request per call. Defaults
     ///     to `nil`, which resolves to `registry.surface.entries.count` — so
     ///     nothing the searcher legitimately matched is ever truncated.
-    ///   - sampleModel: the model that writes the sample snippet, or `nil`
-    ///     (the default) to leave sample generation unconfigured — this tool
-    ///     then answers with the signatures alone, exactly as it always has.
-    ///     Use a model that is not the model of the session that calls
-    ///     `searchTools` — see ``SampleSnippetConfig/model``.
+    ///   - sample: how to generate and validate the sample snippet — the
+    ///     model that writes it and the count of attempts that the host gives
+    ///     — or `nil` (the default) to leave sample generation unconfigured:
+    ///     this tool then answers with the signatures alone, exactly as it
+    ///     always has. Use a model that is not the model of the session that
+    ///     calls `searchTools` — see ``SampleSnippetConfig/model``.
     /// - Throws: what `selection` throws while it builds the selection tier.
     public init(
         registry: MultiTool.Registry,
         selection: SelectionFactory?,
         embedder: (any PooledEmbedding)? = nil,
         limit: Int? = nil,
-        sampleModel: (any LanguageModel)? = nil
+        sample: SampleSnippetConfig? = nil
     ) throws {
         CatalogEmbedding.reportIfNotShared(embedder)
         self.init(
@@ -233,7 +234,7 @@ public struct SearchToolsTool: Tool {
                 selection: try Self.makeSelection(selection, ids: registry.surface.entries.map(\.path)),
                 embedder: embedder),
             limit: limit ?? registry.surface.entries.count,
-            sample: Self.makeSample(model: sampleModel)
+            sample: sample
         )
     }
 
@@ -247,10 +248,9 @@ public struct SearchToolsTool: Tool {
     ///   ``DiscoverySearcherMissing`` from a shared holder with no discovery
     ///   searcher. An error of the selection session comes out of the search
     ///   unchanged, so the model reads it as the error of this call, and not
-    ///   as an empty selection. Sample generation never throws out of here: a
-    ///   candidate that fails the gate yields no sample, and an error of the
-    ///   sample session yields a note beside the signatures — see
-    ///   ``SampleOutcome``.
+    ///   as an empty selection. Sample generation never throws out of here:
+    ///   attempts that each fail the gate, and an error of the sample session,
+    ///   each yield a note beside the signatures — see ``SampleOutcome``.
     ///
     /// Three spans, because this call has two independent model-backed steps
     /// and formatting is neither: the search (which drives the selection tier)
@@ -289,12 +289,14 @@ public struct SearchToolsTool: Tool {
         /// A validated runnable snippet, which the result leads with.
         case snippet(String)
 
-        /// No snippet: no generator is configured, nothing matched, or the
-        /// gate rejected every candidate. The result is the signatures alone.
+        /// No snippet: no generator is configured, or nothing matched. The
+        /// result is the signatures alone.
         case absent
 
-        /// The generation session threw. The payload is the note the result
-        /// shows beside the signatures, with the error of the session in it.
+        /// No snippet, and a note that says why: the generation session
+        /// threw (the note has its error), or the gate rejected the candidate
+        /// of each attempt (the note has the count of the attempts and the
+        /// last failure). The result shows the note beside the signatures.
         case failed(note: String)
     }
 
@@ -321,13 +323,13 @@ public struct SearchToolsTool: Tool {
     ///   - task: the plain-language goal passed to `searchTools`.
     ///   - entries: the matched catalog entries the snippet may call.
     /// - Returns: the snippet; ``SampleOutcome/absent`` when this tool has no
-    ///   generator or the gate rejected every candidate; or
-    ///   ``SampleOutcome/failed(note:)`` when the generation session threw.
+    ///   generator or nothing matched; or ``SampleOutcome/failed(note:)`` when
+    ///   the generation session threw or the gate rejected the candidate of
+    ///   each attempt.
     private func generateSample(forTask task: String, over entries: [APISurface.Entry]) async -> SampleOutcome {
         guard let sample else { return .absent }
         do {
-            let snippet = try await SampleSnippet.generate(forTask: task, over: entries, using: sample)
-            return snippet.map(SampleOutcome.snippet) ?? .absent
+            return try await SampleSnippet.generate(forTask: task, over: entries, using: sample)
         } catch {
             return .failed(note: Self.sampleFailureNote(describing: error))
         }
@@ -421,11 +423,11 @@ public struct SearchToolsTool: Tool {
     /// signature blocks follow it as supporting material: the deliverable is
     /// code to run, not documentation to read, so the code is what the model
     /// reads first. When it is absent the result is exactly what it has always
-    /// been, down to the byte — a candidate that failed the gate, or a
-    /// generator that was never configured, must never cost discovery
-    /// anything. When the sample session threw, the result is the
-    /// signatures-only result with the note of that error before the footer:
-    /// the model still gets the signatures, and the fault stays visible.
+    /// been, down to the byte — a generator that was never configured must
+    /// never cost discovery anything. When the sample session threw, or the
+    /// gate rejected the candidate of each attempt, the result is the
+    /// signatures-only result with the note before the footer: the model
+    /// still gets the signatures, and the reason stays visible.
     ///
     /// - Parameters:
     ///   - task: the plain-language goal passed to `searchTools`, echoed in the

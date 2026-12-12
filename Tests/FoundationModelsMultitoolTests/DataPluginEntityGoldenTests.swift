@@ -16,6 +16,21 @@ import Testing
 /// does) and wrote `<format>-expected.json`: the plugin id and every field of
 /// each entity, the content hash included. serde_yaml_ng 0.10.0, toml
 /// 1.1.2, and serde_json 1.0.150 were in its `Cargo.lock`.
+///
+/// The fallback expected file is not Rust output. The name, the content, and
+/// the lines of each entity of each fallback case were worked out by hand
+/// from the paragraph rule of ``FallbackParserPlugin``. In that rule, a chunk
+/// is a run of non-blank lines, the blank lines are in no chunk, and the name
+/// of a chunk is its first line with no whitespace at the two ends. A Python
+/// program wrote these values to the file, with the content hash: the XXH3
+/// 64-bit hash of the content, from the `xxhash` Python package. Ten cases
+/// were in the old Rust file. The rule gives other names than the old Rust
+/// file. When a file has a blank line, the rule also gives other lines,
+/// other content, and another content hash, because the blank lines are in
+/// no chunk. Thus the `blank-lines` case has no entity. The
+/// `no-blank-line` case has the 45 lines of the old Rust case `forty-five`.
+/// These lines are more than two of the old Rust chunks of 20 lines
+/// (`CHUNK_SIZE`).
 @Suite("DataPluginEntityGoldenTests")
 struct DataPluginEntityGoldenTests {
 

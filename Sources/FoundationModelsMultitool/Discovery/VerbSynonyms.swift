@@ -2,7 +2,7 @@
 // package-owned capability, in one table that three readers share.
 //
 // The `tools.*` preamble binds a synonym as a hidden alias of its verb, thus
-// `tools.files.search(...)` runs `tools.files.grep(...)` ("Postel's rule": be
+// `tools.files.grep(...)` runs `tools.files.search(...)` ("Postel's rule": be
 // liberal in what you accept — SWE-bench run bench24-1023b). The
 // unknown-tool hint reads the same table, by meaning, before it compares
 // names, thus a synonym that is not bound still names the right verb. And the
@@ -52,42 +52,31 @@ struct VerbSynonym: Sendable {
 /// The rows come from the alias table of each noun (`NounAliasTable`), the
 /// tables that the tool and the GraphQL endpoint read too (TestudoApp D250
 /// (b), D251): ``FileNames`` for `files`, ``ShellNames`` for `shell`,
-/// ``SnapshotNames`` for `snapshots`, and ``SessionNames`` for `sessions`.
-/// This type has no list of words of its own, except the rows of
-/// `code_context`: see ``codeContextRows``.
+/// ``WebNames`` for `web`, and ``SessionNames`` for `sessions`.
+/// This type has no list of words of its own, except the row of the `code`
+/// tool: see ``codeRows``.
 enum VerbSynonyms {
 
     /// The rows, one for each path.
     static let rows: [VerbSynonym] =
-        FileNames.verbSynonyms + ShellNames.verbSynonyms + SnapshotNames.verbSynonyms + codeContextRows
+        FileNames.verbSynonyms + ShellNames.verbSynonyms + WebNames.verbSynonyms + codeRows
         + SessionNames.verbSynonyms
 
-    /// The rows of the read verbs of the `code_context` group.
+    /// The rows of the snippet verbs of the `code` tool.
     ///
-    /// The package FoundationModelsCodeContext owns these verbs, and it must
-    /// give their alias table. Until it gives the table, the rows stay here as
-    /// they are. bench24-1023b, django__django-14411:
-    /// `tools.code_context.search({ query })` for `searchSymbol`. A name that
-    /// a files row holds too (`search`, `find`, `grep`) answers in the group
+    /// The package FoundationModelsCodeContext owns the tool, and it must
+    /// give its alias table. Until it gives the table, the row stays here.
+    /// bench24-1023b, django__django-14411:
+    /// `tools.code_context.search({ query })` for `searchSymbols`; the `code`
+    /// tool now has its own `search`, thus `search` is no other name of
+    /// `searchSymbols`. The other verbs of the old `code_context` group are
+    /// fields of the GraphQL group `code` (CodeContext step 5), and have no
+    /// row. A name that a files row holds too (`find`) answers in the group
     /// it is called in.
-    static let codeContextRows = [
+    static let codeRows = [
         VerbSynonym(
-            path: "code_context.searchSymbol",
-            verbs: ["search", "find", "lookup", "symbol", "findsymbol", "searchsymbols"], binds: true),
-        VerbSynonym(
-            path: "code_context.getDefinition",
-            verbs: ["definition", "goto", "gotodefinition", "finddefinition", "def"], binds: true),
-        VerbSynonym(
-            path: "code_context.getReferences",
-            verbs: ["references", "refs", "usages", "findreferences", "findusages"], binds: true),
-        VerbSynonym(
-            path: "code_context.getInboundCalls",
-            verbs: ["callers", "whocalls", "incomingcalls", "inboundcalls"], binds: true),
-        VerbSynonym(
-            path: "code_context.listSymbol", verbs: ["symbols", "outline", "listsymbols", "filesymbols"], binds: true),
-        VerbSynonym(path: "code_context.grepCode", verbs: ["grep"], binds: true),
-        VerbSynonym(path: "code_context.getCallgraph", verbs: ["callgraph"], binds: true),
-        VerbSynonym(path: "code_context.getBlastradius", verbs: ["blastradius", "impact"], binds: true),
+            path: "code.searchSymbols", verbs: ["find", "lookup", "symbol", "findsymbol", "searchsymbol"],
+            binds: true)
     ]
 
     /// The rows of the verbs of one alias table: for each verb, the verb and
@@ -145,8 +134,8 @@ enum VerbSynonyms {
     }
 
     /// Each row whose verbs hold `verb`, in table order: one name can mean a
-    /// verb in each of two groups (`search` is `files.grep` and
-    /// `code_context.searchSymbol`).
+    /// verb in each of two groups (`find` is `files.search` and
+    /// `code.searchSymbols`).
     ///
     /// - Parameter verb: a verb name as a model wrote it.
     /// - Returns: the rows.

@@ -19,17 +19,22 @@ struct GitBlobReaderTests {
     /// The ref of the newest commit.
     private static let headRevision = "HEAD"
 
+    /// The number of lines of the file of the whole-text test: one more line
+    /// than the default count of 1 000 that `tools.git.show` had before
+    /// (commit 09806b4c, with no source). The reader never had a cap.
+    private static let longFileLineCount = 1_001
+
     /// The reader gives the whole text of the file at the ref, and the path
     /// relative to the root.
     @Test("the reader gives the whole text and the root path")
     func theReaderGivesTheWholeTextAndTheRootPath() throws {
         let repository = try TemporaryGitRepository()
-        let text = (1...(Show.defaultLineCount + 1)).map { "line \($0)\n" }.joined()
+        let text = (1...Self.longFileLineCount).map { "line \($0)\n" }.joined()
         try repository.write(text, to: "src/a.txt")
         try repository.commit(message: "first")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let blob = try GitContext(root: root).blob(path: "./a.txt", ref: Self.headRevision).get()
+        let blob = try GitContext(root: root, deniedPaths: .none).blob(path: "./a.txt", ref: Self.headRevision).get()
 
         #expect(blob == GitBlob(path: "a.txt", text: text))
     }
@@ -42,7 +47,7 @@ struct GitBlobReaderTests {
         try repository.write("text\u{0}with a NUL byte\n", to: "a.bin")
         try repository.commit(message: "first")
 
-        let blob = GitContext(root: repository.workDirectory).blob(path: "a.bin", ref: Self.headRevision)
+        let blob = GitContext(root: repository.workDirectory, deniedPaths: .none).blob(path: "a.bin", ref: Self.headRevision)
 
         let rejection = try #require(throws: CorrectiveRejection.self) { try blob.get() }
         #expect(rejection.correctiveMessage.contains("binary"), "was: \(rejection.correctiveMessage)")

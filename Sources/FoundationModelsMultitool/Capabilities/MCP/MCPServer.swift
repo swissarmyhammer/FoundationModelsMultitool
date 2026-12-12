@@ -26,8 +26,8 @@
 //   `DropObservingTransport.swift` is the transport the client connects
 //   over, which reports that drop.
 // - `MCPServer+Elicitation.swift` — the passthrough of a server-initiated
-//   `elicitation/create` to `ToolContext.elicit`, the host's handler for a
-//   bare session, and the relay of `notifications/elicitation/complete`.
+//   `elicitation/create` to `ToolContext.elicit`, and the relay of
+//   `notifications/elicitation/complete`.
 //
 // **What is not ported, for good.** The call path of the source — the soft
 // deadline, the call handle and the running-call snapshot, the retained call
@@ -85,11 +85,11 @@ import ULID
 /// `buildRegistry()`; `MCPCapability` then registers the tools of the
 /// connected server, through `MultiTool.Builder.withMCP(servers:)`.
 public actor MCPServer {
-    /// The version ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
+    /// The version ``init(name:version:clock:callTimeout:userPresence:logger:)``
     /// reports at `initialize` when the host names none.
     public static let defaultClientVersion = "1.0"
 
-    /// The logger ``init(name:version:clock:callTimeout:elicitationHandler:userPresence:logger:)``
+    /// The logger ``init(name:version:clock:callTimeout:userPresence:logger:)``
     /// takes when the host supplies none: the swift-log logger of the library.
     ///
     /// A new logger for each read, not a stored value: a logger keeps the
@@ -179,19 +179,30 @@ public actor MCPServer {
     /// See `MCPServer+Call.swift`.
     public let callTimeout: Duration?
 
-    /// The host's answerer for a server-initiated elicitation that arrives
-    /// under no `ToolContext` — the bare-session path. `nil` answers such a
-    /// request with `cancel`. A Router host never sets it: a bound context
-    /// answers first. See `MCPServer+Elicitation.swift`.
-    let elicitationHandler: ElicitationHandler?
-
-    /// Whether a person is present to answer an elicitation in this session.
+    /// Whether a person is present to answer an elicitation of this server.
     ///
     /// `.interactive` makes each client declare the elicitation capability.
     /// `.headless` makes each client declare no elicitation capability — see
     /// ``clientCapabilities(for:)`` — and answers each `elicitation/create`
     /// with `cancel` and `RunPlane.noUserPresentReason` at once. See
     /// `MCPServer+Elicitation.swift`.
+    ///
+    /// **The rule: when no person is present in a session, no question of
+    /// that session opens.** No elicitation event goes out, and the Needs
+    /// Input list gets no item. The host also does not mount the `ask` tool
+    /// (see ``AskTool``).
+    ///
+    /// This value belongs to this server actor, not to the session. The host
+    /// gives it at init. The session has its own user presence, on the run
+    /// plane of each `ToolContext`. Thus an interactive server can serve a
+    /// headless session. When `callingContext(linkedBy:)` links a question
+    /// to a bound context, the question goes through that context, and the
+    /// headless run plane of the context cancels it with
+    /// `RunPlane.noUserPresentReason` at once. The outcome is the same as the
+    /// outcome of a headless server: the server gets the cancel with the
+    /// reason, no event goes out, and no item opens. A question that no
+    /// context links gets a cancel with ``noAnswererReason`` or with
+    /// ``notLinkedReason(callCount:)``.
     let userPresence: UserPresence
 
     /// The current readiness state — see ``MCPServerState``.
@@ -248,13 +259,20 @@ public actor MCPServer {
     ///
     /// - Important: The single-transport-instance `connect(via:)` overloads
     ///   store `{ transport }` here — a factory that always returns that same
-    ///   instance. A reconnect through it retries that exact instance: safe
-    ///   for a transport that re-establishes itself when reused (an HTTP
-    ///   transport that redials on `connect()`), and useless for one that
-    ///   wraps an already-severed connection, above all a stdio transport
-    ///   over a dead subprocess. Pass a factory to `connect(via:)` for a
+    ///   instance. A reconnect through it connects that exact instance again.
+    ///   No transport of swift-sdk connects again after its disconnect, thus
+    ///   that reconnect throws
+    ///   ``MCPServerError/transportClosed(serverName:underlying:)``. Only a
+    ///   transport of the host's own that connects again after its disconnect
+    ///   reconnects this way. Pass a factory to `connect(via:)` for a
     ///   transport that must be freshly constructed on every attempt.
     var transportFactory: TransportFactory?
+
+    /// The one record of the process: each transport instance that connected
+    /// over a server of the process. Thus this server also finds an instance
+    /// that connected over a different server. The wrapper of each attempt
+    /// reads it to find a closed instance — see `ClosedTransportRefusal.swift`.
+    let connectedTransports = ConnectedTransportRecord.shared
 
     /// The number of the connect or the `disconnect()` that owns ``state``: the
     /// last one that started. A connect reads it after each wait, and stops
@@ -316,6 +334,9 @@ public actor MCPServer {
     ///   is `.faulted`, with the last-known tools.
     /// - A coalesced `tools/list_changed` re-list that succeeds — see
     ///   `MCPServer+LiveCatalog.swift`.
+    /// - A `disconnect(refusing:)`, after its teardown — one snapshot whose
+    ///   state is `.disconnected`, with the last-known tools: the user turned
+    ///   the server off, and the surface of the session must lose its verbs.
     ///
     /// Every emission is a complete, self-contained snapshot a consumer can
     /// start from with no prior state — never a delta. No emission occurs
@@ -338,7 +359,7 @@ public actor MCPServer {
 
     /// Incremented by every inbound `tools/list_changed` notification, and
     /// read back by the coalescing re-list to learn whether more arrived
-    /// while it ran — see `coalesceAndRelist()` in
+    /// while it ran — see `coalesceAndRelist(as:)` in
     /// `MCPServer+LiveCatalog.swift`.
     var toolListChangedGeneration = 0
 
@@ -350,18 +371,33 @@ public actor MCPServer {
     /// hook: no product code waits here.
     var toolListChangedGenerationWaiters = TestHookWaiters<ConnectionHookWaitEnd, Int>()
 
-    /// Whether a `coalesceAndRelist()` watcher is running, so a burst of
+    /// Whether a `coalesceAndRelist(as:)` watcher is running, so a burst of
     /// notifications starts one watcher and not one per notification.
     var isCoalescingToolListChanged = false
 
     /// The task `handleToolListChangedNotification()` started to run
-    /// `coalesceAndRelist()`, or `nil` when no watcher is running.
+    /// `coalesceAndRelist(as:)`, or `nil` when no watcher is running.
     ///
-    /// Stored, so that `disconnect()` cancels a watcher still waiting out its
-    /// coalesce window instead of letting it re-list against a client the
-    /// host just disconnected; cleared back to `nil` by the watcher itself
-    /// once it finishes.
+    /// Stored, so that `disconnect()` cancels the watcher instead of letting
+    /// it re-list against a client the host just disconnected, and clears it
+    /// back to `nil`; cleared back to `nil` by the watcher itself once it
+    /// finishes, too. A round trip that was open at the disconnect gets the
+    /// error of the disconnected client, and the cancelled watcher emits
+    /// nothing.
     var coalescingTask: Task<Void, Never>?
+
+    /// The number of the last watcher that
+    /// `handleToolListChangedNotification()` started — read by the watcher
+    /// when it ends, so that it clears only its own state, and not the state
+    /// of a watcher of a newer connection.
+    var coalescingWatcherNumber = 0
+
+    /// The refusal of each call while the server is `.disconnected` because
+    /// the user turned it off — set by `disconnect(refusing:)`, and cleared by
+    /// `disconnect()` and by the start of each connect. `nil` gives the
+    /// in-band answer of a server that is not ready. A call reads it only
+    /// while the state is `.disconnected`.
+    var offRefusal: (any CodedError)?
 
     /// Every `tools/call` in flight, keyed by its request id — see
     /// `MCPServer+Call.swift`. An entry is added when a call starts, and
@@ -404,17 +440,6 @@ public actor MCPServer {
     /// code waits here.
     var connectionHookWaitRecordedWaiters = TestHookWaiters<Void, Void>()
 
-    /// Every URL-mode elicitation the host's ``elicitationHandler`` accepted
-    /// and this actor still holds open, keyed by the wire `elicitationId` —
-    /// resumed with `nil` by `complete(elicitationId:)`, and with a cancel by
-    /// `endHeldHostElicitations()` when the connection ends, or by
-    /// `replaceEarlierURLFlows(under:generation:)` when a newer URL flow uses
-    /// the same wire id, or when the client cancels the handler of the flow.
-    /// Each entry holds the id of the question of the flow, which tells it
-    /// from a newer flow under the same wire id. See `MCPServer+Elicitation.swift`.
-    var pendingHostElicitations: [String: (id: ULID, continuation: CheckedContinuation<ElicitationResponse?, Never>)] =
-        [:]
-
     /// Every URL-mode elicitation that a bound `ToolContext` answers and that
     /// is still open, keyed by the wire `elicitationId`. Each entry holds the
     /// context, the `ToolContext` elicitation id that this actor chose for
@@ -425,21 +450,6 @@ public actor MCPServer {
     /// `replaceEarlierURLFlows(under:generation:)` ends and takes out the entry of a
     /// wire id that a newer URL flow uses. See `MCPServer+Elicitation.swift`.
     var pendingContextElicitations: [String: (context: ToolContext, id: ULID, generation: Int)] = [:]
-
-    /// Each caller of `waitUntilHostElicitationHeld(elicitationId:)` that
-    /// waits until this actor holds the URL-mode flow of that wire id, by the
-    /// id of its wait — resumed with `true` by `awaitHostCompletion(of:generation:)`,
-    /// or with `false` when the task of the wait is cancelled. A test hook:
-    /// no product code waits here.
-    var hostElicitationHeldWaiters = TestHookWaiters<Bool, String>()
-
-    /// Each caller of `waitUntilHostElicitationHeldWaitIsRecorded(elicitationId:)`
-    /// that waits until ``hostElicitationHeldWaiters`` records a wait for that
-    /// wire id, by the id of its wait — resumed by
-    /// `waitUntilHostElicitationHeld(elicitationId:)` when it records its
-    /// wait, or when the task of the wait is cancelled. A test hook: no
-    /// product code waits here.
-    var hostElicitationHeldWaitRecordedWaiters = TestHookWaiters<Void, String>()
 
     /// Creates a server that makes a new `MCP.Client` named `name` for each
     /// connect attempt.
@@ -462,9 +472,6 @@ public actor MCPServer {
     ///     timeout win at once against an attempt in flight.
     ///   - callTimeout: The bound of a call made with no ambient
     ///     `ToolContext` — see ``callTimeout``. Defaults to `nil`, no bound.
-    ///   - elicitationHandler: The host's answerer for a server-initiated
-    ///     elicitation that arrives under no `ToolContext` — see
-    ///     ``elicitationHandler``. Defaults to `nil`, which answers `cancel`.
     ///   - userPresence: Whether a person is present to answer an
     ///     elicitation — see ``userPresence``. Required, with no default: a
     ///     headless host that forgot the value would declare the elicitation
@@ -478,7 +485,6 @@ public actor MCPServer {
         version: String = MCPServer.defaultClientVersion,
         clock: any Clock<Duration> = ContinuousClock(),
         callTimeout: Duration? = nil,
-        elicitationHandler: ElicitationHandler? = nil,
         userPresence: UserPresence,
         logger: Logger = MCPServer.defaultLogger
     ) {
@@ -489,7 +495,6 @@ public actor MCPServer {
             connectAttemptClock: ContinuousClock(),
             callTimeoutClock: ContinuousClock(),
             callTimeout: callTimeout,
-            elicitationHandler: elicitationHandler,
             userPresence: userPresence,
             logger: logger)
     }
@@ -511,7 +516,6 @@ public actor MCPServer {
     ///   - callTimeoutClock: The clock the timer of a bare call sleeps on —
     ///     see ``callTimeoutClock``.
     ///   - callTimeout: See the public initializer.
-    ///   - elicitationHandler: See the public initializer.
     ///   - userPresence: See the public initializer.
     ///   - logger: See the public initializer.
     init(
@@ -521,7 +525,6 @@ public actor MCPServer {
         connectAttemptClock: any Clock<Duration>,
         callTimeoutClock: any Clock<Duration>,
         callTimeout: Duration?,
-        elicitationHandler: ElicitationHandler?,
         userPresence: UserPresence,
         logger: Logger
     ) {
@@ -531,7 +534,6 @@ public actor MCPServer {
         self.connectAttemptClock = connectAttemptClock
         self.callTimeoutClock = callTimeoutClock
         self.callTimeout = callTimeout
-        self.elicitationHandler = elicitationHandler
         self.userPresence = userPresence
         self.logger = logger
         (self.catalogUpdates, self.catalogContinuation) = AsyncStream.makeStream()

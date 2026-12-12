@@ -3,7 +3,8 @@
 //
 // SWE-bench run noturn24 (Multitool bf89e39):
 // 1. django__django-13964 seq 3488: `tools.code.run({ command: "git log …" })`,
-//    a made-up group with a shell verb.
+//    a made-up group with a shell verb. It gets the correction that names
+//    `tools.shell.run`.
 // 2. django__django-14608 seq 8613, django__django-14730 seq 10369:
 //    `tools.docs("globals")`, `tools.docs("files")`; the hint sent the model
 //    to `tools.web.search`.
@@ -11,7 +12,9 @@
 // 4. django__django-14855 seq 11528: `tools.listFiles({ path: "." })` was
 //    refused for its missing `pattern`.
 // 5. django__django-15061 seq 15061: `grepCode({ pattern: "MultiWidget)" })`
-//    answered a corrective text, thus `g1.map is not a function`.
+//    answered a corrective text, thus `g1.map is not a function`. `grepCode`
+//    is now a field of the GraphQL group `code`; a list verb of the `code`
+//    tool (`search`) that answers a corrective text acts as an empty list.
 
 import Foundation
 import FoundationModels
@@ -20,36 +23,21 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// The arguments of the stand-in `grepCode`.
+/// The arguments of the stand-in `code.search`.
 @Generable
 struct NoTurnGrepArguments {
-    @Guide(description: "The regular expression.")
+    @Guide(description: "The text to search for.")
     var pattern: String
-    @Guide(description: "The most matches to give.")
-    var maxResults: Int?
 }
 
-/// A stand-in for `code_context.grepCode`: like the real verb, it answers its
-/// matches as a JSON object, and a corrective text for a pattern that is not
-/// a valid regular expression or for an index that is not ready.
+/// A stand-in for `code.search` whose index is not ready: like the real
+/// verb, it answers the corrective as text.
 struct NoTurnGrepCodeTool: Tool {
-    let name = "grepCode"
-    let description = "Searches the indexed code with a regular expression."
-
-    /// The lines of the stand-in index.
-    static let lines = ["class SplitDateTimeWidget(MultiWidget):", "x = 1"]
+    let name = "search"
+    let description = "Searches the indexed code."
 
     func call(arguments: NoTurnGrepArguments) async throws -> String {
-        if arguments.pattern == "NOTREADY" { return "The index is not ready. Try again later." }
-        guard let regex = try? NSRegularExpression(pattern: arguments.pattern) else {
-            return "The pattern is not a valid regular expression: invalid grep pattern '\(arguments.pattern)'. "
-                + "Correct the pattern, then try again."
-        }
-        let matches = Self.lines.enumerated().filter { _, line in
-            regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
-        }.map { index, line in ["filePath": "django/forms/widgets.py", "startLine": index + 1, "text": line] as [String: Any] }
-        let data = try JSONSerialization.data(withJSONObject: ["matches": matches], options: [.sortedKeys])
-        return String(decoding: data, as: UTF8.self)
+        "The index is not ready. Try again later."
     }
 }
 
@@ -59,7 +47,7 @@ struct NoTurnGrepCodeTool: Tool {
     private static let testDirectoryName = "NoTurn24ForgivingTests"
 
     /// Runs `code` on a surface with the files and shell capabilities and the
-    /// stand-in `code_context` group, over a root with `tests/runtests.py`.
+    /// stand-in `code` group, over a root with `tests/runtests.py`.
     private static func run(_ code: String) async throws -> String {
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         let url = root.appendingPathComponent("tests/runtests.py")
@@ -67,30 +55,26 @@ struct NoTurnGrepCodeTool: Tool {
         try Data("print('ok')\n".utf8).write(to: url)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
-            .addGroup(named: "code_context", [NoTurnGrepCodeTool()] as [any Tool])
+            .addGroup(named: "code", [NoTurnGrepCodeTool()] as [any Tool])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
     // MARK: 1. A shell verb on a made-up group
 
-    @Test("the snippet of seq 3488: tools.code.run with a command runs it in the shell")
-    func aMadeUpGroupRunsTheShell() async throws {
-        let output = try await Self.run(
-            #"const r = await tools.code.run({ command: "echo hi && echo there" }); return r.stdout;"#)
+    // A made-up name runs no verb that changes something (card ^52me0f9), so
+    // the answer names `tools.shell.run`, and the model calls it.
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "hi\nthere", "output was: \(output)")
-    }
-
-    @Test("a shell verb on a made-up group or a real group runs in the shell", arguments: [
-        "tools.bash.exec", "tools.terminal.execute", "tools.code_context.run", "tools.files.runCommand",
+    @Test("a shell verb on a made-up group or another group runs nothing, and names tools.shell.run", arguments: [
+        "tools.code.run", "tools.bash.exec", "tools.terminal.execute", "tools.code.exec", "tools.files.runCommand",
     ])
-    func aShellVerbAnywhereRunsTheShell(path: String) async throws {
+    func aShellVerbAnywhereNamesTheShell(path: String) async throws {
         let output = try await Self.run(#"const r = await \#(path)({ command: "echo hi" }); return r.stdout;"#)
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "hi", "output was: \(output)")
+        #expect(output.contains("\(path) is not a verb."), "output was: \(output)")
+        #expect(output.contains("Near verbs: tools.shell.run."), "output was: \(output)")
     }
 
     @Test("a made-up group's other verb still fails and is hinted")
@@ -128,7 +112,7 @@ struct NoTurnGrepCodeTool: Tool {
     func docsWithNoName() async throws {
         let output = try await Self.run(
             #"const p = tools.docs(); return [p.includes(docs("globals")), p.includes("tools.files.read"), "#
-                + #"p.includes("tools.shell.execute")];"#)
+                + #"p.includes("tools.shell.run")];"#)
 
         #expect(output.contains("[true,true,true]"), "output was: \(output)")
     }
@@ -161,39 +145,23 @@ struct NoTurnGrepCodeTool: Tool {
 
     // MARK: 4. glob with only a path
 
-    @Test("the snippet of seq 11528: listFiles with only a path lists the folder")
+    /// `listFiles` is the long form of `list file`, and a long form is no
+    /// alias (the coordinator, 2026-12-08), thus the answer names the verb.
+    @Test("the snippet of seq 11528: listFiles gets the answer that names tools.files.list")
     func listFilesWithOnlyAPath() async throws {
         let output = try await Self.run(#"const r = await tools.listFiles({ path: "." }); return r.map((f) => String(f));"#)
 
         #expect(!output.contains("missing its required argument"), "output was: \(output)")
-        #expect(try RunOutput.decoded([String].self, from: output).contains { $0.hasSuffix("runtests.py") },
-                "output was: \(output)")
+        #expect(output.contains("Call tools.files.list instead."), "output was: \(output)")
     }
 
-    // MARK: 5. A grepCode corrective
-
-    @Test("the snippet of seq 15061: a pattern that is not a valid regex is searched as literal text")
-    func anInvalidRegexIsSearchedLiterally() async throws {
-        let output = try await Self.run(
-            #"""
-            const g1 = await tools.code_context.grepCode({ pattern: "MultiWidget)", maxResults: 30 });
-            return { g1: g1.map((x) => x.text), notes: g1.notes };
-            """#)
-
-        struct Value: Decodable {
-            let g1: [String]
-            let notes: [String]?
-        }
-        let value = try RunOutput.decoded(Value.self, from: output)
-        #expect(value.g1 == ["class SplitDateTimeWidget(MultiWidget):"], "output was: \(output)")
-        #expect(value.notes?.contains { $0.contains("literal") } == true, "output was: \(output)")
-    }
+    // MARK: 5. A corrective of a list verb
 
     @Test("a list verb that answers a corrective text acts as an empty list that keeps the text")
     func aCorrectiveActsAsAnEmptyList() async throws {
         let output = try await Self.run(
             #"""
-            const g = await tools.code_context.grepCode({ pattern: "NOTREADY" });
+            const g = await tools.code.search({ pattern: "NOTREADY" });
             return [g.map((x) => x).length, g.length, g.correction];
             """#)
 

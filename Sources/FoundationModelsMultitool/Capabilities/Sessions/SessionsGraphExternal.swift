@@ -319,6 +319,11 @@ struct SessionsGraphExternalSessionPage: Sendable {
     /// folder.
     let folderIndexState: SessionsGraphExternalIndexState?
 
+    /// The count of the sessions that match the query (`Page.total`). It is
+    /// always `nil`: the page of the host (`ExternalSessionPage`) gives no
+    /// count.
+    let total: Int? = nil
+
     /// Makes the object of a page of the host.
     ///
     /// - Parameter page: The page.
@@ -532,7 +537,8 @@ extension SessionsGraphResolver {
     /// session into a new session. Each call makes a new session. The actor
     /// comes first, as for a start, then the shared continue step. The
     /// host runs in the task of this resolver, so the cancellation of the
-    /// call arrives at the host.
+    /// call arrives at the host. A continue of the agent gives the person a
+    /// notice that the agent added the session (D78 (c)).
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -547,10 +553,11 @@ extension SessionsGraphResolver {
             _ = try context.actor(of: .continueExternalSession)
             let continueArguments = arguments.input.continueArguments(
                 callerFolder: try await context.callerFolderOfDot())
-            return SessionsGraphSession(
-                try await SessionsToolContext.continueExternalSession(
-                    continueArguments, with: context.externalSessionHost
-                ).summary)
+            let continued = try await SessionsToolContext.continueExternalSession(
+                continueArguments, with: context.externalSessionHost
+            ).summary
+            context.sessions.noteChange(of: continued, as: .added)
+            return SessionsGraphSession(continued)
         }
     }
 
@@ -798,6 +805,8 @@ extension SessionsGraphAPI {
                 .description(
                     "The source agents whose sessions this server cannot read: the user gave no access to their "
                         + "folder. Only the user can give access, with the command Allow Access.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description("The count of the sessions that match the query. Null: the host gives no count.")
         }
         .description("One page of the sessions of other agents.")
     }

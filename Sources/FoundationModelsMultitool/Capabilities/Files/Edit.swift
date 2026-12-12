@@ -15,9 +15,8 @@
 // decision 2026-08-11 in eventplan.md removes the bridge from this package,
 // thus the result carries no diagnostics field and the edit folds nothing.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `edit` and the
-// surface path renders as `tools.files.edit`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // An edit the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a payload that cannot
@@ -224,28 +223,16 @@ extension Edit {
         )
     }
 
-    // MARK: Outcome encoding
-
-    /// Encodes one wire outcome to its JSON text with sorted keys.
-    ///
-    /// ``EditOutcomeProjection`` maps each ``EditEngine/Resolution`` to its
-    /// `Encodable` wire type, and
-    /// ``EditOutcomeProjection/encodedText(_:)`` — the encoder this verb
-    /// shares with the patch verb — turns that wire value into the result's
-    /// text.
-    ///
-    /// - Parameter outcome: the wire outcome to encode.
-    /// - Returns: the JSON text.
-    private static func encodedOutcome(_ outcome: EditOutcome) -> String {
-        EditOutcomeProjection.encodedText(outcome)
-    }
-
     // MARK: Execution
 
     /// Edits the file and answers the batch status with its envelope, or
     /// the correction that says why nothing was resolved.
     ///
-    /// Rejects a read-only session, then validates the path via the
+    /// Rejects a read-only session. Then each call but one with only the
+    /// full content needs the read of the file: when a check of the host
+    /// denies `read file` of it (``FileReadAccess``), the answer is
+    /// ``FileReadAccess/editRefusal``, and the verb does not look at the file.
+    /// Then it validates the path via the
     /// context's ``PathGuard`` for an edit (the file must exist and must
     /// not be read-only). A call gives the full content or a find/replace
     /// batch; a call with the two or with none of them is rejected. The full
@@ -273,6 +260,10 @@ extension Edit {
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
+        let writesWholeContent = arguments.content != nil && !arguments.hasPairs
+        if !writesWholeContent, !(await FileReadAccess.canRead(arguments.path, using: context.pathGuard)) {
+            return Self.corrective(FileReadAccess.editRefusal)
+        }
 
         let url: URL
         switch context.pathGuard.validate(arguments.path, for: .edit) {
@@ -290,7 +281,7 @@ extension Edit {
     }
 
     /// Replaces the whole file with the work of the `write` verb: the same
-    /// size cap, the same atomic write, and the same change record.
+    /// atomic write and the same change record.
     ///
     /// - Parameters:
     ///   - content: the full content.
@@ -350,7 +341,8 @@ extension Edit {
                 case .applied(let content, let edits):
                     result = await Self.commit(
                         content: content, edits: edits, to: url, decoded: decoded,
-                        lineEnding: lineEnding, path: shownPath, context: context,
+                        lineEnding: lineEnding, path: shownPath,
+                        spelledPath: context.pathGuard.absolutePath(of: arguments.path), context: context,
                         through: toolContext)
                 case .failed(_, let pair, let resolution):
                     result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
@@ -424,6 +416,8 @@ extension Edit {
     ///   - lineEnding: the detected line-ending convention to report, or `nil`.
     ///   - path: the requested path in the form that the reader sees, for a
     ///     corrective message.
+    ///   - spelledPath: the requested path made absolute, for the question of
+    ///     the journal about the read of the file.
     ///   - context: the session context whose journal commits the change.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
@@ -436,6 +430,7 @@ extension Edit {
         decoded: AtomicWriter.DecodedText,
         lineEnding: AtomicWriter.LineEnding?,
         path: String,
+        spelledPath: String,
         context: FileContext,
         through toolContext: ToolContext?
     ) async -> EditResult {
@@ -450,6 +445,7 @@ extension Edit {
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],
+            spelledPaths: [spelledPath],
             through: toolContext
         )
         return EditResult(
@@ -457,7 +453,8 @@ extension Edit {
             status: EditOutcomeProjection.appliedStatus,
             applied: edits.count,
             outcomes: edits.map {
-                encodedOutcome(EditOutcomeProjection.outcome(for: $0.resolution, find: $0.pair.find))
+                EditOutcomeProjection.encodedText(
+                    EditOutcomeProjection.outcome(for: $0.resolution, find: $0.pair.find))
             },
             bytesWritten: data.count,
             encoding: decoded.encoding.rawValue,
@@ -489,7 +486,9 @@ extension Edit {
             path: path,
             status: EditOutcomeProjection.statusName(for: resolution),
             applied: 0,
-            outcomes: [encodedOutcome(EditOutcomeProjection.outcome(for: resolution, find: pair.find))],
+            outcomes: [
+                EditOutcomeProjection.encodedText(EditOutcomeProjection.outcome(for: resolution, find: pair.find))
+            ],
             bytesWritten: nil,
             encoding: nil,
             lineEndings: nil,
@@ -504,11 +503,6 @@ extension Edit {
 /// atomically with encoding and line-ending preservation, or replaces the
 /// whole content of a file that exists.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const edited = await tools.files.edit({ path: "notes/draft.md", find: ["old"], replace: ["new"] });
-/// ```
-///
 /// The contract: each `find` resolves through the shape-inferred
 /// ``EditEngine`` cascade — a hashline anchor from a prior read or write,
 /// then a literal substring, then the recovery ladder — and the whole
@@ -521,9 +515,11 @@ extension Edit {
 /// unresolved pair short-circuits before any mutation: the file stays
 /// byte-identical and the `status` (`ambiguous`, `nearMiss`,
 /// `alreadyApplied`, `consumedTarget`) with its JSON `outcomes` says how
-/// to retry. The path is bounded through the session's ``PathGuard``, and
-/// the session's ``FileChangeJournal`` delivers a landed commit to the
-/// session when it is recording. Under an ambient context, the journal also
+/// to retry. A `find` that is only similar to a text never applies: the
+/// status is `nearMiss`, with the most similar lines first. The path is
+/// bounded through the session's ``PathGuard``, and the session's
+/// ``FileChangeJournal`` delivers a landed commit to the session when it
+/// is recording. Under an ambient context, the journal also
 /// posts the display diff of the change to the client. A pair whose `find` and `replace` are
 /// identical once `N:HH|` prefixes are removed makes no change: it is
 /// skipped, the other pairs still apply, and the result's `skipped` and
@@ -536,14 +532,16 @@ extension Edit {
 /// (a batch whose every pair is such a no-op among them), a path outside the
 /// root, a missing or binary file, a read-only target, a read-only session,
 /// and a failed commit each come back as a `correction` rather than as an
-/// error.
+/// error. A caller that cannot read the file can only replace its whole
+/// content: each other call gets ``FileReadAccess/editRefusal``, the same text
+/// for each file and each find.
 ///
 /// The context it edits against is the context the files capability owns,
 /// thus each verb of one capability answers for the same session.
 struct Edit: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.edit`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.edit`.
     let name = "edit"
 
     /// The usage instructions, as the model reads them.
@@ -562,7 +560,9 @@ struct Edit: Tool {
         the text of an existing file; content together with find or replace is a correction. An \
         unresolved find commits nothing: the status (ambiguous, nearMiss, alreadyApplied, \
         consumedTarget) and the JSON outcomes say how to retry, and the file stays \
-        byte-identical. A payload that cannot resolve, a path outside the session root, a \
+        byte-identical. A find that is only similar to a text of the file never applies: the \
+        status is nearMiss, with the most similar lines first; send the exact text or an N:HH| \
+        anchor. A payload that cannot resolve, a path outside the session root, a \
         missing or binary file, a read-only target, a read-only session, and a failed commit \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.

@@ -140,6 +140,23 @@ enum SessionsToolFixtures {
         return ids
     }
 
+    /// Registers a session and sends `count` messages from the user
+    /// ``userClientID`` to it.
+    ///
+    /// - Parameters:
+    ///   - count: The number of the messages.
+    ///   - directory: The directory.
+    /// - Returns: The session and the ids of the messages, in the order of
+    ///   delivery.
+    /// - Throws: What the directory throws.
+    static func sessionWithUserMessages(
+        _ count: Int, in directory: InMemorySessionDirectory
+    ) async throws -> (session: ULID, sent: [MailID]) {
+        let target = summary()
+        directory.register(target)
+        return (target.id, try await sendUserMessages(count, to: target.id, in: directory))
+    }
+
     /// The ids of the unread messages to `id`. The read does not mark them
     /// read.
     ///
@@ -150,25 +167,6 @@ enum SessionsToolFixtures {
     /// - Throws: What `inbox(of:markRead:)` throws.
     static func unreadIDs(to id: ULID, in directory: InMemorySessionDirectory) async throws -> [MailID] {
         try await directory.inbox(of: id, markRead: false).map(\.id)
-    }
-
-    /// The answer of an operation that ignored one key: the text of the
-    /// operation, then the note of the operation tool of Extras on a new line.
-    ///
-    /// - Parameters:
-    ///   - text: The text of the operation.
-    ///   - key: The key that the operation ignored.
-    ///   - opString: The op string of the operation.
-    /// - Returns: The answer.
-    /// - Throws: When the tool does not make, or when it has no operation
-    ///   `opString`.
-    static func answer(_ text: String, ignoring key: String, of opString: String) throws -> String {
-        let operation = try #require(
-            try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors.first {
-                $0.opString == opString
-            })
-        let parameters = operation.parameters.map(\.name).joined(separator: ", ")
-        return "\(text)\nignored: \(key) (this operation has no such parameter; it has: \(parameters))"
     }
 
     /// Runs `body` with the context of a stub run bound, after it registers a
@@ -185,7 +183,8 @@ enum SessionsToolFixtures {
         in directory: InMemorySessionDirectory, title: String? = nil, folder: URL = workingFolder,
         _ body: (ULID) async throws -> Result
     ) async throws -> Result {
-        try await withOuterRunContext { context in
+        // The folder of the caller session is its working folder.
+        try await withOuterRunContext(workingDirectory: folder) { context in
             directory.register(summary(id: context.sessionID, title: title, folder: folder))
             return try await ToolContext.$current.withValue(context) { try await body(context.sessionID) }
         }
@@ -215,5 +214,23 @@ enum SessionReferenceForm: String, CaseIterable, Sendable {
         case .atSlug:
             "@\(summary.slug)"
         }
+    }
+}
+
+extension SessionsTool {
+    /// Runs one payload the way its caller reaches the operation: a model
+    /// calls an operation of the model view through `call(arguments:)`, and
+    /// a field of the `sessions` group runs a GraphQL-only operation through
+    /// `perform(_:)`. A payload that neither resolves goes to `call`, which
+    /// answers its corrective in band.
+    ///
+    /// - Parameter payload: The payload with the `op` key and the fields.
+    /// - Returns: The answer of the operation, or the corrective text.
+    /// - Throws: What the tool throws.
+    func run(_ payload: GeneratedContent) async throws -> String {
+        if operationDescriptor(for: payload) == nil, let answer = try? await perform(payload) {
+            return answer
+        }
+        return try await call(arguments: payload)
     }
 }

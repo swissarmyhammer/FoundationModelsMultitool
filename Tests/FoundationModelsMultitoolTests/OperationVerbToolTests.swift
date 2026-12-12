@@ -29,19 +29,34 @@ struct OperationVerbToolTests {
         ("Delete NOTE", "deleteNote"),
     ]
 
-    /// The verb name of the `add note` operation.
-    private static let addNoteVerbName = "addNote"
+    /// The verb name of the `add note` operation in the tool `notes`: the
+    /// verb alone, because the noun is the noun of the tool.
+    private static let addNoteVerbName = "add"
+
+    /// The name of a tool whose noun is not `note`.
+    private static let otherToolName = "pad"
+
+    /// The verb name of the `add note` operation in a tool whose noun is not
+    /// `note`: the verb and the noun.
+    private static let addNoteLongVerbName = "addNote"
+
+    /// The op string of an operation whose short name is the short name of
+    /// `list note` in the tool `notes`.
+    private static let listNotesOp = "list notes"
+
+    /// The verb name of `list note` when `list notes` has the same short name.
+    private static let listNoteLongVerbName = "listNote"
 
     /// The declaration the renderer writes for `add note`: `title` required,
     /// `body` and `tags` optional, in descriptor order, with a parsed JSON result.
     private static let addNoteDeclaration =
-        "declare function addNote(args: { title: string; body?: string; tags?: string[] }): Promise<object>;"
+        "declare function add(args: { title: string; body?: string; tags?: string[] }): Promise<object>;"
 
     /// The example call the renderer writes for `add note`; it names `title` only.
-    private static let addNoteExample = #"await tools.addNote({ title: "title" });"#
+    private static let addNoteExample = #"await tools.add({ title: "title" });"#
 
     /// The `@example` line inside the doc block of `add note`.
-    private static let addNoteExampleLine = #"@example const r = await tools.addNote({ title: "title" });"#
+    private static let addNoteExampleLine = #"@example const r = await tools.add({ title: "title" });"#
 
     /// The op string of the hand-built descriptor of the choices case.
     private static let setUnitOp = "set unit"
@@ -123,13 +138,53 @@ struct OperationVerbToolTests {
         #expect(OperationVerbTool.verbName(for: opString) == verbName)
     }
 
-    @Test("name is the verb name of the op string, and description is the descriptor's")
+    @Test("name is the model name of the operation in its tool, and description is the descriptor's")
     func nameAndDescriptionComeFromTheDescriptor() throws {
         let parent = NotesOperationTool()
         let verb = try Self.verb(for: NotesOperationTool.addNoteOp, on: parent)
 
         #expect(verb.name == Self.addNoteVerbName)
         #expect(verb.description == verb.descriptor.description)
+    }
+
+    @Test("name keeps the noun of an operation whose noun is not the noun of the tool")
+    func nameKeepsAnotherNoun() throws {
+        let parent = RenamedNotesOperationTool(name: Self.otherToolName)
+        let descriptor = try #require(
+            parent.operationDescriptors.first { $0.opString == NotesOperationTool.addNoteOp })
+
+        let verb = try OperationVerbTool(parent: parent, descriptor: descriptor)
+
+        #expect(verb.name == Self.addNoteLongVerbName)
+    }
+
+    @Test("two operations with one short name each keep the long form")
+    func aCollisionKeepsTheLongForm() throws {
+        let listNotes = OperationDescriptor(
+            verb: "list", noun: "notes", opString: Self.listNotesOp, description: "Lists the notes.", parameters: [])
+        let parent = RenamedNotesOperationTool(name: NotesOperationTool().name, addedDescriptors: [listNotes])
+        let descriptor = try #require(
+            parent.operationDescriptors.first { $0.opString == NotesOperationTool.listNoteOp })
+
+        let verb = try OperationVerbTool(parent: parent, descriptor: descriptor)
+
+        #expect(verb.name == Self.listNoteLongVerbName)
+    }
+
+    // MARK: - The one operation
+
+    @Test("a verb is a SingleOperationTool, and its operation is its descriptor")
+    func aVerbIsASingleOperationTool() throws {
+        let verb: any Tool = try Self.verb(for: NotesOperationTool.addNoteOp, on: NotesOperationTool())
+
+        #expect((verb as? any SingleOperationTool)?.operation.opString == NotesOperationTool.addNoteOp)
+    }
+
+    @Test("a verb is not OperationDescribing, so the expansion of the registry does not take it for an operation tool")
+    func aVerbIsNotOperationDescribing() throws {
+        let verb: any Tool = try Self.verb(for: NotesOperationTool.addNoteOp, on: NotesOperationTool())
+
+        #expect(!(verb is any OperationDescribing))
     }
 
     // MARK: - The rendered surface
@@ -184,6 +239,57 @@ struct OperationVerbToolTests {
                     name: "variables", type: .object, required: false, description: "the variables.",
                     aliases: [], allowedValues: nil)
             ])
+    }
+
+    /// A descriptor with one parameter, `body`, whose empty text is a value.
+    private static var clearBodyDescriptor: OperationDescriptor {
+        OperationDescriptor(
+            verb: "edit", noun: "body", opString: "edit body",
+            description: "Edits the body.",
+            parameters: [
+                OperationParameterDescriptor(
+                    name: "body", type: .string, required: true, description: "the body.",
+                    aliases: ["text"], allowedValues: nil, acceptsEmptyText: true)
+            ])
+    }
+
+    @Test("an empty text of a parameter that the operation marks is a value in code mode too")
+    func aMarkedEmptyTextIsAValue() throws {
+        let verb = try OperationVerbTool(parent: NotesOperationTool(), descriptor: Self.clearBodyDescriptor)
+        let content = GeneratedContent(properties: ["body": "", "text": "new"])
+
+        let error = #expect(throws: ToolInvokerError.self) {
+            try ToolInvoker.renamingArguments(content, for: verb)
+        }
+
+        #expect(error?.kind == .conflictingParameter)
+    }
+
+    /// A descriptor with two parameters, where an alias of `body` is the name
+    /// of the other one, `title`.
+    private static var addPageDescriptor: OperationDescriptor {
+        OperationDescriptor(
+            verb: "add", noun: "page", opString: "add page",
+            description: "Adds a page.",
+            parameters: [
+                OperationParameterDescriptor(
+                    name: "body", type: .string, required: false, description: "the body.",
+                    aliases: ["title"], allowedValues: nil),
+                OperationParameterDescriptor(
+                    name: "title", type: .string, required: false, description: "the title.",
+                    aliases: [], allowedValues: nil),
+            ])
+    }
+
+    @Test("an alias that is the name of another parameter is not an alias in code mode")
+    func theNameOfAnotherParameterIsNoAlias() throws {
+        let verb = try OperationVerbTool(parent: NotesOperationTool(), descriptor: Self.addPageDescriptor)
+        // A key that is no parameter makes the invoker read the spellings.
+        let content = GeneratedContent(properties: ["title": "a title", "other": "x"])
+
+        let renamed = try ToolInvoker.renamingArguments(content, for: verb)
+
+        #expect(renamed.jsonString == content.jsonString)
     }
 
     @Test("kanban24 14997: an .object parameter takes an object or JSON text, and both reach the parent as sent")

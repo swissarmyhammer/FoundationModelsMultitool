@@ -15,7 +15,7 @@ import Testing
 struct GatedResultLineTests {
 
     /// The snippet of the answer of each check. It calls one verb.
-    private static let snippetArguments = #"{"code":"return await tools.git.diff({})"}"#
+    private static let snippetArguments = #"{"code":"return await tools.shell.run({ command: \"git diff\" })"}"#
 
     /// The reply of the answer of each check.
     private static let reply = "The function area is now surface."
@@ -59,7 +59,7 @@ struct GatedResultLineTests {
 
     @Test("the typed reading names each verb that the snippets called")
     func theTypedReadingNamesTheSnippetVerbs() {
-        #expect(typedPathsReading(of: Self.answer) == #"typed=["git.diff"]"#)
+        #expect(typedPathsReading(of: Self.answer) == #"typed=["shell.run"]"#)
     }
 
     @Test("the priming reading names why the priming did not run")

@@ -256,10 +256,24 @@ private func jscTerminateCallback(_: JSContextRef?, _ info: UnsafeMutableRawPoin
 public final class JSCInterpreter: Interpreter {
     /// How often `WatchdogState.shouldTerminate()` is invoked while a job
     /// executes JS — see that type's documentation for why this is the value
-    /// actually armed via `JSContextGroupSetExecutionTimeLimit`. 20ms bounds
-    /// the latency of a cancellation that arrives while JS executes, at
-    /// negligible overhead. A run that executes no JS is not polled at all.
-    private static let watchdogPollInterval: TimeInterval = 0.02
+    /// actually armed via `JSContextGroupSetExecutionTimeLimit`. A run that
+    /// executes no JS is not polled at all.
+    ///
+    /// **Why a poll.** The public C API of JavaScriptCore has no call that
+    /// stops running JS from another thread. Its one hook is the callback of
+    /// `JSContextGroupSetExecutionTimeLimit` (`JSContextRefPrivate.h`), and a
+    /// second arm from another thread does not cut the running limit short
+    /// (see `WatchdogState`). Thus the watchdog reads the cancellation on a
+    /// time, and no event can take its place.
+    ///
+    /// **The source of the number.** The poll sets the longest time from a
+    /// cancel to the stop of a busy snippet. A person or a host gives that
+    /// cancel and waits for its result. Jakob Nielsen, "Response Times: The
+    /// 3 Important Limits" (1993, from chapter 5 of *Usability Engineering*):
+    /// "0.1 second is about the limit for having the user feel that the
+    /// system is reacting instantaneously". Thus a cancel stops a busy
+    /// snippet within one poll: at about that limit.
+    private static let watchdogPollInterval: TimeInterval = 0.1
 
     /// The label the job queue of every run carries (see the type doc for
     /// why each run has a queue of its own). Shared rather than made unique
@@ -1640,6 +1654,13 @@ public final class JSCInterpreter: Interpreter {
         }
         guard let data = jsonString.data(using: .utf8) else {
             throw InterpreterError(kind: .exception, message: "Could not encode the value as UTF-8 JSON.")
+        }
+        // Two keys of an object that Swift calls equal become one key in the decode, and one value is lost with no
+        // error. `JSON.stringify` never writes one key two times, so only such a pair is refused here.
+        guard JSONTextCheck.refusal(ofJSONText: jsonString, levels: .max) != .duplicateKey else {
+            throw InterpreterError(
+                kind: .exception,
+                message: "Value has an object with two keys that are the same text in other characters, or a bad key.")
         }
         do {
             return try JSONDecoder().decode(InterpreterValue.self, from: data)

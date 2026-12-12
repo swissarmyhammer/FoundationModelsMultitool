@@ -5,8 +5,7 @@ import FoundationModelsExtras
 
 /// The names and the aliases of the noun `web`.
 ///
-/// The resolver of ``WebTool`` reads this table. The web has no GraphQL
-/// group, so no `GraphQLNameRules` reads it.
+/// The resolver of ``WebTool`` reads this table.
 enum WebNames {
     /// The noun of the web: the group of `tools.web` and the name of
     /// ``WebTool``.
@@ -23,4 +22,10 @@ enum WebNames {
     /// the family for the web only. The verbs go from this table when the
     /// verb families land in Extras (card 01M9ASBK7K1RZQZV4GG7J3EJSH).
     static let web = NounAliasTable(singular: noun, plural: noun, verbs: [readVerb: ["fetch", "open"]])
+
+    /// The row of the verb `read` in the synonyms of the `tools.*` preamble:
+    /// `tools.web.fetch(...)` and `tools.web.open(...)` run
+    /// `tools.web.read(...)`, the family of ``web``.
+    static let verbSynonyms = VerbSynonyms.rows(
+        group: noun, table: web, toolVerbs: [(readVerb, readVerb)], binds: true)
 }

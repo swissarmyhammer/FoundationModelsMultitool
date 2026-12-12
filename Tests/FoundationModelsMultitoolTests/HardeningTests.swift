@@ -22,7 +22,7 @@ struct HardeningTests {
         // A background `runCode` call has no clock unless the host sets one:
         // the caller cancels — see `MultiToolConfiguration.executionTimeLimit`.
         #expect(configuration.executionTimeLimit == nil)
-        #expect(configuration.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
+        #expect(configuration.inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
     }
 
     @Test("MultiToolConfiguration clamps every limit to its valid range")
@@ -212,7 +212,7 @@ struct HardeningTests {
         #expect(
             injected == [
                 "console", "tools", "help", "docs",
-                "status", "wait", "cancel", "elicit", "notify", "progress", "fullText",
+                "status", "wait", "cancel", "notify", "progress", "fullText",
             ]
         )
     }

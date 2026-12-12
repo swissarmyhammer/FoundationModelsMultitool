@@ -9,8 +9,7 @@ import FoundationModelsExtras
 /// The sandbox reads the table ``command``: ``VerbSynonyms`` takes the other
 /// names of the verbs of `tools.shell` from it, and ``ToolInvoker`` renames the
 /// arguments of each verb with it. The resolver of ``ShellTool`` reads the
-/// table ``shell``. The shell has no GraphQL endpoint, so no
-/// `GraphQLNameRules` reads them.
+/// table ``shell``.
 enum ShellNames {
     /// The group of the verbs in `tools`.
     static let group = ShellCapability.nounName
@@ -19,7 +18,7 @@ enum ShellNames {
     static let executeVerb = "execute"
 
     /// The names of a command to run that each tool took before the alias
-    /// tables. No run names these. `tools.shell.execute` and the `command` of
+    /// tables. No run names these. `tools.shell.run` and the `command` of
     /// an MCP server read this list.
     static let commandAliases = ["cmd", "script", "commandline"]
 
@@ -42,8 +41,7 @@ enum ShellNames {
             "command": commandAliases,
             // django__django-14534: `shell.execute({ command, cwd: "." })`.
             "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
-            // `shell.grepHistory` takes the names of the pattern of
-            // `files.grep`.
+            // `search shell` takes the names of the pattern of `search files`.
             "pattern": FileNames.patternAliases,
         ])
 
@@ -58,8 +56,11 @@ enum ShellNames {
 
     /// The other names of ``runVerb``: its verb family (the user decision of
     /// 2026-12-08: `start`, `run` and `use` are one verb family), then the
-    /// names of `execute` in the words of a shell.
-    static let runVerbAliases = ["start", "use", executeVerb, "exec", "sh", "bash"]
+    /// names of `execute` in the words of a shell, which ``command`` lists,
+    /// without ``runVerb`` itself. Thus each name that runs a command is also
+    /// a row of ``VerbSynonyms``, and a made-up path with it gets the runner.
+    static let runVerbAliases =
+        ["start", "use", executeVerb] + (command.verbs[executeVerb] ?? []).filter { $0 != runVerb }
 
     /// The other name of ``readVerb``: the verb of `tools.shell` that reads
     /// stored output.
@@ -84,13 +85,17 @@ enum ShellNames {
         verbs: [runVerb: runVerbAliases, readVerb: readVerbAliases, searchVerb: searchVerbAliases],
         nouns: [command.singular], parameters: command.parameters)
 
-    /// The rows of ``VerbSynonyms`` for the verbs of `tools.shell`.
+    /// The rows of ``VerbSynonyms`` for the verbs of `tools.shell`: the verbs
+    /// of the `shell` noun tool, each with the aliases of its verb in
+    /// ``shell``.
     static let verbSynonyms = VerbSynonyms.rows(
-        group: group, table: command, toolVerbs: [(executeVerb, executeVerb)], binds: true)
+        group: group, table: shell,
+        toolVerbs: [(runVerb, runVerb), (readVerb, readVerb), (searchVerb, searchVerb)], binds: true)
 }
 
-/// A verb of `tools.shell`: its parameters take the aliases of
-/// ``ShellNames/command``.
+/// An engine of the `shell` noun tool. No registry of the package mounts it;
+/// a caller that mounts it as a tool (a test) gets the aliases of
+/// ``ShellNames/command`` for its parameters.
 protocol ShellVerb: NounAliasedTool {}
 
 extension ShellVerb {

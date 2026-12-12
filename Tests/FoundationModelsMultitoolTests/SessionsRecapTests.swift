@@ -37,9 +37,9 @@ struct SessionsRecapTests {
     /// The `session` query of the recap facts of one session.
     private static let recapQuery = "query($id: ID!) { session(id: $id) { recap recapAt } }"
 
-    /// The `session` query of the recap facts of one session, with the
-    /// aliases of the two fields.
-    private static let recapAliasQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
+    /// The `session` query of the recap facts of one session, with the old
+    /// names `sessionRecap` and `recapTime` of the two fields.
+    private static let recapOldNamesQuery = "query($id: ID!) { session(id: $id) { sessionRecap recapTime } }"
 
     /// The "Recap:" line of `check session` for a session with no recap,
     /// then the start of the next line.
@@ -91,7 +91,7 @@ struct SessionsRecapTests {
         /// - Returns: The text.
         /// - Throws: What the tool throws.
         func checkSession() async throws -> String {
-            try await tool.call(arguments: Fixtures.payload("check session", [("id", session.id.ulidString)]))
+            try await tool.run(Fixtures.payload("check session", [("id", session.id.ulidString)]))
         }
 
         /// The line of ``session`` in the text of `list sessions`.
@@ -99,7 +99,7 @@ struct SessionsRecapTests {
         /// - Returns: The line.
         /// - Throws: An error when the text has no line of ``session``.
         func listedLine() async throws -> String {
-            let listing = try await tool.call(arguments: Fixtures.payload("list sessions"))
+            let listing = try await tool.run(Fixtures.payload("list sessions"))
             let line = listing.split(separator: "\n").first { $0.contains(session.id.ulidString) }
             return String(try #require(line, "listing was: \(listing)"))
         }
@@ -131,16 +131,18 @@ struct SessionsRecapTests {
         #expect(session["recapAt"] is NSNull)
     }
 
-    /// The aliases `sessionRecap` and `recapTime` (D86) reach `recap` and
-    /// `recapAt`, and the response names each rewrite.
-    @Test("the aliases sessionRecap and recapTime reach recap and recapAt")
-    func theAliasesReachTheRecapFields() async throws {
+    /// The old names `sessionRecap` and `recapTime` (D86): a document is
+    /// strict, so the endpoint refuses them with a correction that names
+    /// `recap` and `recapAt`.
+    @Test("the old names sessionRecap and recapTime are refused with a correction that names recap and recapAt")
+    func theOldNamesAreRefused() async throws {
         let setup = try Setup(recap: Self.recap)
 
-        let reply = try await GraphQLReply.run(Self.recapAliasQuery, variables: setup.variables, on: setup.graph)
+        let reply = try await GraphQLReply.run(Self.recapOldNamesQuery, variables: setup.variables, on: setup.graph)
 
-        #expect(reply.rewrote("sessionRecap", to: "recap"), "errors: \(reply.messages)")
-        #expect(reply.rewrote("recapTime", to: "recapAt"), "errors: \(reply.messages)")
+        #expect(
+            reply.refusesWrongName(correctingTo: "recap") && reply.refusesWrongName(correctingTo: "recapAt"),
+            "errors: \(reply.messages)")
     }
 
     // MARK: - check session
@@ -187,37 +189,5 @@ struct SessionsRecapTests {
         let line = try await setup.listedLine()
 
         #expect(!line.contains(Self.listedRecapPrefix), "line was: \(line)")
-    }
-
-    // MARK: - Code mode
-
-    /// What the snippet reports about `listSessions` and `checkSession`.
-    private struct SnippetReport: Decodable {
-        /// What `listSessions` gave.
-        let listed: String
-
-        /// What `checkSession` gave.
-        let checked: String
-    }
-
-    /// In code mode, `tools.sessions.listSessions` and
-    /// `tools.sessions.checkSession` give the recap, as the tool does.
-    @Test("tools.sessions.listSessions and checkSession give the recap in a runCode snippet")
-    func theVerbsGiveTheRecapInASnippet() async throws {
-        let setup = try Setup(recap: Self.recap)
-        let multiTool = MultiTool(
-            registry: try MultiTool.Builder(mode: .open).withSessions(setup.tool).buildRegistry())
-
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: """
-                    const listed = await tools.sessions.listSessions({});
-                    const checked = await tools.sessions.checkSession({ id: "\(setup.session.id.ulidString)" });
-                    return { listed, checked };
-                    """))
-
-        let report = try RunOutput.decoded(SnippetReport.self, from: output)
-        #expect(report.listed.contains("\(Self.listedRecapPrefix)\(Self.recap)\""), "listed was: \(report.listed)")
-        #expect(report.checked.contains("Recap: \"\(Self.recap)\""), "checked was: \(report.checked)")
     }
 }

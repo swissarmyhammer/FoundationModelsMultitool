@@ -130,7 +130,8 @@ extension MultiTool {
     ///     .addTool(thirdPartyToolFromSomePackage)
     ///     .addTools(myToolArray)
     ///     .addGroup(named: "github", githubTools)  // many Tools under one namespace
-    ///     .withCapability(FilesCapability())       // one noun, its own Tools
+    ///     .withCapability(                         // one noun, its own Tools
+    ///         FilesCapability(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher)))
     ///     .build()                                 // rendered APISurface; still model-agnostic
     /// ```
     ///
@@ -217,7 +218,8 @@ extension MultiTool {
         /// The pool that holds every server ``withMCP(servers:)`` recorded.
         ///
         /// A host keeps this pool beside ``registrySource``, adds the
-        /// `StdioServerProcess` of each server it spawned, and calls
+        /// `shutdownHandle` of each `StdioServerProcess` it spawned, through
+        /// `MCPServerPool.add(process:)`, and calls
         /// `MCPServerPool.shutdownAll()` after the session sweep at session
         /// end. A builder that never called ``withMCP(servers:)`` holds an
         /// empty pool, whose `shutdownAll()` does nothing.
@@ -390,11 +392,20 @@ extension MultiTool {
 
         /// Gives the check of the host that runs before each call inside a
         /// `runCode` snippet (card ^drzap7y): each verb of a capability, each
-        /// verb of an operation tool, each tool of an MCP server,
-        /// `searchTools` and the nested `runCode`. The check gets the path,
+        /// verb of an operation tool, each tool of an MCP server, and
+        /// `searchTools`. A call of `tools.runCode` runs nothing, so the check
+        /// does not see it. The check gets the path,
         /// the op, the arguments as JSON and the facts of the call. A denied
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.
+        ///
+        /// The arguments of a call that names files also have `readPaths`:
+        /// the real absolute path of each file and folder that the call
+        /// touches, from the paths of its arguments, the headers of a patch
+        /// and the files documents of `tools.graphql`, with each symbolic link
+        /// followed and, for a removal, the content of a folder. A patch that
+        /// cannot be read does not run (`PATHS_NOT_CHECKED`). A rule about a
+        /// folder reads these paths, not the paths as the caller wrote them.
         ///
         /// The host checks the whole snippet first, and then each call with
         /// this check, for example with `RuleGate.check(_:inside:)` of
@@ -422,6 +433,10 @@ extension MultiTool {
         /// root field whose mark names an operation, before any group runs. A
         /// denial is the response, and no group runs. With no check, only the
         /// rules of the marks apply.
+        ///
+        /// The arguments of a field of the `files` or the `git` group that
+        /// names files also have `readPaths`, as the arguments of
+        /// ``withInnerCallCheck(_:)``.
         ///
         /// Give the checks before you read ``registrySource``, for the reason
         /// of ``withInnerCallCheck(_:)``.

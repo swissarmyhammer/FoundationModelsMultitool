@@ -41,11 +41,6 @@ struct ShellVerbs: Sendable {
         grepHistory = GrepHistory(state: runner.state)
     }
 
-    /// The three verbs, in the order they render under `tools.shell`.
-    var tools: [any Tool] {
-        [execute, getLines, grepHistory]
-    }
-
     /// The JSON text of the answer of a content-plane verb, or the correction
     /// of its error.
     ///
@@ -82,7 +77,7 @@ struct ShellVerbs: Sendable {
         and an environment value with a null byte, a carriage return or a line feed each come back as a \
         correction: read it, correct the call, and ask again.
         """,
-    mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts)
+    mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts, exposure: .tool)
 struct RunShell {
     /// The command line that goes to `sh -c`.
     @Guide(description: ShellParameterText.command)
@@ -128,18 +123,18 @@ extension RunShell {
         nothing, and an output that cannot be read each come back as a correction: read it, correct the call, and \
         ask again.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .tool)
 struct ReadShell {
     /// The completion token of the command whose output to read.
     @Guide(description: ShellParameterText.readCommandID)
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
-    @Guide(description: ShellParameterText.start)
+    @Guide(description: LineRange.startText)
     var start: Int?
 
     /// The last line number to read, or `nil` for the last stored line.
-    @Guide(description: ShellParameterText.end)
+    @Guide(description: LineRange.endText)
     var end: Int?
 }
 
@@ -165,14 +160,17 @@ extension ReadShell {
     description: """
         Search the stored output of the shell commands of this session line by line, for an error message, the \
         name of a failing test or a warning: with a regular expression, or with exact text when literal is true. \
-        Give commandID to search one command, and omit it to search each command. shown is how many matches came \
-        back and total is how many there are, thus a total over shown means a higher limit shows more. When \
+        Give commandID to search one command, and omit it to search each command. The matches come in pages: limit \
+        is the most matches of the page, and the nextCursor of a page, sent as cursor with the same pattern, literal \
+        and commandID, gives the next page. shown is how many matches the page has and total is how many matches \
+        the whole output has. When \
         incompleteOutput is there, a part of the output of a searched command is not stored as lines, and a match \
         can be in that part. unreadCommands names each command whose output could not be read, with the reason. \
-        A pattern that does not compile, a commandID that no command ran under, and a search where no output \
+        A limit below 1, a cursor of another search, a pattern that does not compile, a commandID that no command \
+        ran under, and a search where no output \
         could be read each come back as a correction: read it, correct the call, and ask again.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .tool)
 struct SearchShell {
     /// The regular expression, or the exact text when `literal` is `true`.
     @Guide(description: ShellParameterText.pattern)
@@ -187,10 +185,13 @@ struct SearchShell {
     @Guide(description: ShellParameterText.searchCommandID)
     var commandID: String?
 
-    /// The cap on the matches that come back, or `nil` for the cap of the
-    /// store.
-    @Guide(description: ShellParameterText.limit)
+    /// The most matches of the page, or `nil` for `ListPaging.defaultSize`.
+    @Guide(description: ListPaging.limitText)
     var limit: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    @Guide(description: ListPaging.cursorText)
+    var cursor: String?
 }
 
 extension SearchShell {
@@ -203,7 +204,8 @@ extension SearchShell {
     func execute(in verbs: ShellVerbs) async throws -> String {
         try await ShellVerbs.text {
             try await verbs.grepHistory.call(
-                arguments: GrepHistoryArguments(pattern: pattern, literal: literal, commandID: commandID, limit: limit))
+                arguments: GrepHistoryArguments(
+                    pattern: pattern, literal: literal, commandID: commandID, limit: limit, cursor: cursor))
         }
     }
 }

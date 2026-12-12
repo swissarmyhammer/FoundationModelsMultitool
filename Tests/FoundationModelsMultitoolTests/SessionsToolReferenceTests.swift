@@ -49,9 +49,9 @@ struct SessionsToolReferenceTests {
     /// session.
     private static let travelName = "travel"
 
-    /// The code-mode verb name that the corrective of a reference with no
-    /// match names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The words of the corrective of an ambiguous reference.
     private static let ambiguousWords = "names more than one session"
@@ -75,7 +75,7 @@ struct SessionsToolReferenceTests {
     ) async throws -> String {
         let tool = try SessionsTool(directory: directory)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 
@@ -105,14 +105,14 @@ struct SessionsToolReferenceTests {
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).isPinned)
     }
 
-    @Test("edit session with archived true and @<short id> archives that session")
-    func editSessionWithAnAtShortIDArchivesTheSession() async throws {
+    @Test("trash session with @<short id> moves that session to the Trash")
+    func trashSessionWithAnAtShortIDTrashesTheSession() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary(folder: Self.otherFolder)
         directory.register(target)
 
         _ = try await Self.callAsCaller(
-            "edit session", [("id", "@\(target.shortID)"), ("archived", true)], in: directory)
+            "trash session", [("id", "@\(target.shortID)")], in: directory)
 
         #expect(try await SessionsToolFixtures.summary(of: target.id, in: directory).state == .trashed)
     }

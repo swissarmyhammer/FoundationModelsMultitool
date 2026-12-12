@@ -5,6 +5,7 @@ import FoundationModelsRouter
 
 @testable import FoundationModelsMultitool
 import ScenarioGrading
+import MultitoolTestSupport
 
 // MARK: - The shell background scenario
 //
@@ -15,11 +16,11 @@ import ScenarioGrading
 // plane while the run is still going. The split is deliberate, and it is the
 // split the product itself makes:
 //
-// - The MODEL owns discovery and the start. It finds `tools.shell.execute`
+// - The MODEL owns discovery and the start. It finds `tools.shell.run`
 //   through `searchTools` and starts the command from a `runCode` snippet.
 //   The settle-period rule (card `^38j4bbn`) decides which run goes to the
 //   background, and it applies to the outer `runCode` call only (card
-//   `^6nnykct`). An inner `tools.shell.execute` call runs to completion, so
+//   `^6nnykct`). An inner `tools.shell.run` call runs to completion, so
 //   the snippet waits for the command. The command never ends, so the
 //   `runCode` call answers with its pending envelope when its settle period
 //   ends, and the snippet goes on in the background with the shell run inside
@@ -29,7 +30,7 @@ import ScenarioGrading
 //   asked to make them reliably and a scenario that asked would be grading the
 //   model rather than the background path. Each reading is taken through the
 //   product's own surface: the run plane `status()` reports
-//   (`ToolContext.backgroundRuns()`), the live verb `tools.shell.getLines`, the
+//   (`ToolContext.backgroundRuns()`), the live verb `tools.shell.read`, the
 //   canceler `cancel()` invokes (`ToolContext.cancel(completionToken:)`), and
 //   the session's own run journal.
 //
@@ -67,7 +68,7 @@ import ScenarioGrading
 ///    reaching into a `ShellState` it does not own — the store's process map is
 ///    per-instance and in memory, so a second `ShellState` over the same
 ///    directory would read nothing.
-/// 3. **It writes output before it waits.** `tools.shell.getLines` has to read
+/// 3. **It writes output before it waits.** `tools.shell.read` has to read
 ///    a LIVE run, and a run that wrote nothing would let an empty read pass.
 ///
 /// It carries no quotation mark and no nonce, because the model has to reproduce
@@ -117,10 +118,10 @@ private func shellBackgroundPrompt(starting command: String) -> String {
 ///
 /// `MultiTool.Registry.tools` is keyed by the snippet call path, so this is how
 /// the harness reaches the live verb over the same store the run wrote into.
-private let shellGetLinesPath = "shell.getLines"
+private let shellGetLinesPath = "shell.read"
 
 /// The snippet call path of the run-plane verb of the shell capability.
-private let shellExecutePath = "shell.execute"
+private let shellExecutePath = "shell.run"
 
 
 /// How many background reports one background run makes.
@@ -145,7 +146,7 @@ private let runCodeToolName = "runCode"
 ///
 /// The surface is the shell capability `withShell(...)` registers, with a run
 /// observer on its runner (see ``ShellRunContextObserver``), vended through
-/// `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`,
+/// `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`,
 /// with the seams of `LiveRouterFixture.discoverySeams`, and mounted on a
 /// `RoutedSession` the resolved `.standard` slot vends — the same wiring a
 /// Router host makes, with `searchTools` backed by the resolved `.flash`
@@ -187,9 +188,15 @@ func runShellBackgroundScenario(name: String) async throws {
         // mounting the tools is the whole product surface, and their own
         // descriptions carry the contract.
         let seams = fixture.discoverySeams
+        // No folder: the shell tools have no root folder. The temporary folder is the store of the shell, not a
+        // folder of the session.
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: nil,
             tools: try registry.makeSessionTools(selection: seams.selection, embedder: seams.embedder),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // Started before the answer and read after it. The run plane has to be
@@ -306,7 +313,7 @@ struct BackgroundShellRun: Sendable, CustomStringConvertible {
 /// plus what it left standing for the session-end sweep.
 struct ShellRunPlaneObservation: Sendable {
 
-    /// The completion token of the model's own `tools.shell.execute` run, or
+    /// The completion token of the model's own `tools.shell.run` run, or
     /// `nil` when no execute run started.
     ///
     /// It is read off the run's own ambient context, which the run observer
@@ -319,7 +326,7 @@ struct ShellRunPlaneObservation: Sendable {
     /// command.
     let scenarioCommand: String
 
-    /// The command line that the model typed for its `tools.shell.execute`
+    /// The command line that the model typed for its `tools.shell.run`
     /// run, as the run observer kept it, or `nil` when no execute run
     /// started.
     var typedCommand: String?
@@ -328,7 +335,7 @@ struct ShellRunPlaneObservation: Sendable {
     /// plane reported it, or `nil` when it never reached the plane.
     var backgroundRun: BackgroundShellRun?
 
-    /// The lines `tools.shell.getLines` read back while the run was still
+    /// The lines `tools.shell.read` read back while the run was still
     /// going, each one formatted `"{lineNumber}: {text}"`.
     var liveLines: [String] = []
 
@@ -379,12 +386,12 @@ struct ShellRunPlaneObservation: Sendable {
 ///
 /// - Parameters:
 ///   - observer: the observer the shell capability was built with, which hands
-///     over the ambient context and the command of each `tools.shell.execute`
+///     over the ambient context and the command of each `tools.shell.run`
 ///     run.
 ///   - registry: the built registry, whose `tools` hold the live
-///     `tools.shell.getLines` verb over the same store.
+///     `tools.shell.read` verb over the same store.
 ///   - declaredJournalOp: the op the registration site declared for
-///     `tools.shell.execute`, which the swept run stands under.
+///     `tools.shell.run`, which the swept run stands under.
 ///   - expectedCommand: the command the prompt asks the model to start.
 ///   - answerEnded: the gate the runner opens when the answer ended.
 ///   - sweptGate: the FIFO the command of the swept run waits on.
@@ -505,7 +512,7 @@ private func cancelSnippetRun(
 }
 
 /// Reads the stored output of a run that is still going, through the live
-/// `tools.shell.getLines` verb.
+/// `tools.shell.read` verb.
 ///
 /// The verb rather than the store, because the store is not reachable: a
 /// `ShellState` keeps its records in memory, so a second one built over the same
@@ -522,7 +529,8 @@ private func cancelSnippetRun(
 /// - Returns: the lines read, or an empty array when the verb is not there or
 ///   the run ended with no line.
 private func liveOutput(of token: String, in registry: MultiTool.Registry) async -> [String] {
-    guard let getLines = registry.tools[shellGetLinesPath] as? GetLines else { return [] }
+    guard let shell = (registry.tools[shellGetLinesPath] as? OperationVerbTool)?.parent as? ShellTool else { return [] }
+    let getLines = shell.verbs.getLines
     await getLines.state.waitForStoredLines(commandID: token, atLeast: 1)
     return (try? await getLines.call(arguments: GetLinesArguments(commandID: token)))?.lines ?? []
 }
@@ -583,7 +591,8 @@ private func startSweptRun(
     under context: ToolContext, alongside other: String, in registry: MultiTool.Registry, op: String?,
     holdingOn gate: ShellCommandGate
 ) async -> String? {
-    guard let execute = registry.tools[shellExecutePath] as? Execute else { return nil }
+    guard let shell = (registry.tools[shellExecutePath] as? OperationVerbTool)?.parent as? ShellTool else { return nil }
+    let execute = shell.verbs.execute
     let mounted = context.mount(execute, op: op)
     _ = try? await mounted.call(arguments: ExecuteArguments(command: gate.waitCommand))
     return await context.backgroundRuns()
@@ -714,7 +723,7 @@ struct ShellBackgroundEvidence: Sendable {
     let backgroundReports: Int
 
     /// The `"verb noun"` pair the registration site declared for
-    /// `tools.shell.execute`, read off the rendered surface.
+    /// `tools.shell.run`, read off the rendered surface.
     ///
     /// The expected value is read from the surface rather than restated, so the
     /// assertion compares what a RUN carries against what the REGISTRATION SITE
@@ -729,7 +738,7 @@ struct ShellBackgroundEvidence: Sendable {
 }
 
 /// The label of the check that grades the model as having started a
-/// `tools.shell.execute` run under a completion token of its own.
+/// `tools.shell.run` run under a completion token of its own.
 private let shellExecuteRunStartedCheckName = "executeRunStarted"
 
 /// The label of the check that grades the background handoff as having reported
@@ -740,7 +749,7 @@ private let shellBackgroundReportCheckName = "backgroundReport"
 /// run that holds the shell run.
 private let snippetRunListedCheckName = "statusListsSnippetRun"
 
-/// The label of the check that grades `tools.shell.getLines` as having read the
+/// The label of the check that grades `tools.shell.read` as having read the
 /// live run.
 private let shellLiveOutputCheckName = "getLinesReadsLiveRun"
 
@@ -774,7 +783,7 @@ private func liveOutputFailureMessage(for plane: ShellRunPlaneObservation) -> St
         return "the model typed `\(typed)`, not the scenario command `\(plane.scenarioCommand)`; "
             + "the live read runs only for the scenario command"
     }
-    return "expected tools.shell.getLines to read the live run's output under the same "
+    return "expected tools.shell.read to read the live run's output under the same "
         + "completion token, and it read \(plane.liveLines)"
 }
 
@@ -803,7 +812,7 @@ func shellBackgroundChecks(for evidence: ShellBackgroundEvidence) -> [ScenarioCh
             name: shellExecuteRunStartedCheckName,
             held: plane.executeRunToken?.isEmpty == false,
             failureMessage:
-                "expected the model to start a tools.shell.execute run under a completion token "
+                "expected the model to start a tools.shell.run run under a completion token "
                 + "of its own, but no execute run reached its spawn"
         ),
         ScenarioCheck(

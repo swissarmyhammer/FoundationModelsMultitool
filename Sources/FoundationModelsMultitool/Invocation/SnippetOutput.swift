@@ -7,7 +7,7 @@ import FoundationModels
 // object, through `ArgumentMarshaler.renderOutput`, which also parses a text
 // that is one whole JSON object or array. What this file adds is the step for
 // a tool that knows more about its own text than a parse does:
-// `tools.shell.execute` adds the whole stored output of the command.
+// `tools.shell.run` adds the whole stored output of the command.
 //
 // A value in a snippet uses no tokens of the model. Thus an inner call has no
 // budget (`ToolContext.modelTextBudget` is `nil`), and each tool gives its full

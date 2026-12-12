@@ -28,6 +28,10 @@
 // terminators survive the round trip. Hunks carry `contextLineCount` lines
 // of context and merge when their context overlaps, and a final line with
 // no terminator is followed by git's `\ No newline at end of file` marker.
+// A region too large to align line by line renders as a whole replacement,
+// and its section starts with one note line (`LineDiff.wholeReplacementNote`)
+// before `diff --git`: a line outside a file section is commentary to `git
+// apply`, so the patch still applies.
 
 import Foundation
 
@@ -53,6 +57,8 @@ enum GitPatch {
     ///   - changes: the changes to render, in order.
     ///   - root: the session root the rendered paths are relative to.
     /// - Returns: the patch text, empty when no change has anything to report.
+    ///   A section whose region is too large to align line by line starts
+    ///   with the line ``LineDiff/wholeReplacementNote``.
     static func render(_ changes: [FileChange], relativeTo root: URL) -> String {
         changes.map { section(for: $0, relativeTo: root) }.joined()
     }
@@ -72,14 +78,19 @@ enum GitPatch {
         let newPath = change.destinationPath.map { relativePath(of: $0, in: root) } ?? oldPath
         var headers = self.headers(for: change.kind, oldPath: oldPath, newPath: newPath)
         let body: [String]
+        var notes: [String] = []
         if let text = capturedText(of: change) {
-            body = self.body(text, of: change, oldPath: oldPath, newPath: newPath)
+            let rendered = self.body(text, of: change, oldPath: oldPath, newPath: newPath)
+            body = rendered.lines
+            if rendered.isWholeReplacement { notes.append(LineDiff.wholeReplacementNote) }
         } else {
             headers.append(indexHeader(for: change.kind))
             body = [binaryPlaceholder(for: change.kind, oldPath: oldPath, newPath: newPath)]
         }
         guard !headers.isEmpty || !body.isEmpty else { return "" }
-        let lines = ["diff --git a/\(oldPath) b/\(newPath)"] + headers + body
+        // A note stands before the `diff --git` line of its file: git reads a
+        // line outside a file section as commentary, so the patch still applies.
+        let lines = notes + ["diff --git a/\(oldPath) b/\(newPath)"] + headers + body
         return lines.map { $0 + "\n" }.joined()
     }
 
@@ -203,18 +214,20 @@ enum GitPatch {
     ///   - change: the change to render the body of.
     ///   - oldPath: the root-relative source path.
     ///   - newPath: the root-relative destination path.
-    /// - Returns: the body lines, empty when the two sides are identical.
+    /// - Returns: the body lines, empty when the two sides are identical, and
+    ///   whether the hunks show a region as a whole replacement
+    ///   (``LineDiff/Alignment/isWholeReplacement``).
     private static func body(
         _ text: (old: String, new: String),
         of change: FileChange,
         oldPath: String,
         newPath: String
-    ) -> [String] {
+    ) -> (lines: [String], isWholeReplacement: Bool) {
         let hunks = self.hunks(from: lines(of: text.old), to: lines(of: text.new))
-        guard !hunks.isEmpty else { return [] }
+        guard !hunks.lines.isEmpty else { return ([], false) }
         let oldSide = change.kind == .add ? absentSide : "a/\(oldPath)"
         let newSide = change.kind == .delete ? absentSide : "b/\(newPath)"
-        return ["--- \(oldSide)", "+++ \(newSide)"] + hunks
+        return (["--- \(oldSide)", "+++ \(newSide)"] + hunks.lines, hunks.isWholeReplacement)
     }
 
     // MARK: Line model
@@ -225,9 +238,9 @@ enum GitPatch {
     /// its newline is a *changed* line, exactly as git treats it, thus a
     /// patch that reports the change reproduces the new bytes.
     ///
-    /// Internal, not private: the `tools.git.blame` verb reads the same line
+    /// Internal, not private: the `Blame` engine of the group `git` reads the same line
     /// model, because libgit2 counts the lines of a blame the same way, and
-    /// the `tools.git.show` verb counts its line cap in it.
+    /// the `Show` engine of the group `git` counts its window of lines in it.
     struct Line: Equatable {
         /// The line's text, with the newline that ended it excluded.
         let text: String
@@ -265,6 +278,11 @@ enum GitPatch {
     // MARK: Hunks
 
     /// The number of unchanged lines rendered on each side of a change.
+    ///
+    /// The source is the default of `git diff`: the git-diff documentation
+    /// of `-U<n>` says "Generate diffs with <n> lines of context instead of
+    /// the usual three". A reader of this patch thus gets the context that git
+    /// gives.
     private static let contextLineCount = 3
 
     /// The marker git writes after a line that ends without a terminator.
@@ -288,11 +306,13 @@ enum GitPatch {
     /// - Parameters:
     ///   - old: the old side's lines.
     ///   - new: the new side's lines.
-    /// - Returns: the rendered hunk lines, empty when nothing changed.
-    private static func hunks(from old: [Line], to new: [Line]) -> [String] {
+    /// - Returns: the rendered hunk lines, empty when nothing changed, and
+    ///   whether they show a region as a whole replacement.
+    private static func hunks(from old: [Line], to new: [Line]) -> (lines: [String], isWholeReplacement: Bool) {
         // Suffix trimming anchors the shared tail, thus a late edit in a long
         // file does not re-align everything after it.
-        let changes = LineDiff.changes(from: old, to: new, trimmingCommonSuffix: true)
+        let alignment = LineDiff.alignment(from: old, to: new, trimmingCommonSuffix: true)
+        let changes = alignment.changes
         var included = [Bool](repeating: false, count: changes.count)
         var changed = false
         for (index, change) in changes.enumerated() where !isUnchanged(change) {
@@ -301,8 +321,8 @@ enum GitPatch {
             let upper = min(changes.count - 1, index + contextLineCount)
             for neighbour in lower...upper { included[neighbour] = true }
         }
-        guard changed else { return [] }
-        return ranges(of: included).flatMap { hunk(changes, range: $0) }
+        guard changed else { return ([], false) }
+        return (ranges(of: included).flatMap { hunk(changes, range: $0) }, alignment.isWholeReplacement)
     }
 
     /// The maximal ranges of consecutive `true` flags.

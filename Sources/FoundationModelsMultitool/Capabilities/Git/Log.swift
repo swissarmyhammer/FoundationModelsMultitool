@@ -1,19 +1,23 @@
-// `Log` — the `tools.git.log` verb.
+// `Log` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.log` takes `ref?`, `path?`, and `limit?`, and
+// git.md § "Verbs": `log` of the group `git` takes `ref?`, `path?`, and `limit?`, and
 // gives the commits with sha, author, date, and subject. The source MCP tool
 // has no log; the revwalk is new. The `LibGit2` layer (`LibGit2Log.swift`)
 // walks the commits, and this verb calls only that layer, never the C API
 // (git.md § "Decisions", item 10).
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `log` and
-// the surface path renders as `tools.git.log`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
-// The log gives pages of 10 commits with a cursor: the decision of the user of
-// 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`). `limit` gives another count,
-// with no maximum. `nextCursor` holds the sha that the ref named at the first
+// The log gives pages of `ListPaging.defaultSize` commits with a cursor: the
+// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`).
+// `limit` gives another count, with no maximum. `total` is the number of
+// commits of the whole log; a log with a path has a null `total`, because the
+// count reads the tree diff of each commit of the history. Each call is one
+// walk of the whole history (the sort reads each commit first), thus a snippet
+// that reads the whole log gives `limit: total` in one call, and does not read
+// it page by page. `nextCursor` holds the sha that the ref named at the first
 // call and the number of commits before the next page (`GitPageCursor`), thus
 // a new commit between two calls does not move a page. The sha of the last
 // commit as the next ref is not a cursor: the next walk gives that commit a
@@ -26,7 +30,7 @@
 // host mounts directly has a text budget; a page that does not fit in it gives
 // the commits that fit, and `nextCursor` names the first commit that was cut
 // (`ModelTextRoom+Pages.swift`). The path goes through the `PathGuard` of the
-// context, the same as the path of `tools.git.show`.
+// context, the same as the path of `show` of the group `git`.
 //
 // A log the verb cannot make stays IN BAND, as a `correction` beside no
 // commit. It is never thrown: a limit or a skip out of range, a wrong cursor,
@@ -40,7 +44,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.git.log`: where the log starts, the path that each
+/// The arguments of `log` of the group `git`: where the log starts, the path that each
 /// commit must change, the number of commits to leave out, the largest number
 /// of commits, and the cursor of a page before.
 @Generable
@@ -73,12 +77,15 @@ struct LogArguments {
         .minimum(LogArguments.minimumSkip))
     var skip: Int?
 
-    /// The largest number of commits, or `nil` for ``Log/defaultLimit``.
+    /// The largest number of commits, or `nil` for
+    /// `ListPaging.defaultSize`.
     ///
     /// The guide carries ``minimumLimit``, thus a guided generator cannot
     /// write a value that the verb refuses.
     @Guide(
-        description: "The largest number of commits to give, newest first. Omit it to give a page of 10.",
+        description:
+            "The largest number of commits to give, newest first. Omit it to give a page of "
+            + "\(ListPaging.defaultSize). Give total to read the whole log in one call.",
         .minimum(LogArguments.minimumLimit))
     var limit: Int?
 
@@ -107,7 +114,7 @@ extension LogArguments {
     static let minimumSkip = 0
 }
 
-/// One commit of `tools.git.log`.
+/// One commit of `log` of the group `git`.
 @Generable(description: "one commit of the log.")
 struct LogCommit {
 
@@ -132,7 +139,7 @@ struct LogCommit {
     var subject: String
 }
 
-/// The result of `tools.git.log`: one page of the commits, newest first, or
+/// The result of `log` of the group `git`: one page of the commits, newest first, or
 /// the correction that says why there is none.
 ///
 /// `correction` and the commits are exclusive. A log that answers commits
@@ -157,6 +164,14 @@ struct LogResult {
             + "A new commit between two calls does not move the page. Null when no commit follows.")
     var nextCursor: String?
 
+    /// The number of commits of the whole log, or `nil` for a log with a
+    /// path.
+    @Guide(
+        description:
+            "The number of commits of the whole log, also the commits before this page. Null with a path: "
+            + "the count would read the diff of each commit. Give it as limit to read the whole log in one call.")
+    var total: Int?
+
     /// Why the log answered no commit, or `nil` when the commits stand.
     @Guide(description: "Why the log answered no commit; null when the commits stand.")
     var correction: String?
@@ -165,11 +180,6 @@ struct LogResult {
 extension Log {
 
     // MARK: Bounds
-
-    /// The number of commits when the call names no limit: a page of 10, the
-    /// decision of the user of 2026-12-07 (card `01M988B2M8R3ZCWRV2Z9W21DQJ`):
-    /// each list gives pages of 10 items with a cursor.
-    static let defaultLimit = 10
 
     /// The bound on `limit`: a commit count of ``LogArguments/minimumLimit``
     /// or more.
@@ -246,7 +256,7 @@ extension Log {
                     repository throws(LibGit2Error) in
                     try repository.log(
                         fromRevision: start.ref, touching: path, skip: start.skip,
-                        limit: arguments.limit ?? Self.defaultLimit)
+                        limit: arguments.limit ?? ListPaging.defaultSize)
                 }
             }
         }
@@ -280,7 +290,7 @@ extension Log {
         return LogResult(
             commits: log.commits.prefix(count).map(row), isCapped: isCapped,
             nextCursor: isCapped ? GitPageCursor(sha: log.startSha, skip: start.skip + count).text : nil,
-            correction: nil)
+            total: log.total, correction: nil)
     }
 
     /// The cut of a page whose first commit alone does not fit: the subject
@@ -289,7 +299,7 @@ extension Log {
         parts: { page in
             page.commits.prefix(1).map { commit in
                 ModelTextRoom.Part(text: commit.subject) { _ in
-                    "The rest of the subject is in tools.git.commit with ref \(commit.sha)."
+                    "The rest of the subject is in the field commit of the group git with ref \(commit.sha)."
                 }
             }
         },
@@ -317,20 +327,14 @@ extension Log {
     /// - Parameter message: The correction the model reads and acts on.
     /// - Returns: The corrective ``LogResult``.
     private static func corrective(_ message: String) -> LogResult {
-        LogResult(commits: [], isCapped: false, nextCursor: nil, correction: message)
+        LogResult(commits: [], isCapped: false, nextCursor: nil, total: nil, correction: message)
     }
 }
 
 /// Gives one page of the commits that a ref reaches, newest first.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const history = await tools.git.log({ path: "Sources/App/main.swift", limit: 5 });
-/// //   const more = await tools.git.log({ path: "Sources/App/main.swift", limit: 5, cursor: history.nextCursor });
-/// ```
-///
-/// The contract: at most `limit` commits (``defaultLimit`` when the call names
-/// none), newest first, each with the sha, the short sha, the author, the
+/// The contract: at most `limit` commits (`ListPaging.defaultSize` when the
+/// call names none), newest first, each with the sha, the short sha, the author, the
 /// author date in ISO 8601, and the subject. The ref is a branch, a tag, a
 /// sha, or a form such as `HEAD~1`; with no ref, the log starts at HEAD. A
 /// path keeps only the commits that change the file at the path, or a file
@@ -338,14 +342,15 @@ extension Log {
 /// from the start of the log, in its order and after its path filter.
 /// `isCapped` says that more commits stand behind the last one, and
 /// `nextCursor` reads them; a new commit between two calls does not move a
-/// page. The path is bounded through the session's ``PathGuard``. A limit or a
+/// page. `total` is the number of commits of the whole log, or `nil` with a
+/// path. The path is bounded through the session's ``PathGuard``. A limit or a
 /// skip out of range, a wrong cursor, an unknown ref, a path outside the root,
 /// a root in no repository, and a failed walk each come back as a
 /// `correction`, not as an error.
 struct Log: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.log`.
+    /// `log` of the group `git`.
     let name = "log"
 
     /// The usage instructions, as the model reads them.
@@ -354,11 +359,13 @@ struct Log: Tool {
         the short sha, the author, the date, and the subject. ref is a branch, a tag, a sha, or \
         a form such as HEAD~1; omit it to start at HEAD. path keeps only the commits that change \
         that file or a file below that folder. limit is the largest number of commits on the \
-        page: \(Log.defaultLimit) when omitted, and a given limit has no upper bound. skip leaves \
-        out that number of commits from the start of this log, in its order and after its path \
-        filter. When isCapped is true, more commits follow: give nextCursor as cursor, with the \
-        same path and limit and with no ref and no skip, to read the next page. A new commit \
-        between two calls does not move the pages. A limit or a skip out of range, a wrong \
+        page: \(ListPaging.defaultSize) when omitted, and a given limit has no upper bound. skip \
+        leaves out that number of commits from the start of this log, in its order and after its \
+        path filter. total is the number of commits of the whole log, and null with a path. When \
+        isCapped is true, more commits follow: give nextCursor as cursor, with the same path and \
+        limit and with no ref and no skip, to read the next page. A new commit between two calls \
+        does not move the pages. Each call walks the whole history: to read the whole log in a \
+        snippet, give limit: total in one call, not each page. A limit or a skip out of range, a wrong \
         cursor, an unknown ref, a path outside the session root, and a root in no git repository \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.

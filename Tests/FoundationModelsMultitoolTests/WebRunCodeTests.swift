@@ -91,7 +91,7 @@ struct WebRunCodeTests {
             """
             const hits = await tools.web.search({ query: \(Self.literal(WebRun.query)) });
             const pages = await Promise.all(
-              hits.results.slice(0, \(Self.fetchedPageCount)).map(r => tools.web.fetch({ url: r.url, maxCharacters: \(Self.maxCharacters) })));
+              hits.items.slice(0, \(Self.fetchedPageCount)).map(r => tools.web.read({ url: r.url, limit: \(Self.maxCharacters) })));
             return pages.map(p => ({ url: p.url, title: p.title, head: p.content.slice(0, \(Self.headLength)) }));
             """)
 
@@ -108,11 +108,11 @@ struct WebRunCodeTests {
 
     // MARK: - Parallel fetches
 
-    @Test("Promise.all over three fetches returns three results")
+    @Test("Promise.all over three reads returns three results")
     func promiseAllOverThreeFetchesReturnsThreeResults() async throws {
         let pages = WebRunPage.pages(count: Self.fetchedPageCount)
         let run = try WebRun(routes: Self.routes(serving: pages))
-        let calls = pages.map { "tools.web.fetch({ url: \(Self.literal($0.url)) })" }
+        let calls = pages.map { "tools.web.read({ url: \(Self.literal($0.url)) })" }
 
         let output = try await run.runSnippet(
             """
@@ -126,9 +126,9 @@ struct WebRunCodeTests {
 
     // MARK: - The full page
 
-    /// No model reads the value that a snippet gets, thus a fetch with no
-    /// `maxCharacters` gives the full page (task `^f06gyk4`).
-    @Test("a fetch with no maxCharacters gives a snippet the full page")
+    /// No model reads the value that a snippet gets, thus a read with no
+    /// `limit` gives the full page (task `^f06gyk4`).
+    @Test("a read with no limit gives a snippet the full page")
     func fetchWithNoMaxCharactersGivesTheFullPage() async throws {
         let body = String(repeating: "x", count: 20_001)
         let run = try WebRun(routes: [
@@ -137,8 +137,8 @@ struct WebRunCodeTests {
 
         let output = try await run.runSnippet(
             """
-            const page = await tools.web.fetch({ url: \(Self.literal(WebVerbFixture.pageURL)) });
-            return [page.content.length === page.totalCharacters, page.totalCharacters, page.nextOffset];
+            const page = await tools.web.read({ url: \(Self.literal(WebVerbFixture.pageURL)) });
+            return [page.content.length === page.totalCharacters, page.totalCharacters, page.nextCursor];
             """)
 
         #expect(output.hasPrefix("[true,\(body.count),null]"), "output was: \(output)")
@@ -149,10 +149,10 @@ struct WebRunCodeTests {
     /// The value that the correction snippet returns: the correction of each
     /// call.
     private struct CorrectionValue: Decodable {
-        /// The correction of the fetch that the guard refused.
+        /// The correction of the read that the guard refused.
         let refused: String
 
-        /// The correction of the fetch with a bad `url` argument.
+        /// The correction of the read with a bad `url` argument.
         let invalid: String
     }
 
@@ -163,8 +163,8 @@ struct WebRunCodeTests {
         let output = try await run.runSnippet(
             """
             try {
-              const refused = await tools.web.fetch({ url: \(Self.literal(Self.blockedURL)) });
-              const invalid = await tools.web.fetch({ url: \(Self.literal(Self.badSchemeURL)) });
+              const refused = await tools.web.read({ url: \(Self.literal(Self.blockedURL)) });
+              const invalid = await tools.web.read({ url: \(Self.literal(Self.badSchemeURL)) });
               return { refused: refused.correction, invalid: invalid.correction };
             } catch (error) {
               return \(Self.literal(Self.thrownMarker)) + ": " + error;
@@ -200,18 +200,18 @@ struct WebRunCodeTests {
         let searched = try await run.runSnippet(
             """
             const hits = await tools.web.search({ query: \(Self.literal(WebRun.query)) });
-            return { provider: hits.provider, urls: hits.results.map(r => r.url) };
+            return { provider: hits.provider, urls: hits.items.map(r => r.url) };
             """)
         let logged = try await run.runSnippet(
             """
             const hits = await tools.web.search({ query: \(Self.literal(WebRun.query)) });
             console.log(JSON.stringify(hits));
-            const page = await tools.web.fetch({ url: hits.results[0].url });
+            const page = await tools.web.read({ url: hits.items[0].url });
             console.log(JSON.stringify(page));
-            const refused = await tools.web.fetch({ url: \(Self.literal(Self.blockedURL)) });
+            const refused = await tools.web.read({ url: \(Self.literal(Self.blockedURL)) });
             console.log(JSON.stringify(refused));
             console.log(docs("web.search"));
-            console.log(docs("web.fetch"));
+            console.log(docs("web.read"));
             return JSON.stringify({ hits, page, refused });
             """)
 

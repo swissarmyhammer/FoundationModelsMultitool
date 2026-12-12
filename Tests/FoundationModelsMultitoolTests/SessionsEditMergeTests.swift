@@ -1,8 +1,8 @@
-// `SessionsEditMergeTests` — the five one-field operations of a session are
-// in `edit session` (TestudoApp D250): `rename session` and `archive session`
-// are aliases, `pin session`, `unpin session` and `unarchive session` give a
-// corrective that names `edit session` with the field, and the endpoint has
-// only `updateSession` and `removeSession`.
+// `SessionsEditMergeTests` — the one-field operations of a session are in
+// `edit session` (TestudoApp D250): `rename session` is an alias, `pin session`
+// and `unpin session` give a corrective that names `edit session` with the
+// field, and the endpoint has only `updateSession`. The archive is the Trash:
+// `trash session`, `restore session` and `empty trash`, with no old name.
 //
 // Each case uses its own `InMemorySessionDirectory`. No case waits.
 
@@ -25,51 +25,48 @@ struct SessionsEditMergeTests {
     /// The op string of `edit session`.
     private static let editOp = "edit session"
 
-    /// The number of operations of the tool: 27 before, less the five
-    /// one-field operations, with `show share` as the fourth share operation.
-    private static let operationCount = 23
+    /// The count of the operations that a model sees: the model view of the
+    /// tool (`search sessions`, `read session`, `read inbox`, `send message`,
+    /// `reply message`, `export session` and `read external session`). Each
+    /// other operation is GraphQL only.
+    private static let operationCount = 7
 
     /// The op strings that the tool does not have now. `edit message` is not
     /// an operation of the tool: a mark as read is only the `updateMessage`
     /// mutation of the endpoint (the user, 2026-12-08).
     private static let removedOps = [
         "rename session", "pin session", "unpin session", "archive session", "unarchive session", "edit message",
+        "remove session",
     ]
 
-    /// The mutations that the endpoint does not have now.
+    /// The mutations that the endpoint does not have now. `removeSession` is
+    /// an alias of `trashSession`, and no field.
     private static let removedMutations: Set<String> = [
-        "renameSession", "pinSession", "unpinSession", "archiveSession", "unarchiveSession",
+        "renameSession", "pinSession", "unpinSession", "archiveSession", "unarchiveSession", "removeSession",
     ]
 
     /// The title of the rename case.
     private static let newTitle = "Parser review"
 
-    /// Makes a directory with one session, which is archived when `archived`
-    /// is true.
+    /// Makes a directory with one session.
     ///
-    /// - Parameters:
-    ///   - archived: True for an archived session.
-    ///   - session: The session, or `nil` for a new one. Two directories with
-    ///     the same session give two calls the same id.
+    /// - Parameter session: The session, or `nil` for a new one. Two
+    ///   directories with the same session give two calls the same id.
     /// - Returns: The directory and the session.
-    /// - Throws: What the directory throws.
     private static func directory(
-        archived: Bool = false, with session: SessionSummary? = nil
-    ) async throws -> (InMemorySessionDirectory, SessionSummary) {
+        with session: SessionSummary? = nil
+    ) -> (InMemorySessionDirectory, SessionSummary) {
         let directory = Fixtures.directoryWithLauncher()
         let session = session ?? Fixtures.summary(title: "build fix")
         directory.register(session)
-        if archived {
-            _ = try await directory.trash(session.id, by: .user(clientID: "test"))
-        }
         return (directory, session)
     }
 
     // MARK: - The operations
 
-    @Test("the tool has 23 operations, none of the five one-field operations, and no edit message")
+    @Test("a model sees 7 operations (operationCount), none of the five one-field operations, and no edit message")
     func theToolHasNoOneFieldOperation() throws {
-        let opStrings = SessionsTool.operations.map(\.opString)
+        let opStrings = SessionsTool.operations.filter(\.exposure.includesTool).map(\.opString)
 
         #expect(opStrings.count == Self.operationCount)
         #expect(Set(opStrings).isDisjoint(with: Self.removedOps))
@@ -82,45 +79,22 @@ struct SessionsEditMergeTests {
 
     @Test("rename session is an alias of edit session with a title")
     func renameIsAnAliasOfEdit() async throws {
-        let (renamedDirectory, session) = try await Self.directory()
-        let (editedDirectory, _) = try await Self.directory(with: session)
+        let (renamedDirectory, session) = Self.directory()
+        let (editedDirectory, _) = Self.directory(with: session)
         let fields: [(String, any ConvertibleToGeneratedContent)] = [
             ("id", session.id.ulidString), ("title", Self.newTitle),
         ]
 
         let renamed = try await Fixtures.asCaller(in: renamedDirectory) { _ in
-            try await SessionsTool(directory: renamedDirectory).call(
-                arguments: Fixtures.payload("rename session", fields))
+            try await SessionsTool(directory: renamedDirectory).run(
+                Fixtures.payload("rename session", fields))
         }
         let edited = try await Fixtures.asCaller(in: editedDirectory) { _ in
-            try await SessionsTool(directory: editedDirectory).call(arguments: Fixtures.payload(Self.editOp, fields))
+            try await SessionsTool(directory: editedDirectory).run(Fixtures.payload(Self.editOp, fields))
         }
 
         #expect(renamed == edited)
         #expect(try await Fixtures.summary(of: session.id, in: renamedDirectory).title == Self.newTitle)
-    }
-
-    /// The ops of the aliases of `remove session`: the old verb `archive`,
-    /// and `trash`, the verb of the shared session table of Extras.
-    static let removeAliases = ["archive session", "trash session"]
-
-    @Test("archive session and trash session give the answer of remove session", arguments: removeAliases)
-    func eachRemoveAliasIsRemove(_ aliasOp: String) async throws {
-        let (archivedDirectory, session) = try await Self.directory()
-        let (removedDirectory, _) = try await Self.directory(with: session)
-        let fields: [(String, any ConvertibleToGeneratedContent)] = [("id", session.id.ulidString)]
-
-        let archived = try await Fixtures.asCaller(in: archivedDirectory) { _ in
-            try await SessionsTool(directory: archivedDirectory).call(
-                arguments: Fixtures.payload(aliasOp, fields))
-        }
-        let removed = try await Fixtures.asCaller(in: removedDirectory) { _ in
-            try await SessionsTool(directory: removedDirectory).call(
-                arguments: Fixtures.payload("remove session", fields))
-        }
-
-        #expect(archived == removed)
-        #expect(try await Fixtures.summary(of: session.id, in: archivedDirectory).state == .trashed)
     }
 
     // MARK: - The correctives of the old operations
@@ -134,9 +108,6 @@ struct SessionsEditMergeTests {
         /// The words of the field of `edit session` that the corrective names.
         let field: String
 
-        /// True when the session is archived before the call.
-        let archived: Bool
-
         /// The name of the case in the test report.
         var testDescription: String { op }
     }
@@ -144,18 +115,16 @@ struct SessionsEditMergeTests {
     /// Each old operation that is not an alias, also in the spelling of code
     /// mode.
     static let retiredCases = [
-        RetiredCase(op: "pin session", field: "pinned true", archived: false),
-        RetiredCase(op: "unpin session", field: "pinned false", archived: false),
-        RetiredCase(op: "unarchive session", field: "archived false", archived: true),
-        RetiredCase(op: "pinSession", field: "pinned true", archived: false),
-        RetiredCase(op: "unarchiveSession", field: "archived false", archived: true),
+        RetiredCase(op: "pin session", field: "pinned true"),
+        RetiredCase(op: "unpin session", field: "pinned false"),
+        RetiredCase(op: "pinSession", field: "pinned true"),
     ]
 
     @Test(
         "an old operation that is not an alias gives a corrective that names edit session with the field",
         arguments: retiredCases)
     func anOldOperationGivesACorrective(_ retired: RetiredCase) async throws {
-        let (directory, session) = try await Self.directory(archived: retired.archived)
+        let (directory, session) = Self.directory()
         let before = try await Fixtures.summary(of: session.id, in: directory)
         let tool = try SessionsTool(directory: directory)
         let payload = Fixtures.payload(retired.op, [("id", session.id.ulidString)])
@@ -172,19 +141,27 @@ struct SessionsEditMergeTests {
 
     // MARK: - The texts
 
-    @Test("the description of edit session tells the effects of an archive and of an unarchive")
-    func theEditDescriptionTellsTheArchive() throws {
-        let edit = try #require(SessionsTool.operations.first { $0.opString == Self.editOp })
-        let archived = try #require(EditSession.parameterMetadata.first { $0.name == "archived" }).description
+    @Test("the description of trash session tells the effects of a trash")
+    func theTrashDescriptionTellsTheEffects() throws {
+        let text = try #require(SessionsTool.operations.first { $0.opString == TrashSession.opString }).description
 
-        for text in [edit.description, archived] {
-            #expect(text.contains("background runs"), "text: \(text)")
-            #expect(text.contains("hides it from the lists"), "text: \(text)")
-            #expect(text.contains("deletes nothing"), "text: \(text)")
-            #expect(text.contains("in the lists again"), "text: \(text)")
-            #expect(text.contains("does not start again"), "text: \(text)")
-            #expect(text.contains("messages that wait"), "text: \(text)")
-        }
+        #expect(text.contains("background runs"), "text: \(text)")
+        #expect(text.contains("hide it from the lists"), "text: \(text)")
+        #expect(text.contains("deletes nothing"), "text: \(text)")
+    }
+
+    @Test("the description of restore session tells the effects of a restore")
+    func theRestoreDescriptionTellsTheEffects() throws {
+        let text = try #require(SessionsTool.operations.first { $0.opString == RestoreSession.opString }).description
+
+        #expect(text.contains("in the lists again"), "text: \(text)")
+        #expect(text.contains("does not start again"), "text: \(text)")
+        #expect(text.contains("messages that wait"), "text: \(text)")
+    }
+
+    @Test("edit session has no parameter archived")
+    func editHasNoArchived() {
+        #expect(!EditSession.parameterMetadata.map(\.name).contains("archived"))
     }
 
     @Test("no text of the tool names an old operation that is not an alias")
@@ -195,7 +172,10 @@ struct SessionsEditMergeTests {
         }
 
         for text in texts {
-            for op in ["pin session", "unpin session", "unarchive session", "unarchiveSession", "pinSession"] {
+            for op in [
+                "pin session", "unpin session", "unarchive session", "unarchiveSession", "pinSession", "archive session",
+                "archiveSession",
+            ] {
                 #expect(!text.contains(op), "text: \(text)")
             }
         }
@@ -203,14 +183,14 @@ struct SessionsEditMergeTests {
 
     // MARK: - The endpoint
 
-    @Test("the endpoint has none of the five one-field mutations, and keeps updateSession and removeSession")
+    @Test("the endpoint has none of the five one-field mutations and no removeSession, and has the Trash")
     func theSchemaHasNoOneFieldMutation() throws {
         let schema = SessionsGraph.endpoint(of: InMemorySessionDirectory()).schema
         let mutation = try #require(try buildSchema(source: schema).mutationType)
         let names = Set(try mutation.fields().keys)
 
         #expect(names.isDisjoint(with: Self.removedMutations))
-        #expect(names.isSuperset(of: ["updateSession", "removeSession"]))
+        #expect(names.isSuperset(of: ["updateSession", "trashSession", "restoreSession", "emptyTrash"]))
     }
 
     @Test("the text of pinnedSessions names updateSession with pinned")

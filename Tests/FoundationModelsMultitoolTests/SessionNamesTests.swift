@@ -1,6 +1,7 @@
-// `SessionNamesTests` — the alias tables of the `sessions` tool and of the
-// `sessions` GraphQL endpoint have each alias at each position (TestudoApp
-// D250), and no caller loses a name (D86).
+// `SessionNamesTests` — the alias tables of the `sessions` tool have each
+// alias at each position (TestudoApp D250), and no caller of the tool loses a
+// name (D86). The `sessions` GraphQL endpoint reads no alias: GraphQL is
+// strict.
 
 import FoundationModelsExtras
 import Testing
@@ -9,25 +10,18 @@ import Testing
 
 /// Tests for the content of ``SessionNames``.
 ///
-/// The tool and the endpoint read the tables, so a comparison of the two does
-/// not find an alias that goes out of a table. Thus each full table is text
-/// here: an alias or a position that is only in the tables, or only in this
-/// file, is a failure.
+/// The tool reads the tables, so each full table is text here: an alias or a
+/// position that is only in the tables, or only in this file, is a failure.
 @Suite("SessionNamesTests")
 struct SessionNamesTests {
 
     // MARK: - The expected tables
 
-    /// The parameters of the noun `session`, which the fields `Session.export`
-    /// and `Session.messages` take also.
+    /// The parameters of the noun `session`.
     private static let sessionParameters = [
         "id": ["sessionId", "sessionID", "session"],
         "agent": ["agentId"],
         "agentId": ["agent"],
-        "parent": ["parentId"],
-        "parentId": ["parent"],
-        "startedBy": ["startedById"],
-        "startedById": ["startedBy"],
         "entry": ["entryId", "entryID"],
         "thoughts": ["includeThoughts"],
         "includeThoughts": ["thoughts"],
@@ -51,46 +45,12 @@ struct SessionNamesTests {
         verbs: [
             "list": ["all"], "show": ["get", "check"], "add": ["create", "new", "start"],
             "edit": ["update", "change", "rename"], "export": ["save"], "fork": ["branch"],
-            "remove": ["delete", "rm", "del", "archive", "trash"], "search": ["grep", "find"], "tag": ["label"],
-            "untag": ["unlabel"],
+            "trash": ["remove", "delete", "rm", "del"], "restore": ["untrash", "putBack"],
+            "search": ["grep", "find"], "tag": ["label"], "untag": ["unlabel"],
         ],
         parameters: sessionParameters,
         operationParameters: [
             "export": ["path": exportPathAliases]
-        ],
-        rootFields: [
-            "Query": [
-                "sessions": ["listSessions", "allSessions"],
-                "session": ["showSession", "getSession", "checkSession"],
-                "searchSessions": ["grepSessions", "findSessions"],
-                "sessionPage": ["sessionsPage", "pagedSessions"],
-            ],
-            "Mutation": [
-                "addSession": ["add", "create", "new", "createSession", "newSession"],
-                "startSession": ["start"],
-                "updateSession": ["edit", "update", "change", "rename", "editSession", "changeSession", "renameSession"],
-                "tagSession": ["tag", "label", "labelSession"],
-                "untagSession": ["untag", "unlabel", "unlabelSession"],
-                "removeSession": [
-                    "remove", "delete", "rm", "del", "archive", "trash", "deleteSession", "rmSession",
-                    "delSession", "archiveSession", "trashSession",
-                ],
-                "forkSession": ["fork", "branch", "branchSession"],
-            ],
-            "Subscription": ["changes": ["sessionChanges", "sessionsChanges"]],
-        ],
-        arguments: [
-            "Query.sessionPage": ["after": ["cursor"]],
-            "Query.searchSessions": [
-                "after": ["cursor"], "session": ["sessionId", "sessionID"], "archived": ["includeArchived"],
-                "first": ["limit"],
-            ],
-            "Subscription.changes": ["after": ["since"]],
-            "Session.export": sessionParameters.merging(["path": exportPathAliases], uniquingKeysWith: +),
-            "Session.messages": sessionParameters,
-            "Mutation.addSession": ["message": ["firstMessage", "prompt", "text"]],
-            "Mutation.startSession": ["cwd": ["folder"], "message": ["firstMessage", "prompt", "text"]],
-            "Mutation.forkSession": ["message": ["firstPrompt", "prompt", "text"]],
         ])
 
     /// The table of the noun `message`.
@@ -100,12 +60,6 @@ struct SessionNamesTests {
             "to": ["address", "target", "recipient"],
             "message": ["text", "content", "body"],
             "inReplyTo": ["messageId", "replyTo"],
-            "fromSession": ["fromSessionId", "from_session"],
-            "sessionId": ["sessionID", "session"],
-        ],
-        rootFields: [
-            "Query": ["message": []],
-            "Mutation": ["sendMessage": ["send"], "replyMessage": ["reply"], "updateMessage": ["editMessage"]],
         ])
 
     /// The table of the noun `externalSession`.
@@ -123,24 +77,19 @@ struct SessionNamesTests {
             "fromTurn": ["from_turn", "start"],
             "turns": ["count"],
             "cursor": ["after"],
-        ],
-        rootFields: [
-            "Query": [
-                "externalSessions": ["listExternalSessions"],
-                "externalSessionCounts": ["countExternalSessions"],
-            ],
-            "Mutation": ["continueExternalSession": ["continue"]],
-            "Subscription": ["externalSessionChanges": [], "externalSessionUpdates": []],
-        ],
-        arguments: ["Query.externalSessions": ["after": ["cursor"]]])
+        ])
+
+    /// The table of the noun `trash`: the operation `empty trash`, whose
+    /// `ids` takes the alias `id` of the shared table of Extras.
+    private static let trash = NounAliasTable(
+        singular: "trash", plural: "trash", operationParameters: ["empty": ["ids": ["id"]]])
 
     /// Each table.
     static let expectedTables = [
         session,
+        trash,
         message,
-        NounAliasTable(
-            singular: "inbox", plural: "inboxes", parameters: ["sessionId": ["id", "session"]],
-            rootFields: ["Query": ["inbox": []]]),
+        NounAliasTable(singular: "inbox", plural: "inboxes"),
         NounAliasTable(
             singular: "share", plural: "shares",
             verbs: [
@@ -150,20 +99,11 @@ struct SessionNamesTests {
             parameters: [
                 "id": ["sessionId", "sessionID", "session"], "thoughts": ["includeThoughts"],
                 "toolOutput": ["includeToolOutput"], "anyoneWithLink": ["anyone", "public"],
-            ],
-            rootFields: [
-                "Query": ["share": ["showShare", "getShare"]],
-                "Mutation": [
-                    "addShare": ["createShare", "newShare"],
-                    "updateShare": ["refresh", "editShare", "changeShare", "refreshShare"],
-                    "removeShare": ["deleteShare", "rmShare", "delShare", "unshareSession"],
-                ],
             ]),
         externalSession,
         NounAliasTable(
             singular: "externalSessionIndex", plural: "externalSessionIndexes",
-            parameters: ["source": ["agent", "from"]],
-            rootFields: ["Mutation": ["rebuildExternalSessionIndex": ["rebuild"]]]),
+            parameters: ["source": ["agent", "from"]]),
     ]
 
     // MARK: - Tests
@@ -182,41 +122,19 @@ struct SessionNamesTests {
         #expect(table.nouns == expected.nouns)
         #expect(table.parameters == expected.parameters)
         #expect(table.operationParameters == expected.operationParameters)
-        #expect(table.rootFields == expected.rootFields)
-        #expect(table.arguments == expected.arguments)
-    }
-
-    @Test("the endpoint takes each alias of each root field", arguments: expectedTables)
-    func theEndpointTakesEachRootFieldAlias(_ expected: NounAliasTable) {
-        for (root, fields) in expected.rootFields {
-            for (field, aliases) in fields {
-                #expect(
-                    SessionsGraph.rules.aliases.aliases(of: field, in: .selection(type: root)) == aliases,
-                    "\(root).\(field)")
-            }
-        }
     }
 
     /// The verbs of code mode that a verb alias gives, by the path of the verb
-    /// that they call.
+    /// that they call: only the model view of the tool has verbs, and a
+    /// GraphQL-only operation has none. The long form of a verb, for example
+    /// `searchSessions` for `search`, is another spelling of its name, and no
+    /// alias.
     private static let verbSynonyms: [String: Set<String>] = [
-        "sessions.listSessions": ["allSessions"],
-        "sessions.showSession": ["getSession", "checkSession"],
-        "sessions.addSession": ["createSession", "newSession", "startSession"],
-        "sessions.editSession": ["updateSession", "changeSession", "renameSession"],
-        "sessions.exportSession": ["saveSession"],
-        "sessions.forkSession": ["branchSession"],
-        "sessions.removeSession": ["deleteSession", "rmSession", "delSession", "archiveSession", "trashSession"],
-        "sessions.searchSessions": ["grepSessions", "findSessions"],
-        "sessions.tagSession": ["labelSession"],
-        "sessions.untagSession": ["unlabelSession"],
-        "sessions.showShare": ["getShare"],
-        "sessions.addShare": ["createShare", "newShare"],
-        "sessions.editShare": ["updateShare", "changeShare", "refreshShare"],
-        "sessions.removeShare": ["deleteShare", "rmShare", "delShare"],
+        "sessions.export": ["saveSession"],
+        "sessions.search": ["grepSessions", "findSessions"],
     ]
 
-    @Test("code mode takes each verb alias with the noun")
+    @Test("code mode takes each verb alias with the noun, and no long form of a verb")
     func codeModeTakesEachVerbAlias() {
         let rows = VerbSynonyms.rows.filter { $0.path.hasPrefix("sessions.") }
 
@@ -224,22 +142,27 @@ struct SessionNamesTests {
         #expect(rows.filter { !$0.binds }.isEmpty)
     }
 
-    @Test("find is the search of the sessions, in the tool and in the endpoint")
+    @Test("a session keeps its id in the Trash: the table has the Trash identity itemID")
+    func aSessionKeepsItsIDInTheTrash() {
+        #expect(SessionNames.session.trashIdentity == .itemID)
+    }
+
+    @Test("find is the search of the sessions in the tool")
     func findIsTheSearch() {
         #expect(SessionNames.session.verbs["search"] == ["grep", "find"])
     }
 
-    @Test("archive is an alias of remove, rename is an alias of edit, and an operation or a mutation names itself")
-    func noAliasIsTheNameOfAnotherOperation() {
-        let operations = Set(SessionsTool.operations.map { OperationVerbTool.verbName(for: $0.opString).lowercased() })
+    @Test("archive names nothing, rename is an alias of edit, and an operation names itself")
+    func noAliasIsTheNameOfAnotherOperation() throws {
+        let tool = try SessionsTool(directory: InMemorySessionDirectory())
+        let operations = Set(
+            tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet.lowercased() })
         let mutations = Set(SessionsGraphMutation.all.map(\.name))
-        let mutationAliases = SessionNames.tables.flatMap { ($0.rootFields["Mutation"] ?? [:]).values.joined() }
 
         #expect(!operations.contains("archivesession") && !mutations.contains("archiveSession"))
         #expect(!operations.contains("renamesession") && !mutations.contains("renameSession"))
         #expect(
             SessionNames.verbSynonyms.filter { !Set($0.verbs.map { $0.lowercased() }).isDisjoint(with: operations) }
                 .map(\.path) == [])
-        #expect(mutations.intersection(mutationAliases) == [])
     }
 }

@@ -26,7 +26,7 @@ import Synchronization
 // observer runs the surface a host runs.
 
 /// Keeps the ambient ``FoundationModelsRouter/ToolContext`` and the command of
-/// each `tools.shell.execute` run, from the hook a run calls before its spawn.
+/// each `tools.shell.run` run, from the hook a run calls before its spawn.
 ///
 /// The hook changes nothing of the run, so a command starts as it starts with
 /// no observer.
@@ -103,7 +103,7 @@ final class ShellRunContextObserver: Sendable {
     /// Waits until a run reached its spawn, and answers the context of the
     /// first such run. Returns at once when one already did.
     ///
-    /// This is the event that the model started a `tools.shell.execute` run,
+    /// This is the event that the model started a `tools.shell.run` run,
     /// and it replaces a poll of ``observedContexts``.
     ///
     /// - Returns: The ambient context of the first run.
@@ -158,7 +158,7 @@ final class ShellRunContextObserver: Sendable {
     func makeShellCapability(storeDirectory: URL) throws -> ShellCapability {
         var runner = ShellRunner(state: try ShellStore(storeDirectory: storeDirectory).state)
         runner.runWillSpawn = { [self] request in observe(request) }
-        return ShellCapability(runner: runner)
+        return try ShellCapability(runner: runner)
     }
 
     /// Keeps the ambient context and the command line of the calling run, and

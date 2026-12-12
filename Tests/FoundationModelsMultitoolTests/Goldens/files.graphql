@@ -6,6 +6,72 @@ scalar DateTime
 """Any JSON value. The keys of each object are in sorted order."""
 scalar JSON
 
+"""
+One row of the unified search: one item of a noun that matches the query.
+"""
+type SearchRow {
+  """The id of the item."""
+  id: ID!
+
+  """The noun, for example skill."""
+  noun: String!
+
+  """The title of the item."""
+  title: String!
+
+  """A short text of the item that shows the match. Null when none."""
+  snippet: String
+
+  """The keys of the item that the query matches."""
+  matchedKeys: [String!]!
+}
+
+"""One section of the unified search: the rows of one noun."""
+type SearchSection {
+  """The noun, for example skill."""
+  noun: String!
+
+  """The rows of the section, in the order of the search of the noun."""
+  rows: [SearchRow!]!
+
+  """
+  The cursor of the next rows of the noun, for the argument after. Null when no more rows follow.
+  """
+  nextCursor: String
+
+  """
+  The number of the rows that match. Null when the noun does not count them.
+  """
+  total: Int
+
+  """The error of the search of the noun. Null when it did not fail."""
+  error: SectionError
+}
+
+"""
+The error of one section: the search of its noun failed, and the other sections stay.
+"""
+type SectionError {
+  """The code of the error, in UPPER_SNAKE."""
+  code: String!
+
+  """The text of the error."""
+  message: String!
+}
+
+"""
+The result of the unified search: one section for each noun that has rows or an error.
+"""
+type SearchResult {
+  """
+  The sections, in the fixed order of the groups. A noun with no row and no error has no section.
+  """
+  sections: [SearchSection!]!
+
+  """The filter keys that no section knows, sorted."""
+  unknownKeys: [String!]!
+}
+
 """The kind of an item of the file tree."""
 enum FileKind {
   """A regular file."""
@@ -37,14 +103,102 @@ type File {
   kind: FileKind!
 
   """
-  The size in bytes: of the whole file, also when text gives a part of it, or of all the files of a package. Null for a folder. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact. A file or a package folder that cannot be read gives FILE_UNREADABLE.
+  The size in bytes: of the whole file, also when text gives a part of it, or of all the files of a package. Null for a folder, and for the item that trashFile gives. A Float, because a file can be larger than the largest Int; each size up to 2^53 is exact. A file or a package folder that cannot be read gives FILE_UNREADABLE.
   """
   size: Float
 
   """
-  The text of a file that is UTF-8 text. With offset or limit in the call of file, only the selected lines, each with its line end, and an empty text when offset is after the last line. Null for a folder, a package and a file that is not UTF-8 text. Select size first for a large file.
+  The whole text of a file that is UTF-8 text, or the lines from start to end, each with its line end, and an empty text for a range after the last line. Null for a folder, a package, a file that is not UTF-8 text and the item that trashFile gives. A start below 1 or an end before start gives INVALID_FILE. Select size first for a large file.
   """
+  text(
+    """The first line number to read. Omit it to read from the first line."""
+    start: Int
+
+    """The last line number to read. Omit it to read to the last line."""
+    end: Int
+  ): String
+}
+
+"""One page of the items of the file tree."""
+type FilePage {
+  """The items of the page, in path order."""
+  items: [File!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+
+  """
+  The keys of the filter that no item has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
+}
+
+"""One hit of a search of the files: a file, or one line of a file."""
+type FileSearchHit {
+  """
+  The path of the file, relative to the session folder; absolute for a file of another folder of the session.
+  """
+  path: String!
+
+  """The 1-based number of the line, or null for a name search."""
+  line: Int
+
+  """The text of the line, with no line end, or null for a name search."""
   text: String
+
+  """
+  Whether the line matched, and is not a context line, or null for a name search.
+  """
+  isMatch: Boolean
+}
+
+"""One page of the hits of a search of the files."""
+type FileSearchPage {
+  """The hits of the page, in the order of the search."""
+  items: [FileSearchHit!]!
+
+  """The cursor of the next page, or null on the last page."""
+  nextCursor: String
+
+  """
+  The keys of the filter that no hit has. Show them when the page is empty.
+  """
+  unknownKeys: [String!]!
+
+  """
+  The number of the items of the whole list after the filter, not of this page, or null when the list does not count them.
+  """
+  total: Int
+
+  """
+  The rows of the unified search: one row for each hit of the page, in the same order.
+  """
+  rows: [SearchRow!]!
+
+  """
+  The files that the search did not search, or null when it searched each file. The search is never cut silently.
+  """
+  skipped: GrepSkipped
+}
+
+"""
+The file or the folder to move to the Trash: the parameters of trash file of tools.files.
+"""
+input TrashFileInput {
+  """
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
+  """
+  id: ID!
+
+  """
+  Whether a folder that is not empty goes, with all it holds. None: empty only.
+  """
+  recursive: Boolean
 }
 
 """The status of a file of the work tree against HEAD."""
@@ -77,7 +231,7 @@ type FileDiff {
   status: FileDiffStatus!
 
   """
-  The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line.
+  The unified diff from HEAD to the work tree, as git diff gives it. A side that is not UTF-8 text, or a work-tree file that cannot be read, gives a 'Binary files ... differ' line. A region too large to align line by line shows as a whole replacement, with a 'Note:' line before the file's 'diff --git' line.
   """
   diff: String!
 }
@@ -105,26 +259,26 @@ type FileChange {
 }
 
 """
-The file to make, and its content: the parameters of tools.files.write.
+The file to make, and its content: the parameters of write file of tools.files.
 """
 input AddFileInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
-  path: String!
+  id: ID!
 
   """The full content of the new file."""
   content: String!
 }
 
 """
-The file to change, and its full content or the edits: the parameters of tools.files.edit.
+The file to change, and its full content or the edits: the parameters of edit file of tools.files.
 """
 input UpdateFileInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The id of the file: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
-  path: String!
+  id: ID!
 
   """
   The full content to write. The write replaces the whole file. Give the content or the edits, and not the two.
@@ -150,17 +304,15 @@ input UpdateFileInput {
   occurrence: Int
 }
 
-"""
-The file to delete: the parameters of tools.files.delete. A folder is removeFolder.
-"""
+"""The file to delete. A folder is removeFolder."""
 input RemoveFileInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 }
 
-"""The patch to apply: the parameter of tools.files.patch."""
+"""The patch to apply: the patch of edit file of tools.files."""
 input PatchFilesInput {
   """
   The whole patch envelope, from *** Begin Patch to *** End Patch, with one or more Add/Update/Delete/Move file sections.
@@ -168,10 +320,10 @@ input PatchFilesInput {
   patch: String!
 }
 
-"""The folder to make: the parameters of tools.files.makeDirectory."""
+"""The folder to make."""
 input AddFolderInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 
@@ -179,10 +331,10 @@ input AddFolderInput {
   parents: Boolean
 }
 
-"""The folder to remove: the parameters of tools.files.removeDirectory."""
+"""The folder to remove."""
 input RemoveFolderInput {
   """
-  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+  The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
   """
   path: String!
 
@@ -206,7 +358,7 @@ type RemoveFilePayload {
   file: File
 }
 
-"""The result of patchFiles: the result of tools.files.patch."""
+"""The result of patchFiles: one result for each file of the patch."""
 type PatchFilesPayload {
   """The status of the whole patch: applied."""
   status: String!
@@ -217,7 +369,7 @@ type PatchFilesPayload {
   files: [JSON!]!
 }
 
-"""The result of addFolder: the result of tools.files.makeDirectory."""
+"""The result of addFolder: the folder that it made."""
 type AddFolderPayload {
   """The path of the folder, relative to the session folder."""
   path: String!
@@ -226,9 +378,7 @@ type AddFolderPayload {
   created: Boolean!
 }
 
-"""
-The result of removeFolder: the id, and the result of tools.files.removeDirectory.
-"""
+"""The result of removeFolder: the id, and the folder that it removed."""
 type RemoveFolderPayload {
   """The id of the removed folder: its path."""
   id: ID!
@@ -243,7 +393,7 @@ type RemoveFolderPayload {
   filesRemoved: Int!
 }
 
-"""The result of glob: the result of tools.files.glob."""
+"""The result of glob: one page of the matching files."""
 type GlobResult {
   """The glob pattern of the search."""
   pattern: String!
@@ -253,11 +403,18 @@ type GlobResult {
   """
   files: [String!]!
 
-  """The number of matching files, before the cap."""
+  """The number of matching files of the whole search, not of the page."""
   total: Int!
 
-  """Whether total went past the cap, so files is the newest part."""
-  capped: Boolean!
+  """
+  The cursor of the next page, for the argument after. Null on the last page.
+  """
+  nextCursor: String
+
+  """
+  The denied paths that hold a matching file, each one time with the reason denied, or null when the search skipped no file.
+  """
+  skipped: GrepSkipped
 }
 
 """One matched line or context line of grep."""
@@ -277,7 +434,31 @@ type GrepLine {
   isMatch: Boolean!
 }
 
-"""The result of grep: the result of tools.files.grep."""
+"""One file that grep did not search, and why."""
+type GrepSkippedFile {
+  """
+  The path of the file, relative to the session folder; absolute for a file of another folder of the session.
+  """
+  file: String!
+
+  """
+  Why grep did not search the file: binary (it has a NUL byte), notUTF8 (it is not UTF-8 text), unreadable (it cannot be read), denied (the host denies the path to the session).
+  """
+  reason: String!
+}
+
+"""
+The files that grep did not search: their count, and each one with its reason.
+"""
+type GrepSkipped {
+  """The number of files that grep did not search."""
+  count: Int!
+
+  """Each file that grep did not search, in the order of the search."""
+  files: [GrepSkippedFile!]!
+}
+
+"""The result of grep: the matching lines."""
 type GrepResult {
   """The matched lines and the context lines: content mode only."""
   matches: [GrepLine!]
@@ -295,37 +476,43 @@ type GrepResult {
 
   """The time of the search, in milliseconds."""
   elapsedMs: Float!
+
+  """
+  The files that the search did not search, or null when it searched each file. The search is never cut silently.
+  """
+  skipped: GrepSkipped
 }
 
 type Query {
   """
-  The file tree of the session folder, in path order: each file, folder and package that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. The exclude patterns are for the session folder only. With a path, it gives the items of the tree below that folder, and none for a folder that the tree does not show. For a folder in another, inner repository, the tree is that of the inner repository. The changes subscription tells only about the tree that a call with no path gives. A path that is not a folder gives INVALID_FILE.
+  One page of one level of the file tree, in path order: each file, folder and package in the folder that the ignore rules of git and the exclude patterns of the host do not exclude. A package is one leaf. Hidden files are not in the tree. The exclude patterns are for the session folder only. With the filter term under:<folder>, each level below that folder. For a folder in another, inner repository, the tree is that of the inner repository. The changes subscription tells only about the tree of the session folder. A path that is not a folder gives INVALID_FILE.
   """
   files(
     """
-    The folder whose tree to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED. The path of each item in the session folder stays relative to it; the path of each other item is absolute.
+    The folder whose items to give, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED. The path of each item in the session folder stays relative to it; the path of each other item is absolute.
     """
     path: String
-  ): [File!]!
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+
+    """
+    Optional. Only the items that match this query; none gives each item of the level. `kind` is file, folder or package, and `under:<folder>` gives each item at each level below that folder, and not one level. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `path`, `kind`, `under`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
+    """
+    filter: String
+  ): FilePage!
 
   """
-  One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE. offset and limit select the lines of text only; each other field is for the whole file. An offset or a limit out of its range gives INVALID_FILE.
+  One file, folder or package, or null when nothing is at the path. A path whose attributes cannot be read gives FILE_UNREADABLE.
   """
   file(
     """
-    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The id of the item: its path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
-    path: String!
-
-    """
-    The 1-based number of the first line that text gives, in the range of tools.files.read. None: the first line of the file.
-    """
-    offset: Int
-
-    """
-    The maximum number of lines that text gives, in the range of tools.files.read. None: each line to the end of the file.
-    """
-    limit: Int
+    id: ID!
   ): File
 
   """
@@ -336,13 +523,42 @@ type Query {
   """The diff of one file, or null when the file does not differ from HEAD."""
   diff(
     """
-    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The path, relative to the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String!
   ): FileDiff
 
   """
-  Finds files by a glob pattern, as tools.files.glob does. A broad pattern needs a path. A refused call gives INVALID_FILE with the correction of the verb.
+  One page of the lines of the files that match a text or a regular expression, as the search of tools.files does. A correction of the search gives INVALID_FILE.
+  """
+  search(
+    """
+    The text or the regular expression, in Swift Regex syntax, that each line must match.
+    """
+    query: String!
+
+    """A filter of the file names, such as *.swift. None: each file."""
+    glob: String
+
+    """
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
+    """
+    path: String
+
+    """The most hits of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. None: the first page."""
+    after: String
+
+    """
+    Optional. Only the hits that match this query; none gives each hit. `is:match` gives a matched line. INVALID_QUERY for a filter that does not parse. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`. Keys: `name`, `path`, `match`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and".
+    """
+    filter: String
+  ): FileSearchPage!
+
+  """
+  Finds files by a glob pattern, one page at a time, newest first. A broad pattern needs a path. A first below 1 gives INVALID_PAGE_SIZE, and an after that is not a cursor of this search gives INVALID_CURSOR. Another refused call gives INVALID_FILE with the correction of the verb.
   """
   glob(
     """
@@ -351,7 +567,7 @@ type Query {
     pattern: String
 
     """
-    The folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String
 
@@ -360,17 +576,23 @@ type Query {
 
     """Whether the ignore rules of git apply. None: they apply."""
     respectGitIgnore: Boolean
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
   ): GlobResult!
 
   """
-  Searches the content of files by a regular expression, as tools.files.grep does. A refused call gives INVALID_FILE with the correction of the verb.
+  Searches the content of files by a regular expression. A refused call gives INVALID_FILE with the correction of the verb.
   """
   grep(
     """The regular expression, in Swift Regex syntax."""
     pattern: String!
 
     """
-    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED.
+    The file or the folder to search, relative to the session folder. None: the session folder. A path outside the folders of the session gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED.
     """
     path: String
 
@@ -383,7 +605,9 @@ type Query {
     """Whether the match ignores case."""
     caseInsensitive: Boolean
 
-    """The number of context lines on each side of a match. None: two."""
+    """
+    The number of context lines on each side of a match. None: no context line, as in grep.
+    """
     contextLines: Int
 
     """content (the default), filesWithMatches, or count."""
@@ -398,7 +622,7 @@ type Query {
 
 type Mutation {
   """
-  Makes a file with its full content, as tools.files.write does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as write file of tools.files does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -406,7 +630,7 @@ type Mutation {
   ): File!
 
   """
-  Changes a file, as tools.files.edit does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does not give only the content. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
     """The file, and its full content or the edits."""
@@ -414,7 +638,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file, as tools.files.delete does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -422,7 +646,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file, as tools.files.patch does. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_EDIT_NEEDS_READ when the patch updates a file that you cannot read. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
@@ -430,7 +654,7 @@ type Mutation {
   ): PatchFilesPayload!
 
   """
-  Makes a folder, as tools.files.makeDirectory does. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a folder. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   addFolder(
     """The folder."""
@@ -438,17 +662,25 @@ type Mutation {
   ): AddFolderPayload!
 
   """
-  Removes a folder, as tools.files.removeDirectory does. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Removes a folder. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
   """
   removeFolder(
     """The folder."""
     input: RemoveFolderInput!
   ): RemoveFolderPayload!
+
+  """
+  Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. Gives the id, the path, the name and the kind of the item as it was before the move, with a null text and size: read a file before you trash it. NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the correction of the verb.
+  """
+  trashFile(
+    """The file or the folder."""
+    input: TrashFileInput!
+  ): File
 }
 
 type Subscription {
   """
-  The changes of the file tree after a cursor. You can get a change that your state already has: read the file of each change again. RESYNC_REQUIRED ends it when a change after the cursor is lost: forget your cursor and your state. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
+  The changes of the file tree after a cursor. You can get a change that your state already has: read the file of each change again. After a long time you get only the newest change of each path. RESYNC_REQUIRED ends it when the endpoint cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and your state. WATCH_NOT_STARTED ends it when the watch of the session folder cannot start: query the files to see the changes. Query cursor first, then query the state in a second request, then subscribe to changes(after:) with that cursor.
   """
   changes(
     """

@@ -20,10 +20,10 @@ private let agentSurfaceScenarioName = "agentSurfaceDiscovery"
 /// stays. Each one cost a selection call of approximately 6.5 s on the CI
 /// runner `mini` and proved nothing the kept string does not:
 ///
-/// - "run pytest tests, execute" (card number 5, `shell.execute`), the same
+/// - "run pytest tests, execute" (card number 5, `shell.run`), the same
 ///   as "run a shell command or python script, execute code" (card number 4).
 /// - "apply changes to a file, save file contents" (card number 8,
-///   `files.write`, `files.edit` and `files.patch`), the same as "write file,
+///   `files.write` and `files.edit`), the same as "write file,
 ///   edit file, create file" (card number 6).
 ///
 /// **This group is a regression record, and it is not a held-out set.** The
@@ -35,37 +35,44 @@ private let agentSurfaceScenarioName = "agentSurfaceDiscovery"
 /// labels.
 ///
 /// The correct paths were declared by reading the nine tool descriptions of
-/// the surface: `files.glob` finds files by pattern, `files.read` reads one,
-/// `files.grep` searches file text, `files.write` writes a file whole,
-/// `files.edit` changes lines of an existing file, `files.patch` adds, updates,
-/// deletes or renames files in one envelope, `shell.execute` runs a command,
-/// `shell.getLines` reads the captured output of one run, and
-/// `shell.grepHistory` searches the captured output of every run.
+/// the surface: `files.search` finds files by name pattern and finds the lines
+/// that match a text, `files.list` lists the names in one folder, `files.read`
+/// reads one file, `files.write` writes a file whole, `files.edit` changes one
+/// file and, with a patch, adds, updates, deletes or moves files,
+/// `files.trash` moves a file or a folder to the Trash, `shell.run` runs a
+/// command, `shell.read` reads the captured output of one run, and
+/// `shell.search` searches the captured output of every run.
+///
+/// **The paths follow the surface, and the queries do not change.** The
+/// recorded strings are those of 2026-09-09. The surface they were declared
+/// against had `files.glob`, `files.grep` and `files.patch`: `files.search`
+/// replaced the first two, `files.edit` takes the patch, and `files.trash`
+/// answers a query that asks to delete.
 let agentSurfaceQueries = [
     GradedDiscoveryQuery(
         task: "Search the astropy codebase for files, read code, and run tests",
-        correctPaths: ["files.glob", "files.grep", "files.read", "shell.execute"]),
+        correctPaths: ["files.search", "files.read", "shell.run"]),
     GradedDiscoveryQuery(
         task: "list files and read file contents",
-        correctPaths: ["files.glob", "files.read"]),
+        correctPaths: ["files.list", "files.search", "files.read"]),
     GradedDiscoveryQuery(
         task: "grep search for text pattern in files",
-        correctPaths: ["files.grep"]),
+        correctPaths: ["files.search"]),
     GradedDiscoveryQuery(
         task: "run a shell command or python script, execute code",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
     GradedDiscoveryQuery(
         task: "write file, edit file, create file",
-        correctPaths: ["files.write", "files.edit", "files.patch"]),
+        correctPaths: ["files.write", "files.edit"]),
     GradedDiscoveryQuery(
         task: "edit code, modify source file, patch",
-        correctPaths: ["files.edit", "files.patch"]),
+        correctPaths: ["files.edit"]),
     GradedDiscoveryQuery(
         task: "file operations: create, write, append, delete, move",
-        correctPaths: ["files.write", "files.edit", "files.patch", "shell.execute"]),
+        correctPaths: ["files.write", "files.edit", "files.trash", "shell.run"]),
     GradedDiscoveryQuery(
         task: "create a new text file with given content on disk",
-        correctPaths: ["files.write", "files.patch"]),
+        correctPaths: ["files.write", "files.edit"]),
 ]
 
 /// The gated discovery test over the surface the `acp-agent` had.

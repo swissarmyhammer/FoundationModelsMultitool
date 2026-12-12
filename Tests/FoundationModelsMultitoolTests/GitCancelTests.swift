@@ -100,7 +100,7 @@ struct GitCancelTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
         let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
-            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil)
+            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil, omitting: nil)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -191,7 +191,7 @@ struct GitCancelTests {
     @Test("the print of a patch stops at a cancel")
     func thePrintOfAPatchStopsAtACancel() async throws {
         let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
-            try LibGit2Repository.patchText(of: diff)
+            try LibGit2Repository.patchText(of: diff, omitting: nil)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -347,8 +347,8 @@ struct GitCancelTests {
 
         let codes = try await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            let graph = FilesGraph(context: FileContext(root: root), watch: FilesGraph.noWatch)
-            return try await GraphQLReply.run("{ files { path } }", on: graph).codes
+            let graph = FilesGraph(context: FileContext(root: root, deniedPaths: .none), folderWatch: .none)
+            return try await GraphQLReply.run("{ files { items { path } } }", on: graph).codes
         }.value
 
         #expect(codes == ["INTERNAL"])
@@ -380,7 +380,7 @@ struct GitCancelTests {
     @Test("the glob and the grep of the files end with the cancel", arguments: FileSearch.allCases)
     func theGlobAndTheGrepOfTheFilesEndWithTheCancel(_ search: FileSearch) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory))
+        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory), deniedPaths: .none)
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -419,7 +419,7 @@ struct GitCancelTests {
     func theLoopOfTheAutomaticDiffOverTheFilesStopsAtACancel() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
         let status = try context.status().get()
 
         let changes = await Task {
@@ -455,11 +455,11 @@ struct GitCancelTests {
 
     /// Each git verb throws the cancel, and gives no answer, when the task of
     /// its call is cancelled.
-    @Test("each git verb throws the cancel", arguments: VerbCall.allCases)
+    @Test("each git engine throws the cancel", arguments: VerbCall.allCases)
     func eachGitVerbThrowsTheCancel(_ verb: VerbCall) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -474,9 +474,9 @@ struct GitCancelTests {
         #expect(isCancellation)
     }
 
-    /// One call of each git verb.
+    /// One call of each git engine of the `git` group.
     enum VerbCall: CaseIterable, Sendable {
-        case log, commit, show, blame, diff, status, branches, changes
+        case log, commit, blame, diff, branches, changes
 
         /// Calls the verb over a context, and drops its answer.
         ///
@@ -486,10 +486,8 @@ struct GitCancelTests {
             switch self {
             case .log: _ = try await Log(context: context).call(arguments: LogArguments())
             case .commit: _ = try await Commit(context: context).call(arguments: CommitArguments())
-            case .show: _ = try await Show(context: context).call(arguments: ShowArguments(path: "a.txt"))
             case .blame: _ = try await Blame(context: context).call(arguments: BlameArguments(path: "a.txt"))
             case .diff: _ = try await Diff(context: context).call(arguments: DiffArguments())
-            case .status: _ = try await Status(context: context).call(arguments: StatusArguments())
             case .branches: _ = try await Branches(context: context).call(arguments: BranchesArguments())
             case .changes: _ = try await Changes(context: context).call(arguments: ChangesArguments())
             }

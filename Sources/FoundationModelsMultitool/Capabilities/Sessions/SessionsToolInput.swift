@@ -2,11 +2,10 @@
 // the values of the directory.
 //
 // Each reader is forgiving where the intent is clear: a session id in any
-// letter case, a kind or a state in any letter case, a list limit under 1
-// read as 1, an agent written as `@agent` (in its own letter
-// case, as an agent id is a folder name), a tag written as `#tag`, a message
-// address in each form of session.md section 9, a message id in any letter
-// case, and space around a text. An argument with no clear intent throws a
+// letter case, a list limit under 1 read as 1, an agent written as `@agent`
+// (in its own letter case, as an agent id is a folder name), a tag written as
+// `#tag`, a message address in each form of session.md section 9, a message
+// id in any letter case, and space around a text. An argument with no clear intent throws a
 // ``SessionsRefusal``: the operation answers its corrective text, and the
 // `sessions` endpoint gives it as a coded error.
 
@@ -65,7 +64,7 @@ enum SessionsToolInput {
     ///   - parameter: The name of the argument, for the corrective.
     /// - Returns: The id.
     /// - Throws: ``SessionsRefusal`` when `text` is not a ULID. The text
-    ///   names the argument and `listSessions`.
+    ///   names the argument and `list`.
     static func requiredSessionID(_ text: String, parameter: String) throws(SessionsRefusal) -> ULID {
         try requiredULID(text, kind: .invalidSession) { SessionsToolText.notAFullSessionID($0, parameter: parameter) }
     }
@@ -221,7 +220,7 @@ enum SessionsToolInput {
         let file = base.appendingPathComponent(relative).standardizedFileURL
         guard !relative.hasPrefix(rootPrefix), !relative.hasPrefix(homePrefix),
             file.pathComponents.count > base.pathComponents.count,
-            file.pathComponents.starts(with: base.pathComponents)
+            PathContainment.path(file.path(percentEncoded: false), isContainedBy: base.path(percentEncoded: false))
         else {
             throw SessionsRefusal(.invalidPath, SessionsToolText.pathOutOfFolder(relative, folder: base))
         }
@@ -238,40 +237,6 @@ enum SessionsToolInput {
     static func exportFormat(_ text: String?) throws(SessionsRefusal) -> SessionExportFormat {
         try value(of: text, among: SessionExportFormat.allCases, parameter: SessionsToolText.formatParameter)
             ?? .markdown
-    }
-
-    /// The session kind of `text`, or `nil` for no text.
-    ///
-    /// - Parameter text: A kind, in any letter case.
-    /// - Returns: The kind, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no kind.
-    static func kind(_ text: String?) throws(SessionsRefusal) -> SessionKind? {
-        try value(of: text, among: SessionKind.allCases, parameter: SessionsToolText.kindParameter)
-    }
-
-    /// The work state of `text`, or `nil` for no text.
-    ///
-    /// - Parameter text: A state, in any letter case, as ``stateName(of:)``
-    ///   gives it.
-    /// - Returns: The state, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no state.
-    static func state(_ text: String?) throws(SessionsRefusal) -> SessionState? {
-        try value(
-            of: text, among: SessionState.allCases, named: stateName(of:), parameter: SessionsToolText.stateParameter)
-    }
-
-    /// The name of the state `archived` in the tool: the name of
-    /// `SessionState.trashed`.
-    static let archivedStateName = "archived"
-
-    /// The name of a work state in the tool: the raw value of the state, and
-    /// ``archivedStateName`` for `SessionState.trashed`. The tool keeps the
-    /// name `archived` for a session in the Trash of the directory.
-    ///
-    /// - Parameter state: The state of the directory.
-    /// - Returns: The name.
-    static func stateName(of state: SessionState) -> String {
-        state == .trashed ? archivedStateName : state.rawValue
     }
 
     /// The agent id of `text`, or `nil` for no text or a blank text.
@@ -304,14 +269,21 @@ enum SessionsToolInput {
 
     /// The tags of `texts` for a change of a session, at least one. A text
     /// that is equal to a tag of the session is that tag. Each other text is
-    /// the tag that ``tagSet(_:)`` reads.
+    /// the tag that ``tagSet(_:)`` reads. A text that Swift calls equal to a
+    /// tag of the session, with other bytes, is refused: a rule of the host
+    /// reads the bytes, and the change would be of the stored tag.
     ///
     /// - Parameters:
     ///   - texts: The tags.
     ///   - stored: The tags of the session.
     /// - Returns: The tags.
-    /// - Throws: ``SessionsRefusal`` when no text is a tag.
+    /// - Throws: ``SessionsRefusal`` when no text is a tag, and for a text
+    ///   that only looks like a tag of the session.
     static func tags(_ texts: [String], of stored: Set<String>) throws(SessionsRefusal) -> Set<String> {
+        let given = texts + texts.compactMap { nonBlank(bare($0, prefix: tagPrefix)) }
+        if let lookalike = given.first(where: stored.holdsLookalike) {
+            throw SessionsRefusal(.invalidSession, SessionsToolText.lookalikeTag(lookalike))
+        }
         let tags = stored.intersection(texts).union(tagSet(texts.filter { !stored.contains($0) }))
         guard !tags.isEmpty else {
             throw SessionsRefusal(.invalidSession, SessionsToolText.noTags)
@@ -359,9 +331,10 @@ enum SessionsToolInput {
     /// The number of items of a page of the tool that names no limit: the
     /// sessions of `list sessions`, `list external sessions` and
     /// `search sessions`, the messages of `read session`, and the turns or the
-    /// messages of `read external session`. The decision of the user of
-    /// 2026-12-07 (card ^w21dqj, "pages of 10 with a cursor").
-    static let defaultPageSize = 10
+    /// messages of `read external session`. It is the one standard size of
+    /// FoundationModelsExtras, `ListPaging.defaultSize`; this package keeps no
+    /// copy of the number.
+    static let defaultPageSize = ListPaging.defaultSize
 
     /// The limit of one listing. A limit has no maximum.
     ///
@@ -369,30 +342,6 @@ enum SessionsToolInput {
     /// - Returns: The limit, at least 1, or `nil` for each item.
     static func listLimit(_ requested: Int?) -> Int? {
         requested.map { max($0, 1) }
-    }
-
-    /// The directory query of one listing, with the rules that `list
-    /// sessions` and the `sessions` query of the endpoint share: a `state` of
-    /// `archived` also finds the sessions that are not live, because an
-    /// archived session is never live, and the limit is that of
-    /// ``listLimit(_:)``.
-    ///
-    /// - Parameters:
-    ///   - filter: The filter of the call; its `includesRecorded` and its
-    ///     `limit` are not read.
-    ///   - includeRecorded: True to also find the sessions that are not live,
-    ///     or `nil` for the default, `false`.
-    ///   - limit: The limit of the call, or `nil`.
-    /// - Returns: The query.
-    static func listQuery(
-        _ filter: SessionQuery, includeRecorded: Bool?, limit: Int?
-    ) -> SessionQuery {
-        var query = filter
-        query.includesRecorded = (includeRecorded ?? false) || filter.state == .trashed
-        // A query with the recorded sessions also reads the Trash, as it did before the Trash.
-        query.trashed = query.includesRecorded ? nil : false
-        query.limit = listLimit(limit)
-        return query
     }
 
     /// The case of `values` whose raw value is `text`, in any letter case.
@@ -406,29 +355,14 @@ enum SessionsToolInput {
     private static func value<Value: RawRepresentable>(
         of text: String?, among values: [Value], parameter: String
     ) throws(SessionsRefusal) -> Value? where Value.RawValue == String {
-        try value(of: text, among: values, named: \.rawValue, parameter: parameter)
-    }
-
-    /// The case of `values` whose name is `text`, in any letter case.
-    ///
-    /// - Parameters:
-    ///   - text: The text of the argument, or `nil`.
-    ///   - values: Each case of the type.
-    ///   - name: The name of a case in the tool.
-    ///   - parameter: The name of the argument, for the corrective.
-    /// - Returns: The case, or `nil` when `text` is `nil`.
-    /// - Throws: ``SessionsRefusal`` for a text that names no case.
-    private static func value<Value>(
-        of text: String?, among values: [Value], named name: (Value) -> String, parameter: String
-    ) throws(SessionsRefusal) -> Value? {
         guard let text else {
             return nil
         }
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard let match = values.first(where: { name($0).lowercased() == wanted }) else {
+        guard let match = values.first(where: { $0.rawValue.lowercased() == wanted }) else {
             throw SessionsRefusal(
                 .invalidSession,
-                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(name)))
+                SessionsToolText.unknownValue(text, parameter: parameter, allowed: values.map(\.rawValue)))
         }
         return match
     }

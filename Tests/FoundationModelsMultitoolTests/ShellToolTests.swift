@@ -188,7 +188,7 @@ struct ShellToolTests {
     }
 
     /// `execute command` is `run shell`: the verb and the noun of
-    /// `tools.shell.execute`.
+    /// `tools.shell.run`.
     @Test func executeCommandRunsTheCommand() async throws {
         let report = try await Self.answer(try makeTool(), "execute command", [("command", "true")])
         #expect(report["exitCode"] as? Int == Self.successExitCode)
@@ -300,6 +300,20 @@ struct ShellToolTests {
         let found = try await Self.answer(
             tool, SearchShell.opString, [("pattern", Self.metacharacterPattern), ("literal", true)])
         #expect(try Self.matchTexts(of: found) == [Self.metacharacterLine])
+    }
+
+    /// `search shell` gives pages: the `cursor` of a page reads the next
+    /// page.
+    @Test func searchShellReadsTheNextPageWithTheCursor() async throws {
+        let tool = try makeTool()
+        _ = try await Self.runWritingCommand(on: tool)
+        let first = try await Self.answer(tool, SearchShell.opString, [("pattern", "^(be|ga)"), ("limit", 1)])
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let next = try await Self.answer(
+            tool, SearchShell.opString, [("pattern", "^(be|ga)"), ("limit", 1), ("cursor", cursor)])
+
+        #expect(try Self.matchTexts(of: next) == ["gamma"])
     }
 
     /// `search shell` takes the lane F name `regex` for `pattern`.

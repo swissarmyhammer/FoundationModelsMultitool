@@ -1,5 +1,5 @@
 // `PythonSnippetTests` — a `runCode` snippet that is plainly Python, and does
-// not parse as JavaScript, runs with python3 through `tools.shell.execute`
+// not parse as JavaScript, runs with python3 through `tools.shell.run`
 // ("Postel's rule": be liberal in what you accept).
 //
 // SWE-bench run bench24-1023b, django__django-14382 (child session, seq
@@ -34,9 +34,11 @@ import Testing
     private static func run(_ code: String, shell: Bool = true) async throws -> String {
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
-        var builder = MultiTool.Builder(mode: .open).withFiles(root: root)
+        var builder = try MultiTool.Builder(mode: .open).withFiles(
+            root: root, deniedPaths: .none, folderWatch: .none)
         if shell {
-            builder = try builder.withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
+            builder = try builder.withShell(
+                storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
         }
         return try await MultiTool(registry: try builder.buildRegistry()).call(arguments: RunCodeArguments(code: code))
     }
@@ -58,6 +60,21 @@ import Testing
         #expect(table["directory/"]?["basename"] == "", "output was: \(output)")
         #expect(table["/abs/directory/"]?["abspath+basename"] == "directory", "output was: \(output)")
         #expect(table["./directory/"]?["abspath+basename"] == "directory", "output was: \(output)")
+    }
+
+    /// The python3 of a snippet loads the Swift runtime. When the caller sets
+    /// `SWIFT_BACKTRACE=enable=yes`, that runtime calls python3 privileged and
+    /// writes a warning into the output. Thus the python3 of a snippet gets a
+    /// stated value, and never the value of the caller. The test reads the
+    /// value that python3 gets. It does not set the value of the caller,
+    /// because all tests share the environment of the test process.
+    @Test("the python3 of a snippet has SWIFT_BACKTRACE=enable=no")
+    func thePythonOfASnippetHasTheBacktracerOff() async throws {
+        let output = try await Self.run("import os\nreturn os.environ.get('\(PythonSnippet.backtraceVariable)')")
+        let (value, _) = Self.split(output)
+
+        #expect(
+            try RunOutput.decoded(String?.self, from: value) == PythonSnippet.backtraceOff, "output was: \(output)")
     }
 
     @Test("a Python snippet that raises gives its traceback, with the note")

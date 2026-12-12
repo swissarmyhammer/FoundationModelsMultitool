@@ -5,6 +5,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for `FilesCapability` and for `MultiTool.Builder.withFiles(...)` —
 /// eventplan.md § "Registration of capabilities: noun/verb": *"The Builder opts
@@ -13,12 +14,12 @@ import Testing
 /// Three properties carry this suite, and each one is a sentence of
 /// eventplan.md § "The capability contract":
 ///
-/// 1. The capability owns ONE noun and renders exactly ten verbs under it.
-/// 2. Files is OFF by default: a builder that never calls `withFiles(root:)`
+/// 1. The capability owns ONE noun and renders exactly the six verbs of its noun tool under it.
+/// 2. Files is OFF by default: a builder that never calls `withFiles(root:deniedPaths:folderWatch:)`
 ///    renders no entry under that noun at all, and a second registration of
 ///    the noun fails loudly at `buildRegistry()`.
-/// 3. The ten verbs reach every discovery surface alike — `searchTools`,
-///    `help()` and `docs(name)` — because all ten read the one `APISurface`
+/// 3. The six verbs reach every discovery surface alike — `searchTools`,
+///    `help()` and `docs(name)` — because all six read the one `APISurface`
 ///    the builder rendered.
 ///
 /// Each test that touches the disk roots its context in a temporary directory
@@ -37,23 +38,19 @@ struct FilesCapabilityTests {
     /// The one noun this capability owns.
     private static let filesNoun = "files"
 
-    /// The verbs the capability holds, in the order they render. Each one is a
-    /// `Tool.name`, which is the second segment of `tools.<noun>.<verb>`.
-    private static let filesVerbs = [
-        "read", "write", "makeDirectory", "removeDirectory", "delete", "edit", "patch", "list", "glob",
-        "grep",
-    ]
+    /// The verbs that the one tool of the capability renders, in order: the
+    /// model names of the operations of the `files` noun tool, the second
+    /// segment of `tools.<noun>.<verb>`.
+    private static let filesVerbs = ["search", "read", "write", "edit", "list", "trash"]
 
     /// The rendered call path of each verb, built from the two segments rather
     /// than written out again, thus the noun and the verbs have one home here.
     private static let filesPaths = filesVerbs.map { "\(filesNoun).\($0)" }
 
-    /// How many verbs the capability renders. The card ^3gzc6an fixed the
-    /// count at six: read, write, edit, patch, glob, and grep. The card
-    /// ^es7p0fd adds makeDirectory, and the card ^y4fbfyy adds
-    /// removeDirectory, and SWE-bench run bench24-1023 adds list and
-    /// then delete, thus the count is ten.
-    private static let verbCount = 10
+    /// How many verbs the capability renders: the six operations of the
+    /// `files` noun tool. A patch, a new folder and the removal of a folder
+    /// are fields of the `files` GraphQL group only.
+    private static let verbCount = 6
 
     /// The first segment of every path the capability claims, with its
     /// separator. A builder that never registered the capability renders no
@@ -90,8 +87,8 @@ struct FilesCapabilityTests {
     /// The capability over a root this test owns.
     ///
     /// - Returns: The capability.
-    private func makeCapability() -> FilesCapability {
-        FilesCapability(root: makeRoot())
+    private func makeCapability() throws -> FilesCapability {
+        try FilesCapability(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
     }
 
     /// A registry holding the files capability and nothing else.
@@ -100,24 +97,28 @@ struct FilesCapabilityTests {
     /// - Throws: When the surface does not render.
     private func makeFilesRegistry() throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot())
+            .withFiles(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
             .buildRegistry()
     }
 
-    /// The one verb of `capability` that is a `Verb`.
-    ///
-    /// Read by type rather than by position, thus a test states which verb it
-    /// means and no test indexes into the array.
+    /// The engine of `capability` that is a `Verb`, over the one context of
+    /// the capability: the engine that an operation of its tool calls.
     ///
     /// - Parameters:
-    ///   - kind: The verb type to find.
+    ///   - kind: The engine type to make.
     ///   - capability: The capability to read.
-    /// - Returns: That verb.
-    /// - Throws: When the capability holds no such verb.
+    /// - Returns: That engine.
+    /// - Throws: When `kind` is no engine of the files capability.
     private static func verb<Verb: Tool>(
         _ kind: Verb.Type, in capability: FilesCapability
     ) throws -> Verb {
-        try #require(capability.tools.compactMap { $0 as? Verb }.first)
+        let context = capability.context
+        let engines: [any Tool] = [
+            Read(context: context), Write(context: context), Edit(context: context), Patch(context: context),
+            List(context: context), Glob(context: context), Grep(context: context), Delete(context: context),
+            MakeDirectory(context: context), RemoveDirectory(context: context),
+        ]
+        return try #require(engines.compactMap { $0 as? Verb }.first)
     }
 
     // MARK: - A file verb answers inline
@@ -129,10 +130,11 @@ struct FilesCapabilityTests {
     @Test("a file verb mounted by the session answers its value inline, never a pending envelope")
     func aFileVerbMountedByTheSessionAnswersInline() async throws {
         let root = makeRoot()
-        let capability = FilesCapability(root: root)
+        let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
         try Self.sharedContextContent.write(toFile: path, atomically: true, encoding: .utf8)
-        try await withOuterRunContext { context in
+        // The folder of the session is the files root.
+        try await withOuterRunContext(workingDirectory: root) { context in
             let read = try #require(
                 context.mount(try Self.verb(Read.self, in: capability), as: .synchronous)
                     as? any Tool<ReadArguments, ReadResult>
@@ -152,40 +154,25 @@ struct FilesCapabilityTests {
     /// eventplan.md § "Registration of capabilities: noun/verb": a capability
     /// is a noun plus its tools, and nothing else. The capability supplies the
     /// first segment one time, and each verb supplies the second.
-    @Test("the capability owns the files noun and holds exactly its ten verbs")
+    @Test("the capability owns the files noun and holds the files noun tool")
     func theCapabilityOwnsTheFilesNounAndHoldsItsEightVerbs() throws {
-        let capability = makeCapability()
+        let capability = try makeCapability()
 
         #expect(capability.noun == Self.filesNoun)
-        #expect(capability.tools.count == Self.verbCount)
-        #expect(capability.tools.map { $0.name } == Self.filesVerbs)
+        #expect(capability.tools.map { $0.name } == [Self.filesNoun])
     }
 
-    /// The ten verbs answer for one session, because each one holds the one
-    /// `FileContext` the capability made — the promise each verb's own doc
-    /// comment makes: "the context it reads against is the context the files
-    /// capability owns". A context for each verb would make `read` blind to
-    /// what `write` just wrote.
-    @Test("the ten verbs hold one session context")
+    /// The tool answers for one session, because it holds the one
+    /// `FileContext` the capability made, the context of the `files` GraphQL
+    /// endpoint too. A context for each would make a read blind to what a
+    /// write just wrote.
+    @Test("the tool holds the one session context of the capability")
     func theEightVerbsHoldOneSessionContext() throws {
-        let capability = makeCapability()
+        let capability = try makeCapability()
 
-        let read = try Self.verb(Read.self, in: capability)
-        let write = try Self.verb(Write.self, in: capability)
-        let makeDirectory = try Self.verb(MakeDirectory.self, in: capability)
-        let removeDirectory = try Self.verb(RemoveDirectory.self, in: capability)
-        let edit = try Self.verb(Edit.self, in: capability)
-        let patch = try Self.verb(Patch.self, in: capability)
-        let glob = try Self.verb(Glob.self, in: capability)
-        let grep = try Self.verb(Grep.self, in: capability)
+        let tool = try #require(capability.tools.first as? FilesTool)
 
-        #expect(read.context === write.context)
-        #expect(write.context === makeDirectory.context)
-        #expect(makeDirectory.context === removeDirectory.context)
-        #expect(removeDirectory.context === edit.context)
-        #expect(edit.context === patch.context)
-        #expect(patch.context === glob.context)
-        #expect(glob.context === grep.context)
+        #expect(tool.context === capability.context)
     }
 
     /// The shared-context proof in behavior: what `tools.files.write` writes,
@@ -194,7 +181,7 @@ struct FilesCapabilityTests {
     @Test("a write result is visible to a following read")
     func aWriteResultIsVisibleToAFollowingRead() async throws {
         let root = makeRoot()
-        let capability = FilesCapability(root: root)
+        let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
 
         let write = try Self.verb(Write.self, in: capability)
@@ -218,7 +205,7 @@ struct FilesCapabilityTests {
     func theSessionSettingsReachTheOneContext() throws {
         let root = makeRoot()
 
-        let capability = FilesCapability(root: root, readOnly: true)
+        let capability = try FilesCapability(root: root, readOnly: true, deniedPaths: .none, folderWatch: .none)
 
         let read = try Self.verb(Read.self, in: capability)
         #expect(read.context.root == root)
@@ -228,11 +215,11 @@ struct FilesCapabilityTests {
     // MARK: - The rendered surface
 
     /// eventplan.md § "Registration of capabilities: noun/verb": each entry is
-    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:)` is
+    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:deniedPaths:folderWatch:)` is
     /// the short form of `withCapability(FilesCapability(...))`, so it renders
-    /// the same ten paths that capability holds — and nothing else under the
+    /// the same six paths that its tool gives — and nothing else under the
     /// noun.
-    @Test("withFiles renders exactly the ten files verbs")
+    @Test("withFiles renders exactly the six files verbs")
     func withFilesRendersExactlyTheEightVerbs() throws {
         let registry = try makeFilesRegistry()
 
@@ -267,7 +254,7 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .register(noun: Self.filesNoun, tool: WeatherTool())
                 .buildRegistry()
         } throws: { error in
@@ -285,8 +272,8 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
-                .withFiles(root: root)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
@@ -305,7 +292,7 @@ struct FilesCapabilityTests {
     @Test("searchTools finds each files verb, with the runnable example of that verb")
     func searchToolsFindsEachFilesVerbWithItsRunnableExample() async throws {
         let surface = try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot())
+            .withFiles(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
             .build()
         let selection = ScriptedLanguageModel([Self.selectionReply])
         let searcher = MetadataSearcher(
@@ -328,7 +315,7 @@ struct FilesCapabilityTests {
 
     /// `help()` reads the same rendered surface, so it names each verb by its
     /// qualified path.
-    @Test("help() renders the ten files verbs")
+    @Test("help() renders the six files verbs")
     func helpRendersTheEightFilesVerbs() async throws {
         let multiTool = MultiTool(registry: try makeFilesRegistry())
 

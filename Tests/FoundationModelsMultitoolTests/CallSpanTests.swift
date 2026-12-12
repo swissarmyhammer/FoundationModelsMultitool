@@ -158,22 +158,22 @@ struct CallSpanTests {
         }
     }
 
-    @Test("the runCode span of each depth has the size of the full answer, also when the model reads a part")
-    func eachRunCodeSpanHasItsOutputSize() async throws {
+    @Test("the runCode span has the size of the full answer, also when the model reads a part")
+    func theRunCodeSpanHasItsOutputSize() async throws {
         let multiTool = try Self.makeMultiTool()
-        let code = #"return (await tools.runCode('return "x".repeat(900);')) + "y".repeat(100);"#
+        let code = #"return "x".repeat(900) + "y".repeat(100);"#
         try await TelemetryCapture.run(forbidding: ["xxxx"]) { context in
             let text = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
-                try await withModelTextBudget(.units(300)) {
+                // No folder: the tool of this snippet has no root folder.
+                try await withModelTextBudget(.units(300), workingDirectory: nil) {
                     try await multiTool.call(arguments: RunCodeArguments(code: code))
                 }
             }
             #expect(text.utf16.count <= 300)
 
             let sizes = Self.spans(.runCode, in: context).map { Self.attribute(.outputCharacters, of: $0) }
-            // The nested span ends first. The JSON text of a string has two
-            // quote marks.
-            #expect(sizes == [.int64(902), .int64(1002)])
+            // The JSON text of a string has two quote marks.
+            #expect(sizes == [.int64(1002)])
         }
     }
 
@@ -279,12 +279,16 @@ struct CallSpanTests {
     /// attempt of a generation sends one more turn.
     private static let unfencedSampleReply = "I will not write a snippet."
 
+    /// The count of attempts that this test gives as the host.
+    private static let sampleAttemptLimit = TestSupport.sampleAttemptLimit
+
     @Test("each turn of the sample session of a searchTools call gives one respond span inside the sample span")
     func sampleTurnsAreRespondSpansInsideTheSampleSpan() async throws {
         let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
-        let attempts = SampleSnippetConfig.defaultAttemptLimit
+        let attempts = Self.sampleAttemptLimit
         let model = ScriptedLanguageModel(Array(repeating: Self.unfencedSampleReply, count: attempts))
-        let searchTools = try SearchToolsTool(registry: registry, selection: nil, sampleModel: model)
+        let searchTools = try SearchToolsTool(
+            registry: registry, selection: nil, sample: SampleSnippetConfig(model: model, attemptLimit: attempts))
         try await TelemetryCapture.run(forbidding: [Self.taskMarker]) { context in
             _ = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
                 try await searchTools.call(arguments: SearchToolsArguments(task: "temperature \(Self.taskMarker)"))

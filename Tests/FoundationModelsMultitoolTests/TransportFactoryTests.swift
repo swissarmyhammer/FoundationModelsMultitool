@@ -4,6 +4,7 @@ import MCPTestServer
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the transport FACTORY of `MCPServer`: a factory that throws
 /// takes the normal retry schedule, a factory that throws a
@@ -71,7 +72,7 @@ struct TransportFactoryTests {
 
     /// A `MCPServer` named ``serverName`` over `clock`, whose connect-attempt
     /// timeout sleeps on a clock that no test opens — see
-    /// ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
+    /// ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:userPresence:logger:)``.
     ///
     /// - Parameter clock: The clock the retry loop sleeps on. Defaults to a
     ///   `ManualClock`, whose sleeps end at once. A test that reads the
@@ -275,21 +276,6 @@ struct TransportFactoryTests {
             #expect(error == .neverConnected)
         } catch {
             Issue.record("expected MCPServerError.neverConnected, got \(error)")
-        }
-    }
-
-    /// Keeps every `ScriptedServer` a factory built alive for the life of a
-    /// test — the method handlers of a scripted server capture `self`
-    /// weakly, so a server released after connect answers nothing.
-    private actor ScriptedServerHolder {
-        /// The servers retained so far.
-        private var servers: [ScriptedServer] = []
-
-        /// Retains `server`.
-        ///
-        /// - Parameter server: The server to keep alive.
-        func retain(_ server: ScriptedServer) {
-            servers.append(server)
         }
     }
 }

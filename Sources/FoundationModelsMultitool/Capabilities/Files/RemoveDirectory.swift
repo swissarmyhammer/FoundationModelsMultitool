@@ -1,13 +1,12 @@
-// `RemoveDirectory` — the `tools.files.removeDirectory` verb.
+// `RemoveDirectory` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // Before this verb, the files capability could not remove a directory, thus
-// the model had to use `tools.shell.execute`. This verb closes that gap, in
+// the model had to use `tools.shell.run`. This verb closes that gap, in
 // the pattern of `Capabilities/Files/Write.swift`: a plain
 // `FoundationModels.Tool` that holds the `FileContext` it works against.
 //
-// eventplan.md § "Registration of capabilities: noun/verb": the capability
-// supplies the noun, thus this verb's `name` is the bare `removeDirectory` and
-// the surface path renders as `tools.files.removeDirectory`.
+// The engine is a plain `Tool`. No registry mounts it as a verb: the
+// `files` noun tool and of the `files` GraphQL group calls it.
 //
 // The `PathGuard` rule `FileOperation.delete` accepts only a regular file,
 // thus this verb does its own directory checks. It validates the path, then
@@ -24,7 +23,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.removeDirectory`: the directory to remove,
+/// The arguments of `tools.files.trash`: the directory to remove,
 /// and whether to remove a directory that is not empty.
 @Generable
 struct RemoveDirectoryArguments {
@@ -41,7 +40,7 @@ struct RemoveDirectoryArguments {
     var recursive: Bool?
 }
 
-/// The result of `tools.files.removeDirectory`: the directory's absolute
+/// The result of `tools.files.trash`: the directory's absolute
 /// path, whether this call removed it, and how many files the removal
 /// deleted, or the correction that says why nothing was removed.
 ///
@@ -96,7 +95,7 @@ extension RemoveDirectory {
 
     /// The description of a path that is a regular file, before the `: path` suffix.
     private static let regularFileDescription =
-        "The path is a file, not a directory. To delete a file, use tools.files.delete"
+        "The path is a file, not a directory. To delete a file, use removeFile of the files group"
 
     /// The description of a path that is a root of the session, before the `: path` suffix.
     private static let rootDescription =
@@ -158,7 +157,8 @@ extension RemoveDirectory {
     ///
     /// Refuses a path with nothing at it, a regular file (with the name of
     /// the verb that deletes a file), any other entry that is not a
-    /// directory, and a root of the session.
+    /// directory, a root of the session, and a folder that holds a denied
+    /// path (``PathGuard/deniedFolderViolation(_:)``).
     ///
     /// - Parameters:
     ///   - url: the resolved, validated URL.
@@ -174,6 +174,9 @@ extension RemoveDirectory {
         }
         guard !pathGuard.isRoot(url) else {
             return .failure(violation(rootDescription, path: path))
+        }
+        if let denied = pathGuard.deniedFolderViolation(url) {
+            return .failure(denied)
         }
         return pathGuard.checkPermission(url, for: .directory).map { Target.directory(url) }
     }
@@ -235,12 +238,15 @@ extension RemoveDirectory {
     ///   - url: the canonical directory.
     ///   - recursive: whether a directory that is not empty may be removed.
     ///   - path: the requested path, echoed in a correction.
+    ///   - writtenPath: the path as the caller wrote it, for the question of
+    ///     the journal about the read of the files.
     ///   - toolContext: the ambient context the journal commits through.
     /// - Returns: the envelope, or the correction.
     private func removeDirectory(
         at url: URL,
         recursive: Bool,
         path: String,
+        writtenPath: String,
         toolContext: ToolContext?
     ) async -> RemoveDirectoryResult {
         guard recursive || Self.isEmptyDirectory(url) else {
@@ -248,17 +254,21 @@ extension RemoveDirectory {
         }
         let files = await FileWalker.collectFiles(walkRoot: url, respectGitIgnore: false)
         let changes = context.changes.isRecording ? Self.deleteChanges(of: files) : []
+        // Each file under the name of the folder that the caller wrote, which can be a symbolic link.
+        let spelledFolder = context.pathGuard.absolutePath(of: writtenPath) as NSString
+        let spelledPaths = files.map { spelledFolder.appendingPathComponent(String($0.dropFirst(url.path.count))) }
         do {
             try removal.remove(url)
         } catch {
             let gone = Set(files.filter { !FileManager.default.fileExists(atPath: $0) })
-            await context.changes.commit(changes.filter { gone.contains($0.path) }, through: toolContext)
+            await context.changes.commit(
+                changes.filter { gone.contains($0.path) }, spelledPaths: spelledPaths, through: toolContext)
             return Self.corrective(
                 PathCorrective.pathErrorMessage(description: Self.removalFailureDescription, path: path),
                 filesRemoved: gone.count
             )
         }
-        await context.changes.commit(changes, through: toolContext)
+        await context.changes.commit(changes, spelledPaths: spelledPaths, through: toolContext)
         return RemoveDirectoryResult(path: url.path, removed: true, filesRemoved: files.count, correction: nil)
     }
 
@@ -267,7 +277,8 @@ extension RemoveDirectory {
     ///
     /// Rejects a read-only session, then finds the entry through
     /// ``target(of:pathGuard:)``, then removes a link as a link or a
-    /// directory with ``removeDirectory(at:recursive:path:toolContext:)``.
+    /// directory with
+    /// ``removeDirectory(at:recursive:path:writtenPath:toolContext:)``.
     /// Each recoverable failure comes back as the `correction` field of the
     /// result; nothing here throws.
     ///
@@ -291,7 +302,8 @@ extension RemoveDirectory {
                     return removeLink(at: url, path: shownPath)
                 case .directory(let url):
                     return await removeDirectory(
-                        at: url, recursive: recursive, path: shownPath, toolContext: toolContext
+                        at: url, recursive: recursive, path: shownPath, writtenPath: arguments.path,
+                        toolContext: toolContext
                     )
                 }
             }
@@ -300,11 +312,6 @@ extension RemoveDirectory {
 
 /// Removes a directory under the session root: an empty one by default, or
 /// a whole tree with `recursive: true`.
-///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const gone = await tools.files.removeDirectory({ path: "build/cache", recursive: true });
-/// ```
 ///
 /// The contract: the path is bounded through the session's ``PathGuard``.
 /// A directory that is not empty needs `recursive: true`. A symlink to a
@@ -320,18 +327,18 @@ extension RemoveDirectory {
 /// thus each verb of one capability answers for the same session.
 struct RemoveDirectory: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.removeDirectory`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.trash`.
     let name = "removeDirectory"
 
     /// The usage instructions, as the model reads them.
     let description = """
-        removeDirectory removes a directory: use it in place of tools.shell.execute to delete a \
+        removeDirectory removes a directory: use it in place of tools.shell.run to delete a \
         folder. An empty directory needs only the path. A directory that holds files or folders \
         needs recursive: true, which removes the whole tree. A symlink to a directory is removed \
         as a link only, and its target stays. The result carries the absolute path, removed, and \
         filesRemoved — the number of files that the removal deleted. To delete one file, use \
-        tools.files.delete. A missing path, a file at the path, the session root, a path outside \
+        removeFile of the files group. A missing path, a file at the path, the session root, a path outside \
         the session root, a read-only session, and a failed removal each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """

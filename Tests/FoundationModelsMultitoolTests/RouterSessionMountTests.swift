@@ -20,7 +20,8 @@ import ULID
 struct RouterSessionMountTests {
     @Test("searchTools returns the same text through Router's session mount as it does direct")
     func searchToolsIsTransparentThroughTheMount() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let registry = try Self.registry()
             let searchTools = try SearchToolsTool(registry: registry, selection: nil)
             let task = "the cities on the trip"
@@ -38,7 +39,8 @@ struct RouterSessionMountTests {
 
     @Test("a short snippet returns the same value through the mount as it does direct")
     func runCodeIsTransparentThroughTheMountInsideTheSettlePeriod() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let registry = try Self.registry()
             let runCode = MultiTool(registry: registry)
             let snippet = "const r = await tools.getCities({}); return r.cities.length;"
@@ -71,7 +73,8 @@ struct RouterSessionMountTests {
 
     @Test("the mount leaves the model-facing name and description untouched")
     func theMountPreservesTheModelFacingSurface() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let registry = try Self.registry()
             let searchTools = try SearchToolsTool(registry: registry, selection: nil)
 
@@ -93,7 +96,8 @@ struct RouterSessionMountTests {
         // shared pending text (task ^1dzf1za). It names no `wait` tool, because
         // no `wait` tool is mounted, and the sandbox has no `wait()` global.
         let gate = ReleaseGate()
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             // `ReleaseGate.wait()` does not end on cancellation, and `close()`
             // waits for each run body to end. Thus the gate opens on every path
             // before the session closes. A second release has no effect.

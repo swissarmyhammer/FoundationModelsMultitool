@@ -4,7 +4,9 @@
 // SWE-bench run bench24-1023b: each snippet error carried a line in the
 // 113–124 range for snippets of 1–5 lines, e.g. "Expected ')' to end an
 // argument list. (line 116)" where the bad line was 2 (django__django-14017,
-// seq 7751). The model got a line that does not exist in its code.
+// seq 7751). The model got a line that does not exist in its code. The
+// stand-in group keeps the name `code_context` of the run; the real group is
+// now `code`.
 
 import Foundation
 import Testing

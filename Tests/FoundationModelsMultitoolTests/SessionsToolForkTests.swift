@@ -43,8 +43,8 @@ struct SessionsToolForkTests {
     /// The words of the corrective of a call with no caller session.
     private static let noCallerWords = "runs in no session"
 
-    /// The words of the corrective of an archived source.
-    private static let archivedWords = "is archived"
+    /// The words of the corrective of a source in the Trash.
+    private static let trashedWords = "is in the Trash"
 
     /// The words of the corrective of a directory that cannot fork.
     private static let cannotForkWords = "cannot fork a session"
@@ -83,8 +83,8 @@ struct SessionsToolForkTests {
     ) async throws -> (output: String, callerID: ULID, fork: SessionSummary) {
         try await Fixtures.asCaller(in: directory) { callerID in
             try directory.startUserTurn(of: callerID)
-            let output = try await SessionsTool(directory: directory).call(
-                arguments: Fixtures.payload(forkOp, fields))
+            let output = try await SessionsTool(directory: directory).run(
+                Fixtures.payload(forkOp, fields))
             let fork = try #require(try await forks(of: callerID, in: directory).first)
             return (output, callerID, fork)
         }
@@ -131,8 +131,8 @@ struct SessionsToolForkTests {
         directory.register(other)
 
         try await Fixtures.asCaller(in: directory) { _ in
-            _ = try await SessionsTool(directory: directory).call(
-                arguments: Fixtures.payload(Self.forkOp, [("id", "@\(Self.otherSlug)")]))
+            _ = try await SessionsTool(directory: directory).run(
+                Fixtures.payload(Self.forkOp, [("id", "@\(Self.otherSlug)")]))
         }
 
         let fork = try #require(try await Self.forks(of: other.id, in: directory).first)
@@ -164,7 +164,7 @@ struct SessionsToolForkTests {
 
         let forks = try await Fixtures.asCaller(in: directory) { callerID in
             try directory.startUserTurn(of: callerID)
-            _ = try await SessionsTool(directory: directory).call(arguments: Fixtures.payload("branch session"))
+            _ = try await SessionsTool(directory: directory).run(Fixtures.payload("branch session"))
             return try await Self.forks(of: callerID, in: directory)
         }
 
@@ -175,24 +175,24 @@ struct SessionsToolForkTests {
     func forkSessionWithNoCallerIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
 
-        let output = try await SessionsTool(directory: directory).call(arguments: Fixtures.payload(Self.forkOp))
+        let output = try await SessionsTool(directory: directory).run(Fixtures.payload(Self.forkOp))
 
         #expect(output.contains(Self.noCallerWords), "output was: \(output)")
     }
 
-    @Test("fork session of an archived session gives the corrective of an archived session")
-    func forkSessionOfAnArchivedSessionIsACorrective() async throws {
+    @Test("fork session of a session in the Trash gives the corrective of a session in the Trash")
+    func forkSessionOfATrashedSessionIsACorrective() async throws {
         let directory = Fixtures.directoryWithLauncher()
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: Self.clientViewer.clientId))
+        let trashed = Fixtures.summary()
+        directory.register(trashed)
+        _ = try await directory.trash(trashed.id, by: .user(clientID: Self.clientViewer.clientId))
 
         let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await SessionsTool(directory: directory).call(
-                arguments: Fixtures.payload(Self.forkOp, [("id", archived.id.ulidString)]))
+            try await SessionsTool(directory: directory).run(
+                Fixtures.payload(Self.forkOp, [("id", trashed.id.ulidString)]))
         }
 
-        #expect(output.contains(Self.archivedWords), "output was: \(output)")
+        #expect(output.contains(Self.trashedWords), "output was: \(output)")
     }
 
     @Test("fork session on a directory that cannot fork gives the corrective of FORK_UNSUPPORTED")
@@ -202,7 +202,7 @@ struct SessionsToolForkTests {
 
         let output = try await Fixtures.asCaller(in: backing) { callerID in
             try backing.startUserTurn(of: callerID)
-            return try await tool.call(arguments: Fixtures.payload(Self.forkOp))
+            return try await tool.run(Fixtures.payload(Self.forkOp))
         }
 
         #expect(output.contains(Self.cannotForkWords), "output was: \(output)")
@@ -215,7 +215,7 @@ struct SessionsToolForkTests {
 
         let forks = try await Fixtures.asCaller(in: backing) { callerID in
             try backing.startUserTurn(of: callerID)
-            _ = try await tool.call(arguments: Fixtures.payload(Self.forkOp))
+            _ = try await tool.run(Fixtures.payload(Self.forkOp))
             return try await Self.forks(of: callerID, in: backing)
         }
 

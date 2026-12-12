@@ -49,9 +49,10 @@ struct ShellFailureOutcomeTests {
         let state = try ShellState(
             preferredDirectory: scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
                 .appendingPathComponent(Self.shellStoreDirectoryName))
-        return try await withOuterRunContext { context in
-            let verb = Execute(runner: ShellRunner(state: state, registry: ProcessRegistry()))
-            let engine = ShellRunPlane.mounted(verb, inheriting: context.settling(within: 0))
+        // No folder: the shell has no default folder; the temporary folder holds only the store.
+        return try await withOuterRunContext(workingDirectory: nil) { context in
+            let engine = ShellRunPlane.mounted(
+                ShellExecuteVerb.makeVerb(over: state), inheriting: context.settling(within: 0))
             let pending = try await engine.call(arguments: ExecuteArguments(command: command))
             let envelope = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(pending.utf8))
             let terminal = try await TerminalDetail.settledEvent(of: envelope.completionToken, in: context)

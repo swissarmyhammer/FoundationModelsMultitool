@@ -62,9 +62,9 @@ struct BraveHTMLProvider: SearchProviderAdapter {
     /// no ``snippetSelectors`` text.
     private static let paragraphSelector = "p"
 
-    /// The number of characters of the longest paragraph that is too short
-    /// to be a snippet.
-    private static let shortParagraphLength = 20
+    /// The separator between two paragraphs of a snippet that the paragraphs
+    /// give.
+    private static let paragraphSeparator = " "
 
     /// The selector of the captcha form of a challenge page. SwiftSoup
     /// compares the attribute value in any case.
@@ -173,8 +173,11 @@ struct BraveHTMLProvider: SearchProviderAdapter {
     }
 
     /// The snippet of a container: the first text that is not empty of the
-    /// ``snippetSelectors``, in order, else the first paragraph that is
-    /// longer than ``shortParagraphLength``.
+    /// ``snippetSelectors``, in order, else each paragraph that is not empty,
+    /// in order, joined by ``paragraphSeparator``.
+    ///
+    /// No count of characters skips a short paragraph: a short paragraph,
+    /// such as a date, is text of the result too, and a cut is never silent.
     ///
     /// - Parameter container: The result container.
     /// - Returns: The snippet, or an empty text when the container has none.
@@ -185,7 +188,7 @@ struct BraveHTMLProvider: SearchProviderAdapter {
             guard description.isEmpty else { return description }
         }
         let paragraphs = try container.select(paragraphSelector).array().map { try $0.text() }
-        return paragraphs.first { $0.count > shortParagraphLength } ?? ""
+        return paragraphs.filter { !$0.isEmpty }.joined(separator: paragraphSeparator)
     }
 
     /// Tells if a page with no result container is a challenge page.

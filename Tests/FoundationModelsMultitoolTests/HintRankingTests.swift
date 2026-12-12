@@ -3,6 +3,7 @@ import FoundationModelsExtras
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Holds the did-you-mean ranker to naming the RUNNER for a guess that asks to
 /// run a command, over the nine-entry files-and-shell surface.
@@ -33,7 +34,7 @@ struct HintRankingTests {
     private static let shellStoreDirectoryName = ".shell"
 
     /// The path the surface really defines for the work each guess asks for.
-    private static let runnerPath = "shell.execute"
+    private static let runnerPath = "shell.run"
 
     /// The wrong `tools.*` paths that each ask to run a command, and that the
     /// keyword ranking answers with the runner.
@@ -56,7 +57,7 @@ struct HintRankingTests {
     ) throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, readOnly: false)
+            .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .none)
             .withShell(
                 storeDirectory: root.appendingPathComponent(
                     Self.shellStoreDirectoryName, isDirectory: true))
@@ -73,9 +74,9 @@ struct HintRankingTests {
             let resolution = try #require(
                 await UnknownToolHint.hint(
                     message: "TypeError: tools.\(guess) is not a function",
-                    snippet: "const answer = await tools.\(guess)();",
                     surface: registry.surface,
-                    searcher: bundle.hintSearcher
+                    searcher: bundle.hintSearcher,
+                    hasDiscovery: registry.supportsSearchTools
                 )
             )
 
@@ -95,6 +96,28 @@ struct HintRankingTests {
         }
     }
 
+    /// A guess whose verb is a declared name of the runner is a lookup in
+    /// ``VerbSynonyms``, and not a ranking: `command` is a word of each shell
+    /// verb, so a ranking can answer it with a verb that reads.
+    @Test(
+        "a guess with a declared name of the runner is answered by the alias table",
+        arguments: ["terminal.runCommand", "bash.run", "terminal.command", "terminal.exec"])
+    func aDeclaredRunnerNameIsAnsweredByTheAliasTable(guess: String) async throws {
+        let (registry, bundle) = try makeBundle()
+
+        let resolution = try #require(
+            await UnknownToolHint.hint(
+                message: "TypeError: tools.\(guess) is not a function",
+                surface: registry.surface,
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools
+            )
+        )
+
+        #expect(resolution.tier == .verbAlias)
+        #expect(resolution.suggestedPaths == [Self.runnerPath])
+    }
+
     /// Each wrong path in a real group, with the paths its hint names with no
     /// embedder. The trigram signal finds a short text by the query word, a
     /// prefix of it, or one edit (rule S of the registry, de0f02a). So
@@ -112,9 +135,9 @@ struct HintRankingTests {
         for (guess, expected) in Self.nearPaths {
             let resolution = await UnknownToolHint.hint(
                 message: "TypeError: tools.\(guess) is not a function",
-                snippet: "const answer = await tools.\(guess)();",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools
             )
 
             #expect((resolution?.suggestedPaths ?? []) == expected, "guess: \(guess)")
@@ -132,9 +155,9 @@ struct HintRankingTests {
         let resolution = try #require(
             await UnknownToolHint.hint(
                 message: "TypeError: tools.shell.raed is not a function",
-                snippet: "const answer = await tools.shell.raed();",
                 surface: registry.surface,
-                searcher: bundle.hintSearcher
+                searcher: bundle.hintSearcher,
+                hasDiscovery: registry.supportsSearchTools
             )
         )
 

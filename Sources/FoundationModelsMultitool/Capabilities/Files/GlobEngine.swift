@@ -1,5 +1,5 @@
 // `GlobEngine` — the pattern validation, the bounded git-aware walk, and
-// the newest-first order behind the `tools.files.glob` verb.
+// the newest-first order behind the `Glob` engine.
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // GlobEngine.swift`, unchanged in behavior. One name changes: the sibling
@@ -14,37 +14,44 @@
 // `FileWalker`, and a corrective result stays in band, never thrown.
 
 import Foundation
+import FoundationModelsExtras
 
-/// The successful matches of one glob: the matching paths, newest first.
+/// One page of the matches of one glob: the matching paths, newest first.
 ///
 /// The ``files`` are paths relative to the session root, or absolute for a
 /// file in another root of the session, sorted by modification time with the
-/// most recently modified first; ``total`` is the
-/// full count of matching files found (before any cap), and ``capped``
-/// reports whether that total exceeded the engine's result cap so ``files``
-/// is a strict prefix of the matches rather than the whole set. When
-/// ``capped`` is `true`, ``files`` carries exactly the cap's worth of the
-/// newest matches.
+/// most recently modified first. They are one page of the whole sorted list
+/// (``ListPaging``); ``total`` counts each match of the whole list, and
+/// ``nextCursor`` gives the next page while more matches follow. The walk
+/// keeps only the matches of the page (``GlobPageHeap``), and the page is the
+/// same as a cut of the whole sorted list. Two matches with the same time and
+/// the same path each have their own place in that order, thus the pages of
+/// the next cursors give each match one time.
 struct GlobMatches: Encodable, Sendable {
     /// The glob pattern that produced these matches.
     let pattern: String
 
-    /// The matching paths, most recently modified first: relative to the
-    /// session root, and absolute for a file in another root of the session.
+    /// The matching paths of the page, most recently modified first: relative
+    /// to the session root, and absolute for a file in another root of the
+    /// session.
     let files: [String]
 
-    /// The total number of matching files found, before any cap is applied.
+    /// The number of matching files of the whole list, not of this page.
     let total: Int
 
-    /// Whether ``total`` exceeded the result cap, so ``files`` is a truncated prefix.
-    let capped: Bool
+    /// The cursor of the next page, or `nil` on the last page.
+    let nextCursor: String?
+
+    /// Each denied path that held a file the pattern matches, one time and
+    /// sorted (``FilesDeniedPaths``). The search skipped those files.
+    var deniedPaths: [String] = []
 }
 
 /// The outcome of one glob: either the matches or a corrective message.
 ///
 /// The engine follows the upstream *return-don't-throw* convention (the same
-/// convention ``PathViolation`` and ``ParseFailure`` embody): an over-length
-/// pattern, an invalid glob, an unscoped broad pattern, a rejected search
+/// convention ``PathViolation`` and ``ParseFailure`` embody): a page size
+/// below 1 or a cursor of another search, an invalid glob, an unscoped broad pattern, a rejected search
 /// root, or a missing directory is surfaced as a ``corrective(_:)`` message
 /// the model reads and acts on within the same answer. The engine never
 /// throws it. A thrown error ends the answer. Thus every recoverable
@@ -71,53 +78,37 @@ enum GlobOutput: CorrectiveEncodable, Sendable {
 
 /// Finds files whose relative path matches a glob pattern, newest first.
 ///
-/// The engine validates the pattern (length, syntax, and — when the walk is
+/// The engine validates the pattern (syntax, and — when the walk is
 /// unscoped by a `path` — the broad-pattern guard), resolves and bounds the
 /// search root through the context's ``PathGuard`` (refusing the filesystem
 /// root), enumerates candidate files (via the libgit2 listing of the
 /// repository when a repository is present and gitignore is respected, else
 /// a plain `FileManager` walk),
-/// matches each candidate against the pattern, and returns the paths of the
-/// matches (see ``GlobMatches/files``) sorted by modification time with the
-/// newest first.
+/// matches each candidate against the pattern, and returns one page of the
+/// whole list of the matches, sorted by modification time with the newest
+/// first (see ``GlobMatches``).
 ///
-/// The result cap is injected through ``init(maxResults:)`` so tests can
-/// drive the capping path with a small value; when the number of matches
-/// exceeds the cap, exactly the cap's worth of the newest matches is
-/// returned and ``GlobMatches/capped`` is set. Every recoverable failure is
-/// returned as ``GlobOutput/corrective(_:)``; nothing here throws.
+/// **The cost of one page.** Each call walks the whole search root, but it
+/// keeps only the best `first` + 1 matches past the cursor of the page, in a
+/// ``GlobPageHeap``, and it counts each other match for the total. Thus the
+/// matches that one page holds grow with the size of the page, not with the
+/// size of the tree, and the engine sorts only the matches of the page. The
+/// listing of the walk still holds the path of each candidate file (see
+/// ``FileWalker``). Every recoverable failure is returned as
+/// ``GlobOutput/corrective(_:)``; nothing here throws.
 struct GlobEngine: Sendable {
-    // MARK: Configuration
-
-    /// The default maximum number of matching files returned, matching the Rust `files` tool.
-    static let defaultMaximumResults = 10_000
-
-    /// The maximum accepted pattern length in characters, matching the Rust `files` tool.
-    private static let maximumPatternLength = 1000
-
-    /// The maximum number of matching files this engine returns before capping.
-    private let maximumResults: Int
-
-    /// Creates a glob engine with a result cap.
-    ///
-    /// - Parameter maxResults: the maximum number of matching files to return;
-    ///   defaults to the 10,000-file cap of the Rust `files` tool. This is the
-    ///   injectable seam tests use with a small value to exercise capping.
-    init(maxResults: Int = defaultMaximumResults) {
-        self.maximumResults = maxResults
-    }
-
     // MARK: Execution
 
     /// Finds the files matching `pattern` and returns them newest first, or a corrective message.
     ///
-    /// Validates the pattern length, the pattern syntax, and — when `path` is
+    /// Validates the pattern syntax and — when `path` is
     /// `nil` — the broad-pattern guard; resolves and bounds the search root
     /// through `context`'s ``PathGuard`` (refusing the filesystem root and a
     /// nonexistent directory); enumerates candidate files; matches each against
     /// the pattern (filename-only for a pattern with no `/` and no `**`, else the
-    /// relative path); and returns the paths of the matches (see ``GlobMatches/files``)
-    /// sorted by modification time, newest first, capped at ``init(maxResults:)``.
+    /// relative path); keeps the best matches past the cursor of `page`; and
+    /// returns the page of the whole list, sorted by modification time with
+    /// the newest first, that `page` asks for.
     ///
     /// - Parameters:
     ///   - pattern: the glob pattern to match.
@@ -128,34 +119,123 @@ struct GlobEngine: Sendable {
     ///     turn off the host exclude patterns of `context`: the model sets
     ///     this argument, but the host patterns are the rule of the host,
     ///     and the model must not turn them off.
+    ///   - page: the size of the page and the cursor of the page before;
+    ///     the default is the first page of ``ListPaging/defaultSize`` files.
     ///   - context: the shared session context supplying the path guard,
     ///     the root, and the host exclude patterns.
-    /// - Returns: the ``GlobOutput/content(_:)`` matches on success, or a
+    /// - Returns: the ``GlobOutput/content(_:)`` page on success, or a
     ///   ``GlobOutput/corrective(_:)`` message the model can act on.
     func run(
         pattern: String,
         path: String? = nil,
         caseSensitive: Bool = false,
         respectGitIgnore: Bool = true,
+        page: PageArguments = PageArguments(),
         in context: FileContext
     ) async -> GlobOutput {
-        await Self.prepare(pattern: pattern, path: path, in: context)
+        let list = Self.pageList(
+            pattern: pattern, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore)
+        return await Self.prepare(pattern: pattern, path: path, page: page, list: list, in: context)
             .resolveAsync(corrective: GlobOutput.corrective) { prepared in
-                let matches = await Self.collectMatches(
-                    compiled: prepared.compiled,
-                    caseSensitive: caseSensitive,
-                    respectGitIgnore: respectGitIgnore,
-                    excludePatterns: context.excludePatterns,
-                    walkRoot: prepared.walkRoot,
-                    sessionRoot: FileWalker.canonicalDirectory(context.root),
-                    roots: context.pathGuard.allWorkspaceRoots
-                )
-
-                let total = matches.count
-                let capped = total > maximumResults
-                let files = (capped ? Array(matches.prefix(maximumResults)) : matches).map(\.resultPath)
-                return .content(GlobMatches(pattern: pattern, files: files, total: total, capped: capped))
+                var deniedPaths: [String] = []
+                let output = await Self.page(pattern: pattern, request: prepared.request, list: list) { heap in
+                    deniedPaths = await Self.collectMatches(
+                        into: &heap,
+                        compiled: prepared.compiled,
+                        caseSensitive: caseSensitive,
+                        respectGitIgnore: respectGitIgnore,
+                        excludePatterns: context.excludePatterns,
+                        deniedPaths: context.pathGuard.resolvedDeniedPaths(),
+                        walkRoot: prepared.walkRoot,
+                        sessionRoot: FileWalker.canonicalDirectory(context.root),
+                        roots: context.pathGuard.allWorkspaceRoots
+                    )
+                }
+                guard case .content(var matches) = output else { return output }
+                matches.deniedPaths = deniedPaths.sorted()
+                return .content(matches)
             }
+    }
+
+    /// Gives one page of the matches that a listing offers.
+    ///
+    /// The listing offers each match to a ``GlobPageHeap``, which keeps only
+    /// the best matches past the cursor of the page. The walk of
+    /// ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)`` is the
+    /// listing of a search; a test can give a fake listing.
+    ///
+    /// - Parameters:
+    ///   - pattern: the glob pattern of the search.
+    ///   - request: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
+    ///   - listing: offers each match to the heap that it gets.
+    /// - Returns: the page, or the correction of a cursor that does not fit the list.
+    static func page(
+        pattern: String, request: PageRequest, list: PageList, listing: (inout GlobPageHeap) async -> Void
+    ) async -> GlobOutput {
+        var heap = GlobPageHeap(request: request)
+        await listing(&heap)
+        return cut(heap, pattern: pattern, list: list)
+    }
+
+    // MARK: Pages
+
+    /// The name of the list of a glob, in the identity of its cursors.
+    private static let pageListName = "glob"
+
+    /// The identity of the list of one glob: each argument that changes the
+    /// set or the order of its matches. A cursor of another list gives
+    /// ``PageError/invalidCursor``.
+    ///
+    /// - Parameters:
+    ///   - pattern: the glob pattern.
+    ///   - path: the requested search directory, or `nil` for the session root.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
+    /// - Returns: the identity of the list.
+    static func pageList(
+        pattern: String, path: String?, caseSensitive: Bool, respectGitIgnore: Bool
+    ) -> PageList {
+        PageList(
+            pageListName,
+            parts: [
+                FilesToolAnswer.listPart(pattern), FilesToolAnswer.listPart(path),
+                FilesToolAnswer.listPart(caseSensitive), FilesToolAnswer.listPart(respectGitIgnore),
+            ])
+    }
+
+    /// Checks the page of one glob, before the walk: the size and the cursor.
+    ///
+    /// A caller that gives the shared page codes (an endpoint) calls it before
+    /// the search, thus the error keeps its type; ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)``
+    /// calls it too and gives the error as a correction.
+    ///
+    /// - Parameters:
+    ///   - page: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
+    /// - Returns: the request of the page.
+    /// - Throws: ``PageError/pageSizeBelowOne`` for a size below 1, and
+    ///   ``PageError/invalidCursor`` for a text that is not a cursor or a
+    ///   cursor of another list.
+    static func pageRequest(_ page: PageArguments, in list: PageList) throws(PageError) -> PageRequest {
+        let request = try page.request()
+        _ = try request.after(in: list)
+        return request
+    }
+
+    /// Cuts the page from the matches that the walk kept.
+    ///
+    /// - Parameters:
+    ///   - heap: the best matches past the cursor, and the count of each match.
+    ///   - pattern: the glob pattern of the search.
+    ///   - list: the identity of the list.
+    /// - Returns: the page, or the correction of a cursor that does not fit the list.
+    private static func cut(_ heap: GlobPageHeap, pattern: String, list: PageList) -> GlobOutput {
+        do throws(PageError) {
+            return .content(try heap.matches(pattern: pattern, list: list))
+        } catch {
+            return .corrective(pageErrorMessage(error))
+        }
     }
 
     // MARK: Input validation
@@ -165,45 +245,57 @@ struct GlobEngine: Sendable {
     /// Every pre-search check produces the same thing — one corrective string —
     /// so they share one error type, ``CorrectiveRejection``. It conforms to
     /// ``CorrectiveFailure``, which is what lets
-    /// ``run(pattern:path:caseSensitive:respectGitIgnore:in:)`` unwrap them
+    /// ``run(pattern:path:caseSensitive:respectGitIgnore:page:in:)`` unwrap them
     /// through the shared ``Swift/Result/resolveAsync(corrective:then:)`` rather
     /// than its own `switch`. ``PathViolation`` is deliberately not reused:
     /// only one of these rejections is about a path.
     private typealias Rejection = CorrectiveRejection
 
-    /// The validated inputs of one search: the compiled pattern and where to walk.
+    /// The validated inputs of one search: the compiled pattern, where to
+    /// walk, and the page to cut.
     private struct PreparedSearch {
         /// The compiled glob pattern to match candidates against.
         let compiled: GlobPattern
 
         /// The canonical directory the walk starts from.
         let walkRoot: URL
+
+        /// The size of the page and the cursor of the page before.
+        let request: PageRequest
     }
 
     /// Validates and compiles the pattern and resolves the search root, or rejects.
     ///
-    /// Holds *all* of the pre-search branching — the length cap, the
+    /// Holds *all* of the pre-search branching — the page request, the
     /// broad-pattern guard, glob compilation, and search-root resolution — so
     /// the caller is left with a single success/failure fork ahead of the walk
-    /// rather than four checks interleaved with it.
+    /// rather than four checks interleaved with it. A bad page fails here,
+    /// before the walk, thus it costs no walk.
     ///
     /// Checks run in that order and stop at the first failure, because a
-    /// corrective is one message: reporting the length cap *and* a bad search
+    /// corrective is one message: reporting a broad pattern *and* a bad search
     /// root would be one message the model cannot act on cleanly.
     ///
     /// - Parameters:
     ///   - pattern: the raw glob pattern.
     ///   - path: the requested search directory, or `nil` for the session root.
+    ///   - page: the size of the page and the cursor of the page before.
+    ///   - list: the identity of the list, which the cursor must name.
     ///   - context: the shared session context supplying the path guard and root.
     /// - Returns: `.success` with the ``PreparedSearch``, or `.failure` with the
     ///   first ``Rejection``.
     private static func prepare(
         pattern: String,
         path: String?,
+        page: PageArguments,
+        list: PageList,
         in context: FileContext
     ) -> Result<PreparedSearch, Rejection> {
-        guard pattern.count <= maximumPatternLength else {
-            return .failure(Rejection(correctiveMessage: patternTooLongMessage))
+        let request: PageRequest
+        do throws(PageError) {
+            request = try pageRequest(page, in: list)
+        } catch {
+            return .failure(Rejection(correctiveMessage: pageErrorMessage(error)))
         }
         guard path != nil || !isBroad(pattern) else {
             return .failure(Rejection(correctiveMessage: broadPatternMessage(pattern)))
@@ -213,7 +305,7 @@ struct GlobEngine: Sendable {
         }
         return resolveSearchRoot(path: path, in: context)
             .mapError { Rejection(correctiveMessage: $0.correctiveMessage) }
-            .map { PreparedSearch(compiled: compiled, walkRoot: $0) }
+            .map { PreparedSearch(compiled: compiled, walkRoot: $0, request: request) }
     }
 
     // MARK: Search-root resolution
@@ -243,64 +335,79 @@ struct GlobEngine: Sendable {
 
     // MARK: Matching
 
-    /// A matching file: its path in the result and its modification date.
-    private struct Match {
+    /// A matching file: its path in the result and its modification time.
+    struct Match: Sendable {
         /// The matching file's path in the result, in the form of ``GlobMatches/files``.
         let resultPath: String
 
-        /// The matching file's modification date, used to order results.
-        let modificationDate: Date
+        /// The matching file's modification time in milliseconds since 1970,
+        /// the order value of its page cursor.
+        let modificationMilliseconds: Int64
+
+        /// The place of the match in the order of the page: a match of a
+        /// greater rank comes first: the newest modification first, and for
+        /// one modification time, the path in descending order. Two matches
+        /// of one rank are copies (``GlobPageHeap``).
+        var rank: (Int64, String) {
+            (modificationMilliseconds, resultPath)
+        }
     }
 
-    /// Collects and orders the files under `walkRoot` matching the compiled pattern.
+    /// The number of milliseconds in one second.
+    private static let millisecondsPerSecond = 1000.0
+
+    /// Offers each file under `walkRoot` matching the compiled pattern to the
+    /// page.
     ///
     /// Enumerates candidate files, matches each against the pattern relative to
     /// `walkRoot` (filename-only or full relative path per the pattern's shape),
-    /// keeps the paths of the matches in the result paired with their
-    /// modification dates, and sorts them by date descending with a path
-    /// tie-break so the order is deterministic.
+    /// and offers the path of each match in the result, paired with its
+    /// modification time, to `heap`. The heap counts each match and keeps
+    /// only the best matches past the cursor of the page, thus the walk holds
+    /// no list of the matches.
     ///
     /// - Parameters:
+    ///   - heap: the page that counts each match and keeps the best ones.
     ///   - compiled: the compiled glob pattern.
     ///   - caseSensitive: whether matching is case-sensitive.
     ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
     ///   - excludePatterns: the host exclude patterns, which apply whatever
     ///     `respectGitIgnore` says.
+    ///   - deniedPaths: the denied paths of the session: the walk skips each
+    ///     file in one of them.
     ///   - walkRoot: the canonical search root.
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute.
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
-    /// - Returns: the matches sorted newest first.
+    ///     ``FileWalker/walkAndVisit(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:visit:)``).
+    /// - Returns: each denied path that held a matching file, one time.
     private static func collectMatches(
+        into heap: inout GlobPageHeap,
         compiled: GlobPattern,
         caseSensitive: Bool,
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
+        deniedPaths: FilesDeniedPaths.Resolved,
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL]
-    ) async -> [Match] {
-        var matches = await FileWalker.walkAndFilter(
+    ) async -> [String] {
+        await FileWalker.walkAndVisit(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
             roots: roots,
             respectGitIgnore: respectGitIgnore,
             excludePatterns: excludePatterns,
+            deniedPaths: deniedPaths,
             accept: { _, relativeToWalk in
                 compiled.matches(relativePath: relativeToWalk, caseSensitive: caseSensitive)
             },
-            build: { absolute, shownPath -> Match? in
-                guard let date = modificationDate(ofAbsolute: absolute) else { return nil }
-                return Match(resultPath: shownPath, modificationDate: date)
+            visit: { absolute, shownPath in
+                guard let date = modificationDate(ofAbsolute: absolute) else { return }
+                let milliseconds = (date.timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)
+                heap.offer(Match(resultPath: shownPath, modificationMilliseconds: Int64(milliseconds)))
             }
         )
-        matches.sort { lhs, rhs in
-            lhs.modificationDate == rhs.modificationDate
-                ? lhs.resultPath < rhs.resultPath
-                : lhs.modificationDate > rhs.modificationDate
-        }
-        return matches
     }
 
     // MARK: Filesystem probes
@@ -386,9 +493,13 @@ struct GlobEngine: Sendable {
 
     // MARK: Corrective messages
 
-    /// The corrective message naming the pattern-length cap.
-    private static var patternTooLongMessage: String {
-        "The `pattern` parameter must be at most \(maximumPatternLength) characters."
+    /// The corrective message of a page that cannot be cut: the shared code
+    /// of the error, then its text, as each page of a tool gives it.
+    ///
+    /// - Parameter error: the page error.
+    /// - Returns: the corrective message.
+    private static func pageErrorMessage(_ error: PageError) -> String {
+        "\(error.code): \(error.message)"
     }
 
     /// A corrective message telling the caller to scope a broad pattern with a `path`.
@@ -440,16 +551,19 @@ struct GlobPattern {
     static let recursiveComponent = "**"
 
     /// One path-separated component of a compiled pattern.
-    private enum Component {
+    ///
+    /// The `Segment` is the compiled form of one component: the tokens of
+    /// main, or the tokens of the caseless match of the host patterns.
+    enum Component<Segment: Sendable>: Sendable {
         /// A `**` component, matching any number of path components including zero.
         case recursive
 
         /// A single-component pattern, matching exactly one path component.
-        case segment([Token])
+        case segment(Segment)
     }
 
     /// One token within a single-component pattern.
-    private enum Token {
+    private enum Token: Sendable {
         /// The `*` wildcard, matching any run of characters within the component.
         case anyRun
 
@@ -464,7 +578,7 @@ struct GlobPattern {
     }
 
     /// A parsed `[...]` character class: its members, ranges, and negation.
-    private struct CharacterClass {
+    struct CharacterClass: Sendable {
         /// Whether the class is negated (`[!...]` or `[^...]`).
         let negated: Bool
 
@@ -492,7 +606,15 @@ struct GlobPattern {
     }
 
     /// The compiled path components of the pattern.
-    private let components: [Component]
+    private let components: [Component<[Token]>]
+
+    /// The compiled path components for the caseless match of the host
+    /// patterns (see ``CaselessPath``). They split the pattern at each `/`
+    /// scalar, and a `*`, `?` or `[` scalar is syntax also when a mark follows it.
+    /// `nil` when they do not compile and the components of main do (a `[`
+    /// that a mark follows is a literal for main): then only the comparison
+    /// of main matches, and the pattern is not less strict than main.
+    let caselessComponents: [Component<[CaselessToken]>]?
 
     /// Whether the pattern targets the filename alone (no `/`, no `**`, and
     /// not compiled to match the whole path).
@@ -512,7 +634,7 @@ struct GlobPattern {
     init(_ pattern: String, matchesWholePath: Bool = false) throws {
         isFilenameOnly =
             !matchesWholePath && !pattern.contains("/") && !pattern.contains(Self.recursiveComponent)
-        var compiled: [Component] = []
+        var compiled: [Component<[Token]>] = []
         for part in pattern.split(separator: "/", omittingEmptySubsequences: false) {
             if String(part) == Self.recursiveComponent {
                 compiled.append(.recursive)
@@ -521,6 +643,7 @@ struct GlobPattern {
             }
         }
         components = compiled.isEmpty ? [.segment([])] : compiled
+        caselessComponents = try? Self.compileCaseless(pattern)
     }
 
     /// Whether a relative path matches this pattern under the requested case sensitivity.
@@ -533,165 +656,169 @@ struct GlobPattern {
     ///   - caseSensitive: whether matching is case-sensitive.
     /// - Returns: `true` when the path matches.
     func matches(relativePath: String, caseSensitive: Bool) -> Bool {
+        var steps = 0
+        return matches(relativePath: relativePath, caseSensitive: caseSensitive, steps: &steps)
+    }
+
+    /// Whether a relative path matches this pattern, and the number of steps of the match.
+    ///
+    /// The test seam of ``matches(relativePath:caseSensitive:)``. A step is one
+    /// compare of a pattern position with a name position, or one `**` state
+    /// that a path component carries. The steps are not more than the pattern
+    /// length plus one, times the path length plus one.
+    ///
+    /// - Parameters:
+    ///   - relativePath: the candidate path relative to the search root.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - steps: the counter that each step of the match increments.
+    /// - Returns: `true` when the path matches.
+    func matches(relativePath: String, caseSensitive: Bool, steps: inout Int) -> Bool {
         let pathComponents = relativePath.split(separator: "/", omittingEmptySubsequences: true)
         if isFilenameOnly {
             guard case .segment(let tokens) = components[0], let filename = pathComponents.last else { return false }
-            return Self.segmentMatches(tokens, Array(filename), caseSensitive: caseSensitive)
+            return Self.segmentMatches(tokens, Array(filename), caseSensitive: caseSensitive, steps: &steps)
         }
-        return Self.componentsMatch(components[...], pathComponents[...], caseSensitive: caseSensitive)
+        // The lazy map makes the characters of each component one time.
+        return Self.componentsMatch(components, pathComponents.lazy.map { [Character]($0) }, steps: &steps) {
+            tokens, characters, steps in
+            Self.segmentMatches(tokens, characters, caseSensitive: caseSensitive, steps: &steps)
+        }
     }
 
     // MARK: Component matching
 
-    /// Whether the pattern components match the path components, handling `**` recursion.
+    /// Whether the pattern components match the path components, with `**` as any number of components.
     ///
-    /// A `**` component matches zero or more path components by trying every
-    /// suffix; a segment component matches exactly one path component.
+    /// The match keeps a set of states. A state is the index of the next
+    /// pattern component. For each path component, a `**` state stays, and a
+    /// segment state goes to the next index when its segment matches the
+    /// component. Each state is in the set one time only, thus the match does
+    /// not backtrack: each pattern component meets each path component one
+    /// time at most.
     ///
     /// - Parameters:
-    ///   - patternComponents: the remaining pattern components.
-    ///   - pathComponents: the remaining path components.
-    ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - patternComponents: the compiled pattern components.
+    ///   - pathComponents: the path components.
+    ///   - steps: the counter that each step of the match increments.
+    ///   - segmentMatches: whether one compiled segment matches one path
+    ///     component; it increments the steps of its own match.
     /// - Returns: `true` when the components match.
-    private static func componentsMatch(
-        _ patternComponents: ArraySlice<Component>,
-        _ pathComponents: ArraySlice<Substring>,
-        caseSensitive: Bool
+    static func componentsMatch<Segment: Sendable, Name>(
+        _ patternComponents: [Component<Segment>],
+        _ pathComponents: some Sequence<Name>,
+        steps: inout Int,
+        segmentMatches: (Segment, Name, inout Int) -> Bool
     ) -> Bool {
-        guard let first = patternComponents.first else { return pathComponents.isEmpty }
-        switch first {
-        case .recursive:
-            return tryRecursiveMatches(patternComponents.dropFirst(), pathComponents, caseSensitive: caseSensitive)
-        case .segment(let tokens):
-            guard let head = pathComponents.first,
-                segmentMatches(tokens, Array(head), caseSensitive: caseSensitive)
-            else {
-                return false
+        var states = recursiveClosure(of: [0], in: patternComponents)
+        for pathComponent in pathComponents {
+            var nextStates: [Int] = []
+            for state in states where state < patternComponents.count {
+                switch patternComponents[state] {
+                case .recursive:
+                    steps += 1
+                    nextStates.append(state)
+                case .segment(let segment):
+                    if segmentMatches(segment, pathComponent, &steps) {
+                        nextStates.append(state + 1)
+                    }
+                }
             }
-            return componentsMatch(
-                patternComponents.dropFirst(), pathComponents.dropFirst(), caseSensitive: caseSensitive)
+            states = recursiveClosure(of: nextStates, in: patternComponents)
+            if states.isEmpty { return false }
         }
+        return states.contains(patternComponents.count)
     }
 
-    /// Whether a `**` component followed by `rest` matches `pathComponents`.
+    /// The set of states, with each state that a `**` can skip, in increasing order.
     ///
-    /// A `**` matches any number of path components including zero, so this
-    /// tries `rest` against every suffix of `pathComponents` — from the whole
-    /// slice down to the empty tail — and succeeds as soon as one suffix
-    /// matches. Extracting this backtracking loop keeps ``componentsMatch(_:_:caseSensitive:)``
-    /// shallow rather than nesting the loop inside its `switch`.
+    /// A `**` matches zero path components too, thus a state at a `**` also
+    /// gives the state after it.
     ///
     /// - Parameters:
-    ///   - rest: the pattern components following the `**`.
-    ///   - pathComponents: the path components the `**` and `rest` must cover.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when `rest` matches some suffix of `pathComponents`.
-    private static func tryRecursiveMatches(
-        _ rest: ArraySlice<Component>,
-        _ pathComponents: ArraySlice<Substring>,
-        caseSensitive: Bool
-    ) -> Bool {
-        var suffix = pathComponents
-        while true {
-            if componentsMatch(rest, suffix, caseSensitive: caseSensitive) { return true }
-            guard !suffix.isEmpty else { return false }
-            suffix = suffix.dropFirst()
+    ///   - states: the states before the closure.
+    ///   - patternComponents: the compiled pattern components.
+    /// - Returns: each state of `states` and each state after a `**` run from one of them, one time each.
+    private static func recursiveClosure<Segment: Sendable>(
+        of states: [Int], in patternComponents: [Component<Segment>]
+    ) -> [Int] {
+        var isMember = [Bool](repeating: false, count: patternComponents.count + 1)
+        for state in states {
+            var next = state
+            while !isMember[next] {
+                isMember[next] = true
+                guard next < patternComponents.count, case .recursive = patternComponents[next] else { break }
+                next += 1
+            }
         }
+        return isMember.indices.filter { isMember[$0] }
     }
 
     /// Whether a single-component token sequence matches a component's characters.
     ///
-    /// Backtracks over `*` runs; `?`, literals, and character classes each consume
-    /// one character. Filenames are short, so the simple backtracking match is
-    /// adequate.
+    /// The match uses two positions and the position of the last `*`. A `?`,
+    /// a literal, and a character class each consume one character. When a
+    /// token does not match, the last `*` takes one more character and the
+    /// match continues after that `*`. An earlier `*` never takes more
+    /// characters: the last `*` can take each run that the earlier one can.
+    /// Thus the steps are not more than the token count plus one, times the
+    /// character count plus one.
     ///
     /// - Parameters:
     ///   - tokens: the compiled tokens of one pattern component.
     ///   - characters: the candidate component's characters.
     ///   - caseSensitive: whether matching is case-sensitive.
+    ///   - steps: the counter that each step of the match increments.
     /// - Returns: `true` when the tokens match the characters exactly.
-    private static func segmentMatches(_ tokens: [Token], _ characters: [Character], caseSensitive: Bool) -> Bool {
-        segmentMatch(tokens, characters, tokenIndex: 0, characterIndex: 0, caseSensitive: caseSensitive)
-    }
-
-    /// Whether the tokens from `tokenIndex` match the characters from `characterIndex`.
-    ///
-    /// The recursive core of ``segmentMatches(_:_:caseSensitive:)``: a `*` run
-    /// delegates its backtracking to ``tryAnyRunMatch(_:_:tokenIndex:characterIndex:caseSensitive:)``,
-    /// while `?`, a literal, and a character class each consume exactly one
-    /// character before recursing on the remaining tokens.
-    ///
-    /// - Parameters:
-    ///   - tokens: the compiled tokens of one pattern component.
-    ///   - characters: the candidate component's characters.
-    ///   - tokenIndex: the index of the token to match next.
-    ///   - characterIndex: the index of the character to match next.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when the remaining tokens match the remaining characters exactly.
-    private static func segmentMatch(
+    private static func segmentMatches(
         _ tokens: [Token],
         _ characters: [Character],
-        tokenIndex: Int,
-        characterIndex: Int,
-        caseSensitive: Bool
+        caseSensitive: Bool,
+        steps: inout Int
     ) -> Bool {
-        guard tokenIndex < tokens.count else { return characterIndex == characters.count }
-        switch tokens[tokenIndex] {
-        case .anyRun:
-            return tryAnyRunMatch(
-                tokens, characters, tokenIndex: tokenIndex, characterIndex: characterIndex, caseSensitive: caseSensitive
-            )
-        case .singleCharacter:
-            return characterIndex < characters.count
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        case .literal(let expected):
-            return characterIndex < characters.count
-                && charactersEqual(expected, characters[characterIndex], caseSensitive: caseSensitive)
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        case .characterClass(let characterClass):
-            return characterIndex < characters.count
-                && characterClass.contains(characters[characterIndex], caseSensitive: caseSensitive)
-                && segmentMatch(
-                    tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: characterIndex + 1,
-                    caseSensitive: caseSensitive)
-        }
-    }
-
-    /// Whether a `*` run at `tokenIndex` followed by the rest matches from `characterIndex`.
-    ///
-    /// A `*` matches any run of characters within the component, so this tries
-    /// the tokens after the `*` against every position from `characterIndex` to
-    /// the end of the component, succeeding as soon as one matches. Extracting
-    /// this backtracking loop keeps ``segmentMatch(_:_:tokenIndex:characterIndex:caseSensitive:)``
-    /// shallow rather than nesting the loop inside its `switch`.
-    ///
-    /// - Parameters:
-    ///   - tokens: the compiled tokens of one pattern component.
-    ///   - characters: the candidate component's characters.
-    ///   - tokenIndex: the index of the `*` run token.
-    ///   - characterIndex: the earliest character index the run may start consuming from.
-    ///   - caseSensitive: whether matching is case-sensitive.
-    /// - Returns: `true` when the tokens after the `*` match some suffix from `characterIndex`.
-    private static func tryAnyRunMatch(
-        _ tokens: [Token],
-        _ characters: [Character],
-        tokenIndex: Int,
-        characterIndex: Int,
-        caseSensitive: Bool
-    ) -> Bool {
-        var next = characterIndex
-        while true {
-            if segmentMatch(
-                tokens, characters, tokenIndex: tokenIndex + 1, characterIndex: next, caseSensitive: caseSensitive)
+        var tokenIndex = 0
+        var characterIndex = 0
+        var lastAnyRun: (tokenIndex: Int, characterIndex: Int)?
+        while characterIndex < characters.count {
+            steps += 1
+            if tokenIndex < tokens.count, case .anyRun = tokens[tokenIndex] {
+                lastAnyRun = (tokenIndex, characterIndex)
+                tokenIndex += 1
+            } else if tokenIndex < tokens.count,
+                token(tokens[tokenIndex], matches: characters[characterIndex], caseSensitive: caseSensitive)
             {
-                return true
+                tokenIndex += 1
+                characterIndex += 1
+            } else if let anyRun = lastAnyRun {
+                lastAnyRun = (anyRun.tokenIndex, anyRun.characterIndex + 1)
+                tokenIndex = anyRun.tokenIndex + 1
+                characterIndex = anyRun.characterIndex + 1
+            } else {
+                return false
             }
-            guard next < characters.count else { return false }
-            next += 1
+        }
+        while tokenIndex < tokens.count, case .anyRun = tokens[tokenIndex] {
+            tokenIndex += 1
+        }
+        return tokenIndex == tokens.count
+    }
+
+    /// Whether one token that consumes one character matches a character.
+    ///
+    /// - Parameters:
+    ///   - token: a `?`, a literal, or a character class token.
+    ///   - character: the candidate character.
+    ///   - caseSensitive: whether matching is case-sensitive.
+    /// - Returns: `true` when the token matches the character; `false` for a `*` run.
+    private static func token(_ token: Token, matches character: Character, caseSensitive: Bool) -> Bool {
+        switch token {
+        case .anyRun:
+            return false
+        case .singleCharacter:
+            return true
+        case .literal(let expected):
+            return charactersEqual(expected, character, caseSensitive: caseSensitive)
+        case .characterClass(let characterClass):
+            return characterClass.contains(character, caseSensitive: caseSensitive)
         }
     }
 
@@ -699,8 +826,8 @@ struct GlobPattern {
 
     /// Compiles one path component into a token sequence.
     ///
-    /// Collapses consecutive `*` into a single ``Token/anyRun`` so the backtracking
-    /// matcher does not branch redundantly.
+    /// Collapses consecutive `*` into a single ``Token/anyRun``, because a run of
+    /// `*` matches the same characters as one `*`.
     ///
     /// - Parameter part: the raw component text.
     /// - Returns: the compiled tokens.
@@ -743,34 +870,55 @@ struct GlobPattern {
         _ characters: [Character],
         from start: Int
     ) throws -> (CharacterClass, Int) {
+        let parts = try parseClassParts(characters, from: start)
+        return (CharacterClass(negated: parts.negated, characters: parts.members, ranges: parts.ranges), parts.next)
+    }
+
+    /// Parses the parts of a `[...]` character class starting at the opening
+    /// bracket. The elements are characters for main, and scalars for the
+    /// caseless match of the host patterns.
+    ///
+    /// Honors a leading `!` or `^` negation, treats a `]` immediately after the
+    /// opening (or negation) as a literal member, and reads `a-z` ranges.
+    ///
+    /// - Parameters:
+    ///   - elements: the component's characters or scalars.
+    ///   - start: the index of the opening `[`.
+    /// - Returns: the negation, the members, the ranges, and the index just
+    ///   past the closing `]`.
+    /// - Throws: ``GlobPatternError`` when no closing `]` is found.
+    static func parseClassParts<Element: Equatable & ExpressibleByUnicodeScalarLiteral>(
+        _ elements: [Element],
+        from start: Int
+    ) throws -> (negated: Bool, members: [Element], ranges: [(Element, Element)], next: Int) {
         var index = start + 1
         var negated = false
-        if index < characters.count, characters[index] == "!" || characters[index] == "^" {
+        if index < elements.count, elements[index] == "!" || elements[index] == "^" {
             negated = true
             index += 1
         }
 
-        var members: [Character] = []
-        var ranges: [(Character, Character)] = []
-        if index < characters.count, characters[index] == "]" {
+        var members: [Element] = []
+        var ranges: [(Element, Element)] = []
+        if index < elements.count, elements[index] == "]" {
             members.append("]")
             index += 1
         }
 
-        while index < characters.count, characters[index] != "]" {
+        while index < elements.count, elements[index] != "]" {
             let dashIndex = index + 1
             let highIndex = dashIndex + 1
-            if highIndex < characters.count, characters[dashIndex] == "-", characters[highIndex] != "]" {
-                ranges.append((characters[index], characters[highIndex]))
+            if highIndex < elements.count, elements[dashIndex] == "-", elements[highIndex] != "]" {
+                ranges.append((elements[index], elements[highIndex]))
                 index = highIndex + 1
             } else {
-                members.append(characters[index])
+                members.append(elements[index])
                 index += 1
             }
         }
 
-        guard index < characters.count, characters[index] == "]" else { throw GlobPatternError() }
-        return (CharacterClass(negated: negated, characters: members, ranges: ranges), index + 1)
+        guard index < elements.count, elements[index] == "]" else { throw GlobPatternError() }
+        return (negated, members, ranges, index + 1)
     }
 
     // MARK: Case-aware comparison

@@ -65,6 +65,9 @@ struct WebVerbArgumentTests {
     /// The HTTP status of a rate limit.
     private static let tooManyRequestsStatus = 429
 
+    /// The size of the first window of a page that a test reads by its page.
+    private static let windowSize = 4
+
     /// A small byte limit for the truncation test.
     private static let smallByteLimit = 64
 
@@ -316,18 +319,22 @@ extension WebVerbArgumentTests {
             WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain; charset=utf-8", body: body)
         ])
 
-        let result = try await withModelTextBudget(.units(tokens)) { try await fixture.fetch(offset: start) }
+        // No folder: the web tools have no root folder.
+        let result = try await withModelTextBudget(.units(tokens), workingDirectory: nil) {
+            try await fixture.fetch(offset: start)
+        }
 
         let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
         let nextOffset = try #require(result.nextOffset)
         #expect(!shown.isEmpty)
         #expect(nextOffset == start + shown.count)
-        #expect(result.content.contains("with offset \(nextOffset) to"))
+        #expect(result.content.contains("with offset \(nextOffset) and page "))
         #expect(result.generatedContent.jsonString.utf16.count <= tokens)
     }
 
     /// The result of the full page has no `nextOffset`, and the result of a part
-    /// has one.
+    /// has one. The mark of the cut names the page, thus the next call reads
+    /// the page file and makes no request.
     @Test("the result of a cut page fits in the budget of the host together with its nextOffset")
     func aCutPageFitsWithItsNextOffset() async throws {
         let fixture = try WebVerbFixture(routes: [
@@ -336,10 +343,15 @@ extension WebVerbArgumentTests {
         ])
         let tokens = 900
 
-        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens)) { try await fixture.fetch() }
+        // No folder: the web tools have no root folder.
+        let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
+            try await fixture.fetch()
+        }
 
-        #expect(result.nextOffset != nil)
+        let nextOffset = try #require(result.nextOffset)
+        let page = try #require(result.page)
         #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
+        #expect(result.content.contains("Call fetch with offset \(nextOffset) and page \(page) to read on."))
     }
 
     @Test("a direct call with no budget and no maxCharacters gives the full page")
@@ -401,6 +413,36 @@ extension WebVerbArgumentTests {
         #expect(result.correction == nil)
     }
 
+    // MARK: Page handles
+
+    @Test("two fetches of one URL make two requests")
+    func eachFetchMakesARequest() async throws {
+        let fixture = try Self.pageFixture()
+        _ = try await fixture.fetch()
+        _ = try await fixture.fetch()
+        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL, WebVerbFixture.pageURL])
+    }
+
+    @Test("a fetch with the page and the nextOffset of a result reads the next window with no request")
+    func pageAndNextOffsetReadTheNextWindow() async throws {
+        let fixture = try Self.pageFixture()
+        let first = try await fixture.fetch(maxCharacters: Self.windowSize)
+        let page = try #require(first.page)
+        let offset = try #require(first.nextOffset)
+
+        let second = try await fixture.fetch(offset: offset, page: page)
+
+        #expect(second.content == String(Self.pageText.dropFirst(Self.windowSize)))
+        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL])
+    }
+
+    @Test("a fetch with a page that no fetch of the session gave gives the unknown page correction")
+    func unknownPageIsCorrected() async throws {
+        let result = try await Self.pageFixture().fetch(page: "no-such-page")
+        #expect(result.correction == WebFetchFailure.unknownPage(page: "no-such-page").correctiveMessage)
+        #expect(result.page == nil)
+    }
+
     // MARK: The verbs
 
     @Test("neither verb conforms to BackgroundTool")
@@ -410,7 +452,7 @@ extension WebVerbArgumentTests {
         #expect(!((Fetch(context: context) as Any) is any BackgroundTool))
     }
 
-    @Test("each verb has its name, and its description names search then fetch and Promise.all")
+    @Test("each engine has its name, and its description names search then read and Promise.all")
     func verbNamesAndDescriptions() throws {
         let context = try WebVerbFixture().context
         let search = Search(context: context)
@@ -419,7 +461,7 @@ extension WebVerbArgumentTests {
         #expect(fetch.name == "fetch")
         for description in [search.description, fetch.description] {
             #expect(description.contains("tools.web.search"))
-            #expect(description.contains("tools.web.fetch"))
+            #expect(description.contains("tools.web.read"))
             #expect(description.contains("Promise.all"))
         }
     }
@@ -469,11 +511,11 @@ extension WebVerbArgumentTests {
 
     /// The one time limit of a fetch is the tool-level timeout of the
     /// `runCode` call, thus the schema gives the model no time limit to set.
-    @Test("the fetch schema has the url, format, offset, and maxCharacters fields, and no timeout field")
+    @Test("the fetch schema has the url, format, offset, maxCharacters, and page fields, and no timeout field")
     func fetchSchemaHasNoTimeout() throws {
         let data = try JSONEncoder().encode(FetchArguments.generationSchema)
         let schema = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let properties = try #require(schema["properties"] as? [String: Any])
-        #expect(properties.keys.sorted() == ["format", "maxCharacters", "offset", "url"])
+        #expect(properties.keys.sorted() == ["format", "maxCharacters", "offset", "page", "url"])
     }
 }

@@ -12,36 +12,26 @@ import FoundationModelsExtras
 import ULID
 
 extension SessionsToolText {
-    /// The note of a `sent` receipt to an archived target (D204), as the
-    /// tool and the endpoint give it. The directory does not refuse an
-    /// archived target: the message waits in its inbox.
-    static let archivedReason = "archived"
-
     /// The note that the directory gives to a `sent` receipt to a target in
-    /// its Trash. The tool and the endpoint give ``archivedReason`` in its
-    /// place.
+    /// its Trash (D204). The directory does not refuse such a target: the
+    /// message waits in its inbox. The tool and the endpoint give the note as
+    /// the directory gives it.
     static let trashedReason = "trashed"
 
-    /// The reason or the note of `receipt`, as the tool and the endpoint give
-    /// it: ``archivedReason`` for the note ``trashedReason`` of the
-    /// directory, and each other reason as the directory gives it.
-    ///
-    /// - Parameter receipt: The receipt of the directory.
-    /// - Returns: The reason, or `nil` when the receipt has no reason.
-    static func reason(of receipt: SessionSendReceipt) -> String? {
-        receipt.reason == trashedReason ? archivedReason : receipt.reason
-    }
-
-    /// The sentence of a `sent` receipt with the note ``archivedReason``: the
-    /// message waits in the inbox of the archived session (D204).
-    static let archivedNoteSentence =
-        "The session is archived. The message waits in its inbox until the user unarchives and opens it."
+    /// The sentence of a `sent` receipt with the note ``trashedReason``: the
+    /// message waits in the inbox of the session in the Trash (D204).
+    static let trashedNoteSentence =
+        "The session is in the Trash. The message waits in its inbox until the user restores and opens it."
 
     /// The first sentence of an answer in which no target took the message.
     static let notSentSentence = "The message was not sent."
 
     /// The answer of a send that gave no receipt.
     static let noTargetSentence = "No session took the message."
+
+    /// The answer of `read message` when no message to the session has the
+    /// id.
+    static let noMessage = "No message to the session has the id."
 
     /// The name of the target of a receipt with no target session.
     private static let unnamedTarget = "the target"
@@ -59,13 +49,13 @@ extension SessionsToolText {
     /// The code-mode verb of `read inbox`, which each corrective about a
     /// message id names.
     static var readInboxVerb: String {
-        OperationVerbTool.verbName(for: ReadInbox.opString)
+        codeModeVerb(of: ReadInbox.self)
     }
 
     /// The code-mode verb of `send message`, which the corrective of an
     /// unknown message names.
     static var sendMessageVerb: String {
-        OperationVerbTool.verbName(for: SendMessage.opString)
+        codeModeVerb(of: SendMessage.self)
     }
 
     /// The sentence that tells how to find the id of a message.
@@ -75,7 +65,7 @@ extension SessionsToolText {
 
     /// The answer of `send message` and `reply message`: one line for each
     /// receipt. When no receipt took the message, ``notSentSentence`` comes
-    /// first. An archived target does not refuse a message (D204), so a
+    /// first. A target in the Trash does not refuse a message (D204), so a
     /// refusal gets no advice after its line.
     ///
     /// - Parameter receipts: The receipts of the send.
@@ -92,23 +82,31 @@ extension SessionsToolText {
     }
 
     /// The corrective of a reference that names more than one session (D199
-    /// (d), D200 (e)): the call did nothing, and each match shows with its
-    /// id, its name and its folder.
+    /// (d), D200 (e)): the call did nothing, and it gives the number of the
+    /// matches and the id of each one. A match in `shown` shows with its name
+    /// and its folder too.
     ///
     /// - Parameters:
     ///   - reference: The reference, as written.
     ///   - matches: The sessions that match.
+    ///   - shown: The ids of the matches whose name and folder the caller
+    ///     can read.
     ///   - outcome: The sentence that tells what the call did not do:
     ///     ``notSentSentence`` for a message, ``notChangedSentence`` for a
     ///     session operation.
     /// - Returns: The corrective.
-    static func ambiguousReference(_ reference: String, matches: [SessionSummary], outcome: String) -> String {
+    static func ambiguousReference(
+        _ reference: String, matches: [SessionSummary], showing shown: Set<ULID>, outcome: String
+    ) -> String {
         let lines = matches.map { match in
-            singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
+            shown.contains(match.id)
+                ? singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
+                : singleLine("- \(match.id)")
         }
+        let count = CountedNoun.text(matches.count, singular: "session", plural: "sessions")
         let heading = singleLine(
             """
-            \(reference) names more than one session. \(own: outcome) \
+            \(reference) names more than one session: \(own: count). \(own: outcome) \
             Give the id or the short id of one of these sessions:
             """)
         return ([heading] + lines).joined(separator: "\n")
@@ -120,7 +118,7 @@ extension SessionsToolText {
     /// - Parameters:
     ///   - name: The name after the `@`.
     ///   - nearNames: The agents with a near name.
-    /// - Returns: The corrective, which names `listSessions`.
+    /// - Returns: The corrective, which names `list`.
     static func noSessionOrAgent(_ name: String, nearNames: [String]) -> String {
         let near = nearSentence(nearNames, label: "Agents with a near name")
         return singleLine(
@@ -142,14 +140,14 @@ extension SessionsToolText {
     }
 
     /// The corrective of a message address with no `@` that is the short id of
-    /// no session: for example a folder, or the short id of an archived
-    /// session.
+    /// no session: for example a folder, or the short id of a session in the
+    /// Trash.
     ///
     /// - Parameter text: The address.
     /// - Returns: The corrective, which names each form of an address.
     static func notAShortID(_ text: String) -> String {
         notAnAddress(
-            text, because: "it has no @, and it is the short id of no session that you can see and that is not archived")
+            text, because: "it has no @, and it is the short id of no session that you can see and that is not in the Trash")
     }
 
     /// The corrective of a text that is not a message id.
@@ -220,7 +218,7 @@ extension SessionsToolText {
             return "- Started \(session) with the message as its first message. \(startSentence)\(messageID)"
         case .refused:
             let refuser: SessionsToolLine = receipt.target.map { " by session \($0)" } ?? ""
-            let reason: SessionsToolLine = Self.reason(of: receipt).map { "\($0)" } ?? "\(own: noReason)"
+            let reason: SessionsToolLine = receipt.reason.map { "\($0)" } ?? "\(own: noReason)"
             return singleLine("- Refused\(refuser): \(reason)")
         case .sent:
             let written =
@@ -230,11 +228,11 @@ extension SessionsToolText {
     }
 
     /// The note of a `sent` receipt, after the outcome of its line: the
-    /// sentence of the note ``archivedReason``, or nothing.
+    /// sentence of the note ``trashedReason``, or nothing.
     ///
     /// - Parameter receipt: The `sent` receipt.
     /// - Returns: The note with a space before it, or an empty text.
     private static func note(of receipt: SessionSendReceipt) -> String {
-        reason(of: receipt) == archivedReason ? " \(archivedNoteSentence)" : ""
+        receipt.reason == trashedReason ? " \(trashedNoteSentence)" : ""
     }
 }

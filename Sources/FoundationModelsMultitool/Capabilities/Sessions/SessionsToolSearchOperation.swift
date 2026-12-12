@@ -7,7 +7,7 @@
 // three snippets, then one line for each session of another agent whose
 // index fields match, and at the end the limit of the search. It never gives a
 // full transcript: the model reads more with `export session` and the file
-// tools. The host gives the search through a ``SessionTranscriptSearcher``.
+// tools. The host gives the search through a ``SessionQuerySearcher``.
 // With no searcher, the operation gives a corrective that names the UI
 // command Search (⌘F).
 //
@@ -43,24 +43,8 @@ struct SessionSearchOutcome: Sendable {
     let externalMatches: [ExternalSessionQueryResult]
 }
 
-/// Helpers of the search operation: the conversion of a first-port page, and
-/// the empty page.
+/// The empty page of the search operation.
 extension SessionQueryPage {
-    /// Makes the page of a searcher with only the first port. The order of
-    /// each list stays the same: the order is the rank.
-    ///
-    /// - Parameter page: The page.
-    fileprivate init(_ page: SessionSearchPage) {
-        self.init(
-            sessions: page.sessions.map {
-                SessionQueryResult(session: $0.session, hitCount: $0.hitCount, hits: $0.hits)
-            },
-            externalSessions: page.externalSessions.map {
-                ExternalSessionQueryResult(session: $0.session, field: $0.field)
-            },
-            nextCursor: page.nextCursor, unavailableFolders: page.unavailableFolders, unknownKeys: [])
-    }
-
     /// The page of a search that finds nothing.
     fileprivate static let empty = Self(
         sessions: [], externalSessions: [], nextCursor: nil, unavailableFolders: [], unknownKeys: [])
@@ -77,25 +61,29 @@ extension SessionQueryPage {
         To read more, use read session with the entry id of a snippet. Then gives the sessions of other agents, such \
         as Claude Code or Codex, whose title, prompts, folder or branch match.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct SearchSessions {
     /// The text of the query.
     @Guide(
         description: """
             The search text: words, "a phrase" and -word, and the tokens @<session>, #<tag>, agent:<id>, \
             folder:<path> (folder:. is your folder), from:user, from:agent, from:message, from:tool, from:plan, \
-            from:thought, after:YYYY-MM-DD, before:YYYY-MM-DD and is:archived.
+            from:thought, after:YYYY-MM-DD, before:YYYY-MM-DD and is:trashed (only the sessions in the Trash).
             """)
     var query: String
+
+    /// The filter of the search.
+    @Guide(description: SessionsToolText.searchFilter)
+    var filter: String?
 
     /// The folder of the sessions.
     @Guide(description: SessionsToolText.foundFolder)
     var folder: String?
 
-    /// True to include the archived sessions.
-    @Guide(description: "Optional. True to also search the archived sessions. The default is false.")
-    @OperationParam(aliases: ["includeArchived"])
-    var archived: Bool?
+    /// True to also search the sessions in the Trash.
+    @Guide(description: SessionsToolText.searchTrashed)
+    @OperationParam(aliases: ["includeTrashed"])
+    var trashed: Bool?
 
     /// The most sessions to give.
     @Guide(
@@ -128,7 +116,7 @@ extension SearchSessions {
     func execute(in context: SessionsToolContext) async throws -> String {
         do {
             let arguments = SessionSearchArguments(
-                text: query, folder: folder, includeArchived: archived ?? false,
+                text: query, filter: filter, folder: folder, includeTrashed: trashed ?? false,
                 limit: limit ?? SessionsToolInput.defaultPageSize, callerFolder: try await context.callerFolder(),
                 cursor: SessionsToolInput.nonBlank(cursor))
             return try await context.search(arguments)
@@ -184,8 +172,8 @@ extension SessionsToolContext {
     /// - Throws: ``SessionsRefusal`` with the code `MISSING_SEARCHER` when
     ///   `searcher` is `nil`.
     static func requiredSearcher(
-        _ searcher: (any SessionTranscriptSearcher)?
-    ) throws(SessionsRefusal) -> any SessionTranscriptSearcher {
+        _ searcher: (any SessionQuerySearcher)?
+    ) throws(SessionsRefusal) -> any SessionQuerySearcher {
         guard let searcher else {
             throw SessionsRefusal(.missingSearcher, SessionsToolText.noSearcher)
         }
@@ -213,19 +201,6 @@ extension SessionsToolContext {
             throw SessionsRefusal(.searchFailed, SessionsToolText.searchFailed(error))
         }
     }
-
-    /// The page that a searcher with only the first port gives for a request.
-    ///
-    /// - Parameters:
-    ///   - request: The request.
-    ///   - searcher: The searcher of the host.
-    /// - Returns: The page.
-    /// - Throws: What ``page(after:of:)`` throws.
-    static func page(
-        of request: SessionSearchRequest, from searcher: any SessionTranscriptSearcher
-    ) async throws(SessionsRefusal) -> SessionSearchPage {
-        try await page(after: request.cursor) { try await searcher.search(request) }
-    }
 }
 
 extension SessionsVisibility {
@@ -242,12 +217,12 @@ extension SessionsVisibility {
     ///     none.
     /// - Returns: The page of the searcher and its visible results.
     /// - Throws: ``SessionsRefusal`` for a server with no searcher, each error
-    ///   of ``query(of:callerFolder:timeZone:)``,
-    ///   ``queryRequest(for:query:)`` or ``searchRequest(for:)`` and of
+    ///   of ``query(of:callerFolder:timeZone:)``, ``filter(of:)``,
+    ///   ``queryRequest(for:query:filter:)`` and
     ///   ``SessionsToolContext/page(after:of:)``, and each error of the
     ///   directory.
     func search(
-        _ arguments: SessionSearchArguments, with searcher: (any SessionTranscriptSearcher)?
+        _ arguments: SessionSearchArguments, with searcher: (any SessionQuerySearcher)?
     ) async throws -> SessionSearchOutcome {
         let searcher = try SessionsToolContext.requiredSearcher(searcher)
         let found = try await page(for: arguments, from: searcher)
@@ -255,9 +230,8 @@ extension SessionsVisibility {
             page: found, matches: try await matches(in: found), externalMatches: found.externalSessions)
     }
 
-    /// The page of the searcher: with the query of the metadata registry when
-    /// the searcher takes it (``SessionQuerySearcher``), else with
-    /// ``SessionSearchQuery``.
+    /// The page of the searcher, with the query and the filter of the metadata
+    /// registry.
     ///
     /// - Parameters:
     ///   - arguments: What the search asks for.
@@ -266,28 +240,27 @@ extension SessionsVisibility {
     /// - Throws: What ``search(_:with:)`` throws, but the refusal of a server
     ///   with no searcher.
     private func page(
-        for arguments: SessionSearchArguments, from searcher: any SessionTranscriptSearcher
+        for arguments: SessionSearchArguments, from searcher: any SessionQuerySearcher
     ) async throws -> SessionQueryPage {
-        if let querySearcher = searcher as? any SessionQuerySearcher {
-            let query = try await query(
-                of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
-            let request = try queryRequest(for: arguments, query: query)
-            guard try await canSearch(request.session) else {
-                return .empty
-            }
-            var page = try await SessionsToolContext.page(after: request.cursor) {
-                try await querySearcher.search(request)
-            }
-            // The request also has the keys of the folder and the archived
-            // arguments, which the caller did not write in the query.
-            page.unknownKeys.removeAll { !query.names(key: $0) }
-            return page
-        }
-        let request = try await searchRequest(for: arguments)
+        let query = try await query(
+            of: arguments.text, callerFolder: arguments.callerFolder, timeZone: arguments.timeZone)
+        let filter = try await filter(of: arguments)
+        let request = try queryRequest(for: arguments, query: query, filter: filter)
         guard try await canSearch(request.session) else {
             return .empty
         }
-        return SessionQueryPage(try await SessionsToolContext.page(of: request, from: searcher))
+        var page = try await SessionsToolContext.page(after: request.cursor) {
+            try await searcher.search(request)
+        }
+        // A search of one session gives that session only, also when the searcher gives more: the rules of the
+        // endpoint take the session of the search as the session of each hit (`NestedFieldProof`).
+        if let only = request.session {
+            page.sessions.removeAll { result in result.session != only }
+        }
+        // The request also has the keys of the folder and the trashed
+        // arguments, which the caller did not write in the query or the filter.
+        page.unknownKeys.removeAll { key in !query.names(key: key) && !(filter?.names(key: key) ?? false) }
+        return page
     }
 
     /// Whether a search can give the hits of a session.

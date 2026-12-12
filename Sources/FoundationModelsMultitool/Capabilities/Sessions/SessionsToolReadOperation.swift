@@ -96,6 +96,12 @@ struct TranscriptPage: Sendable, Equatable {
     /// transcript has no message.
     let lastNumber: Int
 
+    /// The count of the messages of the whole transcript that the read
+    /// gives, also before the start of the page (`Page.total`): each message,
+    /// or each message that is not a thought when the read has no thoughts.
+    /// The page has the whole transcript, so the count needs no extra read.
+    let total: Int
+
     /// The number that the page starts at: the number of the entry of the
     /// request, else its offset.
     let start: Int
@@ -144,6 +150,7 @@ struct TranscriptPage: Sendable, Equatable {
         messages = Array(shown.prefix(limit))
         nextMessage = shown.dropFirst(limit).first
         lastNumber = transcript.last?.number ?? 0
+        total = transcript.count(where: { message in request.includesThoughts || message.kind != .thought })
         hidesMessageAtStart =
             !request.includesThoughts && transcript.contains { $0.number == start && $0.kind == .thought }
         let end = nextMessage?.number ?? messages.last?.number ?? start
@@ -209,7 +216,7 @@ struct ExternalTranscriptReading: Sendable {
         page. Each user message, agent response, thought, message from another session, tool call and plan is \
         one message.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ReadSession {
     /// The session to read: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

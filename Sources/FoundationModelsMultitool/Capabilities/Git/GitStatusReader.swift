@@ -2,7 +2,7 @@
 // uncommitted files below the root, or the correction that says why there is
 // no list.
 //
-// `tools.git.status` and `tools.git.changes` read through this reader. The
+// `status` of the group `git` and `changes` of the group `git` read through this reader. The
 // later `diff` verb needs the same uncommitted-file list, thus it reads
 // through it too, and the lists, the root rule, and the text of each
 // correction are the same in each verb.
@@ -16,7 +16,7 @@
 //
 // The status also gives the branch that HEAD names (task `^fn56vsp`). The
 // reader reads it through `LibGit2Repository.currentBranchName()`, the same
-// call that `tools.git.branches` makes, thus the two verbs agree. A HEAD that
+// call that `branches` of the group `git` makes, thus the two verbs agree. A HEAD that
 // libgit2 cannot read gives a `nil` branch beside the lists, not a
 // correction: the lists stand without the branch. That failure is unexpected,
 // thus the reader asserts and writes an `error` log record; it never
@@ -65,7 +65,7 @@ struct GitStatus: Equatable, Sendable {
     /// The branch that HEAD names, or `nil`.
     ///
     /// `nil` for a detached HEAD and for a repository with no commit, the
-    /// same as the `current` field of `tools.git.branches`, because both read
+    /// same as the `current` field of `branches` of the group `git`, because both read
     /// `LibGit2Repository.currentBranchName()`. `nil` also when libgit2
     /// cannot read HEAD: the lists stand without the branch.
     let branch: String?
@@ -79,10 +79,10 @@ struct GitStatus: Equatable, Sendable {
     ///
     /// A port of `get_uncommitted_changes` of the `changes` operation of the
     /// source: the staged, unstaged, renamed, and untracked files, sorted,
-    /// with no file two times. `tools.git.changes` adds this list to its
-    /// result.
+    /// with no file two times. `changes` of the group `git` adds this list to its
+    /// result. Two paths with other bytes are two files.
     var allFiles: [String] {
-        Set(staged + unstaged + untracked + renamed).sorted()
+        (staged + unstaged + untracked + renamed).uniquedByBytes().sorted()
     }
 }
 
@@ -92,7 +92,8 @@ extension GitContext {
     /// `: <libgit2 error>` suffix.
     private static let failedStatusDescription = "git status failed"
 
-    /// Reads the uncommitted files below the root.
+    /// Reads the uncommitted files below the root, with no file in a denied
+    /// path of the host.
     ///
     /// - Returns: The status, with each path relative to the root, or the
     ///   correction for a root in no repository and for a status that libgit2
@@ -100,7 +101,8 @@ extension GitContext {
     func status() -> Result<GitStatus, CorrectiveRejection> {
         repository.flatMap { location in
             do {
-                return .success(try Self.readStatus(in: location))
+                return .success(
+                    try Self.readStatus(in: location, omitting: deniedPathCheck(below: location.workDirectory)))
             } catch {
                 return .failure(CorrectiveRejection(correctiveMessage: "\(Self.failedStatusDescription): \(error)"))
             }
@@ -117,13 +119,32 @@ extension GitContext {
     /// a `nil` branch and keeps the lists, and is recorded
     /// (``currentBranchName(of:)``).
     ///
-    /// - Parameter location: The repository of the root.
+    /// - Parameters:
+    ///   - location: The repository of the root.
+    ///   - isOmitted: Tells if a path relative to the work folder is left
+    ///     out, or `nil` to keep each path: each list leaves out the file at that path, and each staged
+    ///     rename from or to that path (``LibGit2Status/omitting(_:)``). The
+    ///     verbs give the denied paths of the host (card `^n6fen6w`).
+    ///   - reachingWorkTree: Whether the result tells of each file of the work
+    ///     tree whether it changed (`ReadReach`). The default is `true`. A
+    ///     caller that gives only one file of the status gives `false`, and
+    ///     records that file.
     /// - Returns: The status, with each path relative to the root.
     /// - Throws: ``LibGit2Error`` when libgit2 cannot read the status. Its
     ///   text can have a path of the disk.
-    static func readStatus(in location: GitRepositoryLocation) throws(LibGit2Error) -> GitStatus {
+    static func readStatus(
+        in location: GitRepositoryLocation,
+        omitting isOmitted: ((_ repositoryPath: String) -> Bool)?,
+        reachingWorkTree: Bool = true
+    ) throws(LibGit2Error) -> GitStatus {
         let repository = try LibGit2Repository(discoveringFrom: location.workDirectory)
-        let status = try repository.status()
+        let read = try repository.status()
+        if reachingWorkTree {
+            try repository.noteReadsOfWorkTree(
+                changed: read.entries.flatMap { entry in [entry.path, entry.oldPath].compactMap(\.self) },
+                omitting: isOmitted)
+        }
+        let status = isOmitted.map(read.omitting) ?? read
         let paths = { (group: LibGit2StatusGroup) in
             status.paths(in: group).compactMap(location.rootRelativePath(fromRepositoryPath:))
         }
@@ -140,7 +161,7 @@ extension GitContext {
     /// thus a failure here is unexpected. The failure stops a debug build,
     /// and an `error` log record tells of it in a release build. The status
     /// then gives a `nil` branch and keeps its lists, and the `branch` Guide
-    /// of `tools.git.status` tells the model that `nil` can mean this.
+    /// of `status` of the group `git` tells the model that `nil` can mean this.
     ///
     /// - Parameter repository: The open repository of the status.
     /// - Returns: The name, without `refs/heads/`, or `nil` for a detached

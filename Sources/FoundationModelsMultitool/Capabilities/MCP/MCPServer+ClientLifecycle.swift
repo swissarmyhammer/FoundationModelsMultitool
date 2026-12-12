@@ -171,7 +171,8 @@ extension MCPServer {
             },
             onElicitationComplete: { [weak self] elicitationId in
                 await self?.complete(elicitationId: elicitationId, generation: generation)
-            })
+            },
+            connectedTransports: connectedTransports)
         openTransports[transportID]?.transport = observed
         let client = Client(
             name: name, version: clientVersion, capabilities: Self.clientCapabilities(for: userPresence))
@@ -242,16 +243,15 @@ extension MCPServer {
         }
     }
 
-    /// Ends each held URL-mode accept of the host's handler and each open
-    /// URL-mode question of a bound context of an older generation, takes the
+    /// Ends each open URL-mode question of an older generation, takes the
     /// current client out, tears it down, and waits until its transport
     /// closed. Each connect attempt moves the generation and then calls this
     /// before its factory, thus a new connect ends the URL flows of the
-    /// connection that it replaces — see `endHeldHostElicitations()` and
-    /// `endOldContextElicitations()`. For the same reason, a new connect ends
-    /// each wait of the test hook `waitUntilTransportDropped()`: the drop of
-    /// the connection that it replaces can no longer come. Returns after the
-    /// end of the URL flows when there is no current client.
+    /// connection that it replaces — see `endOldContextElicitations()`. For
+    /// the same reason, a new connect ends each wait of the test hook
+    /// `waitUntilTransportDropped()`: the drop of the connection that it
+    /// replaces can no longer come. Returns after the end of the URL flows
+    /// when there is no current client.
     ///
     /// A newer connect can make its own current client before this call or
     /// during its suspension. Thus a stale attempt does not touch the current
@@ -261,7 +261,6 @@ extension MCPServer {
     func retireCurrentClient(forGeneration generation: Int) async {
         guard generation == connectGeneration else { return }
         transportDropWaiters.resumeAll(with: .connectionEnded)
-        endHeldHostElicitations()
         await endOldContextElicitations()
         guard generation == connectGeneration, let retired = currentClient else { return }
         dropAttemptClient(retired)

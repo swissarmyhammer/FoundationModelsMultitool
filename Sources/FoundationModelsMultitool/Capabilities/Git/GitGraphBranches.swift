@@ -1,7 +1,7 @@
 // The branches of the `git` GraphQL endpoint (task `^21ch58j`): the
 // `GitBranch` node, which points to its commit and to its parent branch, and
-// the `GitChanges` of a branch, by `tools.git.branches` and
-// `tools.git.changes`.
+// the `GitChanges` of a branch, by `Branches` and
+// `Changes`.
 
 import Foundation
 import FoundationModelsExtras
@@ -20,7 +20,7 @@ struct GitGraphBranch: Sendable {
     /// `true` when HEAD names the branch.
     let isCurrent: Bool
 
-    /// `true` for the main branch of `tools.git.branches`.
+    /// `true` for the main branch of `Branches`.
     let isMain: Bool
 
     /// The id of the branch: its name.
@@ -44,7 +44,7 @@ struct GitGraphBranch: Sendable {
     }
 
     /// Resolves `GitBranch.parent`: the branch that this branch merges back
-    /// to, by the rule of `tools.git.changes`.
+    /// to, by the rule of `Changes`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -75,12 +75,12 @@ struct GitGraphBranch: Sendable {
 }
 
 /// The `GitChanges` object: the files that changed on a branch, as
-/// `tools.git.changes` gives them.
+/// `Changes` gives them.
 struct GitGraphChanges: Sendable {
     /// The resolver of the endpoint, for the parent branch.
     let resolver: GitGraphResolver
 
-    /// The result of `tools.git.changes`.
+    /// The result of `Changes`.
     let result: ChangesResult
 
     /// Resolves `GitChanges.parent`: the branch that the branch merges back
@@ -108,8 +108,7 @@ struct GitGraphChanges: Sendable {
     /// - Throws: ``PageError`` for a bad size or cursor.
     func files(context _: GitGraphContext, arguments: PageArguments) throws -> GitGraphPage<GitGraphChangedFile> {
         try GitGraphPage.cut(
-            result.files.map(GitGraphChangedFile.init(path:)), arguments: arguments, id: \.path,
-            order: PageOrder { file in .text(file.path) },
+            result.files.map(GitGraphChangedFile.init(path:)), arguments: arguments, named: { file in file.path },
             list: GitGraphPageList.of("changes", arguments: [result.branch, result.range]))
     }
 }
@@ -139,7 +138,7 @@ struct GitGraphRangeArguments: Codable, Sendable {
     let range: String?
 }
 
-/// The arguments of `Query.changes`: the parameters of `tools.git.changes`.
+/// The arguments of `Query.changes`: the parameters of `Changes`.
 struct GitGraphChangesArguments: Codable, Sendable {
     /// The local branch, or `nil` for the branch that HEAD names.
     let branch: String?
@@ -162,8 +161,7 @@ extension GitGraphResolver {
     ///   ``allBranches()``.
     func branches(context _: GitGraphContext, arguments: PageArguments) async throws -> GitGraphPage<GitGraphBranch> {
         try GitGraphPage.cut(
-            try await allBranches(), arguments: arguments, id: \.name, order: PageOrder { branch in .text(branch.name) },
-            list: PageList("branches"))
+            try await allBranches(), arguments: arguments, named: { branch in branch.name }, list: PageList("branches"))
     }
 
     /// Resolves `Query.branch`: one local branch.
@@ -194,10 +192,10 @@ extension GitGraphResolver {
     /// - Returns: The branch, or `nil` when no local branch has the name.
     /// - Throws: The errors of ``allBranches()``.
     func branch(named name: String) async throws -> GitGraphBranch? {
-        try await allBranches().first { branch in branch.name == name }
+        try await allBranches().first { branch in branch.name.hasSameBytes(as: name) }
     }
 
-    /// The files that changed on a branch, by `tools.git.changes`.
+    /// The files that changed on a branch, by `Changes`.
     ///
     /// - Parameters:
     ///   - branch: The local branch, or `nil` for the branch that HEAD names.
@@ -216,7 +214,7 @@ extension GitGraphResolver {
         return GitGraphChanges(resolver: self, result: result)
     }
 
-    /// Each local branch, in name order, by `tools.git.branches`.
+    /// Each local branch, in name order, by `Branches`.
     ///
     /// - Returns: The branches.
     /// - Throws: ``GitGraphError/gitFailed(reason:)`` for a session folder in
@@ -283,9 +281,9 @@ extension GitGraphAPI {
             Field("files", at: GitGraphChanges.files) { return pageArguments(of: PageArguments.self) }
                 .description(
                     "Each changed file, relative to the session folder, in path order: the committed files and each "
-                        + "uncommitted file (staged, unstaged, renamed or untracked).")
+                        + "uncommitted file (staged, unstaged, renamed or untracked). " + deniedFilesSentence)
         }
-        .description("The files that changed on a branch, as tools.git.changes gives them.")
+        .description("The files that changed on a branch.")
     }
 
     /// The `GitChangedFile` type.
@@ -327,7 +325,7 @@ extension GitGraphAPI {
             Argument("range", at: \.range).description(rangeDescription)
         }
         .description(
-            "The files that changed on a branch, as tools.git.changes gives them. An unknown branch, a bad range and "
+            "The files that changed on a branch. An unknown branch, a bad range and "
                 + "a repository with no commit give INVALID_GIT_REQUEST.")
     }
 }

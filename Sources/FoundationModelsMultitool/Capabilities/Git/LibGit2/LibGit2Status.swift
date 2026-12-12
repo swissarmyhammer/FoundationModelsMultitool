@@ -10,7 +10,7 @@
 // empty; with this option, a staged rename is one renamed file, the same as
 // `git status`.
 //
-// The groups are the four lists of `tools.git.status`. The source has eight
+// The groups are the four lists of `status` of the group `git`. The source has eight
 // buckets; each flag of a bucket goes to one group here (see
 // ``LibGit2StatusGroup/flags``). A file can be in two groups, for example a
 // staged change with a second change that is not staged.
@@ -91,6 +91,21 @@ struct LibGit2Status: Equatable, Sendable {
     ///   ``entries``.
     func paths(in group: LibGit2StatusGroup) -> [String] {
         entries.filter { entry in entry.flags & group.flags != 0 }.map(\.path)
+    }
+
+    /// The same status with no entry that names an omitted path: as its path,
+    /// or as the old path of a staged rename.
+    ///
+    /// The git capability gives the denied paths of the host here, before a
+    /// path is made relative to the root. Thus a rename from a denied path
+    /// outside the root is left out too.
+    ///
+    /// - Parameter isOmitted: Tells if a path relative to the work folder is
+    ///   left out.
+    /// - Returns: The status without those entries.
+    func omitting(_ isOmitted: (_ repositoryPath: String) -> Bool) -> LibGit2Status {
+        LibGit2Status(
+            entries: entries.filter { entry in ![entry.path, entry.oldPath].compactMap(\.self).contains(where: isOmitted) })
     }
 
     /// The old path of each staged rename, keyed by its new path. Each path

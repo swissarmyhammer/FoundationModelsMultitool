@@ -54,7 +54,7 @@ import Testing
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        return (FileContext(root: root, recordsChanges: recordsChanges), root)
+        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), root)
     }
 
     /// Run the `write` verb against a context.
@@ -748,7 +748,7 @@ import Testing
             *** End Patch
             """
 
-        let result = await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
+        let result = try await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
 
         #expect(result.status == "applied" && result.correction == nil && result.files.count == 2)
         let kept = TestSupport.temporaryFileLeftovers(in: root).map { TestSupport.path($0, in: root) }

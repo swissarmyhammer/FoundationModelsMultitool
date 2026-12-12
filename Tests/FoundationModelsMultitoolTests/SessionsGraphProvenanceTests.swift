@@ -50,22 +50,22 @@ struct SessionsGraphProvenanceTests {
         importedFrom { agent sourceId sourcePath sourceLastDate importedAt skippedRecordCount }
         """
 
-    /// The `sessions` query of each session, live or not, with the id and
+    /// The `sessions` query of each session, live or recorded, with the id and
     /// the `importedFrom` of each session.
     private static let sessionsWithProvenanceQuery = """
-        { sessions(filter: {includeRecorded: true}) { id \(provenanceSelection) } }
+        { sessions { items { id \(provenanceSelection) } } }
         """
 
-    /// The `sessions` query of each session, live or not, with the id and
+    /// The `sessions` query of each session, live or recorded, with the id and
     /// the `sourceTitle` of the `importedFrom` of each session.
     private static let sessionsWithSourceTitleQuery = """
-        { sessions(filter: {includeRecorded: true}) { id importedFrom { sourceTitle } } }
+        { sessions { items { id importedFrom { sourceTitle } } } }
         """
 
-    /// ``sessionsWithSourceTitleQuery`` with the alias `source_title` for
+    /// ``sessionsWithSourceTitleQuery`` with the old name `source_title` for
     /// `sourceTitle`.
-    private static let sessionsWithSourceTitleAliasQuery = """
-        { sessions(filter: {includeRecorded: true}) { id importedFrom { source_title } } }
+    private static let sessionsWithSourceTitleOldNameQuery = """
+        { sessions { items { id importedFrom { source_title } } } }
         """
 
     /// Each field of ``titledProvenance``, in the order of
@@ -148,7 +148,8 @@ struct SessionsGraphProvenanceTests {
     /// - Returns: The session.
     /// - Throws: An error when the response has no session with that id.
     private static func session(_ id: ULID, in reply: GraphQLReply) throws -> [String: Any] {
-        try #require(try reply.list("sessions").first { $0["id"] as? String == id.ulidString })
+        let items = try #require(try reply.object("sessions")["items"] as? [[String: Any]])
+        return try #require(items.first { $0["id"] as? String == id.ulidString })
     }
 
     // MARK: - importedFrom
@@ -178,24 +179,16 @@ struct SessionsGraphProvenanceTests {
         #expect(try Self.session(session.id, in: reply)["importedFrom"] is NSNull)
     }
 
-    /// `sessions` takes the snake-case aliases of `importedFrom` and of the
-    /// fields of `SessionImportProvenance`, gives each value at the name of
-    /// the call, and reports the rewrite.
-    @Test("sessions takes imported_from and the snake-case names of the fields of the provenance")
-    func sessionsTakesTheProvenanceAliases() async throws {
+    /// A document is strict: `imported_from` is no field of a session, and
+    /// the correction names `importedFrom`.
+    @Test("sessions refuses imported_from with a correction that names importedFrom")
+    func sessionsRefusesImportedFrom() async throws {
         let setup = Setup()
-        let copy = try await setup.importSession(with: Self.titledProvenance)
+        _ = try await setup.importSession(with: Self.titledProvenance)
 
-        let reply = try await setup.run(
-            "{ sessions(filter: {includeRecorded: true}) { id imported_from { source_id source_path } } }")
-        let provenance = try #require(try Self.session(copy, in: reply)["imported_from"] as? [String: Any])
+        let reply = try await setup.run("{ sessions { items { id imported_from { sourceId } } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote("imported_from", to: "importedFrom"))
-        #expect(
-            [provenance["source_id"], provenance["source_path"]].map { $0 as? String } == [
-                Self.titledProvenance.sourceID, Self.titledProvenance.sourcePath,
-            ])
+        #expect(reply.refusesWrongName(correctingTo: "importedFrom"), "errors: \(reply.messages)")
     }
 
     /// `sessions` gives the title of the source session as the
@@ -222,28 +215,16 @@ struct SessionsGraphProvenanceTests {
         #expect(try Self.sourceTitle(of: copy, in: reply) is NSNull)
     }
 
-    /// `sessions` takes `source_title` for the `sourceTitle` of the
-    /// provenance, and gives the value at the name of the call.
-    @Test("sessions takes source_title and gives the sourceTitle at the name of the call")
-    func sessionsTakesTheSourceTitleAlias() async throws {
-        let setup = Setup()
-        let copy = try await setup.importSession(with: Self.titledProvenance)
-
-        let reply = try await setup.run(Self.sessionsWithSourceTitleAliasQuery)
-        let provenance = try #require(try Self.session(copy, in: reply)["importedFrom"] as? [String: Any])
-
-        #expect(provenance["source_title"] as? String == Self.titledProvenance.sourceTitle)
-    }
-
-    /// `sessions` reports the rewrite of `source_title` to `sourceTitle`.
-    @Test("sessions reports the rewrite of source_title to sourceTitle")
-    func sessionsReportsTheSourceTitleRewrite() async throws {
+    /// A document is strict: `source_title` is no field of the provenance,
+    /// and the correction names `sourceTitle`.
+    @Test("sessions refuses source_title with a correction that names sourceTitle")
+    func sessionsRefusesSourceTitle() async throws {
         let setup = Setup()
         _ = try await setup.importSession(with: Self.titledProvenance)
 
-        let reply = try await setup.run(Self.sessionsWithSourceTitleAliasQuery)
+        let reply = try await setup.run(Self.sessionsWithSourceTitleOldNameQuery)
 
-        #expect(reply.rewrote("source_title", to: "sourceTitle"))
+        #expect(reply.refusesWrongName(correctingTo: "sourceTitle"), "errors: \(reply.messages)")
     }
 
     // MARK: - The SDL

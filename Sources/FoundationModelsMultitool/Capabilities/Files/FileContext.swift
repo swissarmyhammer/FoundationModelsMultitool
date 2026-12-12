@@ -86,20 +86,24 @@ final class FileContext: Sendable {
     ///     changed into ``changes``; defaults to `false`.
     ///   - excludePatterns: the host exclude patterns, in gitignore syntax,
     ///     that become ``excludePatterns``; defaults to none.
+    ///   - deniedPaths: the paths that the ``pathGuard`` refuses, with each
+    ///     path below them. No default: a caller that denies nothing gives
+    ///     ``FilesDeniedPaths/none``.
     init(
         root: URL,
         additionalRoots: Set<URL> = [],
         readOnly: Bool = false,
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = []
+        excludePatterns: [String] = [],
+        deniedPaths: FilesDeniedPaths
     ) {
         self.root = root
         self.excludePatterns = ExcludePatterns(excludePatterns)
         self.readOnly = readOnly
         self.pathGuard = PathGuard(
-            root: root, workspaceRoot: root, additionalWorkspaceRoots: additionalRoots, allowSymlinks: allowSymlinks
-        )
+            root: root, workspaceRoot: root, additionalWorkspaceRoots: additionalRoots, allowSymlinks: allowSymlinks,
+            deniedPaths: deniedPaths)
         self.changes = FileChangeJournal(root: root, mode: recordsChanges ? .recording : .disabled)
     }
 

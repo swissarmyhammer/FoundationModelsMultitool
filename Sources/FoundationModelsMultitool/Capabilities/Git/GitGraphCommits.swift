@@ -3,8 +3,8 @@
 // and the blame), and the root queries `commit` and `commits`.
 //
 // The facts of a commit come from the `LibGit2` layer. The page of the
-// history is the page of `tools.git.log`, and the page of the files of a
-// commit is the page of `tools.git.commit`, so the endpoint and the verbs
+// history is the page of `Log`, and the page of the files of a
+// commit is the page of `Commit`, so the endpoint and the verbs
 // give the same pages with the same cursors.
 
 import Foundation
@@ -55,7 +55,7 @@ struct GitGraphCommit: Sendable {
     }
 
     /// Resolves `GitCommit.files`: one page of the files that the commit
-    /// changed against its first parent, by `tools.git.commit`.
+    /// changed against its first parent, by `Commit`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -76,7 +76,7 @@ struct GitGraphCommit: Sendable {
         try GitGraphResolver.require(no: result.correction)
         return GitGraphPage(
             items: try result.files.map { file in try GitGraphCommitFile(sha: facts.sha, file: file) },
-            nextCursor: result.nextCursor)
+            nextCursor: result.nextCursor, total: result.total)
     }
 
     /// Resolves `GitCommit.diff`: the unified diff of the commit against its
@@ -86,23 +86,27 @@ struct GitGraphCommit: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The path that limits the diff, or none for the session
     ///     folder.
-    /// - Returns: The diff, with the paths of the repository.
+    /// - Returns: The diff, with the paths of the repository. It has no
+    ///   section of a file in a denied path of the host.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder; the errors of
-    ///   ``GitGraphResolver/reading(_:)``.
+    ///   guard refuses or that is not in the work folder;
+    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path; the errors
+    ///   of ``GitGraphResolver/reading(_:)``.
     func diff(context _: GitGraphContext, arguments: GitGraphOptionalPathArguments) throws -> String {
         let location = try resolver.location()
         let limit = try arguments.path.map { path in try repositoryPath(of: path, in: location) }
             ?? location.repositoryPath(fromRootRelativePath: Self.sessionFolderPath)
         let repositoryLimit = limit == Self.sessionFolderPath ? nil : limit
         let patch = try resolver.reading { repository throws(LibGit2Error) in
-            try repository.commitPatch(forRevision: facts.sha, limitedTo: repositoryLimit)
+            try repository.commitPatch(
+                forRevision: facts.sha, limitedTo: repositoryLimit,
+                omitting: resolver.git.deniedPathCheck(below: location.workDirectory))
         }
         return patch ?? ""
     }
 
     /// Resolves `GitCommit.blame`: each line of one file at this commit, by
-    /// `tools.git.blame`.
+    /// `Blame`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -139,9 +143,10 @@ struct GitGraphCommit: Sendable {
     ///   - location: The repository of the session folder.
     /// - Returns: The path relative to the work folder.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder.
+    ///   guard refuses or that is not in the work folder;
+    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path.
     private func repositoryPath(of path: String, in location: GitRepositoryLocation) throws -> String {
-        switch resolver.git.repositoryPath(of: path, in: location) {
+        switch GitContext.repositoryPath(ofGuarded: try resolver.guardedURL(of: path), in: location, requestedPath: path) {
         case .success(let repositoryPath):
             return repositoryPath
         case .failure(let rejection):
@@ -155,13 +160,13 @@ struct GitGraphCommitFile: Sendable {
     /// The id of the file: `<sha>:<path>`.
     let id: ToolkitID
 
-    /// The file, as `tools.git.commit` gives it.
+    /// The file, as `Commit` gives it.
     let file: CommitFile
 
     /// The status of the file against the first parent.
     let status: FilesGraphDiffStatus
 
-    /// The status of each status text of `tools.git.commit`.
+    /// The status of each status text of `Commit`.
     private static let statuses: [String: FilesGraphDiffStatus] = [
         LibGit2FileStat.addedStatus: .added,
         LibGit2FileStat.modifiedStatus: .modified,
@@ -176,13 +181,13 @@ struct GitGraphCommitFile: Sendable {
     ///
     /// - Parameters:
     ///   - sha: The sha of the commit.
-    ///   - file: The file, as `tools.git.commit` gives it.
+    ///   - file: The file, as `Commit` gives it.
     /// - Throws: The `INTERNAL` error of the toolkit for a status text that is
     ///   not in ``statuses``: a change of the `LibGit2` layer that this type
     ///   does not know yet.
     init(sha: String, file: CommitFile) throws {
         guard let status = Self.statuses[file.status] else {
-            throw GraphQLToolkitError.internalFailure(detail: "tools.git.commit gave the unknown status \(file.status).")
+            throw GraphQLToolkitError.internalFailure(detail: "The commit gave the unknown status \(file.status).")
         }
         id = ToolkitID("\(sha):\(file.path)")
         self.file = file
@@ -198,7 +203,7 @@ struct GitGraphRefArguments: Codable, Sendable {
     let ref: String
 }
 
-/// The arguments of `Query.commits`: the parameters of `tools.git.log`, with
+/// The arguments of `Query.commits`: the parameters of `Log`, with
 /// `first` and `after` for `limit` and `cursor`.
 struct GitGraphCommitsArguments: GitGraphPaged, Codable {
     /// The ref to start at, or `nil` for HEAD.
@@ -235,7 +240,7 @@ extension GitGraphResolver {
     }
 
     /// Resolves `Query.commits`: one page of the commits that a ref reaches,
-    /// newest first, by `tools.git.log`.
+    /// newest first, by `Log`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -260,10 +265,11 @@ extension GitGraphResolver {
             cursor: arguments.after)
         let result = try await Self.unbudgeted { try await verb.call(arguments: verbArguments) }
         try Self.require(no: result.correction)
-        return GitGraphPage(items: try result.commits.map(commit(of:)), nextCursor: result.nextCursor)
+        return GitGraphPage(
+            items: try result.commits.map(commit(of:)), nextCursor: result.nextCursor, total: result.total)
     }
 
-    /// The node of one row of `tools.git.log`.
+    /// The node of one row of `Log`.
     ///
     /// - Parameter row: The row.
     /// - Returns: The commit.
@@ -315,14 +321,15 @@ extension GitGraphAPI {
             Field("files", at: GitGraphCommit.files) { return pageArguments(of: PageArguments.self) }
                 .description(
                     "The files that the commit changed against its first parent, in path order, with the paths of "
-                        + "the session folder. A file outside the session folder is not in the list.")
+                        + "the session folder. A file outside the session folder is not in the list. "
+                        + deniedFilesSentence)
             Field("diff", at: GitGraphCommit.diff) {
                 Argument("path", at: \.path)
                     .description("\(pathDescription) None: each file of the session folder.")
             }
             .description(
                 "The unified diff of the commit against its first parent, as git show prints it, with the paths of "
-                    + "the repository. Empty for a commit that changed no file of the path.")
+                    + "the repository. Empty for a commit that changed no file of the path. " + deniedFilesSentence)
             Field("blame", at: GitGraphCommit.blame) { return linesArguments(of: GitGraphLinesArguments.self) }
                 .description("Each line of one file at this commit, with the commit that last changed it.")
         }
@@ -372,7 +379,7 @@ extension GitGraphAPI {
             ] + pageArguments(of: GitGraphCommitsArguments.self)
         }
         .description(
-            "The commits that a ref reaches, newest first, as tools.git.log gives them. A new commit between two "
+            "The commits that a ref reaches, newest first. A new commit between two "
                 + "calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.")
     }
 }

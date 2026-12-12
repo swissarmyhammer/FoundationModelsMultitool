@@ -68,8 +68,8 @@ struct FilesGraphTests {
                 ?? TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
             context = FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns)
-            graph = FilesGraph(context: context, watch: FilesGraph.noWatch)
+                recordsChanges: recordsChanges, excludePatterns: excludePatterns, deniedPaths: .none)
+            graph = FilesGraph(context: context, folderWatch: .none)
         }
 
         /// Writes a text file, and makes each parent folder that is missing.
@@ -129,7 +129,48 @@ struct FilesGraphTests {
         ///
         /// - Returns: The paths, in the order of the response.
         func treePaths() async throws -> [String] {
-            try await run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+            try await tree("{ path }").compactMap { $0["path"] as? String }
+        }
+
+        /// Reads each item at each level below a folder: each page of
+        /// `files` with the folder as its path and the filter
+        /// `under:<folder>`, to the last page.
+        ///
+        /// - Parameters:
+        ///   - selection: The selection of each item, for example `{ path }`.
+        ///   - folder: The folder, relative or absolute, or `nil` for the
+        ///     session folder.
+        /// - Returns: The items, in the order of the pages.
+        /// - Throws: An error when a response has no page.
+        func tree(_ selection: String, under folder: String? = nil) async throws -> [[String: Any]] {
+            var shown = "."
+            if let folder {
+                shown = try await shownPath(of: folder)
+            }
+            let document =
+                "query($path: String, $filter: String, $after: String) { files(path: $path, filter: $filter, "
+                + "after: $after) { items \(selection) nextCursor } }"
+            var items: [[String: Any]] = []
+            var after: Map = .null
+            repeat {
+                let variables: [String: Map] = [
+                    "path": folder.map(Map.string) ?? .null, "filter": .string("under:\(shown)"), "after": after,
+                ]
+                let page = try await run(document, variables: variables).object("files")
+                items += try #require(page["items"] as? [[String: Any]])
+                after = (page["nextCursor"] as? String).map(Map.string) ?? .null
+            } while after != .null
+            return items
+        }
+
+        /// Reads the path of a folder as the endpoint shows it.
+        ///
+        /// - Parameter folder: The folder, relative or absolute.
+        /// - Returns: The path that `Query.file` gives for it.
+        /// - Throws: An error when the response has no item.
+        private func shownPath(of folder: String) async throws -> String {
+            let reply = try await run("query($id: ID!) { file(id: $id) { path } }", variables: ["id": .string(folder)])
+            return try #require(try reply.object("file")["path"] as? String, "errors: \(reply.messages)")
         }
 
         /// Writes a file in a folder, then locks the folder, so the attributes
@@ -190,25 +231,22 @@ struct FilesGraphTests {
                 == ["files", "1", GraphQLEndpointScope.sessionFolder.rawValue])
     }
 
-    @Test("the endpoint conforms with no exception, with the tree and fileChanges alias probes")
+    @Test("the endpoint conforms with no exception")
     func theEndpointConforms() async throws {
         let setup = Setup()
         try setup.write("a.txt")
-        let cursor = try await GraphQLReply.cursor(of: setup.graph)
-        try setup.write("b.txt")
-        await setup.graph.changes.rescan()
-        let probes = [
-            GraphQLAliasProbe(query: "{ tree { path } }", from: "tree", to: "files"),
-            GraphQLAliasProbe(
-                query: "subscription($after: String) { fileChanges(after: $after) { added } }",
-                variables: ["after": .string(cursor)], from: "fileChanges", to: "changes", kind: .subscription),
-        ]
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: setup.graph, scope: .sessionFolder, probes: probes, codes: FilesGraphError.codes,
-            clock: ManualRunClock())
+            of: setup.graph, scope: .sessionFolder, codes: FilesGraphError.codes, clock: ManualRunClock())
 
         #expect(problems.isEmpty, "problems: \(problems)")
+    }
+
+    @Test("tree is refused with a correction that names files")
+    func treeIsRefused() async throws {
+        let reply = try await GraphQLReply.run("{ tree { items { path } } }", on: Setup().graph)
+
+        #expect(reply.refusesWrongName(correctingTo: "files"), "errors: \(reply.messages)")
     }
 
     @Test("the schema matches the golden file")
@@ -228,7 +266,7 @@ struct FilesGraphTests {
 
         #expect(
             try Set(mutation.fields().keys)
-                == ["addFile", "updateFile", "removeFile", "patchFiles", "addFolder", "removeFolder"])
+                == ["addFile", "updateFile", "removeFile", "patchFiles", "addFolder", "removeFolder", "trashFile"])
     }
 
     // MARK: - The tree
@@ -239,7 +277,7 @@ struct FilesGraphTests {
         try setup.write("Sources/App/main.swift")
         try setup.write("README.md")
 
-        let items = try await setup.run("{ files \(Self.itemSelection) }").list("files")
+        let items = try await setup.tree("\(Self.itemSelection)")
 
         #expect(
             items.map { [$0["id"], $0["path"], $0["name"], $0["kind"]] as? [String] }
@@ -257,7 +295,7 @@ struct FilesGraphTests {
         try setup.write("Docs/Guide.rtfd/TXT.rtf")
         try setup.write("Docs/Guide.rtfd/image.png")
 
-        let items = try await setup.run("{ files { path kind } }").list("files")
+        let items = try await setup.tree("{ path kind }")
 
         #expect(
             items.map { [$0["path"], $0["kind"]] as? [String] }
@@ -270,7 +308,7 @@ struct FilesGraphTests {
         try setup.write("build.log")
         try setup.write("main.swift")
 
-        let paths = try await setup.run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+        let paths = try await setup.tree("{ path }").compactMap { $0["path"] as? String }
 
         #expect(paths == ["main.swift"])
     }
@@ -283,7 +321,7 @@ struct FilesGraphTests {
         try setup.write("build/output.o")
         try GitFixture.initRepository(at: setup.root)
 
-        let paths = try await setup.run("{ files { path } }").list("files").compactMap { $0["path"] as? String }
+        let paths = try await setup.tree("{ path }").compactMap { $0["path"] as? String }
 
         #expect(paths == ["main.swift"])
     }
@@ -293,7 +331,7 @@ struct FilesGraphTests {
         let setup = Setup()
         try setup.makeFolder("Outer/Empty")
 
-        let items = try await setup.run("{ files { path kind } }").list("files")
+        let items = try await setup.tree("{ path kind }")
 
         #expect(
             items.map { [$0["path"], $0["kind"]] as? [String] } == [["Outer", "FOLDER"], ["Outer/Empty", "FOLDER"]])
@@ -312,7 +350,7 @@ struct FilesGraphTests {
         let setup = Setup()
         try setup.makeFolder("Guide.rtfd")
 
-        let items = try await setup.run("{ files { path kind } }").list("files")
+        let items = try await setup.tree("{ path kind }")
 
         #expect(items.map { [$0["path"], $0["kind"]] as? [String] } == [["Guide.rtfd", "PACKAGE"]])
     }
@@ -507,7 +545,7 @@ struct FilesGraphTests {
         let setup = Setup()
         try setup.write("Notes/plan.md", text: "# Plan\n")
 
-        let file = try await setup.run("{ file(path: \"Notes/plan.md\") { id kind size text } }").object("file")
+        let file = try await setup.run("{ file(id: \"Notes/plan.md\") { id kind size text } }").object("file")
 
         #expect(
             [file["id"] as? String, file["kind"] as? String, (file["size"] as? Int).map(String.init),
@@ -515,64 +553,36 @@ struct FilesGraphTests {
                 == ["Notes/plan.md", "FILE", "7", "# Plan\n"])
     }
 
-    // MARK: - The part of the text
+    // MARK: - The lines of the text
 
     /// A text with two kinds of line terminator, and none after its last line.
-    private static let windowText = "one\ntwo\r\nthree\nfour"
+    private static let rangeText = "one\ntwo\r\nthree\nfour"
 
-    /// The arguments of a part of ``windowText``, with the text of the part.
-    static let windows = [
-        ("offset: 2", "two\r\nthree\nfour"), ("limit: 2", "one\ntwo\r\n"), ("offset: 2, limit: 1", "two\r\n"),
-        ("offset: 4, limit: 100000", "four"), ("offset: 5", ""), ("offset: null, limit: null", windowText),
+    /// The arguments of a range of ``rangeText``, with the text of the range.
+    static let ranges = [
+        ("start: 2", "two\r\nthree\nfour"), ("end: 2", "one\ntwo\r\n"), ("start: 2, end: 2", "two\r\n"),
+        ("start: 4, end: 9", "four"), ("start: 5", ""), ("start: null, end: null", rangeText),
     ]
 
-    @Test("file gives the lines that offset and limit select, and the size of the whole file", arguments: windows)
-    func fileGivesAPartOfTheText(arguments: String, text: String) async throws {
+    @Test("text gives the lines from start to end, and size stays the size of the whole file", arguments: ranges)
+    func textGivesARangeOfLines(arguments: String, text: String) async throws {
         let setup = Setup()
-        try setup.write("a.txt", text: Self.windowText)
+        try setup.write("a.txt", text: Self.rangeText)
 
-        let reply = try await setup.run("{ file(path: \"a.txt\", \(arguments)) { size text } }")
+        let file = try await setup.run("{ file(id: \"a.txt\") { size text(\(arguments)) } }").object("file")
 
-        let file = try reply.object("file")
         #expect(file["text"] as? String == text)
-        #expect(file["size"] as? Int == Self.windowText.utf8.count)
+        #expect(file["size"] as? Int == Self.rangeText.utf8.count)
     }
 
-    @Test("file selects the same lines as the verb read", arguments: [(1, 2), (2, 2), (4, 1), (9, 1)])
-    func fileSelectsTheLinesOfTheVerb(offset: Int, limit: Int) async throws {
-        let setup = Setup()
-        try setup.write("a.txt", text: "one\ntwo\nthree\nfour\n")
-
-        let read = try await Read(context: setup.context)
-            .call(arguments: ReadArguments(path: "a.txt", offset: offset, limit: limit, format: "plain"))
-        let file = try await setup.run("{ file(path: \"a.txt\", offset: \(offset), limit: \(limit)) { text } }")
-            .object("file")
-
-        #expect(file["text"] as? String == read.lines.map { $0 + "\n" }.joined())
-    }
-
-    /// The values of `offset` and `limit` next to the ranges of the verb.
-    static let refusedWindows: [(Int?, Int?)] = [
-        (ReadArguments.offsetRange.lowerBound - 1, nil), (ReadArguments.offsetRange.upperBound + 1, nil),
-        (nil, ReadArguments.limitRange.lowerBound - 1), (nil, ReadArguments.limitRange.upperBound + 1),
-    ]
-
-    @Test(
-        "file refuses the values of offset and limit that the verb read refuses, with its correction",
-        arguments: refusedWindows)
-    func fileRefusesTheValuesOfTheVerb(offset: Int?, limit: Int?) async throws {
+    @Test("text refuses a start below 1 and an end before start", arguments: ["start: 0", "start: 3, end: 2"])
+    func textRefusesARangeWithNoLine(arguments: String) async throws {
         let setup = Setup()
         try setup.write("a.txt")
-        let read = try await Read(context: setup.context)
-            .call(arguments: ReadArguments(path: "a.txt", offset: offset, limit: limit, format: nil))
-        let correction = try #require(read.correction)
 
-        let reply = try await setup.run(
-            "query($offset: Int, $limit: Int) { file(path: \"a.txt\", offset: $offset, limit: $limit) { id } }",
-            variables: ["offset": offset.map { .int($0) } ?? .null, "limit": limit.map { .int($0) } ?? .null])
+        let reply = try await setup.run("{ file(id: \"a.txt\") { text(\(arguments)) } }")
 
         #expect(reply.codes == ["INVALID_FILE"])
-        #expect(reply.messages == [correction])
     }
 
     @Test("file gives no text for a file that is not UTF-8 text, and still its size")
@@ -580,7 +590,7 @@ struct FilesGraphTests {
         let setup = Setup()
         try setup.write("image.bin", data: Data([0xFF, 0xFE, 0x00, 0x01]))
 
-        let file = try await setup.run("{ file(path: \"image.bin\") { size text } }").object("file")
+        let file = try await setup.run("{ file(id: \"image.bin\") { size text } }").object("file")
 
         #expect(file["text"] is NSNull && file["size"] as? Int == 4)
     }
@@ -594,7 +604,7 @@ struct FilesGraphTests {
         try handle.truncate(atOffset: size)
         try handle.close()
 
-        let file = try await setup.run("{ file(path: \"movie.mov\") { size } }").object("file")
+        let file = try await setup.run("{ file(id: \"movie.mov\") { size } }").object("file")
 
         #expect((file["size"] as? NSNumber)?.uint64Value == size)
     }
@@ -604,7 +614,7 @@ struct FilesGraphTests {
         let setup = Setup()
         try setup.write("Sources/main.swift")
 
-        let file = try await setup.run("{ file(path: \"Sources\") { kind size text } }").object("file")
+        let file = try await setup.run("{ file(id: \"Sources\") { kind size text } }").object("file")
 
         #expect(file["kind"] as? String == "FOLDER" && file["size"] is NSNull && file["text"] is NSNull)
     }
@@ -615,7 +625,7 @@ struct FilesGraphTests {
         try setup.write("Guide.rtfd/TXT.rtf", text: "abc")
         try setup.write("Guide.rtfd/Images/one.png", text: "defg")
 
-        let file = try await setup.run("{ file(path: \"Guide.rtfd\") { kind size text } }").object("file")
+        let file = try await setup.run("{ file(id: \"Guide.rtfd\") { kind size text } }").object("file")
 
         #expect(file["kind"] as? String == "PACKAGE" && file["size"] as? Int == 7 && file["text"] is NSNull)
     }
@@ -627,14 +637,14 @@ struct FilesGraphTests {
         try setup.writeLocked("Guide.rtfd/Images", holding: "one.png")
         defer { setup.unlock("Guide.rtfd/Images") }
 
-        let reply = try await setup.run("{ file(path: \"Guide.rtfd\") { size } }")
+        let reply = try await setup.run("{ file(id: \"Guide.rtfd\") { size } }")
 
         #expect(reply.codes == ["FILE_UNREADABLE"])
     }
 
     @Test("file gives null for a path where there is no file")
     func fileGivesNullForAnAbsentPath() async throws {
-        let reply = try await Setup().run("{ file(path: \"Missing/absent.txt\") { path } }")
+        let reply = try await Setup().run("{ file(id: \"Missing/absent.txt\") { path } }")
 
         #expect(reply.isNull("file") && reply.codes.isEmpty)
     }
@@ -712,34 +722,16 @@ struct FilesGraphTests {
 
     @Test("file refuses a path outside the session folder with PATH_REFUSED")
     func fileRefusesAPathOutsideTheRoot() async throws {
-        let reply = try await Setup().run("{ file(path: \"/etc/hosts\") { text } }")
+        let reply = try await Setup().run("{ file(id: \"/etc/hosts\") { id } }")
 
         #expect(reply.codes == ["PATH_REFUSED"])
     }
 
     @Test("file refuses a path that climbs out of the session folder with PATH_REFUSED")
     func fileRefusesAClimbingPath() async throws {
-        let reply = try await Setup().run("{ file(path: \"../secret.txt\") { text } }")
+        let reply = try await Setup().run("{ file(id: \"../secret.txt\") { id } }")
 
         #expect(reply.codes == ["PATH_REFUSED"])
     }
-
-    // MARK: - The endpoint of runCode
-
-    @Test("runCode gives the files endpoint of its files capability")
-    func runCodeGivesTheFilesEndpoint() throws {
-        let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
-
-        let tool: any Tool = MultiTool(registry: registry)
-
-        #expect(
-            (tool as? any GraphQLEndpointTool)?.graphQLEndpoints.map(\.endpointDescription.name) == ["files"])
-    }
 }
 
-extension FilesGraph {
-    /// The watch of a case: none. A case reads the tree again with
-    /// `changes.rescan()`, so it knows when each change is in the log.
-    static let noWatch: FolderTreeWatch.Starter = { _, _ in nil }
-}

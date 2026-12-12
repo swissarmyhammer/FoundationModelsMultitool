@@ -111,6 +111,16 @@ struct ShellRunner {
     /// `ProcessRegistry.global` for the reason.
     var registry: ProcessRegistry = .global
 
+    /// The gate that each run asks directly before its spawn, and that refuses
+    /// the run once this process exits.
+    ///
+    /// It takes `ShellExitGate.process` by default, whose `atexit` handler
+    /// runs before the exit handlers of swift-subprocess — see the header of
+    /// `ShellExitGate`. A test that must refuse a run, or read the
+    /// registration, gives a private gate here, thus it does not mark the
+    /// gate of the process.
+    var exitGate: ShellExitGate = .process
+
     /// The clock the timer of a time limit sleeps on, and the clock the
     /// interval of a progress collection of `Execute` sleeps on (see
     /// `OutputProgressCollector`).
@@ -199,8 +209,8 @@ struct ShellRunner {
     /// go on. Thus the test drives the late kill path in a fixed order.
     var cancelerWillSignal: @Sendable () async -> Void = {}
 
-    /// What a run does after it recorded its command and before it spawns the
-    /// child. It does nothing by default.
+    /// What a run does after it recorded its command and `exitGate` admitted
+    /// it, and before it spawns the child. It does nothing by default.
     ///
     /// This is an internal hook for the tests: the run calls it in its own
     /// task, thus `ToolContext.current` in it is the context of that run. A
@@ -393,9 +403,10 @@ struct ShellRunner {
     /// ever.
     ///
     /// When the child never started — the working directory does not exist,
-    /// the system refused the length of the command, or the files of the output
-    /// cannot be made — the `catch` removes the
-    /// record. Nothing ran, thus the store must not say that a command ran.
+    /// the system refused the length of the command, the files of the output
+    /// cannot be made, or `exitGate` refused the run because this process
+    /// exits — the `catch` removes the record. Nothing ran, thus the store
+    /// must not say that a command ran.
     ///
     /// The folder of the host for the output belongs to the call. It is read
     /// here, at the start, because a command can run longer than its call.
@@ -410,7 +421,7 @@ struct ShellRunner {
     /// the marker.
     ///
     /// The environment values are **not** examined again here. That check
-    /// belongs to the `tools.shell.execute` verb, which examines each request
+    /// belongs to the `Execute` engine, which examines each request
     /// before this call. The length of the command has no check before the
     /// spawn: the system owns that limit, and it refuses the spawn. See
     /// `isArgumentListTooLong(_:)`. The one cap the runner owns itself is
@@ -419,8 +430,8 @@ struct ShellRunner {
     /// - Parameter request: The command to run.
     /// - Returns: The status and the exit code of the run.
     /// - Throws: What `Subprocess.run` throws for a child that never started,
-    ///   or `ShellStateError.outputNotMade` when the files of the output cannot
-    ///   be made.
+    ///   `ShellStateError.outputNotMade` when the files of the output cannot
+    ///   be made, or `ShellExitGate.Refusal` when this process exits.
     func run(_ request: Request) async throws -> Outcome {
         let commandID = request.completionToken
         let context = ToolContext.current
@@ -439,6 +450,14 @@ struct ShellRunner {
                 holdingRunToken: context?.holdingRunToken, hostFolder: context?.toolOutputFolder,
                 maxOutputSize: maxOutputSize)
 
+            // Directly before the spawn, thus a run cannot start once this
+            // process exits. A refusal goes to the `catch`, which removes the
+            // record; the files of the output close with their last reference.
+            // The admission ends when the record holds the child, or here
+            // when the spawn threw: the `atexit` handler of the gate waits
+            // for it.
+            let admission = try await exitGate.admitSpawn(of: FilePath(Self.shellPath))
+            defer { admission.end() }
             runWillSpawn(request)
 
             let result = try await Subprocess.run(
@@ -454,6 +473,9 @@ struct ShellRunner {
                 let group = ProcessGroupKill(pid: pid, signal: signalProcessGroup)
                 await state.registerProcess(commandID: commandID, group: group)
                 registry.register(pid)
+                // The spawn ended: the `atexit` handler of the gate need not
+                // wait for this run any longer.
+                admission.end()
                 // The teardown that each exit path of the body takes — a normal
                 // end, a time limit, a cancel, or a thrown error. The kill of
                 // the group makes each grandchild that the command put in the

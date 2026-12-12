@@ -1,4 +1,4 @@
-// `GetLines` — the `tools.shell.getLines` verb.
+// `GetLines` — an engine of the `shell` noun tool.
 //
 // A behavioral port of `../FoundationModelsShelltool/Sources/ShellTool/
 // Operations/GetLines.swift`. The sibling is an `@Operation` that takes a
@@ -7,7 +7,7 @@
 //
 // eventplan.md § "Consolidation of the siblings": "Captured content lives in
 // the store of the capability that owns it. Shell output stays in the
-// per-session dotfolder. `tools.shell.getLines` and `tools.shell.grepHistory`
+// per-session dotfolder. `tools.shell.read` and `tools.shell.search`
 // read it as usual surface operations." They apply to a background run that is
 // still going and to a completed run. Since 2026-12-06 the output is in the
 // files of `ShellCommandOutput`.
@@ -37,7 +37,7 @@
 
 import FoundationModels
 
-/// The arguments of `tools.shell.getLines`: which run to read, and which lines
+/// The arguments of `tools.shell.read`: which run to read, and which lines
 /// of it.
 @Generable
 struct GetLinesArguments {
@@ -46,19 +46,19 @@ struct GetLinesArguments {
     @Guide(
         description:
             "The completion token of the command whose output to read — the identifier "
-            + "shell.execute answered with.")
+            + "run shell answered with.")
     var commandID: String
 
     /// The first line number to read, or `nil` for the first stored line.
-    @Guide(description: ShellParameterText.start)
+    @Guide(description: LineRange.startText)
     var start: Int?
 
     /// The last line number to read, or `nil` for the last stored line.
-    @Guide(description: ShellParameterText.end)
+    @Guide(description: LineRange.endText)
     var end: Int?
 }
 
-/// The result of `tools.shell.getLines`: the lines the read covered.
+/// The result of `tools.shell.read`: the lines the read covered.
 ///
 /// It has no state for a read that failed. Such a read throws.
 @Generable(description: "the lines of one command.")
@@ -102,9 +102,6 @@ struct GetLinesResult {
 
 extension GetLines {
 
-    /// The number the store counts the lines of one command from.
-    private static let firstLineNumber = 1
-
     /// The bound each end of an empty range carries, because no line number
     /// stands there.
     private static let emptyRangeBound = 0
@@ -119,8 +116,8 @@ extension GetLines {
     /// - Throws: `ShellStateError` for a range that reads nothing, for a token no
     ///   command ran under, and for an output that does not read.
     func call(arguments: GetLinesArguments) async throws -> GetLinesResult {
-        let start = arguments.start ?? Self.firstLineNumber
-        if let repair = Self.rangeRepair(start: start, end: arguments.end) {
+        let start = arguments.start ?? LineRange.firstLineNumber
+        if let repair = LineRange.repair(start: start, end: arguments.end) {
             throw ShellStateError.invalidRange(repair)
         }
 
@@ -170,41 +167,16 @@ extension GetLines {
         return "\(token) is the token of a runCode snippet that ran \(held.count) commands: \(list). "
             + "These are the lines of the last one, \(last.id); read another by its commandID."
     }
-
-    /// Why a `start...end` range reads nothing, or `nil` when the range is
-    /// readable.
-    ///
-    /// - Parameters:
-    ///   - start: The first line number the read asks for.
-    ///   - end: The last line number the read asks for, or `nil` for no upper
-    ///     bound.
-    /// - Returns: The repair, or `nil`.
-    private static func rangeRepair(start: Int, end: Int?) -> String? {
-        if start < firstLineNumber {
-            return "The store counts the lines of one command from \(firstLineNumber), thus a "
-                + "start of \(start) reads nothing. Ask for a start of \(firstLineNumber) or more."
-        }
-        if let end, end < start {
-            return "The end \(end) stands before the start \(start), thus the range reads nothing. "
-                + "Ask for an end of \(start) or more."
-        }
-        return nil
-    }
 }
 
 /// Reads the captured output of one shell run by line number.
-///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const tail = await tools.shell.getLines({ commandID: token, start: 40 });
-/// ```
 ///
 /// The store it reads is the store the capability owns, thus each verb of one
 /// capability answers for the same session.
 struct GetLines: Tool {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
-    /// `tools.shell.getLines`.
+    /// `tools.shell.read`.
     let name = "getLines"
 
     /// The usage instructions, as the model reads them.

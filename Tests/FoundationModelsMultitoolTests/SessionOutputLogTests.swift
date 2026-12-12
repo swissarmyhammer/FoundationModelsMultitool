@@ -15,7 +15,10 @@ struct SessionOutputLogTests {
     /// no terminal event of the mail can come after it.
     @Test("waitForTerminal(of:) gives false when the event stream finished before the terminal event came")
     func terminalWaitGivesFalseWhenTheStreamFinished() async throws {
-        let session = try await makeMailProbeSession(mounting: [], prompts: MailProbePrompts()) { _, _ in
+        // No folder: the session mounts no tool.
+        let session = try await makeMailProbeSession(
+            workingDirectory: nil, mounting: [], prompts: MailProbePrompts()
+        ) { _, _ in
             "answered"
         }
         let log = await SessionOutputLog.reading(session)

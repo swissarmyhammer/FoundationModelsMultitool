@@ -6,6 +6,7 @@ import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for the swift-metrics metrics of the library target.
 ///
@@ -206,7 +207,8 @@ struct MetricsTests {
     @Test("a tools.* call under a session goes through the Extras mount: Extras counts it, and the library does not count it again")
     func mountedInnerCallIsCountedByExtrasOnly() async throws {
         let multiTool = try Self.makeMultiTool()
-        try await withOuterRunContext { toolContext in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { toolContext in
             try await TelemetryCapture.run(forbidding: [Self.argumentMarker]) { context in
                 _ = try await ToolContext.$current.withValue(toolContext) {
                     try await multiTool.call(arguments: RunCodeArguments(code: Self.snippet(calling: Self.innerToolName)))

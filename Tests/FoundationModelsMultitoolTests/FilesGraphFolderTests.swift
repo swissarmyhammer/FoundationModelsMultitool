@@ -35,7 +35,16 @@ struct FilesGraphFolderTests {
     /// - Returns: The response.
     private static func run(_ path: String, in setup: Setup) async throws -> GraphQLReply {
         try await setup.run(
-            "query($path: String) { files(path: $path) { id path } }", variables: ["path": .string(path)])
+            "query($path: String) { files(path: $path) { items { id path } } }", variables: ["path": .string(path)])
+    }
+
+    /// Reads the items of the page of a `files` response.
+    ///
+    /// - Parameter reply: The response.
+    /// - Returns: The items.
+    /// - Throws: An error when the response has no page.
+    private static func items(of reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("files")["items"] as? [[String: Any]], "errors: \(reply.messages)")
     }
 
     /// Reads the paths of the tree below a folder.
@@ -45,9 +54,7 @@ struct FilesGraphFolderTests {
     ///   - setup: The session folder and its endpoint.
     /// - Returns: The paths, in the order of the response.
     private static func paths(below path: String, in setup: Setup) async throws -> [String] {
-        let reply = try await run(path, in: setup)
-        try #require(reply.codes.isEmpty, "errors: \(reply.messages)")
-        return try reply.list("files").compactMap { $0["path"] as? String }
+        try await setup.tree("{ path }", under: path).compactMap { $0["path"] as? String }
     }
 
     /// Reads the id and the text of one file with `Query.file`.
@@ -58,7 +65,7 @@ struct FilesGraphFolderTests {
     /// - Returns: The id and the text.
     private static func file(_ id: String, in setup: Setup) async throws -> [String]? {
         let reply = try await setup.run(
-            "query($id: String!) { file(path: $id) { id text } }", variables: ["id": .string(id)])
+            "query($id: ID!) { file(id: $id) { id text } }", variables: ["id": .string(id)])
         let file = try reply.object("file")
         return [file["id"], file["text"]] as? [String]
     }
@@ -102,17 +109,17 @@ struct FilesGraphFolderTests {
     @Test("files with a null path gives the whole tree")
     func filesWithANullPathIsTheWholeTree() async throws {
         let setup = try Self.sourceTree()
-        let tree = try await setup.treePaths()
+        let level = try await Self.items(of: setup.run("{ files { items { path } } }"))
 
-        let paths = try await setup.run("{ files(path: null) { path } }").list("files").map { $0["path"] as? String }
+        let paths = try await Self.items(of: setup.run("{ files(path: null) { items { path } } }"))
 
-        #expect(paths == tree)
+        #expect(paths.map { $0["path"] as? String } == level.map { $0["path"] as? String })
     }
 
-    @Test("the id of an item below a folder works in file(path:)")
+    @Test("the id of an item below a folder works in file(id:)")
     func theIDWorksInFile() async throws {
         let setup = try Self.sourceTree()
-        let id = try #require(try await Self.run("Sources/App", in: setup).list("files").first?["id"] as? String)
+        let id = try #require(try await Self.items(of: Self.run("Sources/App", in: setup)).first?["id"] as? String)
 
         let file = try await Self.file(id, in: setup)
 
@@ -142,7 +149,7 @@ struct FilesGraphFolderTests {
         #expect(paths == (try Setup.hasCaseSensitiveNames() ? ["Docs/a.txt"] : ["docs/a.txt"]))
     }
 
-    @Test("files of a folder in another root of the session gives absolute paths, which work in file(path:)")
+    @Test("files of a folder in another root of the session gives absolute paths, which work in file(id:)")
     func filesOfAnotherRootGivesAbsolutePaths() async throws {
         let other = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphFolderTests"))
         let inner = other.appendingPathComponent("Inner", isDirectory: true)
@@ -220,12 +227,12 @@ struct FilesGraphFolderTests {
         #expect(paths == Self.shownPaths(in: outer))
     }
 
-    @Test("each id of files(path:) is the id that file(path:) gives for the same item")
+    @Test("each id of files(path:) is the id that file(id:) gives for the same item")
     func eachItemHasOneID() async throws {
         let (setup, outer) = try Self.nestedSession()
         let shown = Self.shownPaths(in: outer)
 
-        let ids = try await Self.run(outer.path, in: setup).list("files").compactMap { $0["id"] as? String }
+        let ids = try await setup.tree("{ id }", under: outer.path).compactMap { $0["id"] as? String }
         var idsOfFile: [String] = []
         var idsOfLocation: [String] = []
         for path in shown {
@@ -247,7 +254,7 @@ struct FilesGraphFolderTests {
     /// - Returns: The id.
     private static func id(of path: String, in setup: Setup) async throws -> String? {
         let reply = try await setup.run(
-            "query($path: String!) { file(path: $path) { id } }", variables: ["path": .string(path)])
+            "query($id: ID!) { file(id: $id) { id } }", variables: ["id": .string(path)])
         return try reply.object("file")["id"] as? String
     }
 
@@ -276,7 +283,7 @@ struct FilesGraphFolderTests {
         #expect(files.sorted() == [outer.path + "/key.txt", outer.path + "/private/open.txt", "a.txt"])
     }
 
-    @Test("grep of one file in another root gives the path that file(path:) gives")
+    @Test("grep of one file in another root gives the path that file(id:) gives")
     func grepOfAFileInAnotherRootGivesItsPath() async throws {
         let (setup, outer) = try Self.nestedSession()
         let path = outer.path + "/key.txt"
@@ -419,11 +426,12 @@ struct FilesGraphFolderTests {
 
     // MARK: - The names
 
-    @Test("files takes each alias of path from the table", arguments: FileNames.file.parameters[FileNames.key] ?? [])
-    func filesTakesEachAliasOfThePath(_ alias: String) async throws {
-        let reply = try await Self.sourceTree().run("{ files(\(alias): \"Sources/App\") { path } }")
+    @Test(
+        "files refuses each alias of path in the table of the tool with a correction that names path",
+        arguments: FileNames.file.parameters[FileNames.key] ?? [])
+    func filesRefusesEachAliasOfThePath(_ alias: String) async throws {
+        let reply = try await Self.sourceTree().run("{ files(\(alias): \"Sources/App\") { items { path } } }")
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(try reply.list("files").compactMap { $0["path"] as? String } == ["Sources/App/main.swift"])
+        #expect(reply.refusesWrongName(correctingTo: FileNames.key), "errors: \(reply.messages)")
     }
 }

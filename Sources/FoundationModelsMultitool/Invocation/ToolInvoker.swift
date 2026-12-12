@@ -1,5 +1,6 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
 import Operations
 
 /// A pre-call validation failure raised by `ToolInvoker.invoke` before
@@ -35,6 +36,12 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
         /// "`ToolInvoker` adds guide checks... for a precise pre-call
         /// error").
         case guideViolation
+
+        /// Two or more names of the call give one parameter different
+        /// values (`ParameterReader.read(_:for:)` of Extras). The `field` is
+        /// the parameter. The message names the parameter and the names, and
+        /// no value.
+        case conflictingParameter
 
         /// `T.Arguments(content)` itself threw, for a reason this
         /// invoker's own checks above didn't already catch — most notably
@@ -104,8 +111,13 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 ///    `GeneratedContent.Kind` matches its declared JSON Schema `"type"`,
 ///    and that a present property doesn't violate an `enum`/`anyOf`,
 ///    numeric `minimum`/`maximum`, or array `minItems`/`maxItems` guide.
-///    This layer exists specifically for the guide checks —
-///    `T.Arguments(content)`'s own decoding does not enforce them at all —
+///    One exception: for a tool that describes its operations
+///    (`OperationLookup.describing` of Extras), this layer does not check
+///    `op` against its `enum`. That `enum` lists only the model forms that a
+///    constrained model is shown, and the resolver of the tool decides what
+///    an `op` is (see `resolvedField(of:)`). This layer exists
+///    specifically for the guide checks — `T.Arguments(content)`'s own
+///    decoding does not enforce them at all —
 ///    and, as a side effect, also gives a **deterministic, precisely
 ///    field-named** error for a shape/type mismatch, independent of
 ///    whatever wording the `@Generable` macro's synthesized initializer
@@ -122,7 +134,8 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 ///    scalar constraints against already-marshaled values, a much narrower
 ///    job scoped to the arguments' own top level.
 ///
-/// Before both layers, one normalization step runs
+/// Before both layers, the spellings of each parameter are read
+/// (`renamingArguments`). Then one normalization step runs
 /// (`wrappingStringsInStringArrays`): a string value for a top-level
 /// array-of-strings property becomes an array that holds that one string.
 /// Both layers then read the same normalized content. No other kind of value
@@ -132,6 +145,18 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 /// `ToolInvokerError` — it propagates unchanged, so a caller can always
 /// distinguish "never called" (`ToolInvokerError`) from "called and
 /// failed" (the tool's own error, message intact).
+///
+/// ## Who gets a validation failure, and how
+///
+/// - A snippet's `tools.*` call (`MultiTool.performInvocation`, through
+///   `invokeNoting`) gets a thrown `ToolInvokerError`. The snippet can catch
+///   it, and the run renders it as a repairable error.
+/// - Code that calls `invoke(_:content:)` gets the same thrown error, thus it
+///   knows that the call did not run.
+/// - A model's direct call goes through `answer(_:content:)`, which never
+///   throws a validation failure: the model gets the two-part refusal
+///   (`ToolInvokerRefusal`) as the answer of the tool. A thrown tool error
+///   does not go back to the model, and the turn then stops with no answer.
 ///
 /// ## The two mounts
 ///
@@ -146,7 +171,14 @@ public struct ToolInvokerError: Error, Sendable, Equatable, CustomStringConverti
 /// plane to correlate against, and the tool is called natively, unchanged.
 public enum ToolInvoker {
     /// Validates `content` against `tool`'s declared argument schema, then
-    /// invokes `tool` natively via existential opening.
+    /// invokes `tool` natively via existential opening: the code door.
+    ///
+    /// This door is for CODE. A validation failure is a throw: the code that
+    /// called the door catches it, and so knows that the call did not run.
+    /// The call path of a MODEL must not
+    /// use this door: it must use ``answer(_:content:)``, because a thrown
+    /// error does not go back to the model, and the turn then stops with no
+    /// answer.
     ///
     /// - Parameters:
     ///   - tool: the wrapped tool to invoke. May be passed as a concrete
@@ -165,6 +197,51 @@ public enum ToolInvoker {
     ///   itself throws, unchanged.
     public static func invoke<T: Tool>(_ tool: T, content: GeneratedContent) async throws -> T.Output {
         try await invoke(tool, content: content, binding: nil)
+    }
+
+    /// Validates `content` against `tool`'s declared argument schema, then
+    /// invokes `tool` natively, for a direct call that a MODEL made: the
+    /// model door.
+    ///
+    /// This door is for the call of a MODEL. It never throws a validation
+    /// failure: a validation failure is the answer of the tool here. A
+    /// thrown tool error does not go back to the model, and the turn then
+    /// stops with no answer. The answer is the two-part refusal
+    /// (``ToolInvokerRefusal``) in the shared form `CodedError.toolAnswer`:
+    /// a JSON object with `code`, `message` and `correction`. The validation
+    /// is the same as in ``invoke(_:content:)``.
+    ///
+    /// Use ``invoke(_:content:)`` for a call that code makes, which must know
+    /// that the call did not run. A snippet's `tools.*` call uses neither
+    /// door: it throws the `ToolInvokerError`, which the snippet can catch.
+    ///
+    /// No code in this package calls this door. Its caller is a host that
+    /// plays a model's tool call itself, for example the scripted stub model
+    /// of FoundationModelsACPAgent (`ScriptedSessionBackend`). A model on a
+    /// Router session calls a mounted tool's `call(arguments:)` directly, and
+    /// does not reach `ToolInvoker`.
+    ///
+    /// Only a failure of the validation is an answer. An error that the tool
+    /// itself throws, also a `ToolInvokerError` of a call that the tool makes,
+    /// stays a throw.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool that the model called, opened as
+    ///     ``invoke(_:content:)`` opens it.
+    ///   - content: The arguments that the model gave.
+    /// - Returns: `tool`'s `Output`, or the JSON text of the refusal when the
+    ///   arguments do not validate.
+    /// - Throws: Only what `tool.call(arguments:)` itself throws, unchanged.
+    public static func answer<T: Tool>(_ tool: T, content: GeneratedContent) async throws -> any PromptRepresentable {
+        let arguments: T.Arguments
+        do {
+            arguments = try decodedArguments(of: tool, from: validated(content, for: tool).normalized)
+        } catch let failure as ToolInvokerError {
+            return ToolInvokerRefusal(failure).toolAnswer
+        } catch let limit as GraphQLDocumentRefusal {
+            return limit.toolAnswer
+        }
+        return try await callNatively(tool, arguments: arguments)
     }
 
     /// Validates `content` against `tool`'s declared argument schema, then
@@ -219,34 +296,99 @@ public enum ToolInvoker {
         journalOp: String? = nil,
         beforeCall: (@Sendable (GeneratedContent) async throws -> Void)? = nil
     ) async throws -> (output: T.Output, notes: [String]) {
-        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = try renamingArguments(content, against: schema, for: tool)
-        let (normalized, notes) = mappingEnumValueSynonyms(
-            encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
-            against: schema)
-        try validate(normalized, against: schema, toolName: tool.name)
+        let (normalized, notes) = try validated(content, for: tool)
         // The check of the host gets the arguments that the tool runs with: after the merge, the renames and the
         // joins (card ^drzap7y).
         try await beforeCall?(normalized)
-        let arguments: T.Arguments
+        let arguments = try decodedArguments(of: tool, from: normalized)
+        guard let binding else {
+            return (try await callNatively(tool, arguments: arguments), notes)
+        }
+        return (try await binding.invoke(tool, arguments: arguments, journalOp: journalOp), notes)
+    }
+
+    /// `content` after the renames and the normalizations, checked by layer
+    /// 1 (`validate`) against the schema of `tool`.
+    ///
+    /// - Parameters:
+    ///   - content: The arguments of the call.
+    ///   - tool: The tool that the call goes to.
+    /// - Returns: The normalized arguments, and one note for each argument
+    ///   value that was read as another value.
+    /// - Throws: `ToolInvokerError` when the schema does not decode, when two
+    ///   names of the call give one parameter different values, or when layer
+    ///   1 refuses the arguments. `GraphQLDocumentRefusal` when a tool that
+    ///   takes a GraphQL document gets one over a limit, or a variables text
+    ///   with a duplicate key: before the check of the host, the decode and
+    ///   the tool read it.
+    private static func validated<T: Tool>(
+        _ content: GeneratedContent, for tool: T
+    ) throws -> (normalized: GeneratedContent, notes: [String]) {
+        let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
+        let renamed = try renamingArguments(content, against: schema, for: tool)
+        let resolved = resolvedField(of: tool)
+        let (normalized, notes) = mappingEnumValueSynonyms(
+            encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
+            against: schema, except: resolved)
+        try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
+        if let limit = GraphQLDocumentLimits.refusal(ofCall: tool, arguments: normalized) {
+            throw limit
+        }
+        return (normalized, notes)
+    }
+
+    /// The property of `tool` whose value the resolver of the tool reads,
+    /// thus layer 1 does not check it against the `enum` of its schema, and
+    /// `mappingEnumValueSynonyms` does not change it to a value of the enum.
+    ///
+    /// For a tool that describes its operations (`OperationLookup.describing`
+    /// of Extras finds one down its decorator chain), it is `op`. The `enum`
+    /// of `op` lists only the model forms that a constrained model is shown.
+    /// The resolver of the tool decides what an `op` is: the short form, the
+    /// declared `verb noun` name, a verb synonym or a verb family word. It
+    /// answers an unknown `op` in band, with its corrective.
+    ///
+    /// - Parameter tool: The tool that the call goes to.
+    /// - Returns: `op`, or `nil` for a tool that does not describe its
+    ///   operations, whose `op` stays checked by its `enum`.
+    private static func resolvedField(of tool: any Tool) -> String? {
+        OperationLookup.describing(tool) == nil ? nil : OperationKeys.opFieldName
+    }
+
+    /// Layer 2: decodes the normalized arguments into `T.Arguments`.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool that the call goes to.
+    ///   - normalized: The arguments that layer 1 accepted.
+    /// - Returns: The typed arguments.
+    /// - Throws: `ToolInvokerError` with kind `.invalidArguments` when the
+    ///   decoder of `T.Arguments` refuses them.
+    private static func decodedArguments<T: Tool>(of tool: T, from normalized: GeneratedContent) throws -> T.Arguments {
         do {
-            arguments = try T.Arguments(normalized)
+            return try T.Arguments(normalized)
         } catch {
             throw ToolInvokerError(
                 kind: .invalidArguments,
                 message: "Tool \"\(tool.name)\" rejected its arguments: \(error)"
             )
         }
-        guard let binding else {
-            // No Extras mount holds a native call, thus no Extras metric
-            // counts it. The library counts it here. A call through the
-            // binding below gets the Extras metrics from its mount.
-            let output = try await MultitoolTelemetry.measuringToolCall(toolName: tool.name) {
-                try await tool.call(arguments: arguments)
-            }
-            return (output, notes)
+    }
+
+    /// Calls `tool` with no session mount, and counts the call.
+    ///
+    /// No Extras mount holds a native call, thus no Extras metric counts it.
+    /// The library counts it here. A call through a `RunBinding` gets the
+    /// Extras metrics from its mount.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool to call.
+    ///   - arguments: The typed arguments.
+    /// - Returns: The output of the tool.
+    /// - Throws: What `tool.call(arguments:)` throws, unchanged.
+    private static func callNatively<T: Tool>(_ tool: T, arguments: T.Arguments) async throws -> T.Output {
+        try await MultitoolTelemetry.measuringToolCall(toolName: tool.name) {
+            try await tool.call(arguments: arguments)
         }
-        return (try await binding.invoke(tool, arguments: arguments, journalOp: journalOp), notes)
     }
 
     // MARK: - Pre-call validation
@@ -474,7 +616,8 @@ public enum ToolInvoker {
     /// The common words for an allowed value of a string enum, by that value.
     ///
     /// noqueue24 django__django-14017 seq 6837 is the evidence:
-    /// `code_context.searchSymbol({ kind: "class" })` was refused, since
+    /// `code_context.searchSymbol({ kind: "class" })` (now
+    /// `code.searchSymbols`) was refused, since
     /// `kind` is one of `function`, `method`, `type`, `other`. Each word here
     /// is lowercase; a value it maps to must be in the enum of the property.
     private static let enumValueSynonyms: [String: Set<String>] = [
@@ -494,17 +637,21 @@ public enum ToolInvoker {
     /// - Parameters:
     ///   - content: the marshaled call arguments.
     ///   - schema: the decoded argument schema of the tool.
+    ///   - resolvedField: the property that the resolver of the tool reads
+    ///     (see `resolvedField(of:)`), or `nil`. Its value stays as the call
+    ///     gave it.
     /// - Returns: `content` with each such string replaced, and one note for
     ///   each, such as `kind "class" was read as "type".`
     private static func mappingEnumValueSynonyms(
         _ content: GeneratedContent,
-        against schema: ArgumentsSchema
+        against schema: ArgumentsSchema,
+        except resolvedField: String?
     ) -> (GeneratedContent, [String]) {
         guard let properties = schema.properties,
             case .structure(var contentProperties, let orderedKeys) = content.kind
         else { return (content, []) }
         var notes: [String] = []
-        for field in orderedKeys {
+        for field in orderedKeys where field != resolvedField {
             guard let enumValues = properties[field]?.enumValues, !enumValues.isEmpty,
                 let value = contentProperties[field], case .string(let string) = value.kind,
                 !enumValues.contains(string)
@@ -520,28 +667,32 @@ public enum ToolInvoker {
         return (GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: orderedKeys)), notes)
     }
 
-    /// `content` with each argument that the schema of `tool` does not have
-    /// renamed to the parameter that it means ("Postel's rule": be liberal in
-    /// what you accept).
+    /// `content` with one argument for each parameter that the call gives,
+    /// under the name of the parameter ("Postel's rule": be liberal in what
+    /// you accept).
     ///
-    /// A name stands for a parameter that the call does not give when the
-    /// name is that parameter in another letter case or with `_` or `-`
-    /// (`file_path` for `filePath`), or an alias of the parameter in the
-    /// alias table of the noun of the tool (``NounAliasedTool``), as
-    /// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`
-    /// of Extras gives it. When two names of a call stand for one parameter,
-    /// the name in another case wins, then the alias that comes first in the
-    /// table: `{ file: "a.txt", id: "7" }` is the file `a.txt`. The other name
-    /// stays as the call gave it.
+    /// A name of a call spells a parameter when the name is that parameter in
+    /// another letter case or with `_` or `-` (`file_path` for `filePath`),
+    /// or an alias of the parameter in the alias table of the noun of the tool
+    /// (``ArgumentSpellings``). `ParameterReader.read(_:for:)` of Extras reads
+    /// the spellings, the one rule of each tool:
+    ///
+    /// - A name with no value (null, or a text of only space) never hides
+    ///   another name of the same parameter that has a value. Where an empty
+    ///   text has a meaning, only null is no value
+    ///   (``NounAliasedTool/parametersThatAcceptEmptyText``).
+    /// - Two names with the same value are accepted. Two names with different
+    ///   values give the conflict: `{ file: "a.txt", id: "7" }` reads no file.
+    ///
+    /// Each argument that spells no parameter stays as the call gave it.
     ///
     /// - Parameters:
     ///   - content: The marshaled call arguments.
     ///   - tool: The tool that the call goes to.
     /// - Returns: The arguments with the names of the schema.
     /// - Throws: `ToolInvokerError` when the schema of `tool` does not
-    ///   decode, or when a name of the call is an alias of two or more
-    ///   parameters that the call does not give: the error names each of
-    ///   them, so that the caller gives one.
+    ///   decode, or when two names of the call give one parameter different
+    ///   values.
     static func renamingArguments(_ content: GeneratedContent, for tool: any Tool) throws -> GeneratedContent {
         try renamingArguments(
             content, against: decodeArgumentsSchema(tool.parameters, toolName: tool.name), for: tool)
@@ -550,52 +701,148 @@ public enum ToolInvoker {
     /// ``renamingArguments(_:for:)`` with the schema of the tool decoded
     /// already, so that a call decodes it one time.
     ///
-    /// The names of the call that stand for one parameter each claim it
-    /// first: the same name in another case or separator, and an alias of
-    /// one parameter. A name that is an alias of two or more parameters then
-    /// stands for the one of them that no name of the call claims; with two
-    /// or more such parameters, the call stops with the corrective.
-    ///
     /// - Parameters:
     ///   - content: The marshaled call arguments.
     ///   - schema: The decoded schema of `tool`.
     ///   - tool: The tool that the call goes to.
     /// - Returns: The arguments with the names of the schema.
-    /// - Throws: `ToolInvokerError` for a name that is an alias of two or
-    ///   more parameters that no name of the call claims.
+    /// - Throws: `ToolInvokerError` when two names of the call give one
+    ///   parameter different values.
     private static func renamingArguments(
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
-        guard let properties = schema.properties,
-            case .structure(var contentProperties, let orderedKeys) = content.kind
+        guard let properties = schema.properties else { return content }
+        let content = try spelledAsDeclared(content, for: tool)
+        guard case .structure(let fields, let orderedKeys) = content.kind,
+            !Set(fields.keys).isSubset(of: properties.keys)
         else { return content }
-        let unknown = Set(contentProperties.keys).subtracting(properties.keys)
-        guard !unknown.isEmpty else { return content }
-        let aliases = ArgumentAliases(
-            tool: tool, parameters: properties.keys.sorted(), keys: Set(contentProperties.keys))
-        var absent = Set(properties.keys).subtracting(contentProperties.keys)
-        var claims: [String: [ArgumentAliases.Claim]] = [:]
-        var ambiguous: [String] = []
-        for key in unknown.sorted() {
-            guard let claim = aliases.claim(of: key, among: absent) else {
-                ambiguous.append(key)
-                continue
-            }
-            claims[claim.parameter, default: []].append(claim)
+        let spellings = ArgumentSpellings.of(tool, parameters: properties.keys.sorted(), keys: Set(fields.keys))
+        do throws(ParameterConflict) {
+            let reading = try ParameterReader.read(fields, for: spellings)
+            return object(of: reading, from: fields, orderedKeys: orderedKeys, for: spellings)
+        } catch {
+            throw ToolInvokerError(
+                kind: .conflictingParameter, field: error.parameter,
+                message: OperationError.conflictingParameter(error).description)
         }
-        absent.subtract(claims.keys)
-        for key in ambiguous {
-            guard let claim = try aliases.ambiguousClaim(of: key, among: absent) else { continue }
-            claims[claim.parameter, default: []].append(claim)
-        }
-        var keys = orderedKeys
-        for (parameter, parameterClaims) in claims {
-            guard let winner = parameterClaims.min(by: { ($0.rank, $0.key) < ($1.rank, $1.key) }) else { continue }
-            contentProperties[parameter] = contentProperties.removeValue(forKey: winner.key)
-            keys = keys.map { $0 == winner.key ? parameter : $0 }
-        }
-        return GeneratedContent(kind: .structure(properties: contentProperties, orderedKeys: keys))
     }
+
+    /// The object of a reading, with each parameter at the place of the first
+    /// name of the call that spells it.
+    ///
+    /// - Parameters:
+    ///   - reading: The reading of the fields.
+    ///   - fields: The fields of the call.
+    ///   - orderedKeys: The names of the call, in their order.
+    ///   - spellings: The spellings that the reading used.
+    /// - Returns: The object.
+    private static func object(
+        of reading: ParameterReading, from fields: [String: GeneratedContent], orderedKeys: [String],
+        for spellings: [ParameterSpellings]
+    ) -> GeneratedContent {
+        let names = orderedKeys.compactMap { key in
+            fields[key].map { value in
+                // One field alone cannot conflict, thus the read of it gives the parameter that it spells.
+                (try? ParameterReader.read([key: value], for: spellings))?.parameters.keys.first ?? key
+            }
+        }
+        var seen: Set<String> = []
+        return GeneratedContent(
+            kind: .structure(
+                properties: reading.merged,
+                orderedKeys: names.filter { seen.insert($0).inserted }))
+    }
+
+    /// `content` with each key that Swift calls equal to a parameter of the
+    /// schema of `tool`, but with other bytes (the Kelvin sign for a `K`),
+    /// written with the bytes of the parameter, at each depth. The tool reads
+    /// such a key as the parameter, so the check of the host must read the
+    /// name of the parameter too.
+    ///
+    /// - Parameters:
+    ///   - content: The arguments of the call.
+    ///   - tool: The tool of the call.
+    /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
+    ///   they are: each parameter name of a tool of Swift that has a
+    ///   look-alike is ASCII, and its look-alike is not.
+    /// - Throws: ``JSONTextRefusal/overLimit`` for arguments that have such a
+    ///   key and are deeper than ``GraphQLDocumentLimits/mostJSONDepth``: the
+    ///   walk that writes the keys calls itself for each level.
+    private static func spelledAsDeclared(
+        _ content: GeneratedContent, for tool: any Tool
+    ) throws -> GeneratedContent {
+        guard holdsKeyThatIsNotASCII(content) else { return content }
+        guard GraphQLDocumentLimits.isWithin(content, levels: GraphQLDocumentLimits.mostJSONDepth) else {
+            throw JSONTextRefusal.overLimit
+        }
+        return spelling(parameterNames(of: tool.parameters), in: content)
+    }
+
+    /// Tells if an object of `content`, at any depth, has a key that is not
+    /// ASCII. It does not call itself.
+    ///
+    /// - Parameter content: The value.
+    /// - Returns: True when it has one.
+    private static func holdsKeyThatIsNotASCII(_ content: GeneratedContent) -> Bool {
+        var unread = [content]
+        while let value = unread.popLast() {
+            switch value.kind {
+            case .structure(let properties, _):
+                guard properties.keys.allSatisfy(\.isASCIIText) else { return true }
+                unread += properties.values
+            case .array(let items):
+                unread += items
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    /// The name of each property of a schema, at any depth, also of the types
+    /// that it refers to.
+    ///
+    /// - Parameter schema: The schema.
+    /// - Returns: The names. A schema that does not encode gives none.
+    private static func parameterNames(of schema: GenerationSchema) -> Set<String> {
+        let json = (try? JSONEncoder().encode(schema)).flatMap { data in try? JSONSerialization.jsonObject(with: data) }
+        var unread: [Any] = json.map { value in [value] } ?? []
+        var names: Set<String> = []
+        while let value = unread.popLast() {
+            if let object = value as? [String: Any] {
+                names.formUnion((object[propertiesKey] as? [String: Any])?.keys.map { $0 } ?? [])
+                unread += object.values
+            } else if let list = value as? [Any] {
+                unread += list
+            }
+        }
+        return names
+    }
+
+    /// `content` with each key that Swift calls equal to one of `names`
+    /// written with the bytes of that name.
+    ///
+    /// - Parameters:
+    ///   - names: The names.
+    ///   - content: The value.
+    /// - Returns: The value.
+    private static func spelling(_ names: Set<String>, in content: GeneratedContent) -> GeneratedContent {
+        switch content.kind {
+        case .structure(let properties, let keys):
+            let spelled = { (key: String) in names.firstIndex(of: key).map { index in names[index] } ?? key }
+            let respelled = Dictionary(
+                properties.map { key, value in (spelled(key), spelling(names, in: value)) }
+            ) { first, _ in first }
+            return GeneratedContent(kind: .structure(properties: respelled, orderedKeys: keys.map(spelled)))
+        case .array(let items):
+            return GeneratedContent(kind: .array(items.map { item in spelling(names, in: item) }))
+        default:
+            return content
+        }
+    }
+
+    /// The key of a JSON Schema that holds the properties of an object.
+    private static let propertiesKey = "properties"
 
     /// The argument that a single string stands for when no one string
     /// property is the main argument.
@@ -691,13 +938,17 @@ public enum ToolInvoker {
     ///   - schema: `tool`'s argument schema, as `decodeArgumentsSchema`
     ///     decoded it.
     ///   - toolName: the owning tool's name, for error messages.
+    ///   - resolvedField: the property that the resolver of the tool reads
+    ///     (see `resolvedField(of:)`), or `nil`. Its type and its other
+    ///     guides are checked, but not its `enum`.
     /// - Throws: `ToolInvokerError` with kind `.missingRequiredField`,
     ///   `.typeMismatch`, or `.guideViolation` for the first violation
     ///   found.
     private static func validate(
         _ content: GeneratedContent,
         against schema: ArgumentsSchema,
-        toolName: String
+        toolName: String,
+        resolvedField: String?
     ) throws {
         guard let properties = schema.properties, !properties.isEmpty else { return }
 
@@ -727,7 +978,9 @@ public enum ToolInvoker {
             if value.kind == .null, !required.contains(field) { continue }
             guard let propertySchema = properties[field] else { continue }
             try validateType(value, against: propertySchema, field: field, toolName: toolName)
-            try validateGuides(value, against: propertySchema, field: field, toolName: toolName)
+            try validateGuides(
+                value, against: propertySchema, field: field, toolName: toolName,
+                checksEnum: field != resolvedField)
         }
     }
 
@@ -779,17 +1032,21 @@ public enum ToolInvoker {
     ///   - schema: the property's schema.
     ///   - field: the property's name, for the error message.
     ///   - toolName: the owning tool's name, for the error message.
+    ///   - checksEnum: whether a string is checked against the `enum` of
+    ///     `schema`. `false` for the property that the resolver of the tool
+    ///     reads.
     /// - Throws: `ToolInvokerError` with kind `.guideViolation`, quoting
     ///   the violated constraint, for the first guide `value` violates.
     private static func validateGuides(
         _ value: GeneratedContent,
         against schema: ArgumentPropertySchema,
         field: String,
-        toolName: String
+        toolName: String,
+        checksEnum: Bool
     ) throws {
         switch value.kind {
         case .string(let string):
-            if let enumValues = schema.enumValues, !enumValues.isEmpty, !enumValues.contains(string) {
+            if checksEnum, let enumValues = schema.enumValues, !enumValues.isEmpty, !enumValues.contains(string) {
                 throw ToolInvokerError(
                     kind: .guideViolation,
                     field: field,

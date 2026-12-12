@@ -7,13 +7,20 @@
 // `PageList.filterArgument` of FoundationModelsExtras.
 //
 // This file holds what a package still needs beside `listPage`: the text of a
-// filter as `listPage` reads it.
+// filter as `listPage` reads it, and the text of its refusals. The text of the
+// syntax of one list is `SearchQuery.syntaxText(keys:dateKeys:)` of the
+// registry, made from the keys of the items of the list.
 
 import Foundation
 
 /// The part of the filter of a catalog list that a package needs beside
 /// `SearchQuery.listPage` of the registry.
 enum CatalogListFilter {
+    /// The refusals of the `filter` of a list, for the description of the
+    /// argument: the codes of `SearchQuery.listPage`.
+    static let refusalText =
+        "INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. "
+
     /// The text of a filter as `SearchQuery.listPage` reads it: trimmed at the
     /// ends, and `nil` for a filter that is `nil` or blank. So `nil` and a blank
     /// filter are one list, and no filter.

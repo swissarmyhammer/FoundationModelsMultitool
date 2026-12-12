@@ -39,7 +39,7 @@ extension MultiTool {
 
         /// The embedder both searchers of the bundle rank with, or `nil` for
         /// keyword-only ranking. The host's resolved profile carries one, and
-        /// `makeSessionToolsAndStaging(selection:embedder:sampleModel:)`
+        /// `makeSessionToolsAndStaging(selection:embedder:sample:)`
         /// is where the host hands it over.
         let embedder: (any PooledEmbedding)?
     }
@@ -60,9 +60,16 @@ extension MultiTool {
         /// each one closes over the invocation's own `RunBinding`.
         let liveTools: [LiveTool]
 
-        /// The stores of the shell verbs that this bundle dispatches into. The
-        /// run of a command in the background is in one of them by its token.
-        var shellStores: [ShellState] { liveTools.compactMap { ($0.tool as? Execute)?.runner.state } }
+        /// The stores of the shell commands that this bundle dispatches into,
+        /// one time each: the three verbs of the `shell` noun tool share one
+        /// store. The run of a command in the background is in one of them by
+        /// its token.
+        var shellStores: [ShellState] {
+            var seen: Set<ObjectIdentifier> = []
+            return liveTools.compactMap { ShellTool.state(behind: $0.tool) }.filter {
+                seen.insert(ObjectIdentifier($0)).inserted
+            }
+        }
 
         /// The `tools.*` assignment glue prepended to every snippet.
         let preamble: String
@@ -89,6 +96,12 @@ extension MultiTool {
         /// registry changes.
         let graphQL: GraphQLSurface
 
+        /// The description of `runCode` over ``registry``
+        /// (``MultiTool/runCodeDescription(for:)``). Built here, so it is made
+        /// again only when the registry changes, and never at each turn: each
+        /// changed description costs one full prefill of the history.
+        let runCodeDescription: String
+
         /// Builds every value a run needs from `registry`, in `shape`.
         ///
         /// The registry keeps the built index, and the vectors of an embedder
@@ -109,6 +122,7 @@ extension MultiTool {
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
             self.graphQL = GraphQLSurface(registry: registry)
+            self.runCodeDescription = MultiTool.runCodeDescription(for: registry)
             let entries = registry.surface.entries
             let embedder = shape.embedder.map(BundleEmbedding.init)
             self.hintSearcher = MetadataSearcher(items: entries, mode: .retrieval, embedder: embedder)

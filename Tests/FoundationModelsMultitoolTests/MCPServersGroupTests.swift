@@ -22,7 +22,10 @@ struct MCPServersGroupTests {
             "list": "mcpServers", "show": "mcpServer", "search": "searchMCPServers", "diagnostics": "diagnostics",
             "cursor": "cursor",
         ],
-        mutation: ["add": "addMCPServer", "update": "updateMCPServer", "remove": "removeMCPServer"])
+        mutation: [
+            "add": "addMCPServer", "update": "updateMCPServer", "trash": "trashMCPServer",
+            "restore": "restoreMCPServer", "emptyTrash": "emptyTrash",
+        ])
 
     /// A registry with one stdio server that is on, its tool and its group.
     private struct Setup {
@@ -36,7 +39,7 @@ struct MCPServersGroupTests {
             let entry = MCPServerEntry(
                 name: "github", transport: .stdio(command: "/bin/github", args: [], env: [:]), enabled: true)
             registry = MCPServerRegistry(
-                storage: InMemoryMCPServerStorage([entry]), secrets: MCPServerSecretsTests.RecordingSecrets(),
+                storage: InMemoryMCPServerStorage([entry]), secrets: MCPSecretFixtures.RecordingSecrets(),
                 connections: MCPServersCatalogTests.RecordingConnections())
             tool = try MCPServersTool(registry: registry) { _ in true }
             group = try #require(tool.graphQLGroups.first)

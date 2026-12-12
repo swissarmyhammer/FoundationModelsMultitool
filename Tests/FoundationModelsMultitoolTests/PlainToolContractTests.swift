@@ -9,8 +9,8 @@
 // no test held that fact: a later change that depended on the ambient context
 // in a files verb would have broken a bare-session host in silence.
 //
-// The suite constructs each verb through `FilesCapability(root:)`, the way a
-// host does, and calls `call(arguments:)` directly. No `ToolContext` is bound
+// The suite constructs each verb over a `FileContext`, the context that the
+// files capability gives its tool, and calls `call(arguments:)` directly. No `ToolContext` is bound
 // in the test task, thus the verb answers with the context it was given and
 // with nothing else. The gated `FilesBareSessionTests` in `IntegrationTests/`
 // drives the same contract through a real model.
@@ -20,6 +20,7 @@ import FoundationModels
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Pins the plain-`Tool` contract of the six files verbs.
 ///
@@ -73,19 +74,13 @@ import Testing
         return path
     }
 
-    /// Find one verb in the tools of a files capability rooted at a
-    /// directory.
+    /// The context of the engines of a files capability rooted at a
+    /// directory: the context that the capability gives its tool.
     ///
-    /// The capability is the host's construction path, thus the verb under
-    /// test is the verb a host mounts, and not one the suite builds by hand.
-    ///
-    /// - Parameters:
-    ///   - type: the concrete verb type to find.
-    ///   - root: the session working directory.
-    /// - Returns: the verb of that type.
-    /// - Throws: a failed requirement when the capability holds no such verb.
-    private static func verb<Verb: Tool>(of type: Verb.Type, in root: URL) throws -> Verb {
-        try #require(FilesCapability(root: root).tools.compactMap { $0 as? Verb }.first)
+    /// - Parameter root: the session working directory.
+    /// - Returns: the context.
+    private static func context(in root: URL) -> FileContext {
+        FileContext(root: root, deniedPaths: .none)
     }
 
     /// Require that a result carries the outside-the-root correction.
@@ -104,7 +99,7 @@ import Testing
         let root = Self.makeRoot()
         let path = try Self.seed(in: root)
 
-        let result = try await Self.verb(of: Read.self, in: root)
+        let result = try await Read(context: Self.context(in: root))
             .call(arguments: ReadArguments(path: path, offset: nil, limit: nil, format: nil))
 
         #expect(result.correction == nil)
@@ -116,7 +111,7 @@ import Testing
         let root = Self.makeRoot()
         let outsidePath = try Self.seed(in: Self.makeRoot())
 
-        let result = try await Self.verb(of: Read.self, in: root)
+        let result = try await Read(context: Self.context(in: root))
             .call(arguments: ReadArguments(path: outsidePath, offset: nil, limit: nil, format: nil))
 
         try Self.expectOutsideRoot(correction: result.correction)
@@ -129,7 +124,7 @@ import Testing
         let root = Self.makeRoot()
         let path = TestSupport.path(Self.seededFileName, in: root)
 
-        let result = try await Self.verb(of: Write.self, in: root)
+        let result = try await Write(context: Self.context(in: root))
             .call(arguments: WriteArguments(path: path, content: Self.seededText))
 
         #expect(result.correction == nil)
@@ -143,7 +138,7 @@ import Testing
         let root = Self.makeRoot()
         let outsidePath = TestSupport.path(Self.seededFileName, in: Self.makeRoot())
 
-        let result = try await Self.verb(of: Write.self, in: root)
+        let result = try await Write(context: Self.context(in: root))
             .call(arguments: WriteArguments(path: outsidePath, content: Self.seededText))
 
         try Self.expectOutsideRoot(correction: result.correction)
@@ -157,7 +152,7 @@ import Testing
         let root = Self.makeRoot()
         let path = try Self.seed(in: root)
 
-        let result = try await Self.verb(of: Edit.self, in: root)
+        let result = try await Edit(context: Self.context(in: root))
             .call(
                 arguments: EditArguments(
                     path: path, find: [Self.seededWord], replace: [Self.editedWord], replacesAll: nil,
@@ -174,7 +169,7 @@ import Testing
         let root = Self.makeRoot()
         let outsidePath = try Self.seed(in: Self.makeRoot())
 
-        let result = try await Self.verb(of: Edit.self, in: root)
+        let result = try await Edit(context: Self.context(in: root))
             .call(
                 arguments: EditArguments(
                     path: outsidePath, find: [Self.seededWord], replace: [Self.editedWord], replacesAll: nil,
@@ -191,7 +186,7 @@ import Testing
         let root = Self.makeRoot()
         let path = TestSupport.path(Self.addedFileName, in: root)
 
-        let result = try await Self.verb(of: Patch.self, in: root)
+        let result = try await Patch(context: Self.context(in: root))
             .call(arguments: PatchArguments(patch: Self.addFileEnvelope(path: path)))
 
         #expect(result.correction == nil)
@@ -205,7 +200,7 @@ import Testing
         let root = Self.makeRoot()
         let outsidePath = TestSupport.path(Self.addedFileName, in: Self.makeRoot())
 
-        let result = try await Self.verb(of: Patch.self, in: root)
+        let result = try await Patch(context: Self.context(in: root))
             .call(arguments: PatchArguments(patch: Self.addFileEnvelope(path: outsidePath)))
 
         try Self.expectOutsideRoot(correction: result.correction)
@@ -227,7 +222,7 @@ import Testing
         let root = Self.makeRoot()
         _ = try Self.seed(in: root)
 
-        let result = try await Self.verb(of: Glob.self, in: root)
+        let result = try await Glob(context: Self.context(in: root))
             .call(
                 arguments: GlobArguments(
                     pattern: Self.textFilePattern, path: root.path, caseSensitive: nil, respectGitIgnore: nil))
@@ -243,7 +238,7 @@ import Testing
         let outside = Self.makeRoot()
         _ = try Self.seed(in: outside)
 
-        let result = try await Self.verb(of: Glob.self, in: root)
+        let result = try await Glob(context: Self.context(in: root))
             .call(
                 arguments: GlobArguments(
                     pattern: Self.textFilePattern, path: outside.path, caseSensitive: nil,
@@ -259,7 +254,7 @@ import Testing
         let root = Self.makeRoot()
         _ = try Self.seed(in: root)
 
-        let result = try await Self.verb(of: Grep.self, in: root)
+        let result = try await Grep(context: Self.context(in: root))
             .call(arguments: Self.grepArguments(path: root.path))
 
         #expect(result.correction == nil)
@@ -274,7 +269,7 @@ import Testing
         let outside = Self.makeRoot()
         _ = try Self.seed(in: outside)
 
-        let result = try await Self.verb(of: Grep.self, in: root)
+        let result = try await Grep(context: Self.context(in: root))
             .call(arguments: Self.grepArguments(path: outside.path))
 
         try Self.expectOutsideRoot(correction: result.correction)

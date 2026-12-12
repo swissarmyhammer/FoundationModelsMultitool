@@ -49,6 +49,9 @@ struct SessionsPageSizeTests {
     /// The number of items of the first page of the cursor cases.
     private static let firstPage = 3
 
+    /// The number of items of the first two pages of the cursor cases.
+    private static let firstTwoPages = firstPage * 2
+
     /// The number of items that a transcript gets between two calls.
     private static let addedItems = 2
 
@@ -59,8 +62,8 @@ struct SessionsPageSizeTests {
     /// The text of the messages and of the turns that a case repeats.
     private static let repeatedText = "continue"
 
-    /// The messages of ``repeatedText`` in a transcript with no dates: the
-    /// message before the cursor of the first page, and the message at it.
+    /// The messages of ``repeatedText``: the message before the cursor of the
+    /// first page, and the message at it.
     private static let repeatedMessages: Set = [firstPage, firstPage + 1]
 
     /// The turns of ``repeatedText``: the last turn of the first page, and
@@ -287,9 +290,10 @@ struct SessionsPageSizeTests {
     private static func call(
         _ list: ToolList, in world: World, _ extra: Fields = [], budget: Int? = nil
     ) async throws -> String {
-        try await withModelTextBudget(budget.map { .units($0) }) {
-            try await world.tool.call(
-                arguments: Fixtures.payload(list.opString, fields(of: list, in: world) + extra))
+        // No folder: the sessions tool has no root folder.
+        try await withModelTextBudget(budget.map { .units($0) }, workingDirectory: nil) {
+            try await world.tool.run(
+                Fixtures.payload(list.opString, fields(of: list, in: world) + extra))
         }
     }
 
@@ -397,12 +401,14 @@ struct SessionsPageSizeTests {
         let last = world.sessions[Self.sessionsBeforeCursor - 1]
         // No session has this id. Its time is half a second before the time of the last session of the first page.
         let unknown = ULID(timestamp: try #require(last.lastUsedAt).addingTimeInterval(-0.5)).ulidString
+        let unknownCursor = PageCursor(
+            id: unknown, orderValue: .text(unknown), list: PageList(SessionsList.name, filter: nil).key)
 
         _ = try await world.directory.trash(last.id, by: .session(last.id))
-        let afterArchive = try await Self.call(.sessions, in: world, [cursor])
-        let afterUnknown = try await Self.call(.sessions, in: world, [("cursor", unknown.lowercased())])
+        let afterTrash = try await Self.call(.sessions, in: world, [cursor])
+        let afterUnknown = try await Self.call(.sessions, in: world, [("cursor", unknownCursor.text)])
 
-        #expect(ToolList.sessions.items(in: afterArchive) == expected)
+        #expect(ToolList.sessions.items(in: afterTrash) == expected)
         #expect(ToolList.sessions.items(in: afterUnknown) == expected)
     }
 
@@ -433,7 +439,7 @@ struct SessionsPageSizeTests {
         let second = try await Self.call(list, in: world, page + [cursor, other])
 
         let expected = Self.expected(of: list, in: world)
-        #expect(list.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
+        #expect(list.items(in: second) == Array(expected[Self.firstPage..<Self.firstTwoPages]), "\(second)")
     }
 
     @Test("an item that comes between two calls does not move the next page", arguments: ToolList.allCases)
@@ -448,10 +454,10 @@ struct SessionsPageSizeTests {
         world.directory.register(Fixtures.summary(id: ULID(timestamp: newest), lastUsedAt: newest))
         let grown = try world.tool(count: Self.fewItems + Self.addedItems, addsExternalSession: true)
 
-        let second = try await grown.call(
-            arguments: Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
+        let second = try await grown.run(
+            Fixtures.payload(list.opString, Self.fields(of: list, in: world) + page + [cursor]))
 
-        #expect(list.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
+        #expect(list.items(in: second) == Array(expected[Self.firstPage..<Self.firstTwoPages]), "\(second)")
     }
 
     @Test(
@@ -484,18 +490,15 @@ struct SessionsPageSizeTests {
         #expect(!second.contains("the cursor that the answer before gives"), "answer: \(second)")
     }
 
-    @Test(
-        "a cursor of a message with no entry id is refused after a resume wrote the transcript again",
-        arguments: [true, false])
-    func aCursorOfAMessageWithNoEntryIsRefused(_ dated: Bool) async throws {
+    @Test("a cursor of a message with no entry id is refused after a resume wrote the transcript again")
+    func aCursorOfAMessageWithNoEntryIsRefused() async throws {
         let world = try World(Self.fewItems)
         let texts = (1...Self.fewItems).map { number in
-            dated || Self.repeatedMessages.contains(number) ? Self.repeatedText : "message \(number)"
+            Self.repeatedMessages.contains(number) ? Self.repeatedText : "message \(number)"
         }
         let messages = texts.enumerated().map { place, text in
             SessionTranscriptMessage(
-                number: place + 1, entryID: nil, kind: .user, author: nil,
-                date: dated ? Fixtures.fixedDate.addingTimeInterval(TimeInterval(place)) : nil, title: nil, text: text)
+                number: place + 1, entryID: nil, kind: .user, author: nil, date: nil, title: nil, text: text)
         }
         let inserted = SessionTranscriptMessage(
             number: 1, entryID: nil, kind: .user, author: nil, date: nil, title: nil, text: "inserted")
@@ -553,7 +556,89 @@ struct SessionsPageSizeTests {
             arguments: Fixtures.payload("read external session", fields + [cursor, ("turns", Self.firstPage)]))
 
         let expected = Self.expected(of: .turns, in: world)
-        #expect(ToolList.turns.items(in: second) == Array(expected[Self.firstPage..<(Self.firstPage * 2)]), "\(second)")
+        #expect(ToolList.turns.items(in: second) == Array(expected[Self.firstPage..<Self.firstTwoPages]), "\(second)")
+    }
+
+    /// One real change of the message at the cursor.
+    enum MessageChange: CaseIterable, Sendable {
+        /// The message has another text.
+        case text
+
+        /// The message has another author.
+        case author
+
+        /// The message has another kind.
+        case kind
+
+        /// The message with the change.
+        ///
+        /// - Parameter message: The message.
+        /// - Returns: The changed message.
+        func applied(to message: SessionTranscriptMessage) -> SessionTranscriptMessage {
+            var changed = message
+            switch self {
+            case .text: changed.text += " changed"
+            case .author: changed.author = "another author"
+            case .kind: changed.kind = .user
+            }
+            return changed
+        }
+    }
+
+    /// The messages of an external session with no entry id, as a host gives
+    /// them: each message has the date of the whole session.
+    ///
+    /// - Parameters:
+    ///   - count: The number of messages.
+    ///   - sessionDate: The date of the session.
+    /// - Returns: The messages.
+    private static func externalMessages(_ count: Int, sessionDate: Date) -> [SessionTranscriptMessage] {
+        (1...count).map { number in
+            SessionTranscriptMessage(
+                number: number, entryID: nil, kind: .agent, author: "agent", date: sessionDate, title: nil,
+                text: "message \(number)")
+        }
+    }
+
+    /// Reads the first page of the external messages, then reads with its
+    /// cursor after the session got one more record and a new date.
+    ///
+    /// - Parameter change: The change of the message at the cursor, or `nil`
+    ///   for no change.
+    /// - Returns: The answer of the second read.
+    /// - Throws: What the tool throws.
+    private static func readAfterOneMoreRecord(change: MessageChange?) async throws -> String {
+        let world = try World(Self.fewItems)
+        let fields = Self.fields(of: .externalMessages, in: world)
+        let first = try await Self.tool(
+            over: world, messages: Self.externalMessages(Self.fewItems, sessionDate: Fixtures.fixedDate)
+        ).run(Fixtures.payload("read external session", fields + [("limit", Self.firstPage)]))
+        let cursor = try #require(ToolList.externalMessages.next(in: first), "answer: \(first)")
+        let later = Fixtures.fixedDate.addingTimeInterval(Self.timeOfNewRecord)
+        var grown = Self.externalMessages(Self.fewItems + 1, sessionDate: later)
+        if let change {
+            grown[Self.firstPage] = change.applied(to: grown[Self.firstPage])
+        }
+
+        return try await Self.tool(over: world, messages: grown).call(
+            arguments: Fixtures.payload("read external session", fields + [cursor, ("limit", Self.firstPage)]))
+    }
+
+    @Test("a cursor of a message with no entry id stays valid when the session gets one more record and a new date")
+    func aCursorOfAMessageStaysWhenTheSessionGrows() async throws {
+        let second = try await Self.readAfterOneMoreRecord(change: nil)
+
+        let expected = (Self.firstPage + 1...Self.firstTwoPages).map { String($0) }
+        #expect(ToolList.externalMessages.items(in: second) == expected, "answer: \(second)")
+    }
+
+    @Test(
+        "a cursor of a message with no entry id is refused when its message changed",
+        arguments: MessageChange.allCases)
+    func aCursorOfAChangedMessageIsRefused(_ change: MessageChange) async throws {
+        let second = try await Self.readAfterOneMoreRecord(change: change)
+
+        #expect(second.hasPrefix("INVALID_CURSOR"), "answer: \(second)")
     }
 
     @Test("a cursor of a turn with the largest count gives each turn after the cursor")
@@ -581,8 +666,8 @@ struct SessionsPageSizeTests {
         let first = try await Self.call(.messages, in: world, [("limit", Self.firstPage)])
         let cursor = try #require(ToolList.messages.next(in: first), "answer: \(first)")
 
-        let other = try await world.tool.call(
-            arguments: Fixtures.payload("read session", [("id", world.sessions[1].id.ulidString), cursor]))
+        let other = try await world.tool.run(
+            Fixtures.payload("read session", [("id", world.sessions[1].id.ulidString), cursor]))
 
         #expect(other.hasPrefix("INVALID_CURSOR"), "answer: \(other)")
     }
@@ -599,8 +684,8 @@ struct SessionsPageSizeTests {
         let tool = try SessionsTool(
             directory: InMemorySessionDirectory(), externalSessionHost: Host(invalidCursor: "bad"))
 
-        let answer = try await tool.call(
-            arguments: Fixtures.payload("list external sessions", [("cursor", "bad")]))
+        let answer = try await tool.run(
+            Fixtures.payload("list external sessions", [("cursor", "bad")]))
 
         #expect(answer.hasPrefix("INVALID_CURSOR"), "answer: \(answer)")
     }
@@ -623,6 +708,10 @@ struct SessionsPageSizeTests {
         /// no cursor.
         var cursor: String?
 
+        /// True when a call with no count gives each item. A list of the page
+        /// standard gives `ListPaging.defaultSize` items.
+        var givesEachItemWithNoCount = true
+
         /// The name of the case.
         var testDescription: String {
             path.joined(separator: ".")
@@ -631,19 +720,20 @@ struct SessionsPageSizeTests {
 
     /// Each list of the endpoint.
     static let endpointLists = [
-        EndpointList(document: { _, count in "{ sessions(filter: {\(count)}) { id } }" }, path: ["sessions"]),
         EndpointList(
-            document: { _, count in "{ sessionPage(filter: {\(count)}) { sessions { id } nextCursor } }" },
-            path: ["sessionPage", "sessions"], cursor: "nextCursor"),
+            document: { _, count in "{ sessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }" },
+            count: "first", path: ["sessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(
-            document: { _, count in "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { id } }" },
-            path: ["recentSessions"]),
+            document: { _, count in
+                "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }"
+            },
+            count: "first", path: ["recentSessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
         EndpointList(document: { id, count in "{ inbox(sessionId: \"\(id)\" \(count)) { id } }" }, path: ["inbox"]),
         EndpointList(
             document: { _, count in
-                "{ externalSessions(automated: false \(count)) { items { sourceId } nextCursor } }"
+                "{ externalSessions(automated: false \(count)) { sessions { sourceId } nextCursor } }"
             },
-            count: "first", path: ["externalSessions", "items"], cursor: "nextCursor"),
+            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor"),
         EndpointList(
             document: { id, count in
                 "{ session(id: \"\(id)\") { messages(offset: 1 \(count)) { messages { number } nextOffset } } }"
@@ -679,7 +769,9 @@ struct SessionsPageSizeTests {
         return (items.count, cursor != nil && !(cursor is NSNull))
     }
 
-    @Test("a list of the endpoint with no count gives each item", arguments: endpointLists)
+    @Test(
+        "a list of the endpoint with no count gives each item",
+        arguments: endpointLists.filter(\.givesEachItemWithNoCount))
     func theEndpointWithNoCountGivesEachItem(_ list: EndpointList) async throws {
         let result = try await Self.read(list, count: nil)
 

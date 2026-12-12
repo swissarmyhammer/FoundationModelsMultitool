@@ -65,7 +65,7 @@ enum MCPCallProbe {
     /// - Parameters:
     ///   - probe: The probe to mount.
     ///   - context: The session context the engine mounts on. Take one from
-    ///     ``makeStubRun(in:)``.
+    ///     ``makeStubRun(workingDirectory:in:runClock:)``.
     ///   - sink: The sink of each mounted run.
     /// - Returns: The mounted engine.
     static func mountedRunToCompletion(

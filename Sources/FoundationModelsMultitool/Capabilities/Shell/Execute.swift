@@ -1,4 +1,4 @@
-// `Execute` — the `tools.shell.execute` verb.
+// `Execute` — an engine of the `shell` noun tool.
 //
 // A behavioral port of `../FoundationModelsShelltool/Sources/ShellTool/
 // Operations/ExecuteCommand.swift`. The sibling is an `@Operation` that takes a
@@ -13,7 +13,7 @@
 // holds no supervisor.
 //
 // **This verb is the RUN plane. Its two siblings are the content plane.**
-// `tools.shell.getLines` and `tools.shell.grepHistory` read what a run wrote;
+// `tools.shell.read` and `tools.shell.search` read what a run wrote;
 // this verb starts one. The join between the two planes is one string:
 // eventplan.md states that "the `commandID` of a shell run is its
 // `correlationID` is its `completionToken` — one string, two planes." Mounted
@@ -32,8 +32,8 @@
 // **The background is a declaration of the verb, and never a choice of the
 // call.** A command can run for hours, so the verb declares the background
 // mount through `BackgroundTool`. A mounted call waits for the settle period
-// that the host configured (`ToolMount.defaultInlineSettleGrace` when the host
-// set none). A command that ends in that time answers with its report, the same
+// that the host states on its `MountSite` (it has no default). A command that
+// ends in that time answers with its report, the same
 // as a synchronous call. Only a command that runs longer answers with the
 // pending envelope, and its report comes back later as mail. There is no
 // argument that selects the wait, because the host owns it. The verb never tracks a run
@@ -50,7 +50,7 @@
 // run plane therefore has one available output type. The answer is the JSON of
 // `ResultRenderer`, exactly as `runCode` gives its own, thus the model reads
 // one format for both. A snippet does not read that text: the verb is a
-// `SnippetOutputShaping` tool, so an inner `tools.shell.execute` call gives the
+// `SnippetOutputShaping` tool, so an inner `tools.shell.run` call gives the
 // snippet an object (`commandID`, `exitCode`, `durationMs`, `lineCount`, and the
 // output tail as both `output` and `lines`).
 // An inner call runs to completion and never gives the snippet a pending
@@ -74,7 +74,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.shell.execute`: what to run, where, under what
+/// The arguments of `tools.shell.run`: what to run, where, under what
 /// environment, and for how long.
 @Generable
 struct ExecuteArguments {
@@ -172,13 +172,13 @@ extension Execute: BackgroundTool {
     }
 
     /// The description the pending envelope of a background command names
-    /// the call by: `execute` and the first line of the command, cut short.
+    /// the call by: `execute` and the full first line of the command.
     ///
     /// The `next` sentence is the default of FoundationModelsExtras, which
     /// names this description and the commandID — the completion token, the
     /// string the mail of the settled run names it by — and asks for a
     /// plain-text status when no other work is left (task `^1dzf1za`). It
-    /// sends the model to no `wait` tool and to no `tools.shell.getLines`: a
+    /// sends the model to no `wait` tool and to no `tools.shell.read`: a
     /// wait inside a submission holds the model for every session on it, and
     /// Router delivers the terminal event of the run to the session as mail
     /// (`generation-queue.md` §5.5 rule 1).
@@ -194,7 +194,7 @@ extension Execute: BackgroundTool {
 
 extension Execute: SnippetOutputShaping {
 
-    /// The value an inner `tools.shell.execute` call gives a snippet: the
+    /// The value an inner `tools.shell.run` call gives a snippet: the
     /// report as an object, or a correction as an object. An inner call runs
     /// to completion, so the report is the report of a command that ended
     /// (see `RunToCompletionInnerTool`).
@@ -280,7 +280,7 @@ extension Execute {
 
     /// How many trailing stored lines the answer echoes back, so that the
     /// ordinary "run a command, read its tail" case takes one round trip. The
-    /// whole output stays in the store, where `tools.shell.getLines` reads it.
+    /// whole output stays in the store, where `tools.shell.read` reads it.
     private static let tailLineCount = 32
 
     /// The exit code of a command that ended with success.
@@ -421,22 +421,21 @@ extension Execute {
     private func report(
         of request: ShellRunner.Request, in context: ToolContext?, note: String? = nil
     ) async throws -> String {
-        // The lease opens before the spawn, and it ends after the terminal
-        // event, on each path. See ``shellCommandLease(of:in:)``.
-        let lease = Self.shellCommandLease(of: request, in: context)
+        // The lease opens before the spawn, and it ends when the call ends,
+        // on each path: after the terminal event, and on a throw or a
+        // correction. See ``ShellCommandLease``.
+        let lease = context.map { ShellCommandLease(of: request.completionToken, in: $0) }
         defer { lease?.end() }
         let stream = ShellOutputChunkStream()
         var running = runner
         running.callerOutputChunkStream = stream
         let clock = runner.clock
         let pump = Task { await Self.reportOutput(of: stream, to: context, on: clock) }
-        let heartbeat = Task { await Self.reportHeartbeat(of: request.command, to: context, on: clock) }
 
         let ended: ShellRunner.Outcome
         do {
             ended = try await running.run(request)
         } catch {
-            heartbeat.cancel()
             stream.finish()
             await pump.value
             if ShellRunner.isArgumentListTooLong(error) {
@@ -444,7 +443,6 @@ extension Execute {
             }
             throw error
         }
-        heartbeat.cancel()
         stream.finish()
         await pump.value
 
@@ -487,35 +485,6 @@ extension Execute {
         return .int(ended.exitCode)
     }
 
-    /// Begins the ``FoundationModelsExtras/WorkKind/shellCommand`` lease of
-    /// one command in the work registry of the session of `context`, under
-    /// the `commandID` of the command.
-    ///
-    /// A command can live past the call that started it: a mounted call goes
-    /// to the background after its settle period, and the model reads the
-    /// output later with `tools.shell.getLines`. The session has work until
-    /// the process exited and the report settled: the caller ends the lease
-    /// after the terminal event. A cancel or a time limit kills the process
-    /// group, and the run body then ends, thus the lease also ends on those
-    /// paths. The run-plane lease of a background run ends at its settle,
-    /// and a cancel settles the run before the process is reaped. This lease
-    /// stays until the reap.
-    ///
-    /// The lease goes into the registry of the session of `context`. In a
-    /// child session, for example a subagent, that is the registry of the
-    /// child.
-    ///
-    /// - Parameters:
-    ///   - request: The command to run.
-    ///   - context: The session context captured at the start of the call,
-    ///     or `nil` on a bare session, which has no registry.
-    /// - Returns: The lease, or `nil` on a bare session.
-    private static func shellCommandLease(
-        of request: ShellRunner.Request, in context: ToolContext?
-    ) -> BackgroundWork? {
-        context?.beginBackgroundWork(.shellCommand, id: request.completionToken)
-    }
-
     /// Drains the live view of one run, and posts its output as `progress`
     /// events: one event for each collection of chunks, and not one event for
     /// each chunk.
@@ -541,44 +510,6 @@ extension Execute {
             await collector.collect(event)
         }
         await collector.finish()
-    }
-
-    /// The time between two heartbeat events of a run: 30 seconds.
-    ///
-    /// A `runCode` call has no clock unless the host sets
-    /// `MultiToolConfiguration.executionTimeLimit`. When the host sets one,
-    /// this interval sits well inside any sensible no-progress window, thus a
-    /// live command keeps the call that awaits it alive. One event in this
-    /// time costs little in a transcript.
-    static let heartbeatInterval = Duration.seconds(30)
-
-    /// The most characters of the command line a heartbeat event names.
-    private static let heartbeatCommandLimit = 80
-
-    /// Posts one `progress` event each ``heartbeatInterval`` while the run
-    /// lives, until the caller cancels the task after the run.
-    ///
-    /// dotask24 django__django-13964 seq 4000: `runtests.py 2>&1 | tail -6`
-    /// printed nothing until its end, and the runCode that awaited it ended
-    /// as "timed out after 120.0 seconds with no progress". A command that
-    /// still runs is not a stalled one. Each event resets the no-progress
-    /// window of the run that holds the call.
-    ///
-    /// - Parameters:
-    ///   - command: The command line of the run.
-    ///   - context: The session context captured at the start of the call, or
-    ///     `nil` on a bare session, where nothing is posted.
-    ///   - clock: The clock the interval sleeps on: the clock of the runner.
-    private static func reportHeartbeat(
-        of command: String, to context: ToolContext?, on clock: any Clock<Duration>
-    ) async {
-        guard let context else { return }
-        let shown = command.count > heartbeatCommandLimit ? command.prefix(heartbeatCommandLimit) + "…" : command[...]
-        var elapsed = Duration.zero
-        while (try? await clock.sleep(for: heartbeatInterval)) != nil, !Task.isCancelled {
-            elapsed += heartbeatInterval
-            await context.progress("still running after \(elapsed.components.seconds) s: \(shown)")
-        }
     }
 
     /// Posts the one terminal event of a run.
@@ -680,11 +611,11 @@ extension Execute {
     ///
     /// The tail is read back out of the store rather than kept from the run,
     /// because the store is the one place the output of a run lives and
-    /// `tools.shell.getLines` reads it from there too. Thus the tail this verb
+    /// `tools.shell.read` reads it from there too. Thus the tail this verb
     /// answers and the lines that verb answers can never disagree.
     ///
     /// `output` and `lines` hold the same tail, each line as "N: text". In
-    /// `tools.shell.getLines` and `tools.files.read`, `lines` is an array of
+    /// `tools.shell.read` and `tools.files.read`, `lines` is an array of
     /// line texts too, so a model that reads `r.lines` gets the lines and not
     /// a number (task `^pnqab9e`). `lineCount` is the count of lines the store
     /// holds for the run, beside `exitCode` and `durationMs`.
@@ -797,7 +728,7 @@ extension Execute {
     ///   - total: How many lines the store holds.
     /// - Returns: The note.
     private static func tailNote(shown: Int, of total: Int) -> String {
-        "Showing the last \(shown) of \(total) lines. Call tools.shell.getLines with this "
+        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this "
             + "commandID to read the rest."
     }
 
@@ -834,7 +765,7 @@ extension Execute {
     ) async throws -> String {
         try await ModelTextRoom.fit(ResultRenderer.serialize(value), in: budget) { _ in
             (hasLoss ? ShellOutputLoss.shortNote + " " : "")
-                + "Call getLines with the commandID \(completionToken) to read the output."
+                + "Call read shell with the commandID \(completionToken) to read the output."
         }
     }
 }
@@ -968,6 +899,10 @@ extension Execute {
     /// - Returns: The parsed map, or the correction.
     static func parsedEnvironment(_ text: String?) -> EnvironmentParse {
         guard let text, !text.isEmpty else { return .parsed([:]) }
+        // A key that the text gives two times would give one of its two values, and a rule of a host reads both.
+        if let refusal = JSONTextCheck.refusal(ofJSONText: text) {
+            return .invalid("environment: \(refusal.message) \(refusal.correction ?? "") Nothing was run.")
+        }
         guard let data = text.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data),
             let entries = object as? [String: Any]
@@ -1004,17 +939,12 @@ extension Execute {
 /// Runs one shell command in the background, and reports the tail of its
 /// output when it ends.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const run = await tools.shell.execute({ command: "swift build" });
-/// ```
-///
 /// The store it records into is the store the capability owns, thus each verb
 /// of one capability answers for the same session.
 struct Execute: Tool {
 
     /// The verb this tool renders as, which the shell noun stands in front of:
-    /// `tools.shell.execute`.
+    /// `tools.shell.run`.
     let name = "execute"
 
     /// The usage instructions, as the model reads them.
@@ -1039,8 +969,8 @@ struct Execute: Tool {
         r.outputNote tells why; the command did run. \
         A pending result is {pending: true, commandID}. \
         commandID is the run's completion token: \
-        pass it to tools.shell.getLines to read everything the command printed so far, and to \
-        tools.shell.grepHistory to search it. Give timeout to bound the command, \
+        pass it to tools.shell.read to read everything the command printed so far, and to \
+        tools.shell.search to search it. Give timeout to bound the command, \
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
         values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value \

@@ -70,6 +70,18 @@ actor RecordingEventSink: OperationEventSink {
         let response: ElicitationResponse
     }
 
+    /// One post of a question: the question, its completion, or its end.
+    enum ElicitationPost: Equatable {
+        /// The elicitation event of the question.
+        case question(ULID)
+
+        /// The completion of the URL flow of the question.
+        case completion(ULID)
+
+        /// The end of the question with a decline or a cancel.
+        case end(ULID, ElicitationResponse)
+    }
+
     /// What one wait of this sink waits for.
     private enum AwaitedPost: Sendable {
         /// An event that the test accepts — a wait of
@@ -91,6 +103,10 @@ actor RecordingEventSink: OperationEventSink {
     /// Each question that the run plane ended, in arrival order.
     private(set) var endedElicitations: [EndedElicitation] = []
 
+    /// Each post of a question to this sink, in arrival order: the order of
+    /// the question, its completion and its end.
+    private(set) var elicitationPosts: [ElicitationPost] = []
+
     /// Every display event posted to this sink, in arrival order.
     private(set) var displayEvents: [ToolDisplayEvent] = []
 
@@ -98,8 +114,26 @@ actor RecordingEventSink: OperationEventSink {
     /// ``waitUntilElicitationSettled()`` that did not end yet.
     private let waiters = WaitList<AwaitedPost>()
 
+    /// The hold of each end post, or `nil` for a sink whose posts return at
+    /// once.
+    private let heldEnd: HeldCall?
+
+    /// Makes a sink.
+    ///
+    /// - Parameter heldEnd: When set, each end of a question waits on it
+    ///   after the sink recorded that end. Thus a test can act while the run
+    ///   plane ends a question, and the end goes on when the test opens the
+    ///   release of `heldEnd`. A cancel of that wait lets the end go on, thus
+    ///   a cancelled test does not hold the run plane.
+    init(holdingEndsOn heldEnd: HeldCall? = nil) {
+        self.heldEnd = heldEnd
+    }
+
     func post(event: OperationEvent) async {
         events.append(event)
+        if let question = event.elicitation {
+            elicitationPosts.append(.question(question.elicitationId))
+        }
         waiters.resume { awaited in
             guard case .event(let isMet) = awaited else { return false }
             return isMet(event)
@@ -112,11 +146,14 @@ actor RecordingEventSink: OperationEventSink {
 
     func post(elicitationEnded elicitationId: ULID, response: ElicitationResponse) async {
         endedElicitations.append(EndedElicitation(elicitationId: elicitationId, response: response))
+        elicitationPosts.append(.end(elicitationId, response))
         resumeSettleWaiters()
+        try? await heldEnd?.pass()
     }
 
     func post(elicitationCompleted elicitationId: ULID) async {
         completedElicitationIds.append(elicitationId)
+        elicitationPosts.append(.completion(elicitationId))
         resumeSettleWaiters()
     }
 
@@ -230,6 +267,9 @@ final class AmbientRecordingTool: Tool, Sendable {
 /// still run after the test.
 ///
 /// - Parameters:
+///   - workingDirectory: the working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
 ///   - runClock: the run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
 ///   - body: the work that uses the outer run's ambient context.
@@ -237,7 +277,7 @@ final class AmbientRecordingTool: Tool, Sendable {
 /// - Throws: whatever standing up the stub session throws, or what `body`
 ///   threw.
 func withOuterRunContext<Result>(
-    runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
+    workingDirectory: URL?, runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
 ) async throws -> Result {
-    try await withStubRun(runClock: runClock) { run in try await body(run.context) }
+    try await withStubRun(workingDirectory: workingDirectory, runClock: runClock) { run in try await body(run.context) }
 }

@@ -21,10 +21,11 @@ import Testing
 /// The session here is a bare `FoundationModels.LanguageModelSession`,
 /// because that is what runs offline over the stub model below. **The shipped
 /// host contract mounts the vended tools on a `RoutedSession`
-/// instead** — `profile.standard.makeSession(tools: try registry
-/// .makeSessionTools(selection:))`, drained through `streamEvents(to:)` — and
-/// only that session puts each tool through Router's mounting path, where the
-/// background mount that `MultiTool` declares for `runCode` takes effect.
+/// instead** — `profile.standard.makeSession(workingDirectory:tools:)`, with
+/// `try registry.makeSessionTools(selection:)` as the tools, drained through
+/// `streamEvents(to:)` — and only that session puts each tool through
+/// Router's mounting path, where the background mount that `MultiTool`
+/// declares for `runCode` takes effect.
 /// `README.md` states the contract; these examples show the catalog and call
 /// shapes it carries.
 ///
@@ -173,7 +174,8 @@ struct ExamplesTests {
         // An `OperationTool` (Extras `Operations`) is one registration and
         // many verbs. `addTool` mounts it as it mounts a plain tool. The
         // registry expands it into one verb for each operation, at
-        // tools.<toolName>.<verbNoun>, and it mounts no fused
+        // tools.<toolName>.<verb> with the model name of the operation (the
+        // verb alone for the noun of the tool), and it mounts no fused
         // tools.notes({op}) entry. README.md `## Operation tools` states
         // the contract. The fixture here is the hand-conformed notes tool
         // of Fixtures/OperationToolFixtures.swift.
@@ -183,7 +185,7 @@ struct ExamplesTests {
 
         #expect(
             registry.surface.entries.map(\.path) == [
-                "notes.addNote", "notes.getNote", "notes.listNote", "notes.deleteNote", "notes.tagNote",
+                "notes.add", "notes.get", "notes.list", "notes.delete", "notes.tag",
             ])
         #expect(registry.tools["notes"] == nil)
 
@@ -191,7 +193,7 @@ struct ExamplesTests {
         // field does not appear, and a result is a parsed JSON value.
         #expect(
             registry.surface.source.contains(
-                "declare function tagNote(args: { id: string; tag: string; priority?: \"low\" | \"medium\" | \"high\" }): Promise<object>;"
+                "declare function tag(args: { id: string; tag: string; priority?: \"low\" | \"medium\" | \"high\" }): Promise<object>;"
             ))
     }
 

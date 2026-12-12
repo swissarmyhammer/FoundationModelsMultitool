@@ -129,7 +129,7 @@ struct StdioServerProcessTests {
     ///
     /// The connect-attempt timeout of the server sleeps on a clock that no
     /// test opens. Thus a slow spawn never times the connect or the reconnect
-    /// out — see ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:elicitationHandler:userPresence:logger:)``.
+    /// out — see ``MCPTestSupport/makeServer(name:clock:connectAttemptClock:callTimeoutClock:callTimeout:userPresence:logger:)``.
     ///
     /// - Parameters:
     ///   - stdio: The process whose `respawn()` is the transport factory.
@@ -191,17 +191,28 @@ struct StdioServerProcessTests {
     ///
     /// - Parameters:
     ///   - name: The server name of the process.
+    ///   - env: The env of each spawn. None by default.
     ///   - didReap: Called after each teardown reaped and deregistered a
     ///     pid. A no-op by default.
+    ///   - onRespawnStep: Awaited at each step of a `respawn()` call. A
+    ///     no-op by default.
+    ///   - onTeardownJoin: Awaited when a teardown path waits for a teardown
+    ///     that another path started. A no-op by default.
+    ///   - didReleaseEnvironment: Called when no object holds the env any
+    ///     more. A no-op by default.
     /// - Returns: The process, not yet spawned.
     /// - Throws: What `StdioServerProcess.init` throws.
     private func makeHeldChild(
-        named name: String, didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
-        onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in }
+        named name: String, env: [StdioServerProcess.EnvVariable] = [],
+        didReap: @escaping @Sendable (pid_t) -> Void = { _ in },
+        onRespawnStep: @escaping @Sendable (StdioServerProcess.RespawnStep) async -> Void = { _ in },
+        onTeardownJoin: @escaping @Sendable () async -> Void = {},
+        didReleaseEnvironment: @escaping @Sendable () -> Void = {}
     ) throws -> StdioServerProcess {
         try StdioServerProcess(
-            command: Self.holdCommand, args: holdArguments, name: name, registry: Self.sharedRegistry,
-            didReap: didReap, onRespawnStep: onRespawnStep)
+            command: Self.holdCommand, args: holdArguments, env: env, name: name, registry: Self.sharedRegistry,
+            didReap: didReap, onRespawnStep: onRespawnStep, onTeardownJoin: onTeardownJoin,
+            didReleaseEnvironment: didReleaseEnvironment)
     }
 
     /// Whether `pid` names no live process and no zombie — see
@@ -285,7 +296,7 @@ struct StdioServerProcessTests {
     /// parallel: another suite can open a descriptor for good between the two
     /// readings, so an exact comparison is a race. The spawn fails
     /// `failedSpawnCount` times instead, and the test asserts that the count
-    /// grew by less than the leak those spawns would cause together. A leak
+    /// grew by less than the leak of those spawns together if each one leaks. A leak
     /// is `pipeFdsPerSpawn` descriptors on every attempt, and no sibling
     /// suite opens that many in the same instant.
     @Test func respawnFailingToSpawnDoesNotLeakPipeFileDescriptors() async throws {
@@ -368,8 +379,15 @@ struct StdioServerProcessTests {
     /// transport. Thus the server owns the transport, and the connect waits for
     /// its close. A cancel during the factory is a case of `ConnectCancelTests`:
     /// the connect then does not wait for the close.
+    ///
+    /// The close of a stdio transport reaps its process, thus the `didReap`
+    /// event of the pid came before the end of the connect. The test checks
+    /// the event at that end, and does not wait for it: a wait also passes
+    /// when the connect ends before the reap.
     @Test func aCancelledConnectKillsAndReapsTheProcess() async throws {
-        let stdio = try makeHeldChild(named: "cancelled-connect-test")
+        let reaped = Mutex<[pid_t]>([])
+        let stdio = try makeHeldChild(
+            named: "cancelled-connect-test", didReap: { pid in reaped.withLock { $0.append(pid) } })
         let attemptClock = GatedClock()
         let server = MCPTestSupport.makeServer(name: "cancelled-connect-test", connectAttemptClock: attemptClock)
 
@@ -388,9 +406,85 @@ struct StdioServerProcessTests {
             let outcome = await connecting.result
 
             #expect(throws: CancellationError.self) { try outcome.get() }
+            #expect(reaped.withLock { $0 } == [pid], "the connect ended before the reap of its process")
             #expect(Self.isGone(pid))
         }
         Self.confirmNoLeaks()
+    }
+
+    /// A teardown path that comes while the `disconnect()` of a transport
+    /// reaps the pid finds an empty slot. It must still return only after
+    /// that teardown ended.
+    ///
+    /// - A second `disconnect()` of the same transport:
+    ///   `DropObservingTransport` closes its transport again when a close came
+    ///   during its connect. Else a server that waits for the close of its
+    ///   transport sees the process before its reap — the cause of a failure
+    ///   of `aCancelledConnectKillsAndReapsTheProcess()` in a full run.
+    /// - A `shutdown()`: a host that shut the process down must not see it.
+    ///
+    /// `didReap` holds the teardown of the first `disconnect()`. The test
+    /// releases it only after it checked that the second path waits and did
+    /// not end.
+    ///
+    /// - Parameter second: The teardown path that comes second.
+    @Test(
+        "a teardown path returns only after the teardown in flight of a disconnect ended",
+        arguments: SecondTeardown.allCases)
+    func aTeardownPathReturnsOnlyAfterTheTeardownInFlightEnded(_ second: SecondTeardown) async throws {
+        let reap = HeldReap()
+        let joined = TestGate()
+        let stdio = try makeHeldChild(
+            named: "teardown-join-test", didReap: reap.hold, onTeardownJoin: { joined.open() })
+
+        try await ensuring({
+            reap.release()
+            await stdio.shutdown()
+        }) {
+            let transport = try await stdio.respawn()
+            let pid = try #require(stdio.currentPid)
+            let first = try await EventRace.watch(
+                { await transport.disconnect() }, untilOpen: reap.arrival,
+                orFail: "the first disconnect ended before its reap")
+            let secondCall = try await EventRace.watch(
+                { await second.tearDown(stdio, transport: transport) }, untilOpen: joined,
+                orFail: "the second teardown path did not wait for the teardown of the disconnect")
+            // The reap is held, thus a second path that waits for it cannot
+            // have ended.
+            #expect(
+                !secondCall.ended.isOpen,
+                "the second teardown path returned before the teardown of the disconnect ended")
+            reap.release()
+            _ = await secondCall.task.result
+            _ = await first.task.result
+
+            #expect(Self.isGone(pid))
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// The teardown path that comes while the `disconnect()` of a transport
+    /// reaps the pid.
+    enum SecondTeardown: CaseIterable, Sendable {
+        /// A second `disconnect()` of the same transport.
+        case disconnect
+
+        /// The `shutdown()` of the value.
+        case shutdown
+
+        /// Starts this teardown path.
+        ///
+        /// - Parameters:
+        ///   - stdio: The process of `transport`.
+        ///   - transport: The transport whose first `disconnect()` reaps.
+        func tearDown(_ stdio: StdioServerProcess, transport: any Transport) async {
+            switch self {
+            case .disconnect:
+                await transport.disconnect()
+            case .shutdown:
+                await stdio.shutdown()
+            }
+        }
     }
 
     /// A pure classification test, with no spawn: `commandNotAbsolute` is
@@ -429,7 +523,7 @@ struct StdioServerProcessTests {
 
     /// A posix_spawn file action refuses a descriptor of `OPEN_MAX` or more
     /// with `EBADF`. `respawn()` must then throw that `errno`, start no child
-    /// (the child would have the stdin and the stdout of the host), and close
+    /// (such a child has the stdin and the stdout of the host), and close
     /// each pipe descriptor.
     ///
     /// The descriptor limit and the open descriptors belong to the whole
@@ -537,7 +631,7 @@ struct StdioServerProcessTests {
     /// the next call, and never as a `SIGPIPE` that ends the host process.
     ///
     /// The test changes no process-wide state: a change of the `SIGPIPE`
-    /// disposition would reach each test that runs at the same time. The
+    /// disposition reaches each test that runs at the same time. The
     /// per-descriptor mitigation that keeps the `SIGPIPE` away
     /// (`F_SETNOSIGPIPE`) has its own check in
     /// `theRequestPipeOfTheChildRaisesNoSIGPIPE`, which reads the flag of
@@ -561,9 +655,9 @@ struct StdioServerProcessTests {
                 // A real, unscripted death. The test waits until the child is a
                 // zombie, thus the fds of the child are closed before the call below
                 // writes to them. It does NOT reap the child: the product owns the
-                // reap. When the test reaped, the teardown below (`disconnect()`,
-                // `shutdown()`) sent `killpg` and `waitpid` to a pid that the kernel
-                // could already give to an unrelated process.
+                // reap. If the test reaps the child, the teardown below
+                // (`disconnect()`, `shutdown()`) sends `killpg` and `waitpid` to a
+                // pid that the kernel can give to an unrelated process.
                 // The wait below ends only on the exit of the child. Thus the
                 // test first makes sure that the signal went to the child;
                 // when it did not, the test fails here and does not wait.
@@ -675,9 +769,9 @@ struct StdioServerProcessTests {
                 }
 
                 // The test waits until the child is a zombie and does NOT reap it:
-                // the teardown of `respawn()` reaps it. When the test reaped, that
-                // teardown sent `killpg` and `waitpid` to a pid that the kernel could
-                // already give to an unrelated process.
+                // the teardown of `respawn()` reaps it. If the test reaps the child,
+                // that teardown sends `killpg` and `waitpid` to a pid that the kernel
+                // can give to an unrelated process.
                 // The wait below ends only on the exit of the child. Thus the
                 // test first makes sure that the signal went to the child;
                 // when it did not, the test fails here and does not wait.
@@ -770,7 +864,7 @@ struct StdioServerProcessTests {
     /// Two `respawn()` calls on one instance can run at the same time — a
     /// connect attempt that a timeout abandoned is not cancelled, so a retry
     /// can spawn beside it. Whichever `recordSpawn` runs second must not
-    /// overwrite the first pid in silence: that would leave a live child
+    /// overwrite the first pid in silence: that leaves a live child
     /// registered but unreachable by every teardown path of the type.
     @Test func concurrentRespawnCallsNeverOrphanTheLosingPid() async throws {
         let stdio = try makeHeldChild(named: "concurrent-respawn-test")
@@ -1064,8 +1158,9 @@ struct StdioServerProcessTests {
     // MARK: - DisposableTransport conformance: dispose() reaps a never-connected spawn
 
     /// A `respawn()` that lost the race against a newer connect attempt has
-    /// already spawned a real child by the time it returns, and nothing else
-    /// would tear that child down. `dispose()` on the never-connected
+    /// already spawned a real child by the time it returns. While its pid is
+    /// current, no other path tears that child down until a later `respawn()`
+    /// or `shutdown()` evicts it. `dispose()` on the never-connected
     /// transport must release it.
     @Test func disposeTerminatesAndReapsANeverConnectedSpawn() async throws {
         let stdio = try makeHeldChild(named: "dispose-test")
@@ -1232,6 +1327,139 @@ struct StdioServerProcessTests {
         }
     }
 
+    // MARK: - The pool keeps a shutdown handle, and no env
+
+    /// The env variable of the tests of the shutdown handle: a stand-in for
+    /// a secret that a host resolved from the Keychain.
+    private static let secretEnv = StdioServerProcess.EnvVariable(
+        name: "STDIOSERVERPROCESS_TEST_TOKEN", value: "resolved-secret-value")
+
+    /// After a pool that holds only the shutdown handle of a process takes
+    /// it, and the host releases the process, no object that the pool
+    /// reaches holds the env: the object that holds it is freed. Its deinit
+    /// opens a gate, and the test waits for the gate, not for a time.
+    @Test(
+        "after add(process:), no object that a pool of shutdown handles reaches holds the env",
+        .timeLimit(.minutes(1)))
+    func noObjectThatThePoolReachesHoldsTheEnv() async throws {
+        let envReleased = TestGate()
+        let pool = MCPServerPool()
+        try await ensuring({ await pool.shutdownAll() }) {
+            try await Self.spawnIntoPool(
+                makeHeldChild(
+                    named: "pool-env-test", env: [Self.secretEnv], didReleaseEnvironment: { envReleased.open() }),
+                pool: pool)
+
+            try await envReleased.wait()
+
+            #expect(await pool.processCount == 1)
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// `shutdownAll()` ends the process of a shutdown handle. The test waits
+    /// for the reap event of the pid, not for a time.
+    @Test("shutdownAll ends and reaps the process of a shutdown handle", .timeLimit(.minutes(1)))
+    func shutdownAllReapsTheProcessOfAShutdownHandle() async throws {
+        let (reaps, reapsContinuation) = AsyncStream.makeStream(of: pid_t.self)
+        let stdio = try makeHeldChild(named: "pool-reap-test", didReap: { reapsContinuation.yield($0) })
+        let pool = MCPServerPool()
+        try await ensuring({ await stdio.shutdown() }) {
+            _ = try await stdio.respawn()
+            let pid = try #require(stdio.currentPid)
+            await pool.add(process: stdio.shutdownHandle)
+
+            await pool.shutdownAll()
+            var iterator = reaps.makeAsyncIterator()
+            let reaped = await iterator.next()
+
+            #expect(reaped == pid)
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// A respawn after the pool took the shutdown handle still gets the env:
+    /// the second spawn, which tore the first one down, prints the value.
+    @Test("a respawn after add(process:) still gets the env", .timeLimit(.minutes(1)))
+    func aRespawnStillGetsTheEnv() async throws {
+        let stdio = try StdioServerProcess(
+            command: Self.shellCommand,
+            args: [Self.shellScriptFlag, "printf '%s\\n' \"$\(Self.secretEnv.name)\"; \(holdShellCommand)"],
+            env: [Self.secretEnv], name: "respawn-env-test", registry: Self.sharedRegistry)
+        let pool = MCPServerPool()
+        await pool.add(process: stdio.shutdownHandle)
+        try await ensuring({ await pool.shutdownAll() }) {
+            _ = try await stdio.respawn()
+            let transport = try await stdio.respawn()
+            try await ensuring({ await transport.disconnect() }) {
+                try await transport.connect()
+
+                let lines = try await Self.readLines(count: 1, from: transport)
+
+                #expect(lines == [Self.secretEnv.value])
+            }
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// How a test ends a process for good.
+    enum FinalShutdown: CaseIterable, Sendable {
+        /// The `shutdown()` of the value.
+        case value
+
+        /// The `shutdownAll()` of a pool that holds the shutdown handle.
+        case pool
+
+        /// Ends `stdio` for good on this path.
+        ///
+        /// - Parameter stdio: The process to end.
+        func end(_ stdio: StdioServerProcess) async {
+            switch self {
+            case .value:
+                await stdio.shutdown()
+            case .pool:
+                let pool = MCPServerPool()
+                await pool.add(process: stdio.shutdownHandle)
+                await pool.shutdownAll()
+            }
+        }
+    }
+
+    /// A shutdown drops the env. Thus a later `respawn()` spawns nothing, and
+    /// it does not start the server with no env: it throws `shutDown`.
+    ///
+    /// - Parameter shutdown: How the test ends the process.
+    @Test("after a shutdown, respawn() throws shutDown", arguments: FinalShutdown.allCases)
+    func aRespawnAfterAShutdownThrows(_ shutdown: FinalShutdown) async throws {
+        let stdio = try makeHeldChild(named: "shutdown-env-test", env: [Self.secretEnv])
+        _ = try await stdio.respawn()
+        await shutdown.end(stdio)
+
+        await #expect(throws: StdioServerProcess.StdioServerProcessError.shutDown(command: Self.holdCommand)) {
+            _ = try await stdio.respawn()
+        }
+        Self.confirmNoLeaks()
+    }
+
+    /// `shutDown` is permanent: a value that was shut down never spawns
+    /// again, however often a server retries it.
+    @Test func aShutDownErrorIsNonRetryable() {
+        #expect(StdioServerProcess.StdioServerProcessError.shutDown(command: Self.holdCommand).isNonRetryable)
+    }
+
+    /// Spawns `stdio`, gives its shutdown handle to `pool`, and discards the
+    /// value and the vended transport, thus no copy of either escapes into
+    /// the scope of the caller.
+    ///
+    /// - Parameters:
+    ///   - stdio: The process to spawn.
+    ///   - pool: The pool that takes the shutdown handle.
+    /// - Throws: What `respawn()` throws.
+    private static func spawnIntoPool(_ stdio: StdioServerProcess, pool: MCPServerPool) async throws {
+        _ = try await stdio.respawn()
+        await pool.add(process: stdio.shutdownHandle)
+    }
+
     // MARK: - Reading helpers
 
     /// Reads `count` lines from the receive stream of `transport`.
@@ -1354,5 +1582,34 @@ struct StdioServerProcessTests {
     private static func isReleased(_ held: HeldDescriptor) -> Bool {
         guard let now = heldDescriptor(held.descriptor) else { return errno == EBADF }
         return now.device != held.device || now.inode != held.inode
+    }
+}
+
+/// Holds a teardown at its `didReap` event until the test releases it. The
+/// pid is then reaped, and the teardown has not ended.
+///
+/// `didReap` runs on a thread of its own (`DedicatedThread`), and not on a
+/// thread of the Swift cooperative pool. Thus the hold blocks that thread
+/// only.
+private final class HeldReap: Sendable {
+    /// The gate that each `didReap` event opens.
+    let arrival = TestGate()
+
+    /// What holds the thread of the teardown until ``release()``.
+    private let held = DispatchSemaphore(value: 0)
+
+    /// The `didReap` event: opens ``arrival``, and holds the thread until
+    /// ``release()``.
+    ///
+    /// - Parameter pid: The reaped pid.
+    func hold(_ pid: pid_t) {
+        arrival.open()
+        held.wait()
+    }
+
+    /// Lets the held teardown continue. A second call lets a later `didReap`
+    /// event pass at once.
+    func release() {
+        held.signal()
     }
 }

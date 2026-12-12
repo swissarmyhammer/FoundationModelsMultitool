@@ -82,7 +82,7 @@ struct UnifiedGraphQLToolTests {
     /// - Throws: A fault of the call, or a response that does not decode.
     private func call(_ query: String, checks: [any GraphQLFieldCheck] = []) async throws -> Response {
         let tool = try Self.graphQLTool(of: try registry(checks: checks))
-        return try Self.decoded(try await tool.call(arguments: GraphQLArguments(query: query)))
+        return try Self.decoded(try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: query)) })
     }
 
     /// Decodes a response.
@@ -127,7 +127,8 @@ struct UnifiedGraphQLToolTests {
     @Test("a field that a child run cannot select gives CHILD_RUN in a child session")
     func parentOnlyFieldInAChildSessionGivesChildRun() async throws {
         let tool = try Self.graphQLTool(of: try registry())
-        let child = try await LeasedSession().makeChild()
+        // No folder: the GraphQL calls of these sessions have no root folder.
+        let child = try await LeasedSession(workingDirectory: nil).makeChild(workingDirectory: nil)
 
         let json = try await ToolContext.$current.withValue(child.context) {
             try await tool.call(arguments: GraphQLArguments(query: #"mutation { notes { add(input: {title: "a"}) { id } } }"#))
@@ -148,7 +149,8 @@ struct UnifiedGraphQLToolTests {
     @Test("the endpoint resolver of each group gets the session of the tool context")
     func endpointResolverGetsTheSessionOfTheToolContext() async throws {
         let tool = try Self.graphQLTool(of: try registry())
-        let session = LeasedSession()
+        // No folder: the GraphQL calls of this session have no root folder.
+        let session = LeasedSession(workingDirectory: nil)
 
         _ = try await ToolContext.$current.withValue(session.context) {
             try await tool.call(arguments: GraphQLArguments(query: "{ notes { cursor } }"))
@@ -164,11 +166,13 @@ struct UnifiedGraphQLToolTests {
         #expect(response.firstCode == GraphQLToolkitError.graphQLValidationFailed(detail: "").code)
     }
 
-    @Test("the error of a wrong field of a group names the near fields")
-    func wrongFieldNamesTheNearFields() async throws {
+    @Test("the correction of a wrong field of a group names the real fields of the group")
+    func wrongFieldNamesTheRealFields() async throws {
         let response = try await call("{ notes { listEverything(first: 1) { items { id } } } }")
 
-        #expect(response.firstMessage?.contains(#"Did you mean "list"?"#) == true)
+        let realNames = GraphQLReply.names(in: response.firstCorrection ?? "")
+
+        #expect(realNames.contains(GraphQLCatalogGroup.Standard.list), "names: \(realNames)")
     }
 
     // MARK: - The tool context
@@ -177,7 +181,8 @@ struct UnifiedGraphQLToolTests {
     func toolContextOfADirectCallReachesTheResolver() async throws {
         let tool = try Self.graphQLTool(of: try registry())
 
-        let sessionID = try await withOuterRunContext { context in
+        // No folder: the GraphQL calls of this test have no root folder.
+        let sessionID = try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await tool.call(arguments: GraphQLArguments(query: Self.listQuery))
             }
@@ -191,7 +196,8 @@ struct UnifiedGraphQLToolTests {
     func toolContextOfASnippetCallReachesTheResolver() async throws {
         let runCode = try Self.runCode(of: try registry())
 
-        let sessionID = try await withOuterRunContext { context in
+        // No folder: the GraphQL calls of this test have no root folder.
+        let sessionID = try await withOuterRunContext(workingDirectory: nil) { context in
             _ = try await ToolContext.$current.withValue(context) {
                 try await runCode.call(
                     arguments: RunCodeArguments(code: "return await tools.graphql(\"\(Self.listQuery)\");"))
@@ -243,9 +249,11 @@ struct UnifiedGraphQLToolTests {
         let runCode = try Self.runCode(of: try registry())
         let pin = #"mutation { notes { pin(input: {id: \"n1\"}) { id } } }"#
 
-        let output = try await runCode.call(
-            arguments: RunCodeArguments(
-                code: "try { await tools.graphql(\"\(pin)\"); return \"ran\"; } catch (error) { return String(error); }"))
+        let output = try await asRootModel {
+            try await runCode.call(
+                arguments: RunCodeArguments(
+                    code: "try { await tools.graphql(\"\(pin)\"); return \"ran\"; } catch (error) { return String(error); }"))
+        }
 
         #expect(output.contains(GraphQLFieldDenial.personOnlyCode))
     }
@@ -264,12 +272,28 @@ struct UnifiedGraphQLToolTests {
         #expect(seen.withLock { $0.map(\.path) } == [MultiTool.graphQLPath])
     }
 
-    @Test("a call of tools.graphql with only queries has the fact read")
+    /// The query field of the list has no mark in the test group, so nothing
+    /// says that it does not use the network.
+    @Test("a call of tools.graphql with only queries of a field with no mark has the facts read and network")
     func snippetCallOfAQueryReads() throws {
         let tool = try Self.graphQLTool(of: try registry())
         let arguments = try JSONSerialization.data(withJSONObject: ["query": Self.listQuery])
 
-        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read])
+        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read, .network])
+    }
+
+    @Test(
+        "a rule of a person selects a mutation of tools.graphql in a snippet",
+        arguments: [PersonRule(actions: [.read]), PersonRule(actions: [.delete])])
+    func aRuleSelectsASnippetMutation(_ rule: PersonRule) async throws {
+        let runCode = try Self.runCode(of: try registry(innerCallCheck: rule.check))
+        let add = #"mutation { tags { add(input: {name: \"x\"}) { name } } }"#
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(
+                code: "try { await tools.graphql(\"\(add)\"); return \"ran\"; } catch (error) { return String(error); }"))
+
+        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
 
     // MARK: - The generated map

@@ -1,5 +1,6 @@
-// `GitNoProgramProbe` — runs each git verb, the files glob and grep, and a
-// snapshot list, and writes one line for each check (task `^b7jrvhc`).
+// `GitNoProgramProbe` — runs each git engine of the `git` group, the files
+// glob and grep, and a snapshot list, and writes one line for each check
+// (task `^b7jrvhc`).
 //
 // Test support — see `gitNoProgramProbeExecutableName` in `Package.swift`.
 // `GitNoProgramTests` starts this binary with an empty `PATH` and a bad
@@ -163,13 +164,13 @@ enum NoProgramProbe {
         correction.map { "correction: \($0)" }
     }
 
-    /// Runs each verb of `GitCapability(root:)` over the work folder of
-    /// `repository`.
+    /// Runs each git engine of the `git` group of `GitCapability(root:
+    /// deniedPaths: .none)` over the work folder of `repository`.
     ///
     /// - Parameter repository: The repository.
-    /// - Returns: One result for each verb, in render order.
+    /// - Returns: One result for each engine.
     private static func gitChecks(in repository: TemporaryGitRepository) async -> [ProbeCheck] {
-        let context = GitCapability(root: repository.workDirectory).context
+        let context = GitCapability(root: repository.workDirectory, deniedPaths: .none).context
         let swiftFile = ProbeRepository.swiftFile
         return [
             await check("git.blame") {
@@ -177,11 +178,6 @@ enum NoProgramProbe {
                     ofCorrection: try await Blame(context: context).call(
                         arguments: BlameArguments(path: swiftFile)
                     ).correction)
-            },
-            await check("git.show") {
-                let arguments = ShowArguments(path: swiftFile, ref: ProbeRepository.featureBranch)
-                return failure(
-                    ofCorrection: try await Show(context: context).call(arguments: arguments).correction)
             },
             await check("git.log") {
                 failure(
@@ -193,9 +189,8 @@ enum NoProgramProbe {
                         .correction)
             },
             await check("git.status") {
-                failure(
-                    ofCorrection: try await Status(context: context).call(arguments: StatusArguments())
-                        .correction)
+                guard case .failure(let rejection) = context.status() else { return nil }
+                return failure(ofCorrection: rejection.correctiveMessage)
             },
             await check("git.branches") {
                 failure(
@@ -224,7 +219,7 @@ enum NoProgramProbe {
     /// - Parameter repository: The repository.
     /// - Returns: The result of the glob, then of the grep.
     private static func fileChecks(in repository: TemporaryGitRepository) async -> [ProbeCheck] {
-        let context = FileContext(root: repository.workDirectory)
+        let context = FileContext(root: repository.workDirectory, deniedPaths: .none)
         let root = repository.workDirectory.path
         return [
             await check("files.glob") {
@@ -270,13 +265,10 @@ enum NoProgramProbe {
             let session = HookSession(
                 sessionID: snapshotOwner, sessionKey: snapshotSessionKey, parentSessionID: nil,
                 workingDirectory: repository.workDirectory, dataDirectory: dataFolder)
-            let result = try await HookSession.$current.withValue(session) {
-                try await ListSnapshots(context: SnapshotsContext(store: store)).call(
-                    arguments: ListSnapshotsArguments())
+            let checkpoints = try await HookSession.$current.withValue(session) {
+                try await store.checkpoints(sessionKey: snapshotSessionKey, owner: snapshotOwner)
             }
-            guard result.correction == nil else { return failure(ofCorrection: result.correction) }
-            return result.checkpoints.count == 1
-                ? nil : "expected 1 checkpoint, got \(result.checkpoints.count)"
+            return checkpoints.count == 1 ? nil : "expected 1 checkpoint, got \(checkpoints.count)"
         }
     }
 

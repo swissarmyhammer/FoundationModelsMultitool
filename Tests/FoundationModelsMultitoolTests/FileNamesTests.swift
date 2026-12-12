@@ -8,10 +8,9 @@ import Testing
 
 /// Tests for the content of ``FileNames``.
 ///
-/// The verbs of `tools.files` and the `files` endpoint read the table, so a
-/// comparison of the two does not find an alias that goes out of it. Thus the
-/// full table is text here: an alias or a position that is only in the table,
-/// or only in this file, is a failure.
+/// The verbs of `tools.files` read the table, so the full table is text here:
+/// an alias or a position that is only in the table, or only in this file, is
+/// a failure. The `files` endpoint reads no alias: GraphQL is strict.
 @Suite("FileNamesTests")
 struct FileNamesTests {
 
@@ -43,32 +42,7 @@ struct FileNamesTests {
             "find": ["oldText", "oldString", "old", "search", "from", "before", "original"],
             "replace": ["newText", "newString", "new", "to", "after", "replacement"],
         ],
-        operationParameters: ["list": ["limit": ["first"], "cursor": ["after"]]],
-        rootFields: [
-            "Query": [
-                "files": ["listFiles", "allFiles", "tree", "fileTree"],
-                "file": ["showFile", "getFile", "readFile", "catFile", "viewFile", "openFile", "readTextFile"],
-                "diffs": ["changedFiles"],
-                "diff": [],
-                "glob": ["globFiles", "matchFiles"],
-                "grep": ["grepFiles", "searchFiles"],
-                "cursor": [],
-            ],
-            "Mutation": [
-                "addFile": ["createFile", "newFile", "writeFile", "saveFile", "write"],
-                "updateFile": ["editFile", "changeFile", "edit"],
-                "removeFile": ["deleteFile", "rmFile", "delFile", "unlinkFile", "eraseFile", "delete"],
-                "patchFiles": ["patch"],
-                "addFolder": ["makeDirectory"],
-                "removeFolder": ["removeDirectory"],
-            ],
-            "Subscription": ["changes": ["fileChanges", "filesChanges"]],
-        ],
-        arguments: [
-            "Subscription.changes": ["after": ["since"]],
-            "Query.files": ["first": ["limit"], "after": ["cursor"]],
-            "Query.diagnostics": ["first": ["limit"], "after": ["cursor"]],
-        ])
+        operationParameters: ["list": ["limit": ["first"], "cursor": ["after"]]])
 
     @Test("the table has each alias at each position, and no other alias")
     func theTableHasEachAlias() {
@@ -76,31 +50,30 @@ struct FileNamesTests {
 
         #expect(table.verbs == Self.expectedTable.verbs)
         #expect(table.parameters == Self.expectedTable.parameters)
-        #expect(table.rootFields == Self.expectedTable.rootFields)
-        #expect(table.arguments == Self.expectedTable.arguments)
         #expect(table.operationParameters == Self.expectedTable.operationParameters)
         #expect(table == Self.expectedTable)
     }
 
     /// The names that call each verb with and with no group, as the preamble
-    /// of `tools` reads them.
+    /// of `tools` reads them. The long form of a verb of the tool, its verb and
+    /// its noun (`readFile`, `listFiles`, `searchFiles`), is no name of it.
     private static let expectedVerbs: [String: Set<String>] = [
         "files.read": [
-            "show", "get", "cat", "view", "open", "readFile", "readText", "getFile", "showFile", "catFile", "viewFile",
+            "show", "get", "cat", "view", "open", "readText", "getFile", "showFile", "catFile", "viewFile",
             "openFile", "readTextFile",
         ],
-        "files.write": ["save", "saveFile", "addFile", "createFile", "newFile", "writeFile"],
-        "files.edit": ["updateFile", "editFile", "changeFile"],
+        "files.write": ["save", "saveFile", "addFile", "createFile", "newFile"],
+        "files.edit": ["updateFile", "changeFile", "patch", "patchFiles"],
         "files.list": ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
-        "files.glob": ["find", "findFiles", "listFiles", "globFiles", "matchFiles"],
-        "files.grep": ["search", "rg", "findText", "searchText", "grepFiles", "searchFiles"],
-        "files.patch": ["patchFiles"],
-        "files.makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory", "addFolder"],
-        "files.delete": [
-            "remove", "rm", "del", "unlink", "erase", "removeFile", "deleteFile", "rmFile", "delFile", "unlinkFile",
-            "eraseFile",
+        "files.search": [
+            "find", "findFiles", "glob", "globFiles", "matchFiles", "grep", "grepFiles", "rg", "findText",
+            "searchText",
         ],
-        "files.removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder"],
+        "files.trash": [
+            "remove", "delete", "rm", "del", "unlink", "erase", "removeFile", "deleteFile", "rmFile", "delFile",
+            "unlinkFile", "eraseFile", "rmdir", "removeDir", "deleteDirectory", "deleteDir", "removeFolder",
+            "removeDirectory",
+        ],
     ]
 
     /// The names that call a verb only in the group `files`.

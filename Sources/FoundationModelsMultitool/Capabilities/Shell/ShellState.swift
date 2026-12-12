@@ -23,6 +23,7 @@
 // own output folder, thus no store sees or writes the output of another.
 
 import Foundation
+import FoundationModelsExtras
 
 /// The execution status of a command the store tracks.
 ///
@@ -131,7 +132,7 @@ struct LogLine: Equatable, Sendable {
 /// One matching line that `grep` gives back.
 ///
 /// Named with the capability prefix because the files capability's
-/// `tools.files.grep` verb owns the bare `GrepResult` name for its own flat
+/// `tools.files.search` verb owns the bare `GrepResult` name for its own flat
 /// result, the way each verb names its result `<Verb>Result`.
 struct ShellGrepMatch: Equatable, Sendable {
     /// The completion token of the command the line belongs to.
@@ -142,18 +143,68 @@ struct ShellGrepMatch: Equatable, Sendable {
     let text: String
 }
 
-/// The result of a `grep`: the matches, which the limit caps, plus the full
-/// count of the matches.
+/// The result of a `grep`: one page of the matches, with the full count of the
+/// matches.
 struct GrepResults: Sendable {
-    /// The matches, capped at the limit the caller gave.
-    let results: [ShellGrepMatch]
-    /// The number of matches the scan found, which the limit does not change.
-    let total: Int
+    /// The matches after the cursor, at most the size of the page, with the
+    /// cursor after each match, the cursor of the next page, and the number of
+    /// matches the scan found (`Page.total`), which the size and the cursor of
+    /// the page do not change.
+    let page: Page<ShellGrepMatch>
     /// The commands that the scan went through, in the order they started.
     let commands: [CommandRecord]
     /// Why the output of a command did not read, by its completion token. The
     /// scan continued with the other commands.
     let readErrors: [String: ShellStateError]
+
+    /// The matches of the page.
+    var results: [ShellGrepMatch] {
+        page.items
+    }
+
+    /// The number of matches the scan found. The scan reads each line, thus
+    /// the page always has its total.
+    var total: Int {
+        page.total ?? page.items.count
+    }
+}
+
+/// The place of a line in the order of the scan of `grep`: the place of its
+/// command in the order the commands started, then its line number.
+///
+/// A store only adds output: a command adds lines after its last line, and a
+/// new command comes after the last command, thus the order of the lines
+/// never changes. The cursor holds the completion token of the command and
+/// the line number, not the place of the command: each call finds that place
+/// again, because a command that did not start can go from the list. Thus the
+/// cursor is a keyset.
+private struct GrepPlace: Comparable {
+    /// The place of the command in the order the commands started, from 0.
+    let commandIndex: Int
+    /// The line number inside the command, counted from 1.
+    let lineNumber: Int
+
+    /// Compares two places in the order of the scan.
+    ///
+    /// - Parameters:
+    ///   - lhs: The first place.
+    ///   - rhs: The second place.
+    /// - Returns: `true` when `lhs` comes before `rhs`.
+    static func < (lhs: GrepPlace, rhs: GrepPlace) -> Bool {
+        (lhs.commandIndex, lhs.lineNumber) < (rhs.commandIndex, rhs.lineNumber)
+    }
+}
+
+/// What the scan of `grep` found: the matches of one page and the counts.
+private struct GrepScan {
+    /// The matches after the cursor, at most the size of the page.
+    var matches: [ShellGrepMatch] = []
+    /// The number of matches of the whole scan.
+    var total = 0
+    /// The number of matches after the cursor.
+    var countAfterCursor = 0
+    /// Why the output of a command did not read, by its completion token.
+    var readErrors: [String: ShellStateError] = [:]
 }
 
 /// The errors `ShellState` gives back, each one recoverable.
@@ -183,13 +234,16 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
     /// Not one of the outputs of these commands reads, thus a search has no
     /// result. It carries the reason of the first one.
     case noOutputReadable([String], firstReason: String)
+    /// A search took a page size below 1, or a cursor that is not a cursor of
+    /// this search. It carries the shared error of the pages.
+    case invalidPage(PageError)
 
     /// Why an output does not read, with no name of the command and with no path.
     var readFailureReason: String {
         switch self {
         case .outputGone: "its files were removed"
         case .outputUnreadable(_, let reason), .noOutputReadable(_, let reason): reason
-        case .unknownCommand, .invalidRange, .invalidRegex, .outputNotMade: description
+        case .unknownCommand, .invalidRange, .invalidRegex, .outputNotMade, .invalidPage: description
         }
     }
 
@@ -197,7 +251,7 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
         switch self {
         case .unknownCommand(let id):
             return "No command of this session ran under the completion token \(id). Read the token from the run "
-                + "that started the command. Omit commandID in grepHistory to search each command."
+                + "that started the command. Omit commandID in search shell to search each command."
         case .invalidRange(let repair):
             return repair
         case .invalidRegex(let pattern, let underlyingMessage):
@@ -214,6 +268,8 @@ enum ShellStateError: LocalizedError, CustomStringConvertible, Sendable {
         case .noOutputReadable(let ids, let firstReason):
             return "Not one of the \(ids.count) searched outputs could be read, thus the search has no result. "
                 + "The first reason is: \(firstReason). The commands are: \(ids.joined(separator: ", "))."
+        case .invalidPage(let error):
+            return error.correctionText
         }
     }
 
@@ -341,7 +397,7 @@ actor ShellState {
     /// temporary folder of the user. All processes of the user share it, and
     /// each state has its own output folder in it.
     static var defaultDirectory: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent(".shell", isDirectory: true)
+        UserFolder.inTemporaryFolder(named: ".shell")
     }
 
     /// Makes a `ShellState` in `preferredDirectory`, or in `defaultDirectory`
@@ -514,7 +570,7 @@ actor ShellState {
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The pid of the leader of the process group, or `nil`.
     func runningProcess(commandID: String) -> pid_t? {
-        processes[commandID]?.pid
+        processes[exactly: commandID]?.pid
     }
 
     /// The process group a cancel kills, waiting for it when no process has
@@ -546,8 +602,12 @@ actor ShellState {
     ///
     /// - Parameter commandID: The completion token of the run to cancel.
     /// - Returns: The process group to kill, or `nil` when the record of the
-    ///   command is final, or becomes final with no process to kill.
+    ///   command is final, or becomes final with no process to kill. `nil` also
+    ///   for a token that is not ASCII: a token is ASCII, and the stores below
+    ///   compare as Swift does, so a look-alike would reach the process of
+    ///   another token.
     func groupToCancel(commandID: String) async -> ProcessGroupKill? {
+        guard commandID.isASCIIText else { return nil }
         if unstartedCommandIDs.contains(commandID) { return nil }
         if let found = record(commandID: commandID), found.status != .running { return nil }
         if let group = processes[commandID] { return group }
@@ -562,12 +622,13 @@ actor ShellState {
     /// This is the one home of the match of a token against a record. Each
     /// other method reaches a record through it: the two methods that finalize
     /// a command read the `nil` as a no-operation, and `record` maps the index
-    /// to the record. Thus one predicate answers each lookup.
+    /// to the record. Thus one predicate answers each lookup. It compares the
+    /// bytes: a rule of the host reads the bytes of the token.
     ///
     /// - Parameter commandID: The completion token of the run.
     /// - Returns: The index of the record inside `commands`, or `nil`.
     private func indexOfCommand(commandID: String) -> Int? {
-        commands.firstIndex { $0.id == commandID }
+        commands.firstIndex { $0.id.hasSameBytes(as: commandID) }
     }
 
     /// Tells the store that the runner wrote output of a command. It ends each
@@ -737,7 +798,10 @@ actor ShellState {
     /// - Parameter token: The completion token of the holding run.
     /// - Returns: The records, oldest first.
     func records(heldBy token: String) -> [CommandRecord] {
-        commands.filter { $0.holdingRunToken == token && $0.id != token }
+        commands.filter { record in
+            record.holdingRunToken.map { holder in holder.hasSameBytes(as: token) } == true
+                && !record.id.hasSameBytes(as: token)
+        }
     }
 
     // MARK: - History questions
@@ -764,40 +828,80 @@ actor ShellState {
         return try record.output.lines(from: start ?? 1, to: end)
     }
 
-    /// The cap on the results of `grep` when the caller states no limit.
-    private static let defaultGrepResultLimit = 10
+    /// The name of the list of `grep` in the identity of its cursors.
+    private static let grepListName = "grepHistory"
 
     /// Searches the output of the commands of this store with a regular
-    /// expression, inside one command when the caller names it.
+    /// expression, inside one command when the caller names it, and gives one
+    /// page of the matches.
     ///
     /// `literal: true` escapes the pattern first, thus the pattern matches word
     /// for word. The search reads one line at a time, outside the actor. It
-    /// goes through the commands in the order they started. The results stop at
-    /// `limit` (the default is `defaultGrepResultLimit`), and `total` counts
-    /// each match the scan found. An output that does not read does not stop the
-    /// scan. `GrepResults.readErrors` tells it, and the caller must tell it too.
+    /// goes through the commands in the order they started. The page starts
+    /// after the line of `cursor` and holds at most `limit` matches (the
+    /// default is `ListPaging.defaultSize`, with no maximum). `total` counts
+    /// each match the scan found, also before the cursor. An output that does
+    /// not read does not stop the scan. `GrepResults.readErrors` tells it, and
+    /// the caller must tell it too. The scan reads the cancel of its task at
+    /// each line.
     ///
     /// - Parameters:
     ///   - pattern: The regular expression, or the literal text.
     ///   - literal: `true` to escape the pattern first.
     ///   - commandID: The completion token to search inside, or `nil` for each
     ///     command of this store.
-    ///   - limit: The cap on the results, or `nil` for the default.
-    /// - Returns: The capped matches, the full count, and the commands with the
-    ///   error of each output that did not read.
-    /// - Throws: `ShellStateError.unknownCommand` for a token no command started
-    ///   under, or `ShellStateError.invalidRegex` for a pattern that does not
-    ///   compile.
+    ///   - limit: The size of the page, or `nil` for the default.
+    ///   - cursor: The `nextCursor` of the page before, or `nil` for the first
+    ///     page.
+    /// - Returns: The page of matches, the full count, and the commands with
+    ///   the error of each output that did not read.
+    /// - Throws: `ShellStateError.invalidPage` for a size below 1 and for a
+    ///   cursor that is not a cursor of this search,
+    ///   `ShellStateError.unknownCommand` for a token no command started
+    ///   under, `ShellStateError.invalidRegex` for a pattern that does not
+    ///   compile, and `CancellationError` when the task of the call is
+    ///   cancelled.
     nonisolated func grep(
-        pattern: String, literal: Bool = false, commandID: String? = nil, limit: Int? = nil
+        pattern: String, literal: Bool = false, commandID: String? = nil, limit: Int? = nil, cursor: String? = nil
     ) async throws -> GrepResults {
-        let resultLimit = limit ?? Self.defaultGrepResultLimit
-        let records = await listCommands().filter { commandID == nil || $0.id == commandID }
+        let list = PageList(
+            Self.grepListName, parts: [pattern, "literal=\(literal)", "commandID=\(commandID ?? "")"])
+        let request: PageRequest
+        let after: PageCursor?
+        do throws(PageError) {
+            request = try PageRequest(size: limit, cursor: cursor)
+            after = try request.after(in: list)
+        } catch {
+            throw ShellStateError.invalidPage(error)
+        }
+        let records = await listCommands().filter { record in
+            commandID.map { record.id.hasSameBytes(as: $0) } ?? true
+        }
         if let commandID, records.isEmpty { throw ShellStateError.unknownCommand(commandID) }
+        let start = try Self.place(of: after, in: records)
+        let regex = try Self.regex(of: pattern, literal: literal)
+        let scan = try Self.scan(records, regex: regex, after: start, size: request.size)
+        let cursors = scan.matches.map { match in
+            PageCursor(id: match.commandID, orderValue: .integer(Int64(match.lineNumber)), list: list.key).text
+        }
+        let page = Page(
+            items: scan.matches, nextCursor: scan.countAfterCursor > scan.matches.count ? cursors.last : nil,
+            cursors: cursors, total: scan.total)
+        return GrepResults(page: page, commands: records, readErrors: scan.readErrors)
+    }
+
+    /// Compiles the pattern of `grep`.
+    ///
+    /// - Parameters:
+    ///   - pattern: The regular expression, or the literal text.
+    ///   - literal: `true` to escape the pattern first.
+    /// - Returns: The expression.
+    /// - Throws: `ShellStateError.invalidRegex` for a pattern that does not
+    ///   compile.
+    private static func regex(of pattern: String, literal: Bool) throws -> Regex<AnyRegexOutput> {
         let source = literal ? NSRegularExpression.escapedPattern(for: pattern) : pattern
-        let regex: Regex<AnyRegexOutput>
         do {
-            regex = try Regex(source)
+            return try Regex(source)
         } catch {
             // Take the message of the failure now, thus the error stays
             // `Sendable` and holds no `any Error` across the actor boundary.
@@ -806,30 +910,62 @@ actor ShellState {
             throw ShellStateError.invalidRegex(
                 pattern: pattern, underlyingMessage: String(describing: error))
         }
+    }
 
-        var results: [ShellGrepMatch] = []
-        var total = 0
-        var readErrors: [String: ShellStateError] = [:]
-        for record in records {
+    /// The place of the line of a cursor in the order of the scan.
+    ///
+    /// - Parameters:
+    ///   - cursor: The cursor of the page before, or `nil` for the first page.
+    ///   - records: The searched commands, in the order they started.
+    /// - Returns: The place, or `nil` for the first page.
+    /// - Throws: `ShellStateError.invalidPage` for a cursor whose command is
+    ///   not a searched command, or that holds no line number.
+    private static func place(of cursor: PageCursor?, in records: [CommandRecord]) throws -> GrepPlace? {
+        guard let cursor else { return nil }
+        guard case .integer(let lineNumber) = cursor.orderValue,
+            let commandIndex = records.firstIndex(where: { $0.id.hasSameBytes(as: cursor.id) })
+        else { throw ShellStateError.invalidPage(.invalidCursor) }
+        return GrepPlace(commandIndex: commandIndex, lineNumber: Int(lineNumber))
+    }
+
+    /// Scans the lines of the commands for the matches of one page.
+    ///
+    /// - Parameters:
+    ///   - records: The searched commands, in the order they started.
+    ///   - regex: The expression.
+    ///   - start: The place after which the page starts, or `nil` for the
+    ///     first page.
+    ///   - size: The most matches of the page.
+    /// - Returns: The matches of the page, the counts, and the read errors.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    private static func scan(
+        _ records: [CommandRecord], regex: Regex<AnyRegexOutput>, after start: GrepPlace?, size: Int
+    ) throws -> GrepScan {
+        var scan = GrepScan()
+        for (commandIndex, record) in records.enumerated() {
             do {
                 try record.output.forEachLine { line in
+                    try Task.checkCancellation()
                     // The same as Rust `grep`'s `str::trim_end()`: drop the
                     // trailing whitespace of the line. (`getLines` keeps it, on
                     // purpose.)
                     var text = Substring(line.text)
                     while let last = text.last, last.isWhitespace { text = text.dropLast() }
                     guard ((try? regex.firstMatch(in: text)) ?? nil) != nil else { return }
-                    total += 1
-                    if results.count < resultLimit {
-                        results.append(
+                    scan.total += 1
+                    let place = GrepPlace(commandIndex: commandIndex, lineNumber: line.lineNumber)
+                    guard start.map({ place > $0 }) ?? true else { return }
+                    scan.countAfterCursor += 1
+                    if scan.matches.count < size {
+                        scan.matches.append(
                             ShellGrepMatch(commandID: record.id, lineNumber: line.lineNumber, text: String(text)))
                     }
                 }
             } catch let error as ShellStateError {
-                readErrors[record.id] = error
+                scan.readErrors[record.id] = error
             }
         }
-        return GrepResults(results: results, total: total, commands: records, readErrors: readErrors)
+        return scan
     }
 
     // MARK: - The store directory
@@ -841,10 +977,6 @@ actor ShellState {
     /// The name of the directory inside `.shell` that holds the output folder
     /// of each state.
     private static let outputDirectoryName = "output"
-
-    /// The permissions of a store directory that this type makes: only the user
-    /// can use it.
-    private static let directoryMode = 0o700
 
     /// The name of the self-ignoring file the store seeds.
     private static let gitignoreFilename = ".gitignore"
@@ -899,8 +1031,7 @@ actor ShellState {
     private static func prepareDirectory(_ directory: URL) throws {
         let fileManager = FileManager.default
         let existedBeforehand = fileManager.fileExists(atPath: directory.path)
-        try fileManager.createDirectory(
-            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: directoryMode])
+        try UserFolder.makePrivate(directory)
 
         do {
             let gitignore = directory.appendingPathComponent(Self.gitignoreFilename)

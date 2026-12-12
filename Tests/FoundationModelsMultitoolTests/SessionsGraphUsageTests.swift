@@ -28,10 +28,10 @@ struct SessionsGraphUsageTests {
     private static let pinnedQuery = "{ pinnedSessions { id title cwd } }"
 
     /// The `recentSessions` query, with the row of the Recent list.
-    private static let recentQuery = "{ recentSessions { id title cwd } }"
+    private static let recentQuery = "{ recentSessions { items { id title cwd } } }"
 
-    /// The `recentSessions` query, with a limit.
-    private static let limitedRecentQuery = "query($limit: Int) { recentSessions(limit: $limit) { id } }"
+    /// The `recentSessions` query, with a page size.
+    private static let firstRecentQuery = "query($first: Int) { recentSessions(first: $first) { items { id } } }"
 
     /// The `pinnedSessions` query, with the short id and the slug of each
     /// row.
@@ -39,7 +39,7 @@ struct SessionsGraphUsageTests {
 
     /// The `recentSessions` query, with the short id and the slug of each
     /// row.
-    private static let recentNamesQuery = "{ recentSessions { shortId slug } }"
+    private static let recentNamesQuery = "{ recentSessions { items { shortId slug } } }"
 
     /// The slug of the title of ``Usage/firstPin``.
     private static let firstPinSlug = "first-pin"
@@ -50,8 +50,8 @@ struct SessionsGraphUsageTests {
     /// The `session` query of the pin facts of one session.
     private static let pinFactsQuery = "query($id: ID!) { session(id: $id) { pinned pinnedAt lastUsedAt } }"
 
-    /// A limit that the `recentSessions` case names.
-    private static let smallLimit = 2
+    /// A page size that the `recentSessions` case names.
+    private static let smallPageSize = 2
 
     /// The time `offset` seconds after the fixed time of the fixtures.
     ///
@@ -115,6 +115,24 @@ struct SessionsGraphUsageTests {
         try reply.list(key).compactMap { $0["id"] as? String }
     }
 
+    /// The rows of the page of the Recent list of a response.
+    ///
+    /// - Parameter reply: The response.
+    /// - Returns: The rows, in order.
+    /// - Throws: An error when the response has no page of the Recent list.
+    private static func recentRows(of reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("recentSessions")["items"] as? [[String: Any]])
+    }
+
+    /// The id of each row of the page of the Recent list of a response.
+    ///
+    /// - Parameter reply: The response.
+    /// - Returns: The ids, in order.
+    /// - Throws: An error when the response has no page of the Recent list.
+    private static func recentIDs(of reply: GraphQLReply) throws -> [String] {
+        try recentRows(of: reply).compactMap { $0["id"] as? String }
+    }
+
     /// The id of each summary, as the endpoint writes it.
     ///
     /// - Parameter summaries: The summaries.
@@ -171,7 +189,7 @@ struct SessionsGraphUsageTests {
     func recentSessionsAreNewestFirstWithNoPin() async throws {
         let usage = Usage()
 
-        let rows = try await GraphQLReply.run(Self.recentQuery, on: usage.graph).list("recentSessions")
+        let rows = try Self.recentRows(of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
 
         #expect(rows.compactMap { $0["id"] as? String } == Self.ids([usage.newest, usage.middle, usage.oldest]))
         #expect(rows.first?["title"] as? String == usage.newest.title)
@@ -185,21 +203,21 @@ struct SessionsGraphUsageTests {
         let usage = Usage()
 
         let row = try #require(
-            try await GraphQLReply.run(Self.recentNamesQuery, on: usage.graph).list("recentSessions").first)
+            try Self.recentRows(of: await GraphQLReply.run(Self.recentNamesQuery, on: usage.graph)).first)
 
         #expect(row["shortId"] as? String == usage.newest.shortID)
         #expect(row["slug"] as? String == Self.newestSlug)
     }
 
-    /// The limit cuts the Recent list after the newest sessions.
-    @Test("recentSessions gives at most the limit, the newest first")
-    func recentSessionsHonorsTheLimit() async throws {
+    /// The page size cuts the Recent list after the newest sessions.
+    @Test("recentSessions gives at most first sessions, the newest first")
+    func recentSessionsHonorsFirst() async throws {
         let usage = Usage()
 
         let reply = try await GraphQLReply.run(
-            Self.limitedRecentQuery, variables: ["limit": .int(Self.smallLimit)], on: usage.graph)
+            Self.firstRecentQuery, variables: ["first": .int(Self.smallPageSize)], on: usage.graph)
 
-        #expect(try Self.ids("recentSessions", of: reply) == Self.ids([usage.newest, usage.middle]))
+        #expect(try Self.recentIDs(of: reply) == Self.ids([usage.newest, usage.middle]))
     }
 
     // MARK: - The pin facts of a session
@@ -255,16 +273,14 @@ struct SessionsGraphUsageTests {
         let pin = try await GraphQLReply.run(Self.mutation(pinned: true, usage.newest.id), on: usage.graph)
         let pinnedAfterPin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
-        let recentAfterPin = try Self.ids(
-            "recentSessions", of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
+        let recentAfterPin = try Self.recentIDs(of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
         _ = try await GraphQLReply.run(Self.mutation(pinned: true, usage.firstPin.id), on: usage.graph)
         let pinnedAfterRepin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
         let unpin = try await GraphQLReply.run(Self.mutation(pinned: false, usage.newest.id), on: usage.graph)
         let pinnedAfterUnpin = try Self.ids(
             "pinnedSessions", of: await GraphQLReply.run(Self.pinnedQuery, on: usage.graph))
-        let recentAfterUnpin = try Self.ids(
-            "recentSessions", of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
+        let recentAfterUnpin = try Self.recentIDs(of: await GraphQLReply.run(Self.recentQuery, on: usage.graph))
 
         #expect(try pin.object("updateSession")["pinned"] as? Bool == true)
         #expect(pinnedAfterPin == Self.ids([usage.firstPin, usage.secondPin, usage.newest]))
@@ -275,17 +291,18 @@ struct SessionsGraphUsageTests {
         #expect(recentAfterUnpin == Self.ids([usage.newest, usage.middle, usage.oldest]))
     }
 
-    /// The bare verb `edit` is an alias of `updateSession`, also for a pin,
-    /// and the rewrite shows in the response (D86).
-    @Test("the bare verb edit with pinned true runs updateSession and reports the rewrite")
-    func theBareVerbEditPins() async throws {
+    /// The bare verb `edit` is no mutation: a document is strict, so the
+    /// endpoint refuses it with a correction that names `updateSession`, and
+    /// pins nothing.
+    @Test("the bare verb edit with pinned true is refused, and pins nothing")
+    func theBareVerbEditIsRefused() async throws {
         let usage = Usage()
 
         let reply = try await GraphQLReply.run(
             "mutation { edit(input: {id: \"\(usage.newest.id.ulidString)\", pinned: true}) { id } }", on: usage.graph)
 
-        #expect(reply.rewrote("edit", to: "updateSession"), "messages: \(reply.messages)")
-        #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == true)
+        #expect(reply.refusesWrongName(correctingTo: "updateSession"), "messages: \(reply.messages)")
+        #expect(try await usage.directory.summary(of: usage.newest.id)?.isPinned == false)
     }
 
     /// An id that no session has is `NOT_FOUND`, and nothing is pinned.

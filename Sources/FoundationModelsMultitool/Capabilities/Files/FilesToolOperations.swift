@@ -21,7 +21,7 @@ import Operations
         Find files by a name pattern (glob), find the lines of the files that match a text or a regular \
         expression (pattern), or the two together. Gives a page of paths or of lines.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct SearchFiles {
     /// The text or the regular expression that each line must match.
     @Guide(description: FilesToolText.pattern)
@@ -74,8 +74,27 @@ extension SearchFiles {
         guard let pattern else {
             return try await searchByName(in: context)
         }
+        let hits = try await textHits(matching: pattern, in: context)
+        if let correction = hits.correction {
+            return .corrected(correction)
+        }
+        var page = FilesPage.cut(hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
+        page.counts(matches: hits.matchCount, files: hits.fileCount)
+        page.skipped = hits.skipped
+        return page
+    }
+
+    /// Searches by text with the `grep` verb, with no page. The `files`
+    /// endpoint cuts its own page of these hits.
+    ///
+    /// - Parameters:
+    ///   - pattern: The text or the regular expression that each line must
+    ///     match.
+    ///   - context: The session context of the search.
+    /// - Returns: Each hit, in the order of the verb, or the correction.
+    func textHits(matching pattern: String, in context: FileContext) async throws -> FileSearchHits {
         guard respectGitIgnore != false else {
-            return .corrected(FilesToolText.gitIgnoreNeedsNameSearch)
+            return FileSearchHits(correction: FilesToolText.gitIgnoreNeedsNameSearch)
         }
         let result = try await Grep(context: context)
             .call(
@@ -83,19 +102,21 @@ extension SearchFiles {
                     pattern: pattern, path: path, glob: glob, type: type, caseInsensitive: caseSensitive.map { !$0 },
                     contextLines: contextLines, outputMode: outputMode))
         if let correction = result.correction {
-            return .corrected(correction)
+            return FileSearchHits(correction: correction)
         }
         let items =
             result.matches.map { lines in lines.map(FileSearchItem.init(line:)) }
             ?? (result.files ?? []).map(FileSearchItem.path)
-        var page = FilesPage.cut(items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
-        page.counts(matches: result.matchCount, files: result.fileCount)
-        return page
+        return FileSearchHits(
+            items: items, matchCount: result.matchCount, fileCount: result.fileCount, skipped: result.skipped)
     }
 
     /// Searches by name with the `glob` verb: the paths of the files whose
     /// names match ``glob``, newest first. With no `glob`, each file under
-    /// ``path``.
+    /// ``path``. The verb cuts the page from its whole sorted list, with
+    /// ``limit`` and ``cursor``. A bad page is
+    /// ``FilesPage/refused(_:)``, the form of the text search. The page names
+    /// the denied paths that the verb skipped, as a text search does.
     ///
     /// - Parameter context: The session context of the tool.
     /// - Returns: One page of the paths, or the correction.
@@ -103,16 +124,21 @@ extension SearchFiles {
         guard type == nil, contextLines == nil, outputMode == nil else {
             return .corrected(FilesToolText.textSearchParametersNeedPattern)
         }
-        let result = try await Glob(context: context)
-            .call(
-                arguments: GlobArguments(
-                    pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore))
+        let arguments = GlobArguments(
+            pattern: glob, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore, limit: limit,
+            cursor: cursor)
+        do throws(PageError) {
+            try Glob.checkPage(of: arguments)
+        } catch {
+            return .refused(error)
+        }
+        let result = try await Glob(context: context).call(arguments: arguments)
         if let correction = result.correction {
             return .corrected(correction)
         }
-        return .cut(
-            result.files.map(FileSearchItem.path), id: \.pageID, item: { $0 }, list: pageList, limit: limit,
-            cursor: cursor)
+        var page = FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
+        page.skipped = result.skipped
+        return page
     }
 
     /// The identity of the list of the search: each argument but the page.
@@ -126,6 +152,25 @@ extension SearchFiles {
                 FilesToolAnswer.listPart(respectGitIgnore),
             ])
     }
+}
+
+/// The hits of one text search of the files, with no page.
+struct FileSearchHits: Sendable {
+    /// The hits, in the order of the verb.
+    var items: [FileSearchItem] = []
+
+    /// The number of matched lines.
+    var matchCount = 0
+
+    /// The number of files with a matched line.
+    var fileCount = 0
+
+    /// The files that the search did not search, or `nil` when it searched
+    /// each file.
+    var skipped: GrepSkipped?
+
+    /// Why the search gave no hit, or `nil` when the hits stand.
+    var correction: String?
 }
 
 /// One item of the page of `search files`: the path of a file, or one line
@@ -170,30 +215,33 @@ enum FileSearchItem: Encodable, Sendable {
 
 // MARK: - Read
 
-/// Reads the lines of one file, a page at a time (`read file`).
+/// Reads the whole text of one file, or the lines from `start` to `end`
+/// (`read file`).
+///
+/// The decision of the user (2026-12-08): a read of a file is not a page. A
+/// read gives the whole file, or the one range of lines that the call names,
+/// as `read shell` does. It has no cursor.
 @Generable
 @Operation(
     verb: "read", noun: "file",
     description: """
-        Read the lines of one file, a page at a time: 10 lines when you give no first. To read more lines in one \
-        call, give first, for example { op: "read file", path: "Sources/App.swift", first: 200 }. To read the \
-        next lines, give after: the nextCursor of the page before.
+        Read the whole text of one file, or the lines from start to end. Give start and end for a range, the \
+        same start and end for one line, or neither for the whole file, for example { op: "read file", path: \
+        "Sources/App.swift", start: 40, end: 80 }.
         """,
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ReadFile {
     /// The path of the file: its id.
     @Guide(description: FilesToolText.filePath)
     var path: String
 
-    /// The most lines of the page.
-    @Guide(description: FilesToolText.firstLines)
-    @OperationParam(aliases: ["limit"])
-    var first: Int?
+    /// The first line number to read, or `nil` for the first line.
+    @Guide(description: LineRange.startText)
+    var start: Int?
 
-    /// The cursor of the page before: it names the last line of that page.
-    @Guide(description: FilesToolText.afterLine)
-    @OperationParam(aliases: ["cursor"])
-    var after: String?
+    /// The last line number to read, or `nil` for the last line.
+    @Guide(description: LineRange.endText)
+    var end: Int?
 
     /// The format of the lines.
     @Guide(description: FilesToolText.format)
@@ -201,23 +249,22 @@ struct ReadFile {
 }
 
 extension ReadFile {
-    /// Reads the file with the `read` verb, and cuts one page of its lines.
+    /// Reads the lines from ``start`` to ``end`` with the `read` verb.
     ///
-    /// The id of a line in its page is its 1-based line number, so the
-    /// cursor names the last line of the page before.
+    /// A range that reads nothing gives the correction of ``LineRange``. Each
+    /// other refusal is the correction of the verb.
     ///
     /// - Parameter context: The session context of the tool.
-    /// - Returns: One page of the lines, or the correction.
-    func execute(in context: FileContext) async throws -> FilesPage<String> {
-        let result = try await Read(context: context)
-            .call(arguments: ReadArguments(path: path, offset: nil, limit: nil, format: format))
-        if let correction = result.correction {
-            return .corrected(correction)
+    /// - Returns: The result of the `read` verb, or the correction.
+    func execute(in context: FileContext) async throws -> Value {
+        let first = start ?? LineRange.firstLineNumber
+        if let repair = LineRange.repair(start: first, end: end) {
+            return FilesToolAnswer.correction(repair)
         }
-        let numbered = result.lines.enumerated().map { index, line in (number: index + 1, line: line) }
-        let list = PageList(
-            Self.opString, parts: [FilesToolAnswer.listPart(path), FilesToolAnswer.listPart(format)])
-        return .cut(numbered, id: { String($0.number) }, item: { $0.line }, list: list, limit: first, cursor: after)
+        let count = end.map { $0 - first + 1 }
+        let result = try await Read(context: context)
+            .call(arguments: ReadArguments(path: path, offset: start, limit: count, format: format))
+        return FilesToolAnswer.value(of: result)
     }
 }
 
@@ -231,14 +278,15 @@ extension ReadFile {
         Write the whole content of one file. The write replaces a file that is there, and makes each folder of the \
         path that is not there.
         """,
-    facts: [.change])
+    facts: [.read, .change], exposure: .both)
 struct WriteFile {
     /// The path of the file.
     @Guide(description: FilesToolText.filePath)
     var path: String
 
-    /// The full content of the file.
+    /// The full content of the file. An empty content writes an empty file.
     @Guide(description: FilesToolText.content)
+    @OperationParam(acceptsEmptyText: true)
     var content: String
 }
 
@@ -267,6 +315,9 @@ extension WriteFile {
 
 /// Changes one file by find and replace, or applies a patch
 /// (`edit file`).
+///
+/// A patch can delete a file, and a move can replace one, thus the facts have
+/// `delete`, as the facts of the `patch` verb do.
 @Generable
 @Operation(
     verb: "edit", noun: "file",
@@ -274,7 +325,7 @@ extension WriteFile {
         Change one file: replace each find text with its replace text, or replace the whole content. Or apply a \
         patch that changes one or more files.
         """,
-    facts: [.change])
+    facts: [.read, .change, .delete], exposure: .both)
 struct EditFile {
     /// The path of the file.
     @Guide(description: FilesToolText.editPath)
@@ -284,8 +335,9 @@ struct EditFile {
     @Guide(description: FilesToolText.find)
     var find: [String]?
 
-    /// The texts that replace them.
+    /// The texts that replace them. An empty text removes the found text.
     @Guide(description: FilesToolText.replace)
+    @OperationParam(acceptsEmptyText: true)
     var replace: [String]?
 
     /// Whether each occurrence of each find text changes.
@@ -296,8 +348,10 @@ struct EditFile {
     @Guide(description: FilesToolText.occurrence)
     var occurrence: Int?
 
-    /// The full new content of the file.
+    /// The full new content of the file. An empty content makes the file
+    /// empty.
     @Guide(description: FilesToolText.editContent)
+    @OperationParam(acceptsEmptyText: true)
     var content: String?
 
     /// The patch envelope.
@@ -338,7 +392,7 @@ extension EditFile {
 @Operation(
     verb: "list", noun: "files",
     description: "List the names in one folder, a page at a time. A folder has a trailing slash.",
-    isReadOnly: true)
+    isReadOnly: true, exposure: .both)
 struct ListFiles {
     /// The folder to list.
     @Guide(description: FilesToolText.listPath)
@@ -386,7 +440,7 @@ extension ListFiles {
         Move one file or one folder to the Trash. The user can put it back from the Trash in Finder. A folder that \
         is not empty needs recursive true.
         """,
-    facts: [.change])
+    facts: [.read, .change], exposure: .both)
 struct TrashFile {
     /// The path of the file or the folder.
     @Guide(description: FilesToolText.trashPath)

@@ -3,6 +3,7 @@ import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for `APISurface.Entry`'s `SearchableMetadata` conformance (task
 /// p44m84d): the rendered tool catalog becomes searchable by the registry
@@ -100,12 +101,14 @@ struct APISurfaceSearchableMetadataTests {
     /// The surface of the files capability, whose verbs have other names.
     private func filesSurface() throws -> APISurface {
         let root = try scratch.makeDirectory(prefix: "search-metadata-tests")
-        return try MultiTool.Builder(mode: .open).withFiles(root: root, readOnly: false).build()
+        return try MultiTool.Builder(mode: .open).withFiles(
+            root: root, readOnly: false, deniedPaths: .none, folderWatch: .none
+        ).build()
     }
 
     @Test("the other names of a package verb are the aliases of its search metadata")
     func searchMetadataHasTheOtherNames() throws {
-        let entry = try #require(try filesSurface().entries.first { $0.path == "files.grep" })
+        let entry = try #require(try filesSurface().entries.first { $0.path == "files.search" })
         let row = try #require(VerbSynonyms.rows.first { $0.path == entry.path })
 
         #expect(
@@ -117,7 +120,7 @@ struct APISurfaceSearchableMetadataTests {
     func aSearchFindsAVerbByAnotherName() async throws {
         let searcher = MetadataSearcher(items: try filesSurface().entries, mode: .retrieval)
 
-        #expect(try await searcher.entries(forPlainText: "unlink", limit: 1).map(\.path) == ["files.delete"])
+        #expect(try await searcher.entries(forPlainText: "unlink", limit: 1).map(\.path) == ["files.trash"])
     }
 
     @Test("a MetadataSearcher over a real built surface ranks the expected tool first for a keyword query")

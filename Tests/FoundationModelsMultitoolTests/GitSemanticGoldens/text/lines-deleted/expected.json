@@ -11,10 +11,10 @@
     {
       "changeType": "deleted",
       "entityType": "chunk",
-      "entityName": "lines 21-25",
+      "entityName": "Gamma one.",
       "filePath": "inline.txt",
-      "entityId": "inline.txt::chunk::lines 21-25",
-      "beforeContent": "line 21\nline 22\nline 23\nline 24\nline 25"
+      "entityId": "inline.txt::chunk::Gamma one.",
+      "beforeContent": "Gamma one.\nGamma two."
     }
   ]
 }

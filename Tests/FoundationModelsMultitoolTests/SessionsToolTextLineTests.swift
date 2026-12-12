@@ -143,17 +143,20 @@ struct SessionsToolTextLineTests {
         Answer("show session") { SessionsToolText.facts(of: summary($0), callerID: nil, unreadFromIt: nil) },
         Answer("read inbox, the sender") {
             let message = SessionMessage(
-                id: messageID, from: .session(id), to: id, text: "done", sentAt: Fixtures.fixedDate, chainDepth: 0)
+                id: messageID, from: .session(id), to: id, text: "done", sentAt: Fixtures.fixedDate, deliveryNumber: 1,
+                chainDepth: 0)
             return SessionsToolText.inbox(of: [message], senders: [id: summary($0)])
         },
         Answer("export session") { SessionsToolText.exported(summary($0), to: folder($0), text: "text") },
         Answer("add session") { SessionsToolText.started(summary($0)) },
         Answer("edit session, a title") { SessionsToolText.renamed(summary($0)) },
         Answer("tag session") { SessionsToolText.tags(of: summary($0)) },
-        Answer("edit session, archived true") { SessionsToolText.archived(summary($0)) },
-        Answer("edit session, archived false") { SessionsToolText.unarchived(summary($0)) },
+        Answer("trash session") { SessionsToolText.trashed(summary($0)) },
+        Answer("restore session") { SessionsToolText.restored(summary($0)) },
         Answer("a reference with two sessions") {
-            SessionsToolText.ambiguousReference($0, matches: [summary($0)], outcome: "Nothing changed.")
+            let match = summary($0)
+            return SessionsToolText.ambiguousReference(
+                $0, matches: [match], showing: [match.id], outcome: "Nothing changed.")
         },
         Answer("search sessions") { searchAnswer($0, messageNumber: nil) },
         Answer("search sessions, a hit with a number") { searchAnswer($0, messageNumber: 40) },
@@ -257,12 +260,8 @@ struct SessionsToolTextLineTests {
 
     /// The correctives that repeat a text of the call.
     static let callAnswers = [
-        Answer("a date token") { SessionsToolText.wrongSearchDate($0) },
-        Answer("a kind token") { SessionsToolText.unknownSearchKind($0) },
-        Answer("a state token") { SessionsToolText.unknownSearchState($0) },
-        Answer("a token with no value") { SessionsToolText.searchTokenWithNoValue($0) },
         Answer("a session reference") { SessionsToolText.notASessionID($0) },
-        Answer("a reference of an archived session") { SessionsToolText.notAnArchivedSession($0) },
+        Answer("a reference of a session in the Trash") { SessionsToolText.notATrashedSession($0) },
         Answer("a full session id") { SessionsToolText.notAFullSessionID($0, parameter: "parent") },
         Answer("a relative folder") { SessionsToolText.relativeFolder($0, parameter: "folder") },
         Answer("a value of a parameter") { SessionsToolText.unknownValue($0, parameter: "kind", allowed: ["root"]) },

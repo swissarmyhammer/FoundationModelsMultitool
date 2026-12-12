@@ -27,8 +27,8 @@ struct GroupPackageSchema {
     init(group: GraphQLCatalogGroup) throws(GraphQLCompositionError) {
         self.group = group
         do {
-            schema = try buildASTSchema(documentAST: try parse(source: group.sdl))
-            document = try parse(source: printSchema(schema: schema))
+            schema = try buildASTSchema(documentAST: try GraphQLDocumentLimits.parse(trusted: group.sdl))
+            document = try GraphQLDocumentLimits.parse(trusted: printSchema(schema: schema))
         } catch {
             throw .invalidGroupSchema(group: group.name, reason: GraphQLCompositionError.reason(of: error))
         }
@@ -109,15 +109,34 @@ struct GroupPackageSchema {
         return field
     }
 
+    /// Gives the definition of an object type of the SDL.
+    ///
+    /// - Parameter name: The name of the type, for example `NotePage`.
+    /// - Returns: The definition, or `nil` when the SDL has no object type of that name.
+    func objectTypeDefinition(named name: String) -> ObjectTypeDefinition? {
+        document.definitions.compactMap { definition in definition as? ObjectTypeDefinition }
+            .first { definition in definition.name.value == name }
+    }
+
     /// The root type of an operation in the schema of the SDL.
     ///
     /// - Parameter operation: The operation.
     /// - Returns: The root type, or `nil` when the SDL has none.
     private func rootType(of operation: OperationType) -> GraphQLObjectType? {
+        schema.rootType(of: operation)
+    }
+}
+
+extension GraphQLSchema {
+    /// The root type of an operation.
+    ///
+    /// - Parameter operation: The operation.
+    /// - Returns: The root type, or `nil` when the schema has none.
+    func rootType(of operation: OperationType) -> GraphQLObjectType? {
         switch operation {
-        case .query: schema.queryType
-        case .mutation: schema.mutationType
-        case .subscription: schema.subscriptionType
+        case .query: queryType
+        case .mutation: mutationType
+        case .subscription: subscriptionType
         }
     }
 }

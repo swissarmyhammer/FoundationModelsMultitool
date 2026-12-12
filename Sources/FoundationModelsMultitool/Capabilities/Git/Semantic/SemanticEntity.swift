@@ -5,7 +5,7 @@
 // `../swissarmyhammer/crates/swissarmyhammer-sem/src/`: the struct
 // `SemanticEntity` and the function `build_entity_id`. The Rust struct
 // derives `Serialize` for the wire. This port has no wire form yet: the
-// `tools.git.diff` verb makes its own result rows.
+// `diff` of the group `git` verb makes its own result rows.
 
 /// One named unit of a file: `SemanticEntity` in `model/entity.rs`.
 struct SemanticEntity: Equatable, Sendable {
@@ -72,7 +72,8 @@ extension SemanticEntity {
         "\(filePath)::\(parentID ?? entityType)::\(name)"
     }
 
-    /// The name of an entity that is a span of lines: `lines <first>-<last>`,
+    /// The name of a span of lines: `lines <first>-<last>`. ``UncoveredLines``
+    /// names each change of lines that no entity holds with it. The form is
     /// the form of a chunk name in `parser/plugins/fallback.rs`.
     ///
     /// - Parameters:

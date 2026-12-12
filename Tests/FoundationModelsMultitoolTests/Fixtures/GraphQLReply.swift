@@ -4,13 +4,17 @@ import GraphQL
 import Testing
 
 /// The parts of one GraphQL response of an endpoint that a test reads: the
-/// `data` object, the code and the message of each error, and the
-/// `extensions.rewrites` list.
+/// `data` object, and the code, the message and the correction of each error.
 struct GraphQLReply {
 
     /// Runs one GraphQL document on an endpoint and reads the response.
     ///
     /// Each GraphQL endpoint test runs its documents through this one helper.
+    /// A mutation of the agent (no viewer) runs as the root model
+    /// (``asRootModel(viewer:_:)``): in the `ToolContext` that is bound, or
+    /// else in the context of a new root session. A mutation with no viewer
+    /// and no `ToolContext` has no known origin (``runAsUnknownCaller(_:on:)``).
+    /// A query runs as it is, because the origin rule refuses only a change.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -25,8 +29,34 @@ struct GraphQLReply {
         _ document: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil,
         on endpoint: some GraphQLEndpoint
     ) async throws -> GraphQLReply {
-        try GraphQLReply(
-            json: await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: viewer))
+        let call = {
+            try GraphQLReply(
+                json: await endpoint.execute(query: document, variables: variables, operationName: nil, viewer: viewer))
+        }
+        return try await isMutation(document) ? asRootModel(viewer: viewer, call) : call()
+    }
+
+    /// Tells if a document has a mutation operation.
+    ///
+    /// - Parameter document: The GraphQL document.
+    /// - Returns: `true` for a document with a mutation, and `false` for a
+    ///   document with none or one that does not parse.
+    private static func isMutation(_ document: String) -> Bool {
+        let definitions = (try? parse(source: Source(body: document)))?.definitions ?? []
+        return definitions.contains { definition in (definition as? OperationDefinition)?.operation == .mutation }
+    }
+
+    /// Runs one GraphQL document on an endpoint as an unknown caller: with no
+    /// viewer and no `ToolContext`.
+    ///
+    /// - Parameters:
+    ///   - document: The GraphQL document.
+    ///   - endpoint: The endpoint that runs the document.
+    /// - Returns: The response.
+    /// - Throws: What the endpoint throws, or an error when the response is
+    ///   not a JSON object.
+    static func runAsUnknownCaller(_ document: String, on endpoint: some GraphQLEndpoint) async throws -> GraphQLReply {
+        try GraphQLReply(json: await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil))
     }
 
     /// Reads the newest cursor of an endpoint from the root query `cursor`.
@@ -53,8 +83,9 @@ struct GraphQLReply {
     /// The message of each error, in order.
     let messages: [String]
 
-    /// The `extensions.rewrites` list.
-    let rewrites: [[String: Any]]
+    /// The `extensions.correction` of each error that has one, in order: the
+    /// correction of a wrong name (`GraphQLNameCorrection` of Extras).
+    let corrections: [String]
 
     /// Reads a response.
     ///
@@ -66,7 +97,7 @@ struct GraphQLReply {
         let errors = object["errors"] as? [[String: Any]] ?? []
         codes = errors.compactMap { error in (error["extensions"] as? [String: Any])?["code"] as? String }
         messages = errors.compactMap { error in error["message"] as? String }
-        rewrites = (object["extensions"] as? [String: Any])?["rewrites"] as? [[String: Any]] ?? []
+        corrections = errors.compactMap { error in (error["extensions"] as? [String: Any])?["correction"] as? String }
     }
 
     /// The list of objects at `key` of `data`.
@@ -95,20 +126,37 @@ struct GraphQLReply {
         data?[key] is NSNull
     }
 
-    /// Tells if the response reports the rewrite of `from` to `to` in
-    /// `extensions.rewrites`. The rewrite can be of a name or of a value.
+    /// The code of the error of a document that fails validation, for
+    /// example a document with a wrong name.
+    static let validationFailedCode = GraphQLToolkitError.graphQLValidationFailed(detail: "").code
+
+    /// Tells if the response refuses a wrong name of the document with a
+    /// correction that names a real name: each error has the code
+    /// ``validationFailedCode``, and a correction gives `name` in its
+    /// "Did you mean" sentence or in its list of the real names. A document is
+    /// strict, so the endpoint does not rewrite the wrong name.
     ///
-    /// - Parameters:
-    ///   - from: The name or the value that the call wrote.
-    ///   - to: The name of the schema that the call reached, or the canonical
-    ///     form of the value.
-    ///   - path: The path of the rewrite in the document. When it is `nil`,
-    ///     the path of the rewrite is not examined.
-    /// - Returns: `true` when the list holds the rewrite.
-    func rewrote(_ from: String, to: String, at path: [String]? = nil) -> Bool {
-        rewrites.contains { rewrite in
-            rewrite["from"] as? String == from && rewrite["to"] as? String == to
-                && (path == nil || rewrite["path"] as? [String] == path)
+    /// - Parameter name: The real name that the correction gives.
+    /// - Returns: `true` for such a refusal.
+    func refusesWrongName(correctingTo name: String) -> Bool {
+        !codes.isEmpty && codes.allSatisfy { code in code == Self.validationFailedCode }
+            && corrections.contains { correction in Self.names(in: correction).contains(name) }
+    }
+
+    /// Gives the real names that a correction gives: each quoted name of its
+    /// "Did you mean" sentence, and each name of its lists of the real names
+    /// ("The fields of Note are: id, title."). The wrong name of the
+    /// statement ("Note has no field "titel".") is not in the result.
+    ///
+    /// - Parameter correction: The `extensions.correction` of an error.
+    /// - Returns: The real names, in the order of the text.
+    static func names(in correction: String) -> [String] {
+        let suggested = correction.matches(of: /Did you mean ([^?]+)\?/).flatMap { match in
+            match.output.1.matches(of: /"([^"]+)"/).map { String($0.output.1) }
         }
+        let listed = correction.matches(of: /are: ([^.]*)\./).flatMap { match in
+            match.output.1.components(separatedBy: ", ")
+        }
+        return suggested + listed
     }
 }

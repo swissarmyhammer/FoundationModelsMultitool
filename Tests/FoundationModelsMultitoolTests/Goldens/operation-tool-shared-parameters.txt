@@ -1,16 +1,64 @@
+shell.commandID
+  operations: read shell, search shell
+  reason: A read needs the command, and a search with no command searches each command.
+  text:
+    read: The commandID of the command whose output to read — the identifier run shell answered with.
+    search: The completion token of one command to search inside. Omit it to search every command of this session.
+
+files.content
+  operations: write file, edit file
+  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
+  text:
+    write: The full content of the file. It replaces the file that is there.
+    edit: Optional. The full new content of the file, in place of find and replace. The file must be there.
+
+files.cursor
+  operations: search files, list files
+  text:
+    Optional. The nextCursor of the page before. Leave it out for the first page.
+
+files.limit
+  operations: search files, list files
+  text:
+    Optional. The most items of the page. The default is 10.
+
+files.path
+  operations: search files, read file, write file, edit file, list files, trash file
+  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
+  text:
+    search: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
+    read, write: The path of the file, relative to the session folder: the id of the file.
+    edit: The path of the file to change. Give it with find and replace, or with content.
+    list: Optional. The folder to list. None: the session folder.
+    trash: The path of the file or the folder to move to the Trash.
+
+web.cursor
+  operations: search web, read web
+  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
+  text:
+    search: Optional. The nextCursor of the page before. Leave it out for the first page.
+    read: Optional. The nextCursor of the part before, from a read of the same url and format.
+
+web.limit
+  operations: search web, read web
+  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
+  text:
+    search: Optional. The most items of the page. The default is 10.
+    read: Optional. The most characters of the part. Omit it to get the whole page.
+
 mcpServers.args
   operations: add mcp server, edit mcp server
   reason: An edit replaces the old arguments.
   text:
-    add mcp server: Optional. The arguments of the program.
-    edit mcp server: Optional. The new arguments of the program. They replace all the old arguments.
+    add: Optional. The arguments of the program.
+    edit: Optional. The new arguments of the program. They replace all the old arguments.
 
 mcpServers.command
   operations: add mcp server, edit mcp server
   reason: An edit can remove the url and the headers.
   text:
-    add mcp server: Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.
-    edit mcp server: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
+    add: Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.
+    edit: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
 
 mcpServers.cursor
   operations: list mcp servers, search mcp servers, list diagnostics
@@ -21,22 +69,27 @@ mcpServers.enabled
   operations: add mcp server, edit mcp server
   reason: An edit with true on a server that is on starts a new connect, and writes nothing.
   text:
-    add mcp server: Optional. False to add the server turned off. The default is true.
-    edit mcp server: Optional. True turns the server on, false turns it off, for the sessions that start after the change; a session that runs now keeps its connections.
+    add: Optional. False to add the server turned off. The default is true.
+    edit: Optional. True turns the server on: the sessions that start after the change have it, and a session that runs now and had it makes a new connect. False turns it off and disconnects it from each session that runs now.
 
 mcpServers.env
   operations: add mcp server, edit mcp server
   reason: An edit removes each variable that the call does not give, also each secret one.
   text:
-    add mcp server: Optional. The env variables that are not secret, each as NAME=value.
-    edit mcp server: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnvNames in the same call, and the user gives its value again.
+    add: Optional. The env variables that are not secret, each as NAME=value.
+    edit: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnvNames in the same call, and the user gives its value again.
+
+mcpServers.filter
+  operations: list mcp servers, search mcp servers
+  reason: A list keeps each server that matches it, in the stored order; a search ranks by its query, and the filter only tests.
+  text:
+    list: Optional. Only the MCP servers that match this query; none gives each live server, and `is:trashed` gives the Trash, the newest first. `updated` is the time that a record went to the Trash. INVALID_QUERY for a filter that does not parse, INVALID_CURSOR for a cursor of another filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`, `updated:<date>`, `after:<date>`, `before:<date>`. Keys: `name`, `transport`, `enabled`, `command`, `url`, `tags`, `trashed`, `updated`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". A date is YYYY-MM-DD. In a tag, letter case does not count, and a space, - and _ are the same.
+    search: Optional. A query that only tests: a server that does not match it is not in the result, and its words do not rank. INVALID_QUERY for a filter that does not parse, or for a query or a filter that asks for the Trash: list mcp servers gives the Trash. INVALID_CURSOR for a cursor of another query or filter. Terms: `word`, `"two words"`, `<key>:<value>`, `is:<key>`, `not:<key>`, `^<id>`, `#<tag>`. Keys: `name`, `transport`, `enabled`, `command`, `url`, `tags`. Operators: `a b`, `a && b`, `a || b`, `!a`, `-a`, `( a b )`. A space is "and". In a tag, letter case does not count, and a space, - and _ are the same.
 
 mcpServers.id
-  operations: show mcp server, add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
-  reason: A show with no id gives the first page of the list; each other operation needs the id.
+  operations: show mcp server, add mcp server, edit mcp server, trash mcp server, restore mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server
   text:
-    show mcp server: Optional. The name of the MCP server. With no id, you get the first page of the list of the servers.
-    add mcp server, edit mcp server, remove mcp server, enable mcp server, disable mcp server, tag mcp server, untag mcp server: The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
+    The name of the MCP server: lower-case letters, digits, - and _. It is the noun of the tools of the server.
 
 mcpServers.limit
   operations: list mcp servers, search mcp servers, list diagnostics
@@ -57,115 +110,92 @@ mcpServers.tags
   operations: add mcp server, tag mcp server, untag mcp server
   reason: An add gives the tags, a tag adds them, and an untag removes only the named ones.
   text:
-    add mcp server: Optional. The tags of the server.
-    tag mcp server: The tags to add.
-    untag mcp server: The tags to remove. A tag that the server does not have changes nothing.
+    add: Optional. The tags of the server.
+    tag: The tags to add.
+    untag: The tags to remove. A tag that the server does not have changes nothing.
 
 mcpServers.url
   operations: add mcp server, edit mcp server
   reason: An edit can remove the command, the arguments and the env.
   text:
-    add mcp server: Optional. The http or https url of a remote MCP server.
-    edit mcp server: Optional. The new http or https url. On a server with a command, it removes the command, its arguments and its whole env, also the secret variables.
-
-sessions.agent
-  operations: list sessions, add session
-  reason: One finds sessions, and one selects the agent of a new session and has a default.
-  text:
-    list sessions: Optional. The agent id of the sessions.
-    add session: Optional. The agent id. Use findAgents of the agents tool to get one. With no agent, the session uses the AGENT.md of the folder, else the default agent.
+    add: Optional. The http or https url of a remote MCP server.
+    edit: Optional. The new http or https url. On a server with a command, it removes the command, its arguments and its whole env, also the secret variables.
 
 sessions.anyoneWithLink
   operations: add share, edit share
   reason: A new share has a default, and an edit keeps the old value.
   text:
-    add share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
-    edit share: Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it.
-
-sessions.archived
-  operations: edit session, search sessions
-  reason: One changes a session, and one makes a search wider.
-  text:
-    edit session: Optional. It needs the id. True stops all the work of the session, also its background runs, hides it from the lists and deletes nothing, as `remove session` does. False shows it in the lists again: the work that the archive stopped does not start again, and the messages that wait can start a turn. A session that is not live stays a recorded session until a client or a fork opens it.
-    search sessions: Optional. True to also search the archived sessions. The default is false.
+    Optional. True when anyone with the link can open the share. False when only the people that the user invites can open it. The default is true.
 
 sessions.cursor
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: A list starts at the newest session, and a read can also start at an offset.
   text:
-    list sessions, list external sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same filters with it. Give only a cursor of an answer: another value can start the list at another place. With no cursor, the list starts at the newest session.
-    read session, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
-    search sessions: Optional. The cursor that the answer before gives when more sessions match. Give the same query with it. With no cursor, the search starts at the best session.
+    read, read external session: Optional. The cursor that the answer before gives when more follow. It wins over offset, entry and fromTurn. A cursor of another read, or of a transcript that a resume wrote again in another order, is refused.
+    search: Optional. The cursor that the answer before gives when more sessions match. Give the same query with it. With no cursor, the search starts at the best session.
 
 sessions.entry
   operations: read session, read external session
   text:
     Optional. The entry id of the first message to give, as a search hit gives it. The number of a message can change later, so it wins over offset. When the session has no such entry, the read gives no message. Do not give it with fromTurn or turns.
 
+sessions.filter
+  operations: list sessions, search sessions
+  reason: One keeps the sessions of the list, and one tests the results of a search.
+  text:
+    Optional. A query in the same syntax that each session must match. It does not rank: its words only test. `is:trashed` gives only the sessions in the Trash. INVALID_QUERY for a filter that does not parse.
+
 sessions.folder
   operations: add session, search sessions, list external sessions, count external sessions, continue external session
   reason: One group finds sessions, and two make a session: the default and the rule of . differ.
   text:
-    add session: Optional. The absolute path of the existing folder of the new session. ~ expands, and . is refused. The default is your folder.
-    search sessions, list external sessions, count external sessions: Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. ~ expands. The default is each folder.
-    continue external session: Optional. The absolute path of the folder of the new session, or . for the folder of your session. ~ expands. The default is the working folder of the source session.
+    Optional. The absolute path of the working folder of the sessions, or . for the folder of your session. ~ expands. The default is each folder.
 
 sessions.id
-  operations: show session, read session, edit session, tag session, untag session, remove session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
-  reason: The default and the cut of a fork differ, and a change of archived needs the id.
+  operations: show session, read session, read message, edit session, tag session, untag session, trash session, restore session, fork session, export session, show share, add share, edit share, remove share, read external session, continue external session
+  reason: The default and the cut of a fork differ, and a restore finds the session in the Trash.
   text:
-    show session: Optional. The session: its id or short id, with or without @, or @ and its slug. With no id, you get the list of the sessions.
-    read session, tag session, untag session, export session, show share, add share, edit share, remove share: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
-    edit session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session. A change of archived needs the id.
-    remove session: The session: its id or short id, with or without @, or @ and its slug. You can archive any session that you can see.
-    fork session: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session, forked at this call. With an id, also your own, the session is forked at its last completed turn.
-    read external session, continue external session: The id of the session that `list external sessions` gives.
+    read, export: Optional. The session: its id or short id, with or without @, or @ and its slug. The default is your session.
+    read external session: The id of the session that `list external sessions` gives.
 
 sessions.limit
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: The items are sessions, messages or turns, and the search counts only its own sessions.
   text:
-    list sessions, list external sessions: Optional. The most sessions to give. 0 or less gives 1. The default is 10. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
-    read session: Optional. The most messages to give. 0 or less gives 1. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
-    search sessions: Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    read: Optional. The most messages to give. 0 or less gives 1. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    search: Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
     read external session: Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, another name of turns. The default is 10. When the items do not all fit in your context, the read gives the first ones that fit, and the next call for the rest.
 
 sessions.message
   operations: send message, reply message, add session, fork session
   reason: Only a fork can have no message.
   text:
-    send message, reply message, add session: The full text of the message. The receiver sees only this text.
-    fork session: Optional. The first prompt of the fork. With none, the fork waits for a message.
+    The full text of the message. The receiver sees only this text.
 
 sessions.offset
   operations: read session, read external session
   reason: One has the default 1, and one gives turns with no offset.
   text:
-    read session: Optional. The number of the first message to give, from 1. The default is 1. The numbers are the same with and without the thoughts.
+    read: Optional. The number of the first message to give, from 1. The default is 1. The numbers are the same with and without the thoughts.
     read external session: Optional. The number of the first message to give, from 1. It gives messages in place of turns. Do not give it with fromTurn or turns.
 
 sessions.source
   operations: list external sessions, count external sessions, read external session, continue external session, rebuild external session index
   reason: Only the operations that find sessions can have no source.
   text:
-    list external sessions, count external sessions: Optional. The source agent: claude-code or codex. The default is each source.
-    read external session, continue external session, rebuild external session index: The source agent: claude-code or codex.
+    The source agent: claude-code or codex.
 
 sessions.tags
   operations: add session, tag session, untag session
   reason: A start sets the tags, a tag adds them, and an untag removes them.
   text:
-    add session: Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
-    tag session: The tags to add. A tag has 1 to 64 characters: letters, digits and - . : _
-    untag session: The tags to remove.
+    Optional. The tags of the new session. A tag has 1 to 64 characters: letters, digits and - . : _
 
 sessions.thoughts
   operations: read session, export session, add share, edit share
   reason: The default of a share is true.
   text:
-    read session, export session: Optional. True to include the thoughts of the agent. The default is false.
-    add share: Optional. True to put the thoughts of the agent in the share. The default is true.
-    edit share: Optional. True to put the thoughts of the agent in the share, false to leave them out.
+    Optional. True to include the thoughts of the agent. The default is false.
 
 sessions.title
   operations: add session, edit session
@@ -176,53 +206,28 @@ sessions.toolOutput
   operations: add share, edit share
   reason: A new share has a default, and an edit keeps the old value.
   text:
-    add share: Optional. True to put the output of the tool calls in the share. The default is true.
-    edit share: Optional. True to put the output of the tool calls in the share, false to leave it out.
+    Optional. True to put the output of the tool calls in the share. The default is true.
 
-files.content
-  operations: write file, edit file
-  reason: A write makes or replaces the file, and an edit replaces only a file that is there.
+ask.max
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
   text:
-    write file: The full content of the file. It replaces the file that is there.
-    edit file: Optional. The full new content of the file, in place of find and replace. The file must be there.
+    number: Optional. The highest number that the user can give.
+    choose many: Optional. The most options that the user can pick: a whole number, 0 or more.
 
-files.cursor
-  operations: search files, list files
+ask.message
+  operations: text ask, number ask, confirm ask, choose ask, choose many ask, form ask
   text:
-    Optional. The nextCursor of the page before. Leave it out for the first page.
+    The question that the user reads.
 
-files.limit
-  operations: search files, list files
+ask.min
+  operations: number ask, choose many ask
+  reason: A number ask limits the number, and a choose many ask limits the count of the chosen options.
   text:
-    Optional. The most items of the page. The default is 10.
+    number: Optional. The lowest number that the user can give.
+    choose many: Optional. The fewest options that the user must pick: a whole number, 0 or more.
 
-files.path
-  operations: search files, read file, write file, edit file, list files, trash file
-  reason: A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search names a folder or a file, and a trash names a file or a folder.
+ask.options
+  operations: choose ask, choose many ask
   text:
-    search files: Optional. The folder to search, or one file for a text search. None: the session folder. A search by name with a broad glob, such as * or **/*.swift, must give a path.
-    read file, write file: The path of the file, relative to the session folder: the id of the file.
-    edit file: The path of the file to change. Give it with find and replace, or with content.
-    list files: Optional. The folder to list. None: the session folder.
-    trash file: The path of the file or the folder to move to the Trash.
-
-shell.commandID
-  operations: read shell, search shell
-  reason: A read needs the command, and a search with no command searches each command.
-  text:
-    read shell: The commandID of the command whose output to read — the identifier run shell answered with.
-    search shell: The completion token of one command to search inside. Omit it to search every command of this session.
-
-web.cursor
-  operations: search web, read web
-  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
-  text:
-    search web: Optional. The nextCursor of the page before. Leave it out for the first page.
-    read web: Optional. The nextCursor of the part before, from a read of the same url and format.
-
-web.limit
-  operations: search web, read web
-  reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
-  text:
-    search web: Optional. The most items of the page. The default is 10.
-    read web: Optional. The most characters of the part. Omit it to get the whole page.
+    The options that the user picks from: one or more different strings.

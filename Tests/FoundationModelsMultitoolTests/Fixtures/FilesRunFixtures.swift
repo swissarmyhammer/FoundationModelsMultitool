@@ -3,8 +3,8 @@
 //
 // A suite that proves what the files verbs deliver to a session needs the
 // same ground each time: a canonical root the test owns, a registry built
-// with `MultiTool.Builder(mode: .open).withFiles(root:recordsChanges:)` over it, the
-// change journal of that registry, and a stub run from `makeStubRun()` whose
+// with `MultiTool.Builder(mode: .open).withFiles(root:recordsChanges:deniedPaths:folderWatch:)` over it, the
+// change journal of that registry, and a stub run from `makeStubRun(workingDirectory:in:runClock:)` whose
 // transcript the suite reads back. `makeFilesRun(named:recordsChanges:alongside:)`
 // is that ground, built one time here rather than once for each suite.
 //
@@ -25,6 +25,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The registry path of the write verb, through which a test reaches the
 /// change journal the ten files verbs share.
@@ -67,12 +68,13 @@ func makeFilesRun(
 ) async throws -> FilesRun {
     let root = TestSupport.makeCanonicalTemporaryDirectory(named: directoryName)
     let registry = try MultiTool.Builder(mode: .open)
-        .withFiles(root: root, recordsChanges: recordsChanges)
+        .withFiles(root: root, recordsChanges: recordsChanges, deniedPaths: .none, folderWatch: .none)
         .addTools(tools)
         .buildRegistry()
-    let write = try #require(registry.tools[writeVerbPath] as? Write)
-    let run = try await makeStubRun()
-    return FilesRun(run: run, registry: registry, root: root, journal: write.context.changes)
+    let files = try #require((registry.tools[writeVerbPath] as? OperationVerbTool)?.parent as? FilesTool)
+    // The folder of the session is the files root.
+    let run = try await makeStubRun(workingDirectory: root)
+    return FilesRun(run: run, registry: registry, root: root, journal: files.context.changes)
 }
 
 /// Builds a files run, gives it to `body`, and closes the session of its stub

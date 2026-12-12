@@ -5,6 +5,7 @@ import Testing
 import ULID
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 // The host of the budget tests. A session of FoundationModelsRouter gives a budget
 // from its context. These fixtures give a budget the same way, with a limit that
@@ -43,17 +44,21 @@ extension ModelTextBudget {
 ///
 /// - Parameters:
 ///   - budget: The budget of the host.
+///   - workingDirectory: The working directory of the session: the root folder of its tools, or `nil` when the tools
+///     have no folder.
 ///   - runPlane: The run plane of the session.
 ///   - body: The call.
 /// - Returns: What `body` gives.
 /// - Throws: What `body` throws.
 nonisolated(nonsending) func withModelTextBudget<Result>(
-    _ budget: ModelTextBudget?, on runPlane: RunPlane = RunPlane(),
+    _ budget: ModelTextBudget?, workingDirectory: URL?, on runPlane: RunPlane = RunPlane(userPresence: .interactive),
     _ body: nonisolated(nonsending) () async throws -> Result
 ) async throws -> Result {
     let context = ToolContext(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), tool: "test", op: "test",
-        completionToken: ToolContext.makeCompletionToken(), isCancelled: { false }, modelTextBudget: budget)
+        completionToken: ToolContext.makeCompletionToken(), isCancelled: { false },
+        inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory, modelTextBudget: budget)
     return try await ToolContext.$current.withValue(context, operation: body)
 }
 
@@ -64,16 +69,20 @@ nonisolated(nonsending) func withModelTextBudget<Result>(
 ///   - tool: The tool. It must declare the background.
 ///   - arguments: The arguments of the call.
 ///   - budget: The budget of the host.
+///   - workingDirectory: The working directory of the session: the root folder of its tools, or `nil` when the tools
+///     have no folder.
 /// - Returns: The terminal event of the run, whose detail is the mail of the
 ///   model.
 /// - Throws: When the call does not give a pending envelope, or when the run
 ///   does not settle.
 func settledMail<Arguments>(
-    of tool: some Tool<Arguments, String>, calledWith arguments: Arguments, budget: ModelTextBudget?
+    of tool: some Tool<Arguments, String>, calledWith arguments: Arguments, budget: ModelTextBudget?,
+    workingDirectory: URL?
 ) async throws -> OperationEvent {
-    let runPlane = RunPlane()
+    let runPlane = RunPlane(userPresence: .interactive)
     let site = MountSite(
         sessionID: ULID(), runPlane: runPlane, sink: RecordingEventSink(), inlineSettleGrace: 0,
+        correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
         modelTextBudget: budget)
     let mounted = try #require(
         ToolMounting.makeWrapped(tool: tool, site: site, configuration: .synchronous)

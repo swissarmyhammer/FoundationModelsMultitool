@@ -16,7 +16,7 @@
 // lines that no entity holds (`UncoveredLines.swift`, task `^8fd3kgk`).
 //
 // The loop over the files reads the cancel of its task, thus a call of
-// `runCode` that ends stops the diff of `tools.git.diff`. The result is then
+// `runCode` that ends stops the diff of `diff` of the group `git`. The result is then
 // partial, and the caller reads the cancel itself (`Diff.call(arguments:)`).
 
 /// The result of a semantic diff: `DiffResult` in `parser/differ.rs`.

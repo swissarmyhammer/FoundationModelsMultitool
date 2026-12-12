@@ -3,7 +3,7 @@ import FoundationModelsExtras
 
 // MARK: - The ambient sandbox globals (eventplan.md § "The sandbox globals")
 //
-// Five globals beyond `tools.*`/`help()`/`docs()`, installed into each
+// Four globals beyond `tools.*`/`help()`/`docs()`, installed into each
 // `runCode` sandbox by the same `HostFunction`/`AsyncHostFunction` mechanism
 // `help()`/`docs()` use, and built by the same
 // `makeHelpDocsHostFunctions`-style factories:
@@ -11,28 +11,20 @@ import FoundationModelsExtras
 // - `status()`, `cancel()` — the session's background runs.
 //   Envelopes and outcomes only, read from the session's own `RunPlane`;
 //   never a capability's bulk output.
-// - `elicit()` — a question for the user in the middle of a snippet, suspending
-//   the snippet through `ToolContext.elicit` exactly as a wrapped tool's own
-//   elicitation is. Its helpers `elicit.confirm()`, `elicit.choose()`,
-//   `elicit.chooseMany()`, `elicit.askText()` and `elicit.askNumber()` each
-//   ask one typed question the same way (see
-//   `MultiTool+ElicitationHelpers.swift`).
 // - `notify()`, `progress()` — enqueue-and-continue notices (see
 //   `SandboxNoticeOutbox`).
 //
-// **`elicit()` is installed only when a user can answer.** A session whose
-// `ToolContext.userPresence` is `.headless` has no user to ask, thus its
-// sandbox has no `elicit` global, and `docs("globals")` and `docs("elicit")`
-// do not declare it (see ``MultiTool/asksUser(_:)``). A snippet in that
-// session that calls `elicit()` gets a `ReferenceError` with the hint
-// ``MultiTool/noUserPresentHint``. The other four globals are installed in
-// each sandbox. A run with no session keeps `elicit()`: it rejects with
-// ``SandboxGlobalError/noSession``, as the other promise globals do.
+// **No global asks the user a question.** The model asks with the `ask` tool,
+// `tools.ask.<verb>` in a snippet, which a host mounts only when a person is
+// present (see ``AskTool``). The four globals are installed in each sandbox.
+//
+// Each of them passes the check of the host, as a `tools.*` call does (see
+// `SandboxGlobalGate`).
 //
 // The one-rule contract (eventplan.md § "Async JavaScript") decides which
 // mechanism each uses: "each call that goes into Swift effects returns a
 // promise… these calls are synchronous: `help()` and `docs()`… and
-// `notify()` / `progress()`." So the first three are `AsyncHostFunction`s and
+// `notify()` / `progress()`." So the first two are `AsyncHostFunction`s and
 // the last two are `HostFunction`s — and nothing else about them differs.
 //
 // **There is no `wait()` global.** A `wait()` in a snippet held the `runCode`
@@ -44,7 +36,7 @@ import FoundationModelsExtras
 // repair the snippet (``SandboxGlobalError/waitRemoved``). The docs page does
 // not declare it.
 //
-// None of the five is a `searchTools` entry. A search result implies an item that
+// None of the four is a `searchTools` entry. A search result implies an item that
 // can be found or be absent; the session alone decides if these are present,
 // and no search changes it. `MultiTool
 // .description` is therefore where the model learns they exist — but it
@@ -55,10 +47,10 @@ import FoundationModelsExtras
 //
 // **No ambient context is a supported mode, not an error.** A `MultiTool`
 // constructed and called directly — outside any session, which is how every
-// unit suite in this package runs — has no session to read at all. The three
+// unit suite in this package runs — has no session to read at all. The two
 // promise-returning globals then reject with ``SandboxGlobalError/noSession``,
 // a named, model-repairable rejection, and `notify()`/`progress()` are silent
-// no-ops (consistent with a nil-context `ToolContext.post`). None of the five
+// no-ops (consistent with a nil-context `ToolContext.post`). None of the four
 // traps.
 
 /// What one background run is doing — the `state` a run report stamps, and the
@@ -143,10 +135,8 @@ private let lifecycleProbeSeconds: Double = 0
 ///
 /// Rendered in the same shape ``APISurface/Entry/block`` gives a wrapped tool
 /// — a banner naming the call, a JSDoc comment, and a `declare function`
-/// signature — so a snippet that reads `docs("elicit")` and
-/// `docs("getWeather")` reads one format for both. The entries of the
-/// elicitation globals are made from their table (see
-/// ``ElicitationGlobal/doc``).
+/// signature — so a snippet that reads `docs("status")` and
+/// `docs("getWeather")` reads one format for both.
 struct SandboxGlobalDoc: Sendable {
     /// The name a snippet calls this global under, which is also the
     /// `docs(name)` key that resolves this entry.
@@ -183,24 +173,12 @@ extension MultiTool {
     /// on one constant.
     static let sandboxGlobalsDocsTopic = "globals"
 
-    /// The name of the one ambient global that asks the user a question.
+    /// Tells if a user can answer a question in one `runCode` invocation.
     ///
-    /// Named here because three sites must agree on it: the factory that
-    /// installs the global only when ``asksUser(_:)`` is true, the docs that
-    /// declare it only then, and the hint that a headless `ReferenceError`
-    /// on this name gets.
-    static let elicitGlobalName = "elicit"
-
-    /// The hint a snippet gets when it calls `elicit()` in a session that has
-    /// no user to ask, and the sandbox thus has no `elicit` global.
-    static let noUserPresentHint = "elicit is not available: no user is present in this session"
-
-    /// Tells if the sandbox of one `runCode` invocation gets the `elicit`
-    /// global.
-    ///
-    /// Only a headless session removes it. A run with no session keeps it,
-    /// because there `elicit()` rejects with ``SandboxGlobalError/noSession``,
-    /// as `status()` and `cancel()` do.
+    /// A host mounts the `ask` tool only when a person is present. This
+    /// run-time rule only picks the hint of a failed snippet (see
+    /// ``AskToolHint``). Only a headless session has no user. A run with no
+    /// session has a user, because its host decides.
     ///
     /// - Parameter binding: the captured session binding of the invocation,
     ///   or `nil` when it has none.
@@ -210,67 +188,35 @@ extension MultiTool {
         binding?.context.userPresence != .headless
     }
 
-    /// The hint for a `ReferenceError` on `elicit` in a sandbox that has no
-    /// `elicit` global, or `nil`.
-    ///
-    /// The static rows of ``UnavailableGlobalHint`` hold only names that are
-    /// undefined in each sandbox. `elicit` is undefined only in a headless
-    /// session, thus its hint is here and not in those rows.
-    ///
-    /// - Parameters:
-    ///   - message: the message text of the thrown JS exception.
-    ///   - asksUser: tells if the sandbox has the `elicit` global.
-    /// - Returns: ``noUserPresentHint`` when `asksUser` is `false` and
-    ///   `message` names `elicit` as a missing variable; else `nil`.
-    static func headlessElicitHint(message: String, asksUser: Bool) -> String? {
-        guard !asksUser else { return nil }
-        let pattern = /Can't find variable: ([A-Za-z_$][A-Za-z0-9_$]*)/
-        guard message.firstMatch(of: pattern)?.1 == Substring(elicitGlobalName) else { return nil }
-        return noUserPresentHint
-    }
-
     /// The whole ambient-globals page — what `docs("globals")` hands back.
     ///
     /// The preface followed by the section of each installed global, separated
     /// by a blank line, exactly as ``APISurface/source`` concatenates the
-    /// wrapped tools' blocks. The sections of the elicitation globals come
-    /// from their table (see ``elicitationPageSections``).
+    /// wrapped tools' blocks.
     ///
-    /// - Parameter asksUser: tells if the sandbox has the `elicit` global
-    ///   (see ``asksUser(_:)``).
-    /// - Returns: the page, which declares only the installed globals.
-    static func sandboxGlobalsPage(asksUser: Bool) -> String {
-        let sections = runGlobalDocs.map(\.block)
-            + (asksUser ? elicitationPageSections : [])
-            + (noticeGlobalDocs + [fullTextGlobalDoc]).map(\.block)
-        return ([sandboxGlobalsPreface(for: sandboxGlobalDocs(asksUser: asksUser))] + sections)
+    /// - Returns: the page, which declares each installed global.
+    static func sandboxGlobalsPage() -> String {
+        ([sandboxGlobalsPreface(for: sandboxGlobalDocs)] + sandboxGlobalDocs.map(\.block))
             .joined(separator: "\n\n")
     }
 
     /// The documentation `docs(name)` answers `name` with, when `name` is the
     /// globals topic or the name of one installed global.
     ///
-    /// - Parameters:
-    ///   - name: the name a `docs(name)` call asked for.
-    ///   - asksUser: tells if the sandbox has the `elicit` global (see
-    ///     ``asksUser(_:)``).
+    /// - Parameter name: the name a `docs(name)` call asked for.
     /// - Returns: the whole page for the topic, one global's block for the
     ///   name of an installed global, or `nil` when `name` is neither.
-    static func sandboxGlobalsDocumentation(for name: String, asksUser: Bool) -> String? {
+    static func sandboxGlobalsDocumentation(for name: String) -> String? {
         if name == sandboxGlobalsDocsTopic {
-            return sandboxGlobalsPage(asksUser: asksUser)
+            return sandboxGlobalsPage()
         }
-        return sandboxGlobalDocs(asksUser: asksUser).first { $0.name == name }?.block
+        return sandboxGlobalDocs.first { $0.name == name }?.block
     }
 
-    /// The doc entries of the globals that one sandbox installs.
-    ///
-    /// - Parameter asksUser: tells if the sandbox has the `elicit` global.
-    /// - Returns: the entries of the run globals, of the elicitation globals
-    ///   when `asksUser` is `true`, of the notice globals, and of `fullText`,
-    ///   in that order.
-    private static func sandboxGlobalDocs(asksUser: Bool) -> [SandboxGlobalDoc] {
-        runGlobalDocs + (asksUser ? elicitationGlobalDocs : []) + noticeGlobalDocs + [fullTextGlobalDoc]
+    /// The doc entries of the globals that each sandbox installs: the run
+    /// globals, the notice globals, and `fullText`, in that order.
+    private static var sandboxGlobalDocs: [SandboxGlobalDoc] {
+        runGlobalDocs + noticeGlobalDocs + [fullTextGlobalDoc]
     }
 
     /// The page's preface: what the ambient globals are, the one rule saying
@@ -279,8 +225,7 @@ extension MultiTool {
     ///
     /// The promise globals that the preface tells a snippet to await are the
     /// names of `docs` that are not in ``synchronousGlobalNames``, thus the text and
-    /// the entries cannot drift apart. The `ElicitationAnswer` type is
-    /// declared only when `docs` holds the `elicit` entry.
+    /// the entries cannot drift apart.
     ///
     /// Every `state` value is spliced from ``RunState`` and every `result`
     /// value from ``CallResult``, rather than retyped, so the documented
@@ -297,7 +242,6 @@ extension MultiTool {
     private static func sandboxGlobalsPreface(for docs: [SandboxGlobalDoc]) -> String {
         let promiseNames = docs.map(\.name).filter { !synchronousGlobalNames.contains($0) }
         let awaited = promiseNames.map { "`\($0)()`" }.joined(separator: ", ")
-        let elicitationAnswer = promiseNames.contains(elicitGlobalName) ? "\n" + elicitationAnswerDeclaration : ""
         return """
             // globals
             /**
@@ -317,15 +261,12 @@ extension MultiTool {
             declare type FinishedRun = { state: "\(RunState.complete)" | "\(RunState.error)"; completionToken: string; tool: string; op: string; detail: string; outcome: string | null };
             declare type NoResult = { result: "\(CallResult.unknown)"; completionToken: string };
             declare type Cancelled = { result: "\(CallResult.cancelled)"; completionToken: string; outcome: string };
-            """ + elicitationAnswer
+            """
     }
 
     /// The `docs(name)` entries of the two run verbs, which open the page.
-    /// The entries of the elicitation globals come next, from their table
-    /// (see ``elicitationGlobalDocs``), then the two notice calls (see
-    /// ``noticeGlobalDocs``), and ``fullTextGlobalDoc`` closes the page.
-    /// ``sandboxGlobalDocs(asksUser:)``
-    /// selects the entries of the globals that one sandbox installs.
+    /// The two notice calls come next (see ``noticeGlobalDocs``), and
+    /// ``fullTextGlobalDoc`` closes the page (see ``sandboxGlobalDocs``).
     ///
     /// No `@param` trailers, unlike ``APISurface/Entry/block``: a wrapped
     /// tool's `args` fields carry meaning only its author's `@Guide` prose
@@ -421,13 +362,23 @@ extension MultiTool {
     /// value is kept as its JSON text, thus a snippet can also use
     /// `JSON.parse(fullText(id))`.
     ///
-    /// - Parameter store: The store of the session (see ``FullTextStore``).
+    /// - Parameters:
+    ///   - store: The store of the session (see ``FullTextStore``).
+    ///   - verdicts: The answer of the check of the host for each id that the
+    ///     code of the snippet states, or `nil` for no check (see
+    ///     ``SandboxGlobalGate/fullTextVerdicts(of:)``).
     /// - Returns: one host function, named ``fullTextGlobalName``.
-    static func makeFullTextHostFunctions(reading store: FullTextStore) -> [HostFunction] {
+    static func makeFullTextHostFunctions(
+        reading store: FullTextStore, allowedBy verdicts: [String: Result<Void, InnerCallDenied>]?
+    ) -> [HostFunction] {
         [
             HostFunction(name: fullTextGlobalName) { arguments in
                 guard case .string(let id)? = arguments.first else { throw SandboxGlobalError.malformedFullTextID }
                 guard let text = store.text(withID: id) else { throw SandboxGlobalError.fullTextGone(id: id) }
+                if let verdicts {
+                    guard let verdict = verdicts[id] else { throw SandboxGlobalError.fullTextIDNotStated(id: id) }
+                    try verdict.get()
+                }
                 return .string(text)
             },
         ]
@@ -463,7 +414,7 @@ extension MultiTool {
         ]
     }
 
-    // MARK: - The background runs: status(), cancel(), and elicit()
+    // MARK: - The background runs: status() and cancel()
 
     /// Builds the promise-returning ambient globals for one `runCode`
     /// invocation.
@@ -477,40 +428,42 @@ extension MultiTool {
     ///   - binding: this `runCode` invocation's captured session binding, or
     ///     `nil` when it has none — in which case each of the globals rejects
     ///     with ``SandboxGlobalError/noSession``.
-    ///   - asksUser: tells if a user can answer a question (see
-    ///     ``asksUser(_:)``). When it is `false`, no elicitation global is
-    ///     installed.
     ///   - outputLosses: the record of the missing output of this run. The
     ///     report of an ended run is a text, thus the record gets the commands of
     ///     that run by its token.
     ///   - shellStores: the stores of the shell verbs of this run.
-    /// - Returns: the async host functions named `"status"` and `"cancel"`,
-    ///   and the host function of each elicitation global (see
-    ///   ``elicitationGlobals``) when `asksUser` is `true`.
+    ///   - gate: the check of the host before each call, or `nil` for no check.
+    /// - Returns: the async host functions named `"status"` and `"cancel"`.
     static func makeBackgroundRunHostFunctions(
-        binding: RunBinding?, asksUser: Bool, reportingTo outputLosses: OutputLossRecord, over shellStores: [ShellState]
+        binding: RunBinding?, reportingTo outputLosses: OutputLossRecord, over shellStores: [ShellState],
+        gate: SandboxGlobalGate?
     ) -> [AsyncHostFunction] {
         let recordReport: @Sendable (InterpreterValue?) async -> Void = { token in
             guard case .string(let token)? = token else { return }
             await outputLosses.addReport(ofRun: token, from: shellStores)
         }
-        let runFunctions = [
-            AsyncHostFunction(name: "status") { arguments in
+        let pass: @Sendable (SandboxGlobal, InterpreterValue?) async throws -> Void = { global, token in
+            let arguments = token.flatMap { $0 == .null ? nil : ["completionToken": $0] } ?? [:]
+            try await gate?.pass(global, arguments: arguments)
+        }
+        return [
+            AsyncHostFunction(name: SandboxGlobal.status.rawValue) { arguments in
+                try await pass(.status, arguments.first)
                 let status = try await reportStatus(of: arguments.first, binding: binding)
                 await recordReport(arguments.first)
                 return status
             },
-            AsyncHostFunction(name: "cancel") { arguments in
+            AsyncHostFunction(name: SandboxGlobal.cancel.rawValue) { arguments in
+                try await pass(.cancel, arguments.first)
                 let cancellation = try await requestCancellation(of: arguments.first, binding: binding)
                 await recordReport(arguments.first)
                 return cancellation
             },
         ]
-        return runFunctions + (asksUser ? makeElicitationHostFunctions(binding: binding) : [])
     }
 
-    /// The captured session context the run globals and the elicitation
-    /// globals read, or a repairable rejection when this invocation has none.
+    /// The captured session context the run globals read, or a repairable
+    /// rejection when this invocation has none.
     ///
     /// - Parameter binding: the invocation's captured binding.
     /// - Returns: the session context.
@@ -670,9 +623,12 @@ extension MultiTool {
     ///   - usage: the call shape named in the repair message.
     /// - Returns: the token.
     /// - Throws: ``SandboxGlobalError/malformedCompletionToken(usage:)`` when
-    ///   `argument` is missing or is not a string.
+    ///   `argument` is missing, is not a string, or is not ASCII. A token is
+    ///   ASCII, and the run plane compares tokens as Swift does, so the
+    ///   Kelvin sign would name the run of a `K` that the check of the host
+    ///   did not see.
     private static func completionToken(_ argument: InterpreterValue?, usage: String) throws -> String {
-        guard case .string(let token)? = argument else {
+        guard case .string(let token)? = argument, token.isASCIIText else {
             throw SandboxGlobalError.malformedCompletionToken(usage: usage)
         }
         return token
@@ -761,7 +717,7 @@ extension MultiTool {
 }
 
 /// A failure one of the ambient globals reports back to the snippet — as its
-/// promise's rejection reason for the three promise-returning globals, and as
+/// promise's rejection reason for the two promise-returning globals, and as
 /// a thrown exception for the name of the removed `wait()`.
 ///
 /// Every case's ``description`` is written for the model to repair from: it
@@ -782,21 +738,15 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
     /// mail (`generation-queue.md` §5.5).
     case waitRemoved
 
-    /// The arguments of an elicitation global do not have the shape of a call
-    /// to it. `usage` is the usage text of that global (see
-    /// ``ElicitationGlobal/usage``).
-    case malformedElicitationRequest(usage: String)
-
-    /// A value in the arguments of an elicitation global could not be read
-    /// into the restricted MCP elicitation subset. `usage` is the usage text
-    /// of that global.
-    case undecodableElicitationRequest(reason: String, usage: String)
-
     /// The argument of `fullText()` was missing or was not a string.
     case malformedFullTextID
 
     /// The session does not have the full text of this id.
     case fullTextGone(id: String)
+
+    /// The host checks each read of a full text before the snippet runs, and
+    /// the code of the snippet does not state this id.
+    case fullTextIDNotStated(id: String)
 
     /// A human-readable description of the failure, satisfying
     /// `CustomStringConvertible`.
@@ -807,7 +757,7 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
     var description: String {
         switch self {
         case .noSession:
-            return "no session context. status(), cancel(), and elicit() reach the session "
+            return "no session context. status() and cancel() reach the session "
                 + "that issued this run, and this one has none. Drop them and return the value from "
                 + "the tool calls you already made."
         case .malformedCompletionToken(let usage):
@@ -822,10 +772,9 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
         case .fullTextGone(let id):
             return "no full text has the id \"\(id)\" in this session now. "
                 + "Run the snippet that made the result again."
-        case .malformedElicitationRequest(let usage):
-            return usage
-        case .undecodableElicitationRequest(let reason, let usage):
-            return "\(reason). \(usage)"
+        case .fullTextIDNotStated(let id):
+            return "the code of this snippet does not state the id \"\(id)\". "
+                + "Write the id in the call as one string literal: \(MultiTool.fullTextGlobalName)(\"\(id)\")."
         }
     }
 }

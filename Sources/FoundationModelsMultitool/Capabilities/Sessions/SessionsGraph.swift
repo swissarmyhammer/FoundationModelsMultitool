@@ -4,13 +4,15 @@
 //
 // The schema is in `SessionsGraphSchema.swift`, its mutations are in
 // `SessionsGraphMutations.swift`, its page query is in
-// `SessionsGraphPages.swift`, its search query is in
+// `SessionsGraphPages.swift`, its message page query is in
+// `SessionsGraphMessagePages.swift`, its search query is in
 // `SessionsGraphSearch.swift`, the `SessionImportProvenance` type is in
 // `SessionsGraphProvenance.swift`, its external session query, subscriptions
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
-// `SessionsGraphTypes.swift`, and its change feed and `changes` subscription
-// are in `SessionsGraphChanges.swift`. This file holds the endpoint, its name
-// rules, and the one endpoint of each directory.
+// `SessionsGraphTypes.swift`, its change feed and `changes` subscription
+// are in `SessionsGraphChanges.swift`, and its field marks are in
+// `SessionsGraphMarks.swift`. This file holds the endpoint and the one
+// endpoint of each directory.
 
 import Foundation
 import FoundationModelsExtras
@@ -24,14 +26,12 @@ import Synchronization
 /// The endpoint has the server scope. Its queries are flat root fields
 /// (EXTRAS-9 rule 5):
 ///
-/// - `Query.sessions(filter:)` gives the sessions that match a filter, the
-///   newest first, and each of them when the filter names no limit. The filter
-///   has the rules of the `list sessions` op of the tool.
-/// - `Query.sessionPage(filter:after:)` gives the sessions that match a filter
-///   in pages, in the order of their ids, with no limit on the count of the
-///   pages (D199). Each page gives `nextCursor`, which is `null` on the last
-///   page. A page has no archived session unless the filter has the state
-///   `ARCHIVED`.
+/// - `Query.sessions(first:after:filter:)` gives one `SessionPage` of the
+///   page standard of Extras: the sessions, live and recorded, that match the
+///   filter, the newest first, `ListPaging.defaultSize` of them when the call
+///   gives no `first`. The filter
+///   is the one query text of the metadata registry. A page has no session in
+///   the Trash unless the filter names `trashed` (`is:trashed`).
 /// - `Query.session(id:)` gives one session, or `null`. A `Session` gives its
 ///   `parent`, its `startedBy`, its `children` (the subagent tree of a client)
 ///   and its `unreadCount`. Its `export(format:thoughts:)` gives the text
@@ -40,7 +40,7 @@ import Synchronization
 ///   `messages(offset:entry:limit:thoughts:)` gives one page of the messages of
 ///   its transcript, with the rules of the `read session` op of the tool;
 ///   with no message source it gives `MISSING_MESSAGE_SOURCE`.
-/// - `Query.searchSessions(query:folder:session:archived:first:after:)` gives
+/// - `Query.searchSessions(query:filter:folder:session:trashed:first:after:)` gives
 ///   the sessions whose transcripts match a query, each with its `Session`
 ///   from the directory and its hits (D207 (h)). A result has no score: the
 ///   place of a result in its group (the preferred folder, then the others)
@@ -60,15 +60,22 @@ import Synchronization
 /// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
 ///   the oldest first. It marks none read (D72): only the `read inbox` op of
 ///   the tool and the `updateMessage` mutation do.
+/// - `Query.messages(sessionId:filter:first:after:)` gives the read and
+///   unread messages to a session in pages, in the order of their delivery
+///   numbers, and marks none read. Its `total` is null. Its cursor is a
+///   keyset on the delivery number, so a read mark or a new message between
+///   two pages does not break it. The keys of its filter are the names of the
+///   fields of `Message`, and `read` (`is:read`, `not:read`).
 /// - `Query.message(id:sessionId:)` gives one message to a session, read or
 ///   not read, and marks nothing. Its `isRead` is one state for the account
 ///   (``SessionsGraphMessage/isReadOnEachDevice(_:)``).
 ///
-/// Its mutations (EXTRAS-9 rule 7) have the names of the code-mode verbs of
-/// the tool ops, and share their work and their correctives:
-/// `addSession` (and `startSession`, its old name), `updateSession` for the
-/// tool op `edit session`, `tagSession`, `untagSession`, `removeSession`,
-/// `forkSession`, `sendMessage`,
+/// Its mutations (EXTRAS-9 rule 7) have the names of the tool ops, the verb
+/// and the noun in camel case, and share their work and their correctives:
+/// `addSession`, `updateSession` for the
+/// tool op `edit session`, `tagSession`, `untagSession`, the Trash
+/// `trashSession`, `restoreSession` and `emptyTrash`, `forkSession`,
+/// `sendMessage`,
 /// `replyMessage`, `updateMessage`, which no tool op has (a mark as read is
 /// only in the endpoint), and
 /// `addShare`, `updateShare` and `removeShare` for the
@@ -88,12 +95,14 @@ import Synchronization
 /// the newest change, and `Subscription.changes(after:)` gives each change
 /// after a cursor, one `SessionChange` for each event of the directory. A
 /// started session, a new root session and a fork among them, is `added`; a change of
-/// its facts, its state or its inbox, and its archive, is `changed`. A change
+/// its facts, its state or its inbox, its trash and its restore, is `changed`,
+/// and a session that `emptyTrash` deleted is `removed`. A change
 /// of its share is `changed` too: each share, update and stop that a tool op
 /// or a mutation makes through the sharer of the endpoint, and each id that
 /// the `shareChanges()` stream of that sharer gives. A
-/// subscription gives each change, and ends with `RESYNC_REQUIRED` when a
-/// change after its cursor is lost. The endpoint keeps the newest ``changeLogCapacity`` changes.
+/// subscription gives each change, and ends with `RESYNC_REQUIRED` when the
+/// endpoint cannot resume after its cursor. The endpoint keeps the newest
+/// change of each session, and no count (Extras `KeyedChangeLog`).
 ///
 /// Two more subscriptions follow the external sessions (D212):
 /// `Subscription.externalSessionChanges(folder:)` gives each change of the
@@ -117,57 +126,13 @@ import Synchronization
 /// ``SessionsTool``, of each session and each fork, gives the same endpoint,
 /// with one change log and one cursor.
 ///
-/// The name rewrite takes the general query verbs, for example `listSessions`
-/// for `sessions`, and the aliases of ``rules``, which include the aliases
-/// of the `sessions` tool (``SessionNames``).
+/// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
+/// field, argument and input field has one name. A wrong name, for example
+/// `listSessions` for `sessions`, fails validation, with a correction that
+/// names the real names.
 public final class SessionsGraph: GraphQLEndpoint {
     /// The name of the endpoint.
     public static let endpointName = "sessions"
-
-    /// The number of the newest changes that the endpoint keeps: a
-    /// subscription resumes after a cursor at most this many changes old,
-    /// and a subscriber that falls this many changes behind gets
-    /// `RESYNC_REQUIRED`.
-    static let changeLogCapacity = 1024
-
-    /// The other names that a call can write for the names of the schema
-    /// (D86).
-    ///
-    /// The aliases of the root fields, of the arguments and of the input
-    /// fields come from the tables of ``SessionNames``, which the `sessions`
-    /// tool reads too. The aliases here are only those of the result types:
-    /// the tool has no such names.
-    static let rules = GraphQLNameRules(
-        aliases: GraphQLAliasTable(byType: [
-            "Session": [
-                "agentId": ["agent"], "cwd": ["folder"], "shortId": ["short_id", "shortID"],
-                "export": SessionNames.session.fieldAliases(of: "export", for: ExportSession.self),
-                "messages": SessionNames.session.fieldAliases(of: "messages", for: ReadSession.self)
-                    + ["transcript", "read"],
-                "recap": ["sessionRecap"], "recapAt": ["recapTime"], "importedFrom": ["imported_from", "provenance"],
-            ],
-            "SessionImportProvenance": [
-                "sourceId": ["source_id", "sourceID"], "sourcePath": ["source_path"],
-                "sourceTitle": ["source_title"],
-                "sourceLastDate": ["source_last_date"], "importedAt": ["imported_at"],
-                "skippedRecordCount": ["skipped_record_count", "skipped"],
-            ],
-            "SessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
-            "SessionSearchConnection": ["results": ["items", "nodes", "sessions"], "nextCursor": ["endCursor"]],
-            "SessionSearchHit": ["at": ["date"]],
-            "TranscriptMessagePage": ["messages": ["items", "nodes"]],
-            "TranscriptMessage": ["at": ["date"]],
-            "ExternalSessionPage": ["sessions": ["items", "nodes"], "nextCursor": ["endCursor"]],
-            "ExternalSession": [
-                "sourceId": ["sourceID", "source_id"], "cwd": ["folder"],
-                "continuedSessions": ["continued_sessions", "continuations"],
-                "filePath": ["file_path", "absolutePath"],
-            ],
-            "ExternalSessionContinuation": ["id": ["sessionId"], "createdAt": ["created_at"]],
-            "ExternalSessionKey": ["sourceId": ["sourceID", "source_id"]],
-            "ExternalSessionCounts": ["typedCount": ["typed"], "automatedCount": ["automated"]],
-        ]),
-        nouns: SessionNames.tables)
 
     /// The name of the endpoint.
     public let name = endpointName
@@ -200,10 +165,52 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// `removeShare`) in place of `shareSession`, `updateSessionShare` and
     /// `stopSharingSession`, `SessionShare` has the flat fields `thoughts` and
     /// `toolOutput` in place of `options`, and the new code `SHARE_EXISTS`.
-    public let version = "3"
+    ///
+    /// Version 4 has the Trash of a session (Extras SHARED-SURFACES, Form 3)
+    /// in place of the archive: `trashSession`, `restoreSession` and
+    /// `emptyTrash` in place of `removeSession` and of `archived` of
+    /// `updateSession`; the state `TRASHED` in place of `ARCHIVED`; the field
+    /// `trashedAt` in place of `archivedAt`; the codes `TRASHED_SESSION` and
+    /// `NOT_IN_TRASH` in place of `ARCHIVED_SESSION` and `NOT_ARCHIVED`; the
+    /// receipt note `trashed` in place of `archived`; and `removed` in the
+    /// change feed for a deleted session.
+    ///
+    /// Version 5 has the page standard of Extras for the two lists of
+    /// sessions: `sessions` gives a `SessionPage` (`items`, `nextCursor`,
+    /// `unknownKeys` and `total`) in place of a list, and takes `first`,
+    /// `after` and `filter`; `recentSessions` gives a `SessionPage` and takes
+    /// `first` and `after` in place of `limit`. The query `sessionPage`, its
+    /// aliases `sessionsPage` and `pagedSessions`, and the input object
+    /// `SessionFilter` are gone, and `SessionPage.sessions` is
+    /// `SessionPage.items`.
+    ///
+    /// Version 6 has the page standard of Extras for `searchSessions` and the
+    /// Trash names of its search: it takes `filter`, a query that only tests;
+    /// `first` has the default 10 in place of 20 and gives `INVALID_PAGE_SIZE`
+    /// below 1; `SessionSearchConnection.results` is
+    /// `SessionSearchConnection.items`; the argument `archived` is `trashed`;
+    /// and the query token `is:archived` is `is:trashed`. The endpoint has no
+    /// alias: a wrong name such as `results`, `nodes`, `archived` or
+    /// `includeTrashed` fails, and its correction names the real name. A
+    /// query that names `archived` gives that key in `unknownKeys`.
+    static let schemaVersion = "6"
+
+    /// The version of the schema (``schemaVersion``).
+    public let version = schemaVersion
 
     /// The scope of the endpoint: the server.
-    public let scope = GraphQLEndpointScope.server
+    static let endpointScope = GraphQLEndpointScope.server
+
+    /// The scope of the endpoint (``endpointScope``).
+    public let scope = endpointScope
+
+    /// The marks of the fields (``endpointFieldMarks``): the operation of the
+    /// `sessions` tool of each root field, and the read of each nested field
+    /// that gives the content of a transcript or of a message. The gate reads
+    /// them, and the group `sessions` (``catalogGroup``) gives the same marks.
+    public var fieldMarks: GraphQLFieldMarks {
+        Self.endpointFieldMarks
+    }
 
     /// The directory that each call reads.
     private let directory: any SessionDirectory
@@ -216,7 +223,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     private let storedExporter = Mutex<(any SessionTranscriptExporter)?>(nil)
 
     /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
-    private let storedSearcher = Mutex<(any SessionTranscriptSearcher)?>(nil)
+    private let storedSearcher = Mutex<(any SessionQuerySearcher)?>(nil)
 
     /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`: a
     /// ``SessionsGraphRecordingSharer`` over the sharer of the host.
@@ -238,7 +245,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///   reads.
     private init(directory: any SessionDirectory) {
         self.directory = directory
-        changes = SessionsGraphChangeFeed(directory: directory, capacity: Self.changeLogCapacity)
+        changes = SessionsGraphChangeFeed(directory: directory)
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps
@@ -287,7 +294,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// - Returns: The endpoint.
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) -> SessionsGraph {
@@ -366,7 +373,7 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The searcher that a host gave for the directory, or `nil` when no host
     /// gave one: the `search sessions` operation of the `sessions` tool and
     /// the `searchSessions` query read it (D207 (g), (h)).
-    var searcher: (any SessionTranscriptSearcher)? {
+    var searcher: (any SessionQuerySearcher)? {
         Self.read(storedSearcher)
     }
 
@@ -395,19 +402,33 @@ public final class SessionsGraph: GraphQLEndpoint {
         Self.read(storedMessageSource)
     }
 
+    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+    public var executableSchema: GraphQLSchema? {
+        Self.runningSchema
+    }
+
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
     public var schema: String {
-        switch SessionsGraphAPI.builtSchema {
-        case .success(let built):
-            printSchema(schema: built.schema)
-        case .failure:
-            ""
-        }
+        Self.schemaText
+    }
+
+    /// The schema that the process built one time in Swift (``SessionsGraphAPI/builtSchema``), or the error of that
+    /// build.
+    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
+        SessionsGraphAPI.builtSchema.map(\.schema)
     }
 
     /// Runs one GraphQL document.
+    ///
+    /// The gate runs at the door for each call, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a mutation of a call with no viewer and no `ToolContext` has no known
+    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
+    /// does not validate or cannot run never reaches the engine. A wrong
+    /// name gets its correction with the real name of a name hint of the
+    /// endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -420,30 +441,47 @@ public final class SessionsGraph: GraphQLEndpoint {
     public func execute(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
-        try await api().respond(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+        let hints = nameHints
+        return try await gatedRun(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().respond(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
-    /// Starts one GraphQL subscription: `changes(after:)`, or its aliases
-    /// `sessionChanges` and `sessionsChanges`. `since` is an alias of `after`.
-    /// The stream gives one response for each change, and ends with one
-    /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
+    /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
+    /// one response for each change, and ends with one `RESYNC_REQUIRED`
+    /// response when a change after the cursor is lost.
+    ///
+    /// The gate runs at the door first, and its denial is final
+    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
+    /// a denied document gives one response with the denial, and the stream
+    /// ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent.
+    ///   - viewer: The client that makes the call, or `nil` for the agent. The
+    ///     gate at the door reads it.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
     public func subscribe(
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        try await api().subscribe(
-            to: query, variables: variables, operationName: operationName, rules: Self.rules,
-            formattedWith: .sortedKeys, context: context(of: viewer))
+        let hints = nameHints
+        return try await gatedFeed(
+            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
+            gateSchema: Self.gateSchema
+        ) {
+            try await api().subscribe(
+                to: query, variables: variables, operationName: operationName, nameHints: hints,
+                formattedWith: .sortedKeys, context: context(of: viewer))
+        }
     }
 
     /// The context of one call: the directory with the viewer, the change

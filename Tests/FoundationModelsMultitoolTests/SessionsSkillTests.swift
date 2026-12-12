@@ -1,19 +1,15 @@
 // `SessionsSkillTests` — the unit suite that checks the text of the built-in
 // `sessions` skill against the `sessions` tool (D200): each `{"op": ...}`
 // example names an operation of the tool and only its parameters, each
-// operation of the tool has an example, the parameter list of `read
-// session`, of `export
-// session`, of `fork session`, of `search sessions`, of `show share`, of
-// `add share`, of `edit share`, of `remove share`, of `list external sessions`, of
-// `count external sessions`, of
-// `read external session`, of `continue external session` and of
-// `rebuild external session index` (D212) in the skill names each parameter, the skill tells the limit of `search
+// operation of the model view of the tool has an example, the parameter list
+// of `read session`, of `export session`, of `search sessions` and of `read
+// external session` (D212) in the skill names each parameter, the skill tells the limit of `search
 // sessions` (D207 (d)), the skill says to share a session only when the user
 // asks (D208 (k)), the skill says not to read the files of other agents
 // (D209 (l)), each code-mode verb of the skill is a verb of the tool,
 // and the skill names each
 // form of a session reference, each receipt word of the tool and the note
-// `archived` of a `sent` receipt (D204), and the recap of a session with its
+// `trashed` of a `sent` receipt (D204), and the recap of a session with its
 // line forms in `show session` and `list sessions` (D206 (h)).
 //
 // The suite reads the skill through `BuiltinSkills.directory`, as ACPAgent
@@ -73,13 +69,13 @@ import Testing
     /// `Sources/FoundationModelsRouter/Session/AgentMessageHeader.swift`.
     private static let inReplyToLabel = "`in reply to: <id>`"
 
-    /// The note of a `sent` receipt to an archived session, as the skill must
-    /// name it (D204): the receipt word `sent` and the note of the tool.
-    private static let archivedNote = "receipt `sent`, note `\(SessionsToolText.archivedReason)`"
+    /// The note of a `sent` receipt to a session in the Trash, as the skill
+    /// must name it (D204): the receipt word `sent` and the note of the tool.
+    private static let trashedNote = "receipt `sent`, note `\(SessionsToolText.trashedReason)`"
 
-    /// The text that the skill showed before D204. An archived session now
+    /// The text that the skill showed before D204. A session in the Trash
     /// takes a message into its inbox, so the skill must not say this.
-    private static let oldArchivedRefusal = "takes no messages"
+    private static let oldTrashedRefusal = "takes no messages"
 
     /// The text of the skill.
     ///
@@ -104,12 +100,12 @@ import Testing
         try skillText().matches(of: /tools\.sessions\.([A-Za-z]+)/).map { String($0.output.1) }
     }
 
-    /// The operation descriptors of a `sessions` tool over an empty
-    /// directory.
+    /// The operation descriptors that a model sees in a `sessions` tool over
+    /// an empty directory: the skill names no GraphQL-only operation.
     ///
-    /// - Returns: One descriptor for each operation of the tool.
+    /// - Returns: One descriptor for each operation that a model sees.
     private static func descriptors() throws -> [OperationDescriptor] {
-        try SessionsTool(directory: InMemorySessionDirectory()).operationDescriptors
+        try SessionsTool(directory: InMemorySessionDirectory()).modelOperationDescriptors
     }
 
     /// The problem of one example, or `nil` when the example names an
@@ -243,12 +239,11 @@ import Testing
         #expect(unnamed == ["id"])
     }
 
-    /// The operations whose parameter list the skill must give in full.
+    /// The operations of the model view whose parameter list the skill must
+    /// give in full. A GraphQL-only operation has no parameter of the tool:
+    /// the model reads the arguments of its field from the schema.
     static let listedOperations = [
-        ReadSession.opString, ExportSession.opString, ForkSession.opString, SearchSessions.opString, ShowShare.opString,
-        AddShare.opString, EditShare.opString, RemoveShare.opString,
-        ListExternalSessions.opString, CountExternalSessions.opString, ReadExternalSession.opString, ContinueExternalSession.opString,
-        RebuildExternalSessionIndex.opString,
+        ReadSession.opString, ExportSession.opString, SearchSessions.opString, ReadExternalSession.opString,
     ]
 
     @Test("the skill names each parameter of the operation", arguments: listedOperations)
@@ -346,7 +341,8 @@ import Testing
 
     @Test("each code-mode verb of the skill is a verb of the tool")
     func eachVerbIsAVerbOfTheTool() throws {
-        let verbs = Set(try Self.descriptors().map { OperationVerbTool.verbName(for: $0.opString) })
+        let tool = try SessionsTool(directory: InMemorySessionDirectory())
+        let verbs = Set(tool.modelOperationDescriptors.map { OperationVerbTool.modelName(of: $0, in: tool).snippet })
 
         let unknown = try Self.namedVerbs().filter { !verbs.contains($0) }
 
@@ -383,14 +379,28 @@ import Testing
         #expect(try Self.skillText().contains(Self.inReplyToLabel))
     }
 
-    @Test("the skill names the archived note of a sent receipt")
-    func theSkillNamesTheArchivedNote() throws {
-        #expect(try Self.skillText().contains(Self.archivedNote))
+    @Test("the skill names the trashed note of a sent receipt")
+    func theSkillNamesTheTrashedNote() throws {
+        #expect(try Self.skillText().contains(Self.trashedNote))
     }
 
-    @Test("the skill does not say that an archived session takes no messages")
-    func theSkillDoesNotRefuseMessagesToAnArchivedSession() throws {
-        #expect(try !Self.skillText().contains(Self.oldArchivedRefusal))
+    @Test("the skill does not say that a session in the Trash takes no messages")
+    func theSkillDoesNotRefuseMessagesToATrashedSession() throws {
+        #expect(try !Self.skillText().contains(Self.oldTrashedRefusal))
+    }
+
+    /// The search names the Trash too: its parameter `trashed` and its token
+    /// `is:trashed`, with no `archived` and no `is:archived`.
+    @Test("the skill names no old operation and no old search name of the archive")
+    func theSkillNamesNoArchive() throws {
+        let text = try Self.skillText()
+
+        let oldNames = [
+            "archive session", "unarchive", "remove session", "\"archived\": true", "`archived`", "is:archived",
+        ]
+        for old in oldNames {
+            #expect(!text.contains(old), "the skill names \(old)")
+        }
     }
 
     /// The terms of the recap of a session that the skill must name (D206

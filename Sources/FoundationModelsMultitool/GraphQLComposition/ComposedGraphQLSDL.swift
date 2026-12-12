@@ -4,7 +4,8 @@
 // - for each group, `<Group>Query` and `<Group>Mutation`, with one field for
 //   each standard and extra field, and the arguments, the type and the
 //   description of its package root field;
-// - the root `Query` and `Mutation`, with one field for each group;
+// - the root `Query` and `Mutation`, with one field for each group, and the
+//   field `search` of the unified search in `Query`;
 // - the root `Subscription`, with one field for each feed of each group.
 
 import Foundation
@@ -38,7 +39,7 @@ struct ComposedGraphQLSDL {
         let roots = [
             Self.objectType(
                 named: OperationType.query.conventionalRootTypeName, description: nil,
-                fields: groupTypes.compactMap(\.queryRootField)),
+                fields: groupTypes.compactMap(\.queryRootField) + [ComposedUnifiedSearch.fieldDefinitionText]),
             Self.objectType(
                 named: OperationType.mutation.conventionalRootTypeName, description: nil,
                 fields: groupTypes.compactMap(\.mutationRootField)),

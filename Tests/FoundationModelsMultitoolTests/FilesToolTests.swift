@@ -26,6 +26,9 @@ import Testing
     /// The number of files that is more than one page of the default size.
     private static let overOnePage = ListPaging.defaultSize + 2
 
+    /// The result cap of the Rust `files` tool, in files.
+    private static let rustResultCap = 10_000
+
     /// The tool over one session root, for one case.
     private struct Setup {
         /// The session root.
@@ -46,7 +49,7 @@ import Testing
             for (path, content) in files {
                 try Self.write(content, to: path, in: root)
             }
-            tool = try FilesTool(root: root, readOnly: readOnly)
+            tool = try FilesTool(root: root, readOnly: readOnly, deniedPaths: .none)
         }
 
         /// Writes `content` to `path` under `root`, with its folders.
@@ -137,6 +140,19 @@ import Testing
         let correction: String?
     }
 
+    /// The answer of `read file`.
+    private struct ReadValue: Decodable {
+        /// The lines of the file, or of the range. A correction of the tool
+        /// itself has no lines.
+        let lines: [String]?
+
+        /// The correction, when the operation gave one.
+        let correction: String?
+
+        /// The note of the keys that the operation ignored.
+        let ignored: String?
+    }
+
     /// One line of a text search.
     private struct Line: Decodable, Equatable {
         /// The path of the file.
@@ -182,7 +198,8 @@ import Testing
         let correction: String?
     }
 
-    /// The text `line 1` to `line 12`, one on each line: more than one page.
+    /// The text `line 1` to `line 12`, one on each line: more lines than
+    /// one page of a list.
     private static var manyLines: String {
         (1...overOnePage).map { "line \($0)\n" }.joined()
     }
@@ -220,67 +237,94 @@ import Testing
     func readGivesTheLines() async throws {
         let setup = try Setup(["a.txt": "one\ntwo\n"])
 
-        let value = try await setup.decoded(NamePage.self, "read file", [("path", "a.txt"), ("format", "plain")])
+        let value = try await setup.decoded(ReadValue.self, "read file", [("path", "a.txt"), ("format", "plain")])
 
-        #expect(value.items == ["one", "two"])
+        #expect(value.lines == ["one", "two"])
     }
 
     @Test("read file takes the name file for the path, from the lane F table")
     func readTakesThePathAlias() async throws {
         let setup = try Setup(["a.txt": "one\n"])
 
-        let value = try await setup.decoded(NamePage.self, "read file", [("file", "a.txt"), ("format", "plain")])
+        let value = try await setup.decoded(ReadValue.self, "read file", [("file", "a.txt"), ("format", "plain")])
 
-        #expect(value.items == ["one"])
+        #expect(value.lines == ["one"])
     }
 
-    @Test("read file gives a first page of lines of the default size")
-    func readGivesTheFirstPage() async throws {
+    @Test("read file gives the whole text of a file of more lines than a page")
+    func readGivesTheWholeText() async throws {
         let setup = try Setup(["a.txt": Self.manyLines])
 
-        let page = try await setup.decoded(NamePage.self, "read file", [("path", "a.txt"), ("format", "plain")])
+        let value = try await setup.decoded(ReadValue.self, "read file", [("path", "a.txt"), ("format", "plain")])
 
-        #expect(page.items == (1...ListPaging.defaultSize).map { "line \($0)" })
+        #expect(value.lines == (1...Self.overOnePage).map { "line \($0)" })
     }
 
-    @Test("read file gives the next lines with the cursor of the page before")
-    func readGivesTheNextPage() async throws {
+    @Test("read file gives the lines from start to end")
+    func readGivesTheRange() async throws {
         let setup = try Setup(["a.txt": Self.manyLines])
-        let first = try await setup.decoded(NamePage.self, "read file", [("path", "a.txt"), ("format", "plain")])
-        let cursor = try #require(first.nextCursor)
 
-        let page = try await setup.decoded(
-            NamePage.self, "read file", [("path", "a.txt"), ("format", "plain"), ("after", cursor)])
+        let value = try await setup.decoded(
+            ReadValue.self, "read file", [("path", "a.txt"), ("format", "plain"), ("start", 3), ("end", 5)])
 
-        #expect(page.items == (ListPaging.defaultSize + 1...Self.overOnePage).map { "line \($0)" })
+        #expect(value.lines == ["line 3", "line 4", "line 5"])
     }
 
-    @Test("read file gives the number of lines of first")
-    func readTakesFirst() async throws {
+    @Test("read file with only start gives the lines from start to the last line")
+    func readGivesTheRangeFromStart() async throws {
         let setup = try Setup(["a.txt": Self.manyLines])
 
-        let page = try await setup.decoded(
-            NamePage.self, "read file", [("path", "a.txt"), ("format", "plain"), ("first", 2)])
+        let value = try await setup.decoded(
+            ReadValue.self, "read file", [("path", "a.txt"), ("format", "plain"), ("start", Self.overOnePage - 1)])
 
-        #expect(page.items == ["line 1", "line 2"])
+        #expect(value.lines == ["line \(Self.overOnePage - 1)", "line \(Self.overOnePage)"])
+    }
+
+    @Test("read file with an end before the start gives a correction")
+    func readOfAnEndBeforeTheStartIsCorrected() async throws {
+        let setup = try Setup(["a.txt": Self.manyLines])
+
+        let value = try await setup.decoded(
+            ReadValue.self, "read file", [("path", "a.txt"), ("start", 5), ("end", 3)])
+
+        #expect(value.correction == LineRange.repair(start: 5, end: 3))
+    }
+
+    @Test("read file with a start below the first line gives a correction")
+    func readOfAStartBelowTheFirstLineIsCorrected() async throws {
+        let setup = try Setup(["a.txt": Self.manyLines])
+
+        let value = try await setup.decoded(ReadValue.self, "read file", [("path", "a.txt"), ("start", 0)])
+
+        #expect(value.correction == LineRange.repair(start: 0, end: nil))
+    }
+
+    @Test("read file has no parameter first: the answer names it as ignored")
+    func readIgnoresFirst() async throws {
+        let setup = try Setup(["a.txt": Self.manyLines])
+
+        let value = try await setup.decoded(
+            ReadValue.self, "read file", [("path", "a.txt"), ("format", "plain"), ("first", 2)])
+
+        #expect(value.ignored?.hasPrefix("ignored: first ") == true)
     }
 
     @Test("read file of a path with no file gives a correction")
     func readOfAMissingFileIsCorrected() async throws {
         let setup = try Setup()
 
-        let page = try await setup.decoded(NamePage.self, "read file", [("path", "absent.txt")])
+        let value = try await setup.decoded(ReadValue.self, "read file", [("path", "absent.txt")])
 
-        #expect(page.correction != nil)
+        #expect(value.correction != nil)
     }
 
     @Test("cat file runs read file")
     func catRunsRead() async throws {
         let setup = try Setup(["a.txt": "one\n"])
 
-        let value = try await setup.decoded(NamePage.self, "cat file", [("path", "a.txt"), ("format", "plain")])
+        let value = try await setup.decoded(ReadValue.self, "cat file", [("path", "a.txt"), ("format", "plain")])
 
-        #expect(value.items == ["one"])
+        #expect(value.lines == ["one"])
     }
 
     // MARK: - write file
@@ -442,6 +486,21 @@ import Testing
 
     // MARK: - search files
 
+    /// A page of a text search: only its skipped files.
+    private struct SkippedPage: Decodable {
+        /// The files that the search did not search.
+        let skipped: GrepSkipped?
+    }
+
+    @Test("search files by text names a binary file in skipped, with its reason")
+    func searchByTextNamesASkippedFile() async throws {
+        let setup = try Setup(["bin.dat": "needle\u{0}\n", "a.txt": "needle\n"])
+
+        let page = try await setup.decoded(SkippedPage.self, "search files", [("pattern", "needle"), ("path", ".")])
+
+        #expect(page.skipped?.files == [GrepSkippedFile(file: "bin.dat", reason: GrepSkipReason.binary.rawValue)])
+    }
+
     @Test("search files with a glob gives the paths that match the name")
     func searchByName() async throws {
         let setup = try Setup(["a.swift": "x\n", "b.txt": "x\n"])
@@ -449,6 +508,76 @@ import Testing
         let page = try await setup.decoded(NamePage.self, "search files", [("glob", "*.swift"), ("path", ".")])
 
         #expect(page.items == ["a.swift"])
+    }
+
+    @Test("search files gives each file of a tree past the 10,000 of the Rust tool through the pages")
+    func searchByNamePagesPastTheRustCap() async throws {
+        let names = (0...Self.rustResultCap).map { "f\($0).txt" }
+        let setup = try Setup(Dictionary(uniqueKeysWithValues: names.map { ($0, "") }))
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.txt"), ("path", "."), ("limit", Self.rustResultCap + 1)])
+
+        #expect(page.items.count == Self.rustResultCap + 1)
+    }
+
+    @Test("search files by name with a limit below 1 gives the shared code INVALID_PAGE_SIZE")
+    func searchByNameWithALimitBelowOneIsInvalidPageSize() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("limit", 0)])
+
+        #expect(page.correction?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files by name with a cursor that is not a cursor gives the shared code INVALID_CURSOR")
+    func searchByNameWithABadCursorIsInvalidCursor() async throws {
+        let setup = try Setup(["a.swift": "x\n"])
+
+        let page = try await setup.decoded(
+            NamePage.self, "search files", [("glob", "*.swift"), ("path", "."), ("cursor", "not-a-cursor")])
+
+        #expect(page.correction?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
+    }
+
+    /// Calls `search files` by name and by text with one more field, and
+    /// gives the two corrections.
+    ///
+    /// - Parameters:
+    ///   - setup: The setup, with `a.swift` that holds `needle`.
+    ///   - field: The page field and its value.
+    /// - Returns: The correction of the name search and of the text search.
+    private static func searchCorrections(
+        in setup: Setup, with field: (String, any ConvertibleToGeneratedContent)
+    ) async throws -> (byName: String?, byText: String?) {
+        let byName = try await setup.decoded(
+            CorrectionValue.self, "search files", [("glob", "*.swift"), ("path", "."), field])
+        let byText = try await setup.decoded(
+            CorrectionValue.self, "search files", [("pattern", "needle"), ("path", "."), field])
+        return (byName.correction, byText.correction)
+    }
+
+    @Test("search files gives one INVALID_PAGE_SIZE correction for a limit below 1, by name and by text")
+    func searchGivesOnePageSizeCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("limit", 0))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.pageSizeBelowOne.code): ") == true)
+    }
+
+    @Test("search files gives one INVALID_CURSOR correction for a text that is not a cursor, by name and by text")
+    func searchGivesOneCursorCorrection() async throws {
+        let setup = try Setup(["a.swift": "needle\n"])
+
+        let corrections = try await Self.searchCorrections(in: setup, with: ("cursor", "not-a-cursor"))
+
+        #expect(
+            corrections.byName == corrections.byText
+                && corrections.byName?.hasPrefix("\(PageError.invalidCursor.code): ") == true)
     }
 
     @Test("search files with a pattern gives the matched line")

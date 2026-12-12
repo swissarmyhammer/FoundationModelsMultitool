@@ -74,7 +74,7 @@ struct SessionsToolShareTests {
     ) async throws -> String {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
         return try await Fixtures.asCaller(in: directory) { _ in
-            try await tool.call(arguments: Fixtures.payload(op, fields))
+            try await tool.run(Fixtures.payload(op, fields))
         }
     }
 
@@ -98,7 +98,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
         return try await Fixtures.asCaller(in: directory) { callerID in
             _ = try await sharer.share(callerID, options: options)
-            return (callerID, try await tool.call(arguments: Fixtures.payload(op, fields)))
+            return (callerID, try await tool.run(Fixtures.payload(op, fields)))
         }
     }
 
@@ -111,7 +111,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: sharer)
 
         let callerID = try await Fixtures.asCaller(in: directory) { callerID in
-            _ = try await tool.call(arguments: Fixtures.payload(Self.shareOp))
+            _ = try await tool.run(Fixtures.payload(Self.shareOp))
             return callerID
         }
 
@@ -148,6 +148,61 @@ struct SessionsToolShareTests {
         _ = try await Self.callAsCaller(Self.shareOp, [("id", form.text(for: other))], sharer: sharer, in: directory)
 
         #expect(await sharer.calls == [.share(other.id, .defaults)])
+    }
+
+    @Test("add share that asks for anyone with the link, when the share stays private, says why")
+    func addThatStaysPrivateSaysWhy() async throws {
+        let output = try await Self.callAsCaller(
+            Self.shareOp, [("anyoneWithLink", true)], sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    @Test("edit share that asks for anyone with the link, when the share stays private, says why")
+    func editThatStaysPrivateSaysWhy() async throws {
+        let (_, output) = try await Self.callAsSharedCaller(
+            Self.updateOp, [("anyoneWithLink", true)], sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    @Test("add share with no access asks for anyone with the link, so a share that stays private says why")
+    func addWithTheDefaultAccessThatStaysPrivateSaysWhy() async throws {
+        let output = try await Self.callAsCaller(Self.shareOp, sharer: RecordingSessionSharer(keepsPrivate: true))
+
+        #expect(output.contains(SessionsToolText.stayedPrivate), "\(output)")
+    }
+
+    /// One call whose request agrees with the result: the op, the fields, whether the sharer keeps
+    /// each share private, and the sentence of a call that succeeded.
+    static let agreeingCalls: [(op: String, fields: [(String, Bool)], keepsPrivate: Bool, done: String)] = [
+        (shareOp, [("anyoneWithLink", true)], false, "Shared session"),
+        (shareOp, [("anyoneWithLink", false)], true, "Shared session"),
+        (updateOp, [("anyoneWithLink", false)], true, "Updated the share"),
+        (updateOp, [("thoughts", false)], true, "Updated the share"),
+    ]
+
+    @Test("a share answer that agrees with the request does not say why a share stayed private", arguments: agreeingCalls)
+    func anAnswerThatAgreesHasNoSentence(
+        call: (op: String, fields: [(String, Bool)], keepsPrivate: Bool, done: String)
+    ) async throws {
+        let sharer = RecordingSessionSharer(keepsPrivate: call.keepsPrivate)
+        let fields = call.fields.map { ($0.0, $0.1 as any ConvertibleToGeneratedContent) }
+
+        let output: String
+        switch call.op {
+        case Self.shareOp: output = try await Self.callAsCaller(call.op, fields, sharer: sharer)
+        case Self.updateOp: output = try await Self.callAsSharedCaller(call.op, fields, sharer: sharer).output
+        default:
+            Issue.record("No case for the op \(call.op).")
+            return
+        }
+
+        // The call succeeded, with the access that the sharer gave: an error answer also has no sentence.
+        let access = call.keepsPrivate ? "only the invited people" : "anyone with the link"
+        #expect(output.contains(call.done), "\(output)")
+        #expect(output.contains(access), "\(output)")
+        #expect(!output.contains(SessionsToolText.stayedPrivate), "\(output)")
     }
 
     @Test("add share of a session that has a share makes no new share")
@@ -384,7 +439,7 @@ struct SessionsToolShareTests {
         let tool = try SessionsTool(directory: directory, sharer: failed.sharer(failing: failure))
 
         let (callerID, output) = try await Fixtures.asCaller(in: directory) { callerID in
-            (callerID, try await tool.call(arguments: Fixtures.payload(failed.op)))
+            (callerID, try await tool.run(Fixtures.payload(failed.op)))
         }
 
         #expect(output == SessionsToolText.shareFailed(callerID, step: failed.step, error: failure))
@@ -413,7 +468,7 @@ struct SessionsToolShareTests {
         let sharer = RecordingSessionSharer()
         let tool = try SessionsTool(directory: InMemorySessionDirectory(), sharer: sharer)
 
-        _ = try await tool.call(arguments: Fixtures.payload(Self.shareOp))
+        _ = try await tool.run(Fixtures.payload(Self.shareOp))
 
         #expect(await sharer.calls.isEmpty)
     }

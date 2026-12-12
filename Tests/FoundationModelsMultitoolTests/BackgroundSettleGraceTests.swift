@@ -16,7 +16,7 @@ import ULID
 /// period of the host. A call that ends in that time answers with its own
 /// result, the same as a synchronous call, and no mail comes for it. Only a
 /// call that runs longer answers with a pending result, and its result comes
-/// back later as mail, one time. `tools.shell.execute` is the tool where it
+/// back later as mail, one time. `tools.shell.run` is the tool where it
 /// matters most (SWE-bench run `preds.code-context-1008`, instance
 /// `django__django-14016`).
 ///
@@ -64,13 +64,14 @@ struct BackgroundSettleGraceTests {
     private static let followUpMessage = "one more message"
 
     /// The `tools.*` path of the shell verb that the notice names.
-    private static let executePath = "tools.shell.execute"
+    private static let executePath = "tools.shell.run"
 
-    /// The `Tool` name of the shell verb that the notice names.
-    private static let executeTool = "execute"
+    /// The `Tool` name of the shell verb that the notice names: the verb
+    /// `run` of the `shell` noun tool.
+    private static let executeTool = "run"
 
     /// The journal `op` of the shell verb that the notice names.
-    private static let executeOp = "execute shell"
+    private static let executeOp = "run shell"
 
     /// How many waits the run clock holds while a top-level `execute` call
     /// waits for its settle period: only the settle period, because
@@ -162,7 +163,7 @@ struct BackgroundSettleGraceTests {
         return try #require(records.first).id
     }
 
-    /// Records an issue unless `text` names the `tools.shell.execute` call
+    /// Records an issue unless `text` names the `tools.shell.run` call
     /// `commandID` as a call that the snippet did not await, and does not
     /// ask the model to run the call again.
     ///
@@ -178,8 +179,8 @@ struct BackgroundSettleGraceTests {
         #expect(!text.contains(ToolReturnLedger.uncarriedReturnNotice), "text: \(text)")
     }
 
-    /// A `runCode` whose snippets reach `tools.shell.execute` and
-    /// `tools.shell.getLines`.
+    /// A `runCode` whose snippets reach the `shell` noun tool: `tools.shell.run`,
+    /// `tools.shell.read` and `tools.shell.search`.
     ///
     /// - Parameters:
     ///   - grace: The settle period of `runCode`, or `nil` for the stock
@@ -195,7 +196,7 @@ struct BackgroundSettleGraceTests {
     ) throws -> (runCode: MultiTool, state: ShellState) {
         let verbs = try shellVerbs()
         let registry = try MultiTool.Builder(mode: .open)
-            .addGroup(named: "shell", [verbs.execute, verbs.getLines])
+            .withCapability(ShellCapability(runner: ShellRunner(state: verbs.state, registry: ProcessRegistry())))
             .buildRegistry()
         let configuration = grace.map { MultiToolConfiguration(inlineSettleGrace: $0) } ?? .default
         let interpreter = snippetEnded.map { SnippetEndSignalingInterpreter(opening: $0) }
@@ -205,7 +206,7 @@ struct BackgroundSettleGraceTests {
     }
 
     /// Makes a Router session over a mail probe backend, as
-    /// `makeMailProbeSession(mounting:inlineSettleGrace:prompts:step:)` does,
+    /// `makeMailProbeSession(workingDirectory:mounting:inlineSettleGrace:prompts:step:)` does,
     /// on the run clock `clock`, and gives it to `body`.
     ///
     /// The helper closes the session when `body` returns or throws. A session
@@ -214,7 +215,8 @@ struct BackgroundSettleGraceTests {
     ///
     /// - Parameters:
     ///   - tools: The tools the session mounts.
-    ///   - inlineSettleGrace: The settle period of the session, in seconds.
+    ///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+    ///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
     ///   - prompts: Where the backend records each prompt.
     ///   - step: What each submission does.
     ///   - clock: The run clock of the session.
@@ -223,7 +225,7 @@ struct BackgroundSettleGraceTests {
     /// - Throws: What resolving the stub profile throws, or what `body` threw.
     private static func withSession<Result>(
         mounting tools: [any Tool],
-        inlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace,
+        inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
         prompts: MailProbePrompts,
         step: @escaping MailProbeToolsStep,
         clock: ManualRunClock,
@@ -234,7 +236,10 @@ struct BackgroundSettleGraceTests {
             loader: loader, standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"),
             runClock: clock)
         let session = profile.standard.makeSession(
-            configuration: SessionConfiguration(tools: tools, inlineSettleGrace: inlineSettleGrace))
+            // No folder: the session of these tests has no folder, and no tool of it reads one.
+            configuration: SessionConfiguration(
+                workingDirectory: nil, tools: tools, inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
+                personNoticeSink: DroppingPersonNoticeSink()))
         return try await closing(session) { try await body(session) }
     }
 
@@ -357,13 +362,13 @@ struct BackgroundSettleGraceTests {
 
     // MARK: - Acceptance 1: a short inner execute gives the snippet its own value
 
-    @Test("a snippet that runs echo hi through tools.shell.execute reads r.exitCode as 0, and no mail comes")
+    @Test("a snippet that runs echo hi through tools.shell.run reads r.exitCode as 0, and no mail comes")
     func snippetExecuteAnswersWithItsOwnResult() async throws {
         let prompts = MailProbePrompts()
         try await Self.withSession(
             mounting: [try Self.shellRunCode().runCode], prompts: prompts,
             step: Self.runningSnippet(
-                "const r = await tools.shell.execute({command: \"echo hi\"}); return [r.exitCode, r.commandID];"),
+                "const r = await tools.shell.run({command: \"echo hi\"}); return [r.exitCode, r.commandID];"),
             clock: ManualRunClock()
         ) { session in
             let log = await SessionOutputLog.reading(session)
@@ -427,8 +432,8 @@ struct BackgroundSettleGraceTests {
         let logPath = TestSupport.makeTemporaryDirectory(named: "multitool-await")
             .appendingPathComponent("output.log").path
         let snippet = """
-            await tools.shell.execute({command: "\(gate.waitCommand); echo \(Self.fullOutputLine) > \(logPath)"});
-            const read = await tools.shell.execute({command: "cat \(logPath); rm \(logPath)"});
+            await tools.shell.run({command: "\(gate.waitCommand); echo \(Self.fullOutputLine) > \(logPath)"});
+            const read = await tools.shell.run({command: "cat \(logPath); rm \(logPath)"});
             return read.output;
             """
         let probe = try Self.shellRunCode(grace: Self.shortGrace)
@@ -462,7 +467,7 @@ struct BackgroundSettleGraceTests {
         try await Self.withSession(
             mounting: [try Self.shellRunCode(grace: Self.shortGrace).runCode], inlineSettleGrace: Self.shortGrace,
             prompts: prompts,
-            step: Self.runningSnippet("return (await tools.shell.execute({command: \"echo hi\"})).output;"),
+            step: Self.runningSnippet("return (await tools.shell.run({command: \"echo hi\"})).output;"),
             clock: ManualRunClock()
         ) { session in
             let log = await SessionOutputLog.reading(session)
@@ -491,7 +496,7 @@ struct BackgroundSettleGraceTests {
         let clock = ManualRunClock()
         let probe = try Self.shellRunCode(grace: Self.shortGrace)
         let snippet = """
-            tools.shell.execute({command: "\(Self.heldCommand(gate))"});
+            tools.shell.run({command: "\(Self.heldCommand(gate))"});
             return { started: 1 };
             """
         try await Self.withSession(
@@ -521,28 +526,9 @@ struct BackgroundSettleGraceTests {
     @Test("a snippet that starts a short execute without await and ends inside the settle period gets a result that names that call")
     func unawaitedShortExecuteIsNamedInline() async throws {
         let run = try await Self.inlineResultOfFloatingCall { command in
-            "tools.shell.execute({command: \"\(command)\"}); return { started: 1 };"
+            "tools.shell.run({command: \"\(command)\"}); return { started: 1 };"
         }
 
-        let commandID = try await Self.onlyCommandID(in: run.state)
-        Self.expectNamesUnawaitedExecute(commandID, in: run.result)
-    }
-
-    /// The command of the nested snippet must end after the code of the
-    /// nested snippet ended. A nested `tools.runCode` runs on the interpreter
-    /// of the outer `MultiTool`, thus ``SnippetEndSignalingInterpreter`` also
-    /// sees the end of the nested snippet code. The nested snippet ends before
-    /// the outer one, thus it opens the gate first, and the test releases the
-    /// held command only then. The settle period waits on a stopped
-    /// `ManualRunClock`, thus no settle period can end by time.
-    @Test("a nested tools.runCode that starts an execute without await gets an outer result that names that call")
-    func nestedUnawaitedExecuteIsNamedInTheOuterResult() async throws {
-        let run = try await Self.inlineResultOfFloatingCall { command in
-            let nestedSnippet = "tools.shell.execute({command: \"\(command)\"}); return { remaining: 1 };"
-            return "const nested = await tools.runCode({code: `\(nestedSnippet)`}); return nested.remaining;"
-        }
-
-        #expect(try Self.returnedValue(of: run.result) == .number(1), "result: \(run.result)")
         let commandID = try await Self.onlyCommandID(in: run.state)
         Self.expectNamesUnawaitedExecute(commandID, in: run.result)
     }
@@ -550,7 +536,7 @@ struct BackgroundSettleGraceTests {
     @Test("a snippet that starts an execute without await and then throws gets an error that names that call")
     func failedSnippetNamesTheUnawaitedCall() async throws {
         let run = try await Self.inlineResultOfFloatingCall { command in
-            "tools.shell.execute({command: \"\(command)\"}); throw new Error(\"stopped\");"
+            "tools.shell.run({command: \"\(command)\"}); throw new Error(\"stopped\");"
         }
 
         #expect(run.result.contains("stopped"), "result: \(run.result)")
@@ -644,11 +630,5 @@ struct BackgroundSettleGraceTests {
             #expect(fields["exitCode"] == .number(0))
             #expect(fields["output"] == .array([.string("1: done")]))
         }
-    }
-
-    @Test("SessionConfiguration and MultiToolConfiguration take the one hosting default")
-    func theStockSettlePeriodIsTheHostingDefault() {
-        #expect(SessionConfiguration().inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
-        #expect(MultiToolConfiguration.default.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
     }
 }

@@ -58,20 +58,19 @@ struct SandboxedRegistryNoProcessTests {
     /// that stopped at an error does not return it.
     private static let completionMarker = "every read verb returned"
 
-    /// The snippet that calls one read verb of each noun of the sandboxed
-    /// registry, and then returns ``completionMarker``.
+    /// The snippet that calls one verb of each noun of the sandboxed registry
+    /// that has a tool (git and the environment are GraphQL groups only), and
+    /// then returns ``completionMarker``.
     private static let readEachNounSnippet = """
         await tools.files.read(\(ToolAPIRenderer.jsStringLiteral(noteFileName)));
-        await tools.git.status({});
-        await tools.environment.variables({});
-        await tools.snapshots.list({});
+        await tools.snapshots.take({});
         await tools.web.search({ query: \(ToolAPIRenderer.jsStringLiteral(WebRun.query)) });
         await tools.\(serverName).\(ScriptedServer.echoToolName)({ \(ScriptedServer.echoTextArgument): "hi" });
         return \(ToolAPIRenderer.jsStringLiteral(completionMarker));
         """
 
     /// The snippet that runs `true` one time through the shell.
-    private static let shellTrueSnippet = #"return await tools.shell.execute({ command: "true" });"#
+    private static let shellTrueSnippet = #"return await tools.shell.run({ command: "true" });"#
 
     // MARK: - The ground of one test
 
@@ -110,13 +109,13 @@ struct SandboxedRegistryNoProcessTests {
         let builder = try await MultiTool.Builder(
             mode: .sandboxed, sandboxProbe: sandboxedProcess, spawnObserver: { spawns.increment() }
         )
-        .withFiles(root: root)
-        .withGit(root: root)
+        .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+        .withGit(root: root, deniedPaths: .none)
         .withEnvironment(context: InjectedEnvironment.context())
         .withWeb(
-            configuration: WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))]),
+            configuration: stub.inPageDirectory(WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
             sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
-        .withCapability(SnapshotsCapability(store: snapshots))
+        .withCapability(try SnapshotsCapability(store: snapshots))
         .withMCP(servers: [server])
         return SandboxedGround(builder: builder, spawns: spawns, scripted: scripted, stub: stub)
     }

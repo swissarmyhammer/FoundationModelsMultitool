@@ -3,8 +3,13 @@
 //
 // The old lists were the `words` of `FileNames.operations`, the rows of
 // `shell.execute` and `snapshots.rollback` in `VerbSynonyms`, and the rows of
-// `code_context`. The pairs are text here, as they were in those lists. Two
-// changes are intended: `trash` no longer calls `files.delete`, and the
+// `code_context`. The pairs are text here, as they were in those lists, with
+// the path of the verb of the noun tool that does the work now (step 5 of the
+// unified namespace). The `code_context` group is now the `code` tool, whose
+// own `search` is no other name of `searchSymbols`; its other verbs are
+// fields of the GraphQL group `code`, with no alias. Two more changes are
+// intended: `trash` is the verb of
+// `tools.files` that moves a file to the Trash, and the
 // endpoint takes 11 new names that the verb aliases of the table give:
 // `catFile`, `viewFile`, `openFile` and `readTextFile` for `Query.file`;
 // `newFile` and `saveFile` for `Mutation.addFile`; `changeFile` for
@@ -50,30 +55,28 @@ struct SharedVerbAliasTests {
         names.map { name in OldAlias(name: name, path: path, binds: binds) }
     }
 
-    /// The names that called a verb in each place, from the old lists.
+    /// The names that called a verb in each place, from the old lists, each
+    /// with the path of the verb of the noun tool that does its work now. A
+    /// long form of a verb of the tool (`readfile`, `writefile`, `editfile`,
+    /// `listfiles`, `searchfiles`) is no alias, the names of a new folder
+    /// have no verb of `tools.files`, and the rollback of a snapshot is in
+    /// the GraphQL group only.
     static let oldAliases =
-        aliases(of: "files.read", ["show", "get", "cat", "view", "open", "readfile", "readtext", "getfile", "showfile"])
-        + aliases(of: "files.write", ["save", "savefile", "addfile", "createfile", "writefile"])
-        + aliases(of: "files.edit", ["updatefile", "editfile"])
+        aliases(of: "files.read", ["show", "get", "cat", "view", "open", "readtext", "getfile", "showfile"])
+        + aliases(of: "files.write", ["save", "savefile", "addfile", "createfile"])
+        + aliases(of: "files.edit", ["updatefile", "patchfiles"])
         + aliases(of: "files.list", ["ls", "dir", "listdir", "listdirectory", "readdir", "lsdir", "listfolder"])
-        + aliases(of: "files.glob", ["find", "findfiles", "listfiles", "globfiles", "matchfiles"])
-        + aliases(of: "files.grep", ["search", "rg", "findtext", "searchtext", "grepfiles", "searchfiles"])
-        + aliases(of: "files.patch", ["patchfiles"])
         + aliases(
-            of: "files.makeDirectory", ["mkdir", "makedir", "createdirectory", "createdir", "newdirectory", "addfolder"])
-        + aliases(of: "files.delete", ["remove", "rm", "del", "unlink", "erase", "removefile", "deletefile"])
-        + aliases(of: "files.removeDirectory", ["rmdir", "removedir", "deletedirectory", "deletedir", "removefolder"])
-        + aliases(of: "shell.execute", ["run", "exec", "runcommand", "command", "sh", "bash"])
-        + aliases(of: "snapshots.rollback", ["reset", "rewind"], binds: false)
-        + aliases(of: "code_context.searchSymbol", ["search", "find", "lookup", "symbol", "findsymbol", "searchsymbols"])
+            of: "files.search",
+            ["find", "findfiles", "globfiles", "matchfiles", "rg", "findtext", "searchtext", "grepfiles"])
         + aliases(
-            of: "code_context.getDefinition", ["definition", "goto", "gotodefinition", "finddefinition", "def"])
-        + aliases(of: "code_context.getReferences", ["references", "refs", "usages", "findreferences", "findusages"])
-        + aliases(of: "code_context.getInboundCalls", ["callers", "whocalls", "incomingcalls", "inboundcalls"])
-        + aliases(of: "code_context.listSymbol", ["symbols", "outline", "listsymbols", "filesymbols"])
-        + aliases(of: "code_context.grepCode", ["grep"])
-        + aliases(of: "code_context.getCallgraph", ["callgraph"])
-        + aliases(of: "code_context.getBlastradius", ["blastradius", "impact"])
+            of: "files.trash",
+            [
+                "remove", "rm", "del", "unlink", "erase", "removefile", "deletefile", "rmdir", "removedir",
+                "deletedirectory", "deletedir", "removefolder",
+            ])
+        + aliases(of: "shell.run", ["exec", "sh", "bash"])
+        + aliases(of: "code.searchSymbols", ["find", "lookup", "symbol", "findsymbol", "searchsymbol"])
 
     /// The names that called a verb only in its group, from the old lists.
     static let oldGroupAliases =
@@ -91,12 +94,10 @@ struct SharedVerbAliasTests {
     /// the endpoint field of a files verb that are not words of a model. A
     /// made-up name that holds such a name is not that verb.
     static let oldWholeAliases =
-        aliases(of: "files.read", ["showfile"]) + aliases(of: "files.write", ["addfile", "createfile", "writefile"])
-        + aliases(of: "files.edit", ["updatefile", "editfile"])
-        + aliases(of: "files.glob", ["globfiles", "matchfiles"]) + aliases(of: "files.grep", ["grepfiles"])
-        + aliases(of: "files.patch", ["patchfiles"]) + aliases(of: "files.makeDirectory", ["addfolder"])
-        + aliases(of: "files.delete", ["removefile", "deletefile"])
-        + aliases(of: "files.removeDirectory", ["removefolder"])
+        aliases(of: "files.read", ["showfile"]) + aliases(of: "files.write", ["addfile", "createfile"])
+        + aliases(of: "files.edit", ["updatefile", "patchfiles"])
+        + aliases(of: "files.search", ["globfiles", "matchfiles", "grepfiles"])
+        + aliases(of: "files.trash", ["removefile", "deletefile", "removefolder"])
 
     /// The old names of each path that the contained-verb table read: each
     /// name of the row that is not a whole name.
@@ -133,7 +134,7 @@ struct SharedVerbAliasTests {
         #expect(row?.groupVerbs.contains { $0.lowercased() == alias.name } == true)
     }
 
-    @Test("trash calls no verb: it becomes the verb that moves a file to the trash")
+    @Test("trash is no alias: it is the verb of the files tool that moves a file to the Trash")
     func trashCallsNoVerb() {
         #expect(VerbSynonyms.rows(for: "trash").isEmpty)
     }
@@ -184,12 +185,12 @@ struct SharedVerbAliasTests {
             selection: #"(id: "a.txt") { path }"#)
         + newNames(
             "mutation", of: "addFile", path: "files.write", ["newFile", "saveFile"],
-            selection: #"(input: { path: "b.txt", content: "x" }) { id }"#)
+            selection: #"(input: { id: "b.txt", content: "x" }) { id }"#)
         + newNames(
             "mutation", of: "updateFile", path: "files.edit", ["changeFile"],
-            selection: #"(input: { path: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
+            selection: #"(input: { id: "a.txt", find: ["hello"], replace: ["bye"] }) { id }"#)
         + newNames(
-            "mutation", of: "removeFile", path: "files.delete", ["rmFile", "delFile", "unlinkFile", "eraseFile"],
+            "mutation", of: "removeFile", path: "files.trash", ["rmFile", "delFile", "unlinkFile", "eraseFile"],
             selection: #"(input: { path: "a.txt" }) { id }"#)
 
     @Test("each new name of an endpoint field calls the verb of the field", arguments: newFieldNames)
@@ -197,15 +198,16 @@ struct SharedVerbAliasTests {
         #expect(VerbSynonyms.rows(for: new.name).map(\.path) == [new.path])
     }
 
-    @Test("the endpoint takes each new name of a field", arguments: newFieldNames)
-    func theEndpointTakesEachNewName(_ new: NewFieldName) async throws {
+    @Test(
+        "the endpoint refuses each new name of a field with a correction that names the field",
+        arguments: newFieldNames)
+    func theEndpointRefusesEachNewName(_ new: NewFieldName) async throws {
         let setup = FilesGraphTests.Setup()
         try setup.write("a.txt", text: "hello\n")
 
         let reply = try await setup.run(new.document)
 
-        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        #expect(reply.rewrote(new.name, to: new.field), "rewrites: \(reply.rewrites)")
+        #expect(reply.refusesWrongName(correctingTo: new.field), "\(new.name): \(reply.messages)")
     }
 
     @Test("a verb alias that is a name of the noun gives no field alias of the noun twice")

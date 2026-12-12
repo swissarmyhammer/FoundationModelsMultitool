@@ -3,22 +3,23 @@
 // Multitool, sections 4 and 5).
 //
 // The composer runs a pre-pass before any group runs, all or nothing:
-// 1. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
+// 1. the folder hook of the host, for every call that has a session;
+// 2. the scope of each group selection: `UNKNOWN_GROUP` for a group that the
 //    session does not have, and `SESSION_REQUIRED` for a `sessionFolder`
 //    group with no session;
-// 2. `GraphQLGate.check` on each package document, with the viewer, the
+// 3. `GraphQLGate.check` on each package document, with the viewer, the
 //    checks and the child-run flag of the call, and the group path of each
-//    root field of the document;
-// 3. the folder hook of the host for each `sessionFolder` group.
+//    root field of the document.
 // Only when no step denies does any group run.
 
 import FoundationModelsExtras
 
 /// What the gate pre-pass of one call on the composed schema reads, besides the viewer and the session of the call.
 ///
-/// The default gate has no check, no child run, no limit on the groups, and no folder hook. The pre-pass still runs
-/// the rules of the marks of each package: for example, a call with no viewer (a model) cannot select a field that
-/// only a person can select.
+/// The gate has no default: each caller states each of its four parts, also when it is empty, so a host that forgets
+/// one does not run a child run as a root run, or a call with no rule check. The pre-pass also runs the rules of the
+/// marks of each package: for example, a call with no viewer (a model) cannot select a field that only a person can
+/// select.
 public struct ComposedGraphQLGate: Sendable {
     /// The checks of each root field of a package document that runs an operation, for example the deny rules.
     public var checks: [any GraphQLFieldCheck]
@@ -32,37 +33,54 @@ public struct ComposedGraphQLGate: Sendable {
     /// tools that the agent selection of the session keeps, and its own groups.
     public var sessionGroups: Set<String>?
 
-    /// The hook of the host that checks the folder of each `sessionFolder` group of the call, or `nil` for no hook.
+    /// The hook of the host that checks that the viewer can see the folder of the session of the call, or `nil` for
+    /// no hook. It runs for every call that has a session.
     public var folderCheck: (any GroupFolderCheck)?
 
     /// Makes a gate.
     ///
+    /// Each parameter has no default: the caller states it.
+    ///
     /// - Parameters:
-    ///   - checks: The checks of each root field that runs an operation. The default has none.
-    ///   - isChildRun: `true` when the call runs in a child agent run. The default is `false`.
-    ///   - sessionGroups: The groups that the session of the call has, or `nil` for each group. The default is `nil`.
-    ///   - folderCheck: The folder hook of the host, or `nil` for no hook. The default is `nil`.
+    ///   - checks: The checks of each root field that runs an operation, or `[]` for none.
+    ///   - isChildRun: `true` when the call runs in a child agent run.
+    ///   - sessionGroups: The groups that the session of the call has, or `nil` for each group.
+    ///   - folderCheck: The folder hook of the host, or `nil` for no hook.
     public init(
-        checks: [any GraphQLFieldCheck] = [], isChildRun: Bool = false, sessionGroups: Set<String>? = nil,
-        folderCheck: (any GroupFolderCheck)? = nil
+        checks: [any GraphQLFieldCheck], isChildRun: Bool, sessionGroups: Set<String>?,
+        folderCheck: (any GroupFolderCheck)?
     ) {
         self.checks = checks
         self.isChildRun = isChildRun
         self.sessionGroups = sessionGroups
         self.folderCheck = folderCheck
     }
+
+    /// The gate of a composed endpoint that runs no call on its own gate: the endpoint that the doctor composes, and
+    /// the endpoint of the `graphql` tool. Each call of the `graphql` tool states its own gate
+    /// (``ComposedGraphQLEndpoint/with(session:gate:)``). If a call ran on this gate, it fails closed: the session has
+    /// no group, so each group selection gives `UNKNOWN_GROUP`.
+    static let refusingEachGroup = ComposedGraphQLGate(
+        checks: [], isChildRun: false, sessionGroups: [], folderCheck: nil)
 }
 
-/// The hook of a host that checks the folder of a `sessionFolder` group before any group of a call runs, for
-/// example that the viewer can see the folder of the session.
+/// The hook of a host that checks that the viewer of a call can see the folder of the session of the call, before
+/// any rule of that session is read.
 public protocol GroupFolderCheck: Sendable {
-    /// Checks the folder of one `sessionFolder` group of a call.
+    /// Checks the folder of the session of a call, for one group of the call.
+    ///
+    /// The composer calls the hook for every call that has a session, before the scope check, the gate and the root
+    /// of `search`. It calls it one time for each group that the call selects or that `search` can search,
+    /// whatever the scope of the group, and one time for the endpoint `sah` when the call selects no group. So the
+    /// group can be one that the session does not have. The denial of the hook is the whole response, with no text
+    /// about the groups or the rules of the session. Give a denial that does not tell that the session exists, for
+    /// example `NOT_FOUND`.
     ///
     /// - Parameters:
-    ///   - group: The name of the group, for example `files`.
-    ///   - session: The session of the call, whose folder the group reads.
+    ///   - group: The name of a group of the call, for example `files`, or `sah` when the call selects no group.
+    ///   - session: The session of the call.
     ///   - viewer: The viewer of the call, or `nil` for the agent of the session itself.
-    /// - Returns: The denial, or `nil` when the group can run.
+    /// - Returns: The denial, or `nil` when the call can go on.
     func checkFolder(group: String, session: String, viewer: GraphQLViewer?) async -> GraphQLFieldDenial?
 }
 

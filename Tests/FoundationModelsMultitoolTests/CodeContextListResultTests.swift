@@ -1,9 +1,12 @@
-// `CodeContextListResultTests` — the result of each list-shaped
-// `code_context` verb also acts as its list ("Postel's rule": be liberal in
-// what you accept).
+// `CodeContextListResultTests` — the result of each list-shaped verb of the
+// `code` tool also acts as its list ("Postel's rule": be liberal in what you
+// accept).
 //
 // SWE-bench run bench24-1023b, django__django-14752 (seq 19079):
 // `refs.map(...)` on a `grepCode` result threw "refs.map is not a function".
+// `grepCode` is now a field of the GraphQL group `code`; the snippet verbs of
+// the `code` tool, `search` and `searchSymbols`, answer a page whose list is
+// `items`.
 
 import Foundation
 import FoundationModels
@@ -12,35 +15,30 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// The arguments of the stand-in location verbs.
+/// The arguments of the stand-in verbs.
 @Generable
 struct ListResultArguments {
-    @Guide(description: "The symbol.")
-    var symbol: String
+    @Guide(description: "The query.")
+    var query: String
 }
 
-/// One location of a stand-in location verb.
+/// The result of the stand-in `search`: a page of matches.
 @Generable
-struct ListResultLocation {
-    @Guide(description: "The file.")
-    var filePath: String
+struct ListResultMatches {
+    @Guide(description: "The matches.")
+    var items: [RepairMatch]
 }
 
-/// The result of the stand-in `getReferences`.
-@Generable
-struct ListResultReferences {
-    @Guide(description: "The references.")
-    var references: [ListResultLocation]
+/// A stand-in for `code.search` that answers one match of its query.
+struct ListResultSearchTool: Tool {
+    let name = "search"
+    let description = "Searches the indexed code."
+    func call(arguments: ListResultArguments) async throws -> ListResultMatches {
+        ListResultMatches(items: [RepairMatch(filePath: "tests/x.py", startLine: 1, text: arguments.query)])
+    }
 }
 
-/// The result of the stand-in `getDefinition`.
-@Generable
-struct ListResultLocations {
-    @Guide(description: "The locations.")
-    var locations: [ListResultLocation]
-}
-
-/// A 1-based position, as a `code_context` `range` carries it since
+/// A 1-based position, as a `range` of the `code` tool carries it since
 /// FoundationModelsCodeContext 223732b.
 @Generable
 struct ListResultPosition {
@@ -68,50 +66,32 @@ struct ListResultRangedLocation {
     var range: ListResultRange
 }
 
-/// The result of the stand-in `getImplementations`.
+/// The result of the stand-in `searchSymbols`: a page of symbols that carry
+/// only a range.
 @Generable
-struct ListResultImplementations {
-    @Guide(description: "The implementations.")
-    var implementations: [ListResultRangedLocation]
+struct ListResultRangedSymbols {
+    @Guide(description: "The symbols.")
+    var items: [ListResultRangedLocation]
 }
 
-/// A stand-in for `code_context.getImplementations` whose items carry only a
-/// range.
-struct ListResultImplementationsTool: Tool {
-    let name = "getImplementations"
-    let description = "Finds the implementations of a symbol."
-    func call(arguments: ListResultArguments) async throws -> ListResultImplementations {
+/// A stand-in for `code.searchSymbols` whose items carry only a range.
+struct ListResultRangedSymbolsTool: Tool {
+    let name = "searchSymbols"
+    let description = "Searches the symbols."
+    func call(arguments: ListResultArguments) async throws -> ListResultRangedSymbols {
         let range = ListResultRange(
             start: ListResultPosition(line: 42, character: 5), end: ListResultPosition(line: 48, character: 1))
-        return ListResultImplementations(implementations: [ListResultRangedLocation(filePath: "d.py", range: range)])
-    }
-}
-
-/// A stand-in for `code_context.getReferences`.
-struct ListResultReferencesTool: Tool {
-    let name = "getReferences"
-    let description = "Finds the references of a symbol."
-    func call(arguments: ListResultArguments) async throws -> ListResultReferences {
-        ListResultReferences(references: [ListResultLocation(filePath: "a.py"), ListResultLocation(filePath: "b.py")])
-    }
-}
-
-/// A stand-in for `code_context.getDefinition`.
-struct ListResultDefinitionTool: Tool {
-    let name = "getDefinition"
-    let description = "Finds the definition of a symbol."
-    func call(arguments: ListResultArguments) async throws -> ListResultLocations {
-        ListResultLocations(locations: [ListResultLocation(filePath: "c.py")])
+        return ListResultRangedSymbols(items: [ListResultRangedLocation(filePath: "d.py", range: range)])
     }
 }
 
 @Suite("CodeContextListResultTests")
 struct CodeContextListResultTests {
 
-    /// The snippet of the run, byte for byte.
+    /// The snippet of the run, with the verb of today.
     private static let refsSnippet = """
-        const file = await tools.files.read({ path: "django/contrib/admin/views/autocomplete.py", offset: 88, limit: 40 });
-        const refs = await tools.code_context.grepCode({ pattern: "AutocompleteJsonView", maxResults: 40 });
+        const file = await tools.files.read({ path: "django/contrib/admin/views/autocomplete.py", start: 88, end: 127 });
+        const refs = await tools.code.search({ query: "AutocompleteJsonView" });
         return { file: file.lines, refs: refs.map(r => ({ file: r.filePath, line: r.line, text: r.text })) };
         """
 
@@ -127,7 +107,7 @@ struct CodeContextListResultTests {
     }
 
     /// Runs `code` with the files group over a root that holds the file of
-    /// the run, beside the stand-in `code_context` verbs.
+    /// the run, beside the stand-in `code` verbs.
     private static func run(_ code: String) async throws -> String {
         let root = TestRunFolder.temporary.appendingPathComponent(UUID().uuidString)
         let url = root.appendingPathComponent("django/contrib/admin/views/autocomplete.py")
@@ -135,19 +115,14 @@ struct CodeContextListResultTests {
         let text = (1...100).map { "line \($0)" }.joined(separator: "\n") + "\n"
         try Data(text.utf8).write(to: url)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
-            .addGroup(
-                named: "code_context",
-                [
-                    RepairMatchesTool(), ListResultReferencesTool(), ListResultDefinitionTool(),
-                    ListResultImplementationsTool(),
-                ] as [any Tool])
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .addGroup(named: "code", [ListResultSearchTool(), ListResultRangedSymbolsTool()] as [any Tool])
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
-    @Test("the snippet of the run: a grepCode result maps as its matches")
-    func grepCodeMapsAsItsMatches() async throws {
+    @Test("the snippet of the run: a code.search result maps as its matches")
+    func searchMapsAsItsMatches() async throws {
         let output = try await Self.run(Self.refsSnippet)
         let answer = try RunOutput.decoded(Answer.self, from: output)
 
@@ -155,29 +130,14 @@ struct CodeContextListResultTests {
         #expect(answer.file.count == 13, "output was: \(output)")
     }
 
-    @Test("a getReferences result maps as its references")
-    func getReferencesMapsAsItsReferences() async throws {
-        let output = try await Self.run(
-            #"const refs = await tools.code_context.getReferences({ symbol: "X" }); return refs.map((r) => r.file);"#)
-
-        #expect(try RunOutput.decoded([String].self, from: output) == ["a.py", "b.py"], "output was: \(output)")
-    }
-
-    @Test("a getDefinition result reads as its locations")
-    func getDefinitionReadsAsItsLocations() async throws {
-        let output = try await Self.run(
-            #"const d = await tools.code_context.getDefinition({ symbol: "X" }); return [d.length, d[0].filePath];"#)
-
-        #expect(output.contains(#"[1,"c.py"]"#), "output was: \(output)")
-    }
-
     @Test("an item with only a range answers line, startLine, and endLine in the 1-based lines of files.read")
     func aRangeAnswersItsLines() async throws {
-        // Every code_context line is 1-based since FoundationModelsCodeContext
-        // 223732b, the same as files.grep and files.read, thus the range's
-        // lines pass through as they are: no +1 and no -1.
+        // Every line of the code tool is 1-based since
+        // FoundationModelsCodeContext 223732b, the same as files.search and
+        // files.read, thus the range's lines pass through as they are: no +1
+        // and no -1.
         let output = try await Self.run(
-            #"const r = await tools.code_context.getImplementations({ symbol: "X" }); return r.map((i) => [i.line, i.startLine, i.endLine]);"#)
+            #"const r = await tools.code.searchSymbols({ query: "X" }); return r.map((i) => [i.line, i.startLine, i.endLine]);"#)
 
         #expect(try RunOutput.decoded([[Int]].self, from: output) == [[42, 42, 48]], "output was: \(output)")
     }

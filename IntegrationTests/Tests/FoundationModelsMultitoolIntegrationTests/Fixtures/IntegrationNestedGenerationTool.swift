@@ -4,6 +4,7 @@ import FoundationModelsRouter
 import ScenarioGrading
 
 @testable import FoundationModelsMultitool
+import MultitoolTestSupport
 
 // The one fixture tool that stays in the gated package. Every other fixture
 // reads plain values and stands in `ScenarioGrading`, where the root test
@@ -138,7 +139,12 @@ struct IntegrationNestedGenerationTool: Tool {
     private func nestedCallOutcome() async -> NestedGenerationOutcome {
         // The nested session is a Router session. It is closed on each path,
         // thus it keeps no hold of the profile after this call.
-        let nested = slot.makeSession()
+        // It has no tool, so no corrective retry cap; it states the settle
+        // period that the tests ran on, and has no person to notify.
+        // It has no folder: it has no tool, thus no root folder exists.
+        let nested = slot.makeSession(
+            workingDirectory: nil, inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+            personNoticeSink: DroppingPersonNoticeSink())
         do {
             _ = try await nested.respond(
                 to: integrationNestedGenerationPrompt,

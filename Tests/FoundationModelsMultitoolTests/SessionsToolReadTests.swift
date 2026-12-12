@@ -44,14 +44,12 @@ struct SessionsToolReadTests {
     /// The label of the fence around each message text.
     private static let untrustedLabel = "untrusted message"
 
-    /// The text that a list with no match gives.
-    private static let noMatchText = "No sessions match."
-
     /// The text that an empty inbox gives.
     private static let emptyInboxText = "No unread messages."
 
-    /// The code-mode verb name that each unknown-session corrective names.
-    private static let listSessionsVerb = "listSessions"
+    /// The call of the code-mode verb `list` that the corrective about a
+    /// session id names. `listSessions` is no name of the verb.
+    private static let listSessionsVerb = "Call list (op `list sessions`)"
 
     /// The mark of the caller session in a listing.
     private static let youMark = "(you)"
@@ -61,10 +59,6 @@ struct SessionsToolReadTests {
 
     /// A text that is not a session id.
     private static let malformedID = "not-a-session"
-
-    /// Each spelling of the archived state: the raw value, and two spellings
-    /// in a different letter case.
-    private static let archivedSpellings = ["archived", "Archived", "ARCHIVED"]
 
     // MARK: - Helpers
 
@@ -96,7 +90,7 @@ struct SessionsToolReadTests {
         let tool = try SessionsTool(directory: directory)
 
         let (output, callerID) = try await Fixtures.asCaller(in: directory) { callerID in
-            (try await tool.call(arguments: Fixtures.payload("list sessions")), callerID)
+            (try await tool.run(Fixtures.payload("list sessions")), callerID)
         }
 
         let lines = output.split(separator: "\n").map(String.init)
@@ -117,53 +111,10 @@ struct SessionsToolReadTests {
         directory.register(session)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload("list sessions"))
+        let output = try await tool.run(Fixtures.payload("list sessions"))
 
         #expect(output.contains("short id \(session.shortID)"), "output was: \(output)")
         #expect(output.contains("slug \(Self.reviewSlug)"), "output was: \(output)")
-    }
-
-    @Test("list sessions with a tag no session has gives \"No sessions match.\"")
-    func listSessionsWithNoMatchSaysSo() async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary())
-        let tool = try SessionsTool(directory: directory)
-
-        let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", Self.reviewTag)]))
-
-        #expect(output == Self.noMatchText)
-    }
-
-    @Test("list sessions with a relative cwd gives a corrective and lists nothing")
-    func listSessionsWithARelativeFolderIsACorrective() async throws {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary()
-        directory.register(session)
-        let tool = try SessionsTool(directory: directory)
-
-        let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("cwd", "project")]))
-
-        #expect(output.contains("absolute"), "output was: \(output)")
-        #expect(!output.contains(session.id.ulidString))
-    }
-
-    @Test(
-        "list sessions with state archived, in any letter case, also finds the recorded sessions, with no includeRecorded",
-        arguments: archivedSpellings
-    )
-    func listSessionsOfArchivedStateIncludesRecordedSessions(_ spelling: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let live = Fixtures.summary()
-        directory.register(live)
-        let archived = Fixtures.summary()
-        directory.register(archived)
-        _ = try await directory.trash(archived.id, by: .user(clientID: "test"))
-        let tool = try SessionsTool(directory: directory)
-
-        let output = try await tool.call(arguments: Fixtures.payload("list sessions", [("state", spelling)]))
-
-        #expect(output.contains(archived.id.ulidString), "output was: \(output)")
-        #expect(!output.contains(live.id.ulidString))
     }
 
     // MARK: - show session
@@ -178,7 +129,7 @@ struct SessionsToolReadTests {
         let output = try await Fixtures.asCaller(in: directory) { callerID in
             try await Self.send(from: other.id, to: callerID, in: directory)
             try directory.finishTurn(of: other.id, lastSummary: Self.lastSummary)
-            return try await tool.call(arguments: Fixtures.payload("show session", [("id", other.id.ulidString)]))
+            return try await tool.run(Fixtures.payload("show session", [("id", other.id.ulidString)]))
         }
 
         #expect(output.contains(SessionState.idle.rawValue), "output was: \(output)")
@@ -196,29 +147,29 @@ struct SessionsToolReadTests {
         directory.register(session)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(
-            arguments: Fixtures.payload("show session", [("id", session.id.ulidString.lowercased())]))
+        let output = try await tool.run(
+            Fixtures.payload("show session", [("id", session.id.ulidString.lowercased())]))
 
         #expect(output.contains(session.id.ulidString), "output was: \(output)")
         #expect(output.contains(Self.reviewTitle))
     }
 
-    @Test("show session of an unknown id gives a corrective that names listSessions")
+    @Test("show session of an unknown id gives a corrective that names list")
     func showSessionOfAnUnknownIDNamesListSessions() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
-        let output = try await tool.call(
-            arguments: Fixtures.payload("show session", [("id", Self.absentID.ulidString)]))
+        let output = try await tool.run(
+            Fixtures.payload("show session", [("id", Self.absentID.ulidString)]))
 
         #expect(output.contains(Self.absentID.ulidString), "output was: \(output)")
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
     }
 
-    @Test("show session of a text that is not a session id gives a corrective that names listSessions")
+    @Test("show session of a text that is not a session id gives a corrective that names list")
     func showSessionOfAMalformedIDNamesListSessions() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
-        let output = try await tool.call(arguments: Fixtures.payload("show session", [("id", Self.malformedID)]))
+        let output = try await tool.run(Fixtures.payload("show session", [("id", Self.malformedID)]))
 
         #expect(output.contains(Self.malformedID), "output was: \(output)")
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
@@ -233,125 +184,88 @@ struct SessionsToolReadTests {
     func anIDThatNamesNoSessionGivesNotFound(_ op: String, _ id: String) async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
-        let output = try await tool.call(arguments: Fixtures.payload(op, [("id", id)]))
+        let output = try await tool.run(Fixtures.payload(op, [("id", id)]))
 
         #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
         #expect(output.contains(Self.listSessionsVerb), "output was: \(output)")
     }
 
-    /// The ops that show a session, in the forms that a model writes.
+    /// The ops that show a session, in the forms that a model writes. The
+    /// long form `showSessions` is no alias (the coordinator, 2026-12-08).
     static let showOps = [
-        "show sessions", "show session", "get sessions", "check session", "sessions show", "show_sessions",
-        "showSessions", "show",
+        "show sessions", "show session", "get sessions", "check session", "sessions show", "show_sessions", "show",
     ]
 
-    @Test("an op that shows a session gives the list when it has no id", arguments: showOps)
-    func showWithNoIDGivesTheList(_ op: String) async throws {
+    /// The list and the show of the sessions are in GraphQL only: a model
+    /// call of each form of the show gets the corrective that names the
+    /// `graphql` tool, and the tool lists nothing.
+    @Test("a model call that shows a session gets the GraphQL-only corrective", arguments: showOps)
+    func aModelShowGetsTheGraphQLOnlyCorrective(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
         let session = Fixtures.summary(title: Self.reviewTitle)
         directory.register(session)
-        let tool = try SessionsTool(directory: directory)
 
-        let expected = try await tool.call(arguments: Fixtures.payload("list sessions"))
+        let output = try await SessionsTool(directory: directory).call(arguments: Fixtures.payload(op))
 
-        #expect(expected.contains(session.id.ulidString), "output was: \(expected)")
-        #expect(try await tool.call(arguments: Fixtures.payload(op)) == expected)
-        #expect(try await tool.call(arguments: Fixtures.payload(op, [("id", " ")])) == expected)
+        #expect(output.contains("is in GraphQL only"), "output was: \(output)")
+        #expect(!output.contains(session.id.ulidString), "output was: \(output)")
     }
 
-    /// The blank values of an `id`, as JSON.
-    static let blankIDs = [#""""#, #"" ""#, "null"]
+    /// The fields after the op of a show with no id, as JSON: no `id`, and a
+    /// null `id`.
+    static let absentIDFields = ["", #", "id": null"#]
 
-    @Test(
-        "a blank id does not hide an alias of the id that has a value", arguments: showOps, blankIDs)
-    func showWithAnIDGivesTheFacts(_ op: String, _ blankID: String) async throws {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary(title: Self.reviewTitle)
-        directory.register(session)
-        let tool = try SessionsTool(directory: directory)
-        let json = #"{"op": "\#(op)", "id": \#(blankID), "sessionId": "\#(session.id.ulidString)"}"#
+    /// A host runs the show (`perform`), as a field of the `sessions` group
+    /// does. With no id, the operation tool of Extras gives the first page of
+    /// `list sessions`.
+    @Test("a host show of a session gives the list when it has no id", arguments: showOps, absentIDFields)
+    func showWithNoIDGivesTheList(_ op: String, _ fields: String) async throws {
+        let (tool, id) = try Self.toolWithOneSession()
 
-        let output = try await tool.call(arguments: GeneratedContent(json: json))
+        let expected = try await tool.perform(Fixtures.payload("list sessions"))
+        let output = try await tool.perform(try GeneratedContent(json: #"{"op": "\#(op)"\#(fields)}"#))
 
-        #expect(output.contains("Title: \"\(Self.reviewTitle)\""), "output was: \(output)")
+        #expect(expected.contains(id.ulidString), "output was: \(expected)")
+        #expect(output == expected)
     }
 
-    /// Puts a payload into one `arguments` key, as an object and as JSON text.
+    /// Makes a tool over a directory with one session, which has the title
+    /// ``reviewTitle``.
     ///
-    /// - Parameter json: The payload.
-    /// - Returns: The two payloads.
-    private static func wrapped(_ json: String) -> [GeneratedContent] {
-        ["arguments", "Arguments"].flatMap { key in
-            [
-                try? GeneratedContent(json: #"{"\#(key)": \#(json)}"#),
-                GeneratedContent(properties: [key: json]),
-            ].compactMap(\.self)
-        }
-    }
-
-    @Test("a show in one arguments key follows the same rule")
-    func showInAWrapperFollowsTheRule() async throws {
+    /// - Returns: The tool, and the id of the session.
+    /// - Throws: What the tool throws when it starts.
+    private static func toolWithOneSession() throws -> (tool: SessionsTool, id: ULID) {
         let directory = InMemorySessionDirectory()
-        let tagged = Fixtures.summary(tags: [Self.reviewTag], title: Self.reviewTitle)
-        directory.register(tagged)
-        directory.register(Fixtures.summary())
-        let tool = try SessionsTool(directory: directory)
-        let all = try await tool.call(arguments: Fixtures.payload("list sessions"))
-        let filtered = try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", Self.reviewTag)]))
-        let facts = try await tool.call(arguments: Fixtures.payload("show session", [("id", tagged.id.ulidString)]))
-        let cases = [
-            (#"{"op": "show sessions", "tag": "\#(Self.reviewTag)"}"#, filtered),
-            (#"{"op": "show session", "id": " "}"#, all),
-            (#"{"op": "show session", "id": "\#(tagged.id.ulidString)"}"#, facts),
-        ]
-
-        #expect(all != filtered)
-        for (json, expected) in cases {
-            for payload in Self.wrapped(json) {
-                #expect(try await tool.call(arguments: payload) == expected, "payload was: \(payload)")
-            }
-        }
+        let session = Fixtures.summary(title: reviewTitle)
+        directory.register(session)
+        return (try SessionsTool(directory: directory), session.id)
     }
+
+    /// Runs a payload for a host over a tool over a directory with one
+    /// session, which has the title ``reviewTitle``.
+    ///
+    /// - Parameter payload: Gives the payload of the call from the id of the
+    ///   session.
+    /// - Returns: The answer of the tool.
+    /// - Throws: What the payload or the tool throws.
+    private static func performWithOneSession(_ payload: (ULID) throws -> GeneratedContent) async throws -> String {
+        let (tool, id) = try toolWithOneSession()
+        return try await tool.perform(try payload(id))
+    }
+
+    /// The blank texts of an `id`: empty, and only space.
+    static let blankIDTexts = ["", "  "]
 
     @Test(
-        "two keys that read as op give the op that the resolver uses",
-        arguments: [
-            #"{"OP": "", "op": "show sessions", "tag": "review"}"#,
-            #"{"op": "", "OP": "show sessions", "tag": "review"}"#,
-            #"{"op": "show sessions", "OP": "read inbox", "tag": "review"}"#,
-            #"{"Op": "read inbox", "OP": "show sessions", "tag": "review"}"#,
-            #"{"op": "list sessions", "OP": "show session", "tag": "review"}"#,
-        ])
-    func showReadsTheOpOfTheResolver(_ json: String) async throws {
-        let directory = InMemorySessionDirectory()
-        directory.register(Fixtures.summary(tags: ["review"]))
-        directory.register(Fixtures.summary())
-        let tool = try SessionsTool(directory: directory)
+        "a host show of a session gives the refusal of show for a blank id", arguments: showOps, blankIDTexts)
+    func showWithABlankIDGivesTheRefusal(_ op: String, _ blankID: String) async throws {
+        let output = try await Self.performWithOneSession { _ in Fixtures.payload(op, [("id", blankID)]) }
 
-        let expected = try await tool.call(arguments: Fixtures.payload("list sessions", [("tag", "review")]))
-
-        #expect(try await tool.call(arguments: GeneratedContent(json: json)) == expected)
+        #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
     }
 
-    @Test("an operation that is not show session gives NOT_FOUND for an unknown id")
-    func archiveOfAnUnknownSessionGivesNotFound() async throws {
-        let directory = InMemorySessionDirectory()
-        let tool = try SessionsTool(directory: directory)
-
-        let calls: [(String, [(String, any ConvertibleToGeneratedContent)])] = [
-            ("remove session", [("id", Self.absentID.ulidString)]),
-            ("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]),
-        ]
-        for (op, fields) in calls {
-            let output = try await Fixtures.asCaller(in: directory) { _ in
-                try await tool.call(arguments: Fixtures.payload(op, fields))
-            }
-            #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
-        }
-    }
-
-    @Test("show sessions with no id reads each filter of list sessions", arguments: showOps)
-    func showWithNoIDReadsTheFilters(_ op: String) async throws {
+    @Test("a host show of the sessions with no id gives the first page with no filter", arguments: showOps)
+    func showWithNoIDIgnoresTheFilters(_ op: String) async throws {
         let directory = InMemorySessionDirectory()
         let tagged = Fixtures.summary(tags: [Self.reviewTag])
         let other = Fixtures.summary()
@@ -359,10 +273,26 @@ struct SessionsToolReadTests {
         directory.register(other)
         let tool = try SessionsTool(directory: directory)
 
-        let output = try await tool.call(arguments: Fixtures.payload(op, [("tag", Self.reviewTag)]))
+        let output = try await tool.perform(Fixtures.payload(op, [("tag", Self.reviewTag)]))
 
-        #expect(output.contains(tagged.id.ulidString), "output was: \(output)")
-        #expect(!output.contains(other.id.ulidString), "output was: \(output)")
+        #expect([tagged, other].allSatisfy { output.contains($0.id.ulidString) }, "output was: \(output)")
+    }
+
+    @Test("an operation that is not show session gives NOT_FOUND for an unknown id")
+    func trashOfAnUnknownSessionGivesNotFound() async throws {
+        let directory = InMemorySessionDirectory()
+        let tool = try SessionsTool(directory: directory)
+
+        let calls: [(String, [(String, any ConvertibleToGeneratedContent)])] = [
+            ("trash session", [("id", Self.absentID.ulidString)]),
+            ("edit session", [("id", Self.absentID.ulidString), ("pinned", true)]),
+        ]
+        for (op, fields) in calls {
+            let output = try await Fixtures.asCaller(in: directory) { _ in
+                try await tool.run(Fixtures.payload(op, fields))
+            }
+            #expect(output.hasPrefix(Self.notFoundPrefix), "output was: \(output)")
+        }
     }
 
     // MARK: - read inbox
@@ -376,8 +306,8 @@ struct SessionsToolReadTests {
 
         let (first, second) = try await Fixtures.asCaller(in: directory) { callerID in
             try await Self.send(from: sender.id, to: callerID, in: directory)
-            let first = try await tool.call(arguments: Fixtures.payload("read inbox"))
-            let second = try await tool.call(arguments: Fixtures.payload("read inbox"))
+            let first = try await tool.run(Fixtures.payload("read inbox"))
+            let second = try await tool.run(Fixtures.payload("read inbox"))
             return (first, second)
         }
 
@@ -397,7 +327,7 @@ struct SessionsToolReadTests {
 
         let output = try await Fixtures.asCaller(in: directory) { callerID in
             try await Self.send(Self.fencedMessageText, from: sender.id, to: callerID, in: directory)
-            return try await tool.call(arguments: Fixtures.payload("read inbox"))
+            return try await tool.run(Fixtures.payload("read inbox"))
         }
 
         #expect(output.contains("````\(Self.untrustedLabel)\n\(Self.fencedMessageText)\n````"), "output was: \(output)")
@@ -407,7 +337,7 @@ struct SessionsToolReadTests {
     func readInboxWithNoCallerIsACorrective() async throws {
         let tool = try SessionsTool(directory: InMemorySessionDirectory())
 
-        let output = try await tool.call(arguments: Fixtures.payload("read inbox"))
+        let output = try await tool.run(Fixtures.payload("read inbox"))
 
         #expect(output != Self.emptyInboxText)
         #expect(output.contains("session"), "output was: \(output)")
@@ -415,14 +345,8 @@ struct SessionsToolReadTests {
 
     // MARK: - The snippet through withSessions
 
-    /// What the snippet reports about the three verbs.
+    /// What the snippet reports about the two reads of the inbox.
     private struct SnippetReport: Decodable {
-        /// What `listSessions` gave.
-        let listed: String
-
-        /// What `checkSession` gave.
-        let checked: String
-
         /// What the first `readInbox` gave.
         let firstRead: String
 
@@ -430,7 +354,7 @@ struct SessionsToolReadTests {
         let secondRead: String
     }
 
-    @Test("tools.sessions.listSessions, checkSession and readInbox work in one runCode snippet through withSessions")
+    @Test("tools.sessions.readInbox works in a runCode snippet through withSessions")
     func theReadVerbsWorkInASnippet() async throws {
         let directory = InMemorySessionDirectory()
         let sender = Fixtures.summary(title: Self.reviewTitle)
@@ -443,69 +367,14 @@ struct SessionsToolReadTests {
             return try await multiTool.call(
                 arguments: RunCodeArguments(
                     code: """
-                        const listed = await tools.sessions.listSessions({});
-                        const checked = await tools.sessions.checkSession({ id: "\(sender.id.ulidString)" });
                         const firstRead = await tools.sessions.readInbox({});
                         const secondRead = await tools.sessions.readInbox({});
-                        return { listed, checked, firstRead, secondRead };
+                        return { firstRead, secondRead };
                         """))
         }
 
         let report = try RunOutput.decoded(SnippetReport.self, from: output)
-        #expect(report.listed.contains(sender.id.ulidString), "listed was: \(report.listed)")
-        #expect(report.checked.contains(Self.reviewTitle), "checked was: \(report.checked)")
         #expect(report.firstRead.contains(Self.messageText), "firstRead was: \(report.firstRead)")
         #expect(report.secondRead == Self.emptyInboxText)
-    }
-
-    /// What the snippet of the names of `show session` reports.
-    private struct NamesReport: Decodable {
-        /// What `showSession` gave for the session.
-        let shown: String
-
-        /// What `checkSession` gave for the session.
-        let checked: String
-
-        /// What `listSessions` gave.
-        let listed: String
-
-        /// What `showSession` gave with no id.
-        let shownList: String
-
-        /// The documentation of `showSession`.
-        let documentation: String
-
-        /// The documentation of `checkSession`.
-        let oldDocumentation: String
-    }
-
-    @Test("in a snippet, checkSession and its documentation are the same as showSession")
-    func theOldVerbNameWorksInASnippet() async throws {
-        let directory = InMemorySessionDirectory()
-        let session = Fixtures.summary(title: Self.reviewTitle)
-        directory.register(session)
-        let tool = try SessionsTool(directory: directory)
-        let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
-
-        let output = try await multiTool.call(
-            arguments: RunCodeArguments(
-                code: """
-                    const id = "\(session.id.ulidString)";
-                    return {
-                      shown: await tools.sessions.showSession({ id }),
-                      checked: await tools.sessions.checkSession({ id }),
-                      listed: await tools.sessions.listSessions({}),
-                      shownList: await tools.sessions.showSession({}),
-                      documentation: docs("sessions.showSession"),
-                      oldDocumentation: docs("tools.sessions.checkSession"),
-                    };
-                    """))
-
-        let report = try RunOutput.decoded(NamesReport.self, from: output)
-        #expect(report.shown.contains(Self.reviewTitle), "shown was: \(report.shown)")
-        #expect(report.checked == report.shown)
-        #expect(report.shownList == report.listed)
-        #expect(report.documentation.contains("function showSession"), "docs were: \(report.documentation)")
-        #expect(report.oldDocumentation == report.documentation)
     }
 }

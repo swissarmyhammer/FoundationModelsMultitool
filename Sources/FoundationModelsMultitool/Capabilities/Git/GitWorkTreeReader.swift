@@ -2,7 +2,7 @@
 // of one file in the work folder, or the correction that says why there is
 // none.
 //
-// `tools.git.diff` reads each side with no ref through this reader: a file
+// `diff` of the group `git` reads each side with no ref through this reader: a file
 // side of the file mode with no `@ref`, and the new side of each file of the
 // automatic mode. A side with a ref reads the commit through the blob reader
 // (`GitBlobReader.swift`) instead. The two readers give the same `GitBlob`,
@@ -62,6 +62,7 @@ extension GitContext {
         else {
             return .failure(pathRejection(outsideWorkFolderDescription, path: path))
         }
+        ReadReach.note([url.path(percentEncoded: false)])
         return PathCorrective.readData(at: url, path: path)
             .mapError { failure in CorrectiveRejection(correctiveMessage: failure.correctiveMessage) }
             .flatMap { data in

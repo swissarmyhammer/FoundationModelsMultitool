@@ -20,7 +20,7 @@
 // as "not yet blamable", and this layer keeps that contract. Any other
 // failure is a `LibGit2Error`; the verb changes it into one correction.
 //
-// A blame at a revision (the `rev` argument of `tools.git.blame`) has one
+// A blame at a revision (the `rev` argument of `blame` of the group `git`) has one
 // step only: `git_blame_file` with `newest_commit` set to the commit of the
 // revision. libgit2 then reads the blob of that commit, not the work folder,
 // thus no buffer layer runs. Both kinds of blame read their hunks through one
@@ -90,6 +90,7 @@ extension LibGit2Repository {
     /// - Throws: ``LibGit2Error`` when the blame fails for a reason other than
     ///   an untracked file or a file that no commit holds.
     func blameLines(atPath path: String, content: Data, lineCount: Int) throws(LibGit2Error) -> [LibGit2LineBlame] {
+        noteReads(of: [path])
         guard lineCount > 0 else { return [] }
         guard isTracked(path) else { return Array(repeating: .untracked, count: lineCount) }
         guard git_repository_head_unborn(handle) != LibGit2.trueValue else {
@@ -126,6 +127,7 @@ extension LibGit2Repository {
     ///   no object, and ``LibGit2Error`` when the ref is not valid, when the
     ///   commit holds no file at `path`, or when the blame fails.
     func blameLines(atPath path: String, revision: String, lineCount: Int) throws(LibGit2Error) -> [LibGit2LineBlame] {
+        noteReads(of: [path])
         guard lineCount > 0 else { return [] }
         guard let commitID = try commitID(forRevision: revision) else {
             throw LibGit2Error(code: GIT_ENOTFOUND.rawValue, message: Self.unknownRevisionText)

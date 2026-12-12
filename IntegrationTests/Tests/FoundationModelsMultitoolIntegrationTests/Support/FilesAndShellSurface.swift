@@ -4,6 +4,7 @@ import FoundationModelsMetadataRegistry
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The name of the shell store directory inside the session root.
 private let filesAndShellStoreDirectoryName = ".shell"
@@ -85,7 +86,7 @@ func makeFilesAndShellSurface(
 ) throws -> FilesAndShellSurface {
     let root = LiveRouterFixture.makeTempDir()
     let registry = try MultiTool.Builder(mode: .open)
-        .withFiles(root: root, readOnly: false)
+        .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .testProcessWatcher)
         .withShell(storeDirectory: root.appendingPathComponent(filesAndShellStoreDirectoryName, isDirectory: true))
         .addTools(tools)
         .buildRegistry()

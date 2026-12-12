@@ -1,23 +1,22 @@
-// `Branches` — the `tools.git.branches` verb.
+// `Branches` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.branches` takes no argument, and gives the
+// git.md § "Verbs": `branches` of the group `git` takes no argument, and gives the
 // local branches, the current branch, and the main branch. The sources are
 // `list_local_branches`, `get_current_branch`, and `main_branch` of
 // `swissarmyhammer-git`. The `LibGit2` layer (`LibGit2Branches.swift`) reads
 // the branches, and this verb calls only that layer, never the C API (git.md §
 // "Decisions", item 10).
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `branches`
-// and the surface path renders as `tools.git.branches`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
 // The main branch follows `main_branch` of the source: `main` when that local
 // branch exists, else `master`, else none. The source gives an error for none;
 // this verb gives `nil`, because a repository with no such branch is a fact,
 // not a mistake of the model. The choice is one function of the layer
 // (`LibGit2Repository.mainBranchName(among:)`), because the merge target of
-// `tools.git.changes` reads the same choice.
+// `changes` of the group `git` reads the same choice.
 //
 // A branch list the verb cannot read stays IN BAND, as a `correction` beside
 // no branch. It is never thrown: a root in no repository and a list that
@@ -27,12 +26,12 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.git.branches`: none. The verb reads each local
+/// The arguments of `branches` of the group `git`: none. The verb reads each local
 /// branch.
 @Generable
 struct BranchesArguments {}
 
-/// The result of `tools.git.branches`: the local branches, the current
+/// The result of `branches` of the group `git`: the local branches, the current
 /// branch, and the main branch, or the correction that says why there is no
 /// list.
 ///
@@ -124,11 +123,6 @@ extension Branches {
 
 /// Gives the local branches, the current branch, and the main branch.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const { current, main } = await tools.git.branches({});
-/// ```
-///
 /// The contract: the names of the local branches in name order, the branch
 /// that HEAD names (`nil` for a detached HEAD and for a repository with no
 /// commit), and the main branch (`main`, else `master`, else `nil`). A root in
@@ -136,7 +130,7 @@ extension Branches {
 struct Branches: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.branches`.
+    /// `branches` of the group `git`.
     let name = "branches"
 
     /// The usage instructions, as the model reads them.

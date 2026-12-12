@@ -146,7 +146,7 @@ private struct GradedDiscoveryGroup: Sendable {
 /// - "open a file and look at one region of it closely" (`files.read`), the
 ///   same as "i need to read the source file where the defect lives".
 /// - "run only the one test that reproduces the bug" and "run a shell command
-///   in the project directory" (`shell.execute`), the same kind of "run …"
+///   in the project directory" (`shell.run`), the same kind of "run …"
 ///   phrase as "i want to run the project test suite now".
 ///
 /// **How these were written, which is the whole value of the group.** A model
@@ -169,44 +169,46 @@ private struct GradedDiscoveryGroup: Sendable {
 ///
 /// The correct paths were declared afterwards, once the phrases were fixed, by
 /// a reader of the nine tool descriptions of the surface. The declaration
-/// therefore cannot have steered the wording.
+/// therefore cannot have steered the wording. When the surface changed, only
+/// the declared paths changed with it, by the rule on ``agentSurfaceQueries``,
+/// and `files.trash` also answers the query that deletes a directory.
 private let heldOutQueries = [
     GradedDiscoveryQuery(
         task: "show me the files and folders in this checkout",
-        correctPaths: ["files.glob", "shell.execute"]),
+        correctPaths: ["files.list", "files.search", "shell.run"]),
     GradedDiscoveryQuery(
         task: "i need to read the source file where the defect lives",
         correctPaths: ["files.read"]),
     GradedDiscoveryQuery(
         task: "find every place in the code that mentions this function name",
-        correctPaths: ["files.grep"]),
+        correctPaths: ["files.search"]),
     GradedDiscoveryQuery(
         task: "change a few lines in an existing source file",
-        correctPaths: ["files.edit", "files.patch"]),
+        correctPaths: ["files.edit"]),
     GradedDiscoveryQuery(
         task: "rewrite the whole contents of a module",
-        correctPaths: ["files.write", "files.patch"]),
+        correctPaths: ["files.write", "files.edit"]),
     GradedDiscoveryQuery(
         task: "create a new file to hold a regression test",
-        correctPaths: ["files.write", "files.patch"]),
+        correctPaths: ["files.write", "files.edit"]),
     GradedDiscoveryQuery(
         task: "i want to run the project test suite now",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
     GradedDiscoveryQuery(
         task: "i need to see what the failing test printed",
-        correctPaths: ["shell.getLines", "shell.grepHistory"]),
+        correctPaths: ["shell.read", "shell.search"]),
     GradedDiscoveryQuery(
         task: "read the log file that the last run wrote",
-        correctPaths: ["files.read", "shell.getLines"]),
+        correctPaths: ["files.read", "shell.read"]),
     GradedDiscoveryQuery(
         task: "delete a leftover temporary directory",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["files.trash", "shell.run"]),
     GradedDiscoveryQuery(
         task: "remove a scratch file i made earlier",
-        correctPaths: ["files.patch", "shell.execute"]),
+        correctPaths: ["files.edit", "files.trash", "shell.run"]),
     GradedDiscoveryQuery(
         task: "check which source files i have changed so far",
-        correctPaths: ["shell.execute"]),
+        correctPaths: ["shell.run"]),
 ]
 
 /// The two graded groups this measurement drives, in report order.

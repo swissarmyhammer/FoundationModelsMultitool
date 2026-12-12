@@ -1,11 +1,11 @@
 // `LibGit2Commit` — the commit calls of the `LibGit2` layer that more than one
 // verb uses: find the commit that a ref names, and read the facts of a commit.
 //
-// `tools.git.blame` reads the author and the date of the commit of each line.
-// `tools.git.log` reads the same facts and the subject of each commit that it
-// walks. `tools.git.show` and `tools.git.log` find the commit that a ref names,
-// and `tools.git.changes` finds the id of the commit at each end of a range.
-// `tools.git.log` and `tools.git.commit` diff a commit against its first
+// `blame` of the group `git` reads the author and the date of the commit of each line.
+// `log` of the group `git` reads the same facts and the subject of each commit that it
+// walks. `show` of the group `git` and `log` of the group `git` find the commit that a ref names,
+// and `changes` of the group `git` finds the id of the commit at each end of a range.
+// `log` of the group `git` and `commit` of the group `git` diff a commit against its first
 // parent. Thus each of these reads is one function here, and no verb file
 // holds its own copy.
 //
@@ -217,7 +217,7 @@ extension LibGit2Repository {
     /// - Parameter commit: The open commit.
     /// - Returns: The tree, or `nil` for a root commit. The caller frees it.
     /// - Throws: ``LibGit2Error`` when the parent or its tree cannot be read.
-    private func firstParentTree(of commit: OpaquePointer) throws(LibGit2Error) -> OpaquePointer? {
+    func firstParentTree(of commit: OpaquePointer) throws(LibGit2Error) -> OpaquePointer? {
         guard git_commit_parentcount(commit) > 0 else { return nil }
         let parent = try LibGit2.makeHandle { parent in git_commit_parent(&parent, commit, Self.firstParentIndex) }
         defer { git_commit_free(parent) }

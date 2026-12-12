@@ -13,6 +13,7 @@ import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 import FoundationModelsHooks
 
 /// Tests for ``InnerCallCheck`` and `MultiTool.Builder.withInnerCallCheck(_:)`.
@@ -92,10 +93,11 @@ struct InnerCallCheckTests {
                 over: .inMemory, name: InnerCallCheckTests.serverName)
             self.scripted = scripted
             var builder = try await MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
-                .withCapability(ShellCapability(runner: runner))
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                .withCapability(try ShellCapability(runner: runner))
                 .withWeb(
-                    configuration: WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))]),
+                    configuration: stub.inPageDirectory(
+                        WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
                     sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
                 .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
                 .withMCP(servers: [server])
@@ -124,7 +126,7 @@ struct InnerCallCheckTests {
     /// The snippet that makes the marker file with the shell, and gives the
     /// text of the error when the call fails.
     private static let touchSnippet = """
-        try { await tools.shell.execute({ command: "touch \(markerName)" }); return "ran"; } \
+        try { await tools.shell.run({ command: "touch \(markerName)" }); return "ran"; } \
         catch (error) { return "denied: " + String(error); }
         """
 
@@ -132,7 +134,7 @@ struct InnerCallCheckTests {
 
     @Test("a denied shell command does not run, and the snippet gets the code, the message and the retry rule")
     func aDeniedShellCommandDoesNotRun() async throws {
-        let recorder = Recorder(denying: ["shell.execute"])
+        let recorder = Recorder(denying: ["shell.run"])
         let setup = try await Setup(recorder: recorder)
 
         let output = try await setup.run(Self.touchSnippet)
@@ -141,7 +143,7 @@ struct InnerCallCheckTests {
         #expect(output.contains("denied: "), "output: \(output)")
         #expect(output.contains(Self.code) && output.contains(Self.message), "output: \(output)")
         #expect(output.contains("A retry of the same call gives the same result"), "output: \(output)")
-        let call = try #require(recorder.seen.first { $0.path == "shell.execute" })
+        let call = try #require(recorder.seen.first { $0.path == "shell.run" })
         #expect(call.argumentsJSON.contains("touch \(Self.markerName)"), "arguments: \(call.argumentsJSON)")
         #expect(!call.isReadOnly)
     }
@@ -154,7 +156,7 @@ struct InnerCallCheckTests {
         let output = try await setup.run(Self.touchSnippet)
 
         #expect(FileManager.default.fileExists(atPath: setup.marker.path), "output: \(output)")
-        #expect(recorder.seen.map(\.path).contains("shell.execute"))
+        #expect(recorder.seen.map(\.path).contains("shell.run"))
     }
 
     @Test("with no check, a shell command runs as before")
@@ -190,21 +192,22 @@ struct InnerCallCheckTests {
     static let factCases = [
         FactCase(call: #"tools.files.read({ path: "a.txt" })"#, path: "files.read", facts: [.read], isReadOnly: true),
         FactCase(
-            call: #"tools.files.write({ path: "a.txt", content: "x" })"#, path: "files.write", facts: [.change],
+            call: #"tools.files.write({ path: "a.txt", content: "x" })"#, path: "files.write",
+            facts: [.read, .change], isReadOnly: false),
+        FactCase(
+            call: #"tools.files.trash({ path: "a.txt" })"#, path: "files.trash", facts: [.read, .change],
             isReadOnly: false),
         FactCase(
-            call: #"tools.files.delete({ path: "a.txt" })"#, path: "files.delete", facts: [.change, .delete],
-            isReadOnly: false),
+            call: #"tools.web.read({ url: "https://example.com/" })"#, path: "web.read",
+            facts: [.read, .network, .send], isReadOnly: false),
         FactCase(
-            call: #"tools.web.fetch({ url: "https://example.com/" })"#, path: "web.fetch", facts: [.read, .network],
+            call: #"tools.sessions.search({ query: "x" })"#, path: "sessions.search", facts: [.read],
             isReadOnly: true),
         FactCase(
-            call: "tools.sessions.listSessions({})", path: "sessions.listSessions", facts: [.read], isReadOnly: true),
-        FactCase(
             call: #"tools.sessions.sendMessage({ to: "@x", message: "hi" })"#, path: "sessions.sendMessage",
-            facts: [.send, .delegate], isReadOnly: false),
+            facts: [.read, .change, .send, .delegate], isReadOnly: false),
         FactCase(
-            call: #"tools.sessions.removeShare({})"#, path: "sessions.removeShare", facts: [.change, .delete],
+            call: #"tools.sessions.readInbox({})"#, path: "sessions.readInbox", facts: [.read, .change],
             isReadOnly: false),
     ]
 
@@ -220,32 +223,22 @@ struct InnerCallCheckTests {
         #expect(call.isReadOnly == factCase.isReadOnly)
     }
 
-    @Test("the facts of an MCP tool come from its hints, with the defaults of the MCP specification")
-    func theFactsOfAnMCPToolComeFromItsHints() {
-        let closedRead = ToolAnnotations(readOnlyHint: true, openWorldHint: false)
-        let closedChange = ToolAnnotations(destructiveHint: false, openWorldHint: false)
-
-        // No hint: the specification says destructive and open world.
-        #expect(InnerCallFacts.facts(of: ToolAnnotations()) == [.change, .delete, .network])
-        #expect(InnerCallFacts.facts(of: ToolAnnotations(readOnlyHint: true)) == [.read, .network])
-        #expect(InnerCallFacts.facts(of: closedRead) == [.read])
-        #expect(InnerCallFacts.facts(of: closedChange) == [.change])
-    }
-
     /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
     /// or `network` must see, with their facts.
     static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
-        ("edit mcp server", [.change, .delete, .network], EditMCPServer.facts),
-        ("add mcp server", [.change, .network], AddMCPServer.facts),
-        ("enable mcp server", [.change, .network], EnableMCPServer.facts),
-        ("send message", [.send, .delegate], SendMessage.facts),
-        ("continue external session", [.change, .delegate], ContinueExternalSession.facts),
-        ("remove mcp server", [.change, .delete], RemoveMCPServer.facts),
-        ("add session", [.change, .delegate], AddSession.facts),
-        ("fork session", [.change, .delegate], ForkSession.facts),
-        ("reply message", [.send, .delegate], ReplyMessage.facts),
-        ("add share", [.change, .send], AddShare.facts),
-        ("edit share", [.change, .send], EditShare.facts),
+        ("edit mcp server", OperationFact.allCases, EditMCPServer.facts),
+        ("add mcp server", OperationFact.allCases, AddMCPServer.facts),
+        ("enable mcp server", OperationFact.allCases, EnableMCPServer.facts),
+        ("restore mcp server", OperationFact.allCases, RestoreMCPServer.facts),
+        ("send message", [.read, .change, .send, .delegate], SendMessage.facts),
+        ("continue external session", [.read, .change, .delegate], ContinueExternalSession.facts),
+        ("empty trash", [.read, .change, .delete], EmptyMCPServersTrash.facts),
+        ("empty trash", [.read, .change, .delete], EmptyTrash.facts),
+        ("add session", [.read, .change, .delegate], AddSession.facts),
+        ("fork session", [.read, .change, .delegate], ForkSession.facts),
+        ("reply message", [.read, .change, .send, .delegate], ReplyMessage.facts),
+        ("add share", [.read, .change, .send, .network], AddShare.facts),
+        ("edit share", [.read, .change, .send, .network], EditShare.facts),
         ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
     ]
 
@@ -256,22 +249,80 @@ struct InnerCallCheckTests {
         }
     }
 
-    @Test("each built-in verb of a full registry has its facts in the table")
+    @Test("each verb of a full registry declares its facts")
     func eachBuiltInVerbHasItsFacts() throws {
         let root = TestSupport.makeTemporaryDirectory(named: "InnerCallCheckTests")
         let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
-            .withGit(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withGit(root: root, deniedPaths: .none)
             .withEnvironment(context: InjectedEnvironment.context())
-            .withCapability(ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
-            .withCapability(SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))
+            .withCapability(try ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
+            .withCapability(
+                try SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))
             .withWeb(configuration: WebConfiguration(providers: []))
             .buildRegistry()
 
-        let missing = registry.tools.filter { _, tool in InnerCallFacts.builtInFacts(of: tool) == nil }.keys.sorted()
+        let missing = registry.tools.filter { _, tool in
+            InnerCallFacts.builtInFacts(of: tool) == nil && !(tool is any SingleOperationTool)
+        }.keys.sorted()
 
-        #expect(missing == [], "built-in verbs with no facts: \(missing)")
+        #expect(missing == [], "verbs with no declared facts: \(missing)")
+    }
+
+    @Test(
+        "the check sees the declared operation of a tools.<noun>.<verb> call of a snippet",
+        arguments: NounVerbCallFixtures.calls)
+    func theCheckSeesTheOperationOfAVerbCall(_ call: NounVerbCall) async throws {
+        let recorder = Recorder(denying: nil)
+        let registry = try NounVerbCallFixtures.makeBuilder().withInnerCallCheck(recorder.check).buildRegistry()
+        try #require(registry.tools[call.path] is OperationVerbTool, "paths: \(registry.tools.keys.sorted())")
+
+        _ = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: call.snippet))
+
+        #expect(recorder.seen.map { $0.operation?.opString } == [call.operation])
+    }
+
+    @Test("searchTools runs no operation, so the check sees none")
+    func theCheckSeesNoOperation() async throws {
+        let recorder = Recorder(denying: nil)
+        let setup = try await Setup(recorder: recorder)
+
+        _ = try await setup.run(#"try { await tools.searchTools({ task: "x" }); } catch (error) {} return 1;"#)
+
+        let seen = try #require(
+            recorder.seen.first { $0.path == MultiTool.searchToolsPath }, "seen: \(recorder.seen.map(\.path))")
+        #expect(seen.operation == nil)
+    }
+
+    /// A call of `tools.runCode` in a snippet runs nothing: the decision of
+    /// the user (2026-12-07), "No nesting". Thus no check of the host sees it.
+    @Test("a call of tools.runCode in a snippet runs nothing, so the check does not see it")
+    func theCheckDoesNotSeeARefusedRunCode() async throws {
+        let recorder = Recorder(denying: nil)
+        let setup = try await Setup(recorder: recorder)
+
+        _ = try await setup.run(#"try { await tools.runCode("return 1;"); } catch (error) {} return 1;"#)
+
+        #expect(recorder.seen.map(\.path) == [])
+    }
+
+    @Test("a tool of one operation that a host adds has the facts and the operation of that operation")
+    func aSingleOperationToolOfTheHostHasItsFacts() async throws {
+        let recorder = Recorder(denying: nil)
+        let registry = try MultiTool.Builder(mode: .open)
+            .addGroup(named: ProbeOperationTool.group, [ProbeOperationTool()])
+            .withInnerCallCheck(recorder.check)
+            .buildRegistry()
+
+        _ = try await MultiTool(registry: registry).call(
+            arguments: RunCodeArguments(
+                code: "try { await tools.\(ProbeOperationTool.group).\(ProbeOperationTool.toolName)({}); } "
+                    + "catch (error) {} return 1;"))
+
+        let seen = try #require(recorder.seen.first, "the check saw no call")
+        #expect(seen.operation == ProbeOperationTool.descriptor)
+        #expect(seen.facts == ProbeOperationTool.descriptor.facts)
     }
 
     @Test("a call with no facts is not read-only")
@@ -282,19 +333,19 @@ struct InnerCallCheckTests {
     /// One form of a shell call in a snippet: positional, with an other name of
     /// the key, or as an array of words.
     static let commandForms = [
-        #"tools.shell.execute("touch \#(markerName)")"#,
-        #"tools.shell.execute({ cmd: "touch \#(markerName)" })"#,
-        #"tools.shell.execute({ command: ["touch", "\#(markerName)"] })"#,
+        #"tools.shell.run("touch \#(markerName)")"#,
+        #"tools.shell.run({ cmd: "touch \#(markerName)" })"#,
+        #"tools.shell.run({ command: ["touch", "\#(markerName)"] })"#,
     ]
 
     @Test("the check gets the command under its own key, in each form of the call", arguments: commandForms)
     func theCheckGetsTheFinalArguments(_ form: String) async throws {
-        let recorder = Recorder(denying: ["shell.execute"])
+        let recorder = Recorder(denying: ["shell.run"])
         let setup = try await Setup(recorder: recorder)
 
         _ = try await setup.run("try { await \(form); } catch (error) {} return 1;")
 
-        let call = try #require(recorder.seen.first { $0.path == "shell.execute" })
+        let call = try #require(recorder.seen.first { $0.path == "shell.run" })
         let data = try #require(call.argumentsJSON.data(using: .utf8))
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["command"] as? String == "touch \(Self.markerName)", "arguments: \(call.argumentsJSON)")
@@ -308,16 +359,19 @@ struct InnerCallCheckTests {
 
         _ = try await setup.run(Self.touchSnippet)
 
-        let call = try #require(recorder.seen.first { $0.path == "shell.execute" })
+        let call = try #require(recorder.seen.first { $0.path == "shell.run" })
         #expect(Set(call.facts) == Set(OperationFact.allCases))
     }
 
-    @Test("the facts of a GraphQL document: read for queries only, else change")
+    @Test("the facts of a GraphQL document of an endpoint of this package: read for queries only, else each fact")
     func theFactsOfAGraphQLDocument() {
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "{ sessions { id } }"}"#) == [.read])
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#)
-            == [.change])
-        #expect(InnerCallFacts.graphQLFacts(of: #"{"query": "not a document"}"#) == [.change])
+        let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
+        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
+        let facts = { (arguments: String) in InnerCallFacts.facts(of: tool, argumentsJSON: arguments) }
+
+        #expect(facts(#"{"query": "{ sessions { items { id } } }"}"#) == [.read])
+        #expect(facts(#"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#) == OperationFact.allCases)
+        #expect(facts(#"{"query": "not a document"}"#) == OperationFact.allCases)
     }
 
     // MARK: - Each path
@@ -362,20 +416,52 @@ struct InnerCallCheckTests {
             let arguments = try Self.sampleArguments(of: try #require(setup.registry.tools[path]))
             return "try { await tools\(access)(\(arguments)); } catch (error) {}"
         }
-        let extra = [
-            #"try { await tools.searchTools({ task: "x" }); } catch (error) {}"#,
-            #"try { await tools.runCode("return 1;"); } catch (error) {}"#,
-        ]
+        let extra = [#"try { await tools.searchTools({ task: "x" }); } catch (error) {}"#]
 
         _ = try await setup.run((calls + extra).joined(separator: "\n") + "\nreturn 1;")
 
         let seen = Set(recorder.seen.map(\.path))
         #expect(paths.subtracting(seen).sorted() == [])
-        #expect(seen.isSuperset(of: [MultiTool.searchToolsPath, MultiTool.runCodePath]))
+        #expect(seen.contains(MultiTool.searchToolsPath))
         let kinds = paths.compactMap { setup.registry.tools[$0] }
         #expect(kinds.contains { $0 is OperationVerbTool })
         #expect(kinds.contains { $0 is MCPTool })
-        #expect(kinds.contains { $0 is Execute })
-        #expect(kinds.contains { $0 is Fetch })
+    }
+}
+
+/// A tool of a host that is one operation, which reads: a `SingleOperationTool`
+/// that is not a verb of this package. Its operation has facts that differ
+/// from the facts of a call whose facts are not known.
+struct ProbeOperationTool: SingleOperationTool {
+    /// The group that the host adds the tool under.
+    static let group = "probe"
+
+    /// The name of the tool, which is its verb in the group.
+    static let toolName = "look"
+
+    /// The one operation of the tool.
+    static let descriptor = OperationDescriptor(
+        verb: toolName, noun: group, opString: "\(toolName) \(group)", description: "Looks at the probe.",
+        parameters: [], isReadOnly: true, facts: [.read])
+
+    /// The arguments of the tool: none.
+    @Generable
+    struct Arguments {}
+
+    /// The name of the tool: ``toolName``.
+    let name = toolName
+
+    /// The description of the tool: the description of ``descriptor``.
+    let description = descriptor.description
+
+    /// The one operation of the tool.
+    var operation: OperationDescriptor { Self.descriptor }
+
+    /// Gives an empty answer.
+    ///
+    /// - Parameter arguments: No argument.
+    /// - Returns: An empty text.
+    func call(arguments: Arguments) async throws -> String {
+        ""
     }
 }

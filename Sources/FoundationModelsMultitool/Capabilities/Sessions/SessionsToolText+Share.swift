@@ -23,14 +23,33 @@ extension SessionsToolText {
     /// The answer of `show share`, `add share` and `edit share`: what the
     /// call did, and the link and the state of the share.
     ///
+    /// The call can ask that anyone with the link can open the share. If the share stays private,
+    /// the answer tells why. A share of the session exists and keeps its access. The answer
+    /// compares the request with the result, and adds no field.
+    ///
     /// - Parameters:
     ///   - share: The share.
     ///   - id: The shared session.
     ///   - change: What the call did to the share.
+    ///   - askedAnyoneWithLink: The access that the call asked for, or `nil` when it asked for none.
     /// - Returns: The answer, which has no content of the session.
-    static func shareAnswer(_ share: SessionShare, of id: ULID, change: SessionShareChange) -> String {
-        "\(changeSentence(change, of: id)) \(shareState(share))"
+    static func shareAnswer(
+        _ share: SessionShare, of id: ULID, change: SessionShareChange, askedAnyoneWithLink: Bool? = nil
+    ) -> String {
+        let answer = "\(changeSentence(change, of: id)) \(shareState(share))"
+        guard askedAnyoneWithLink == true, !share.anyoneWithLink else {
+            return answer
+        }
+        return "\(answer) \(stayedPrivate)"
     }
+
+    /// The sentence of a share that stays private when a call asked that anyone with the link can
+    /// open it. A share of the session exists, and its access does not change (TestudoApp 77e3a438).
+    static let stayedPrivate = """
+        This session already has a private share that only invited people can open, so its access \
+        did not change. To let anyone with the link open it, remove the share and add it again, or \
+        change it with the command \(shareUICommand) of the Session menu. Do not repeat this call.
+        """
 
     /// The answer of `remove share`.
     ///

@@ -1,16 +1,21 @@
 // The pages of the `git` GraphQL endpoint (task `^21ch58j`): one
-// `<Item>Page { items nextCursor }` type for each list, with the arguments
+// `<Item>Page { items nextCursor total }` type for each list, with the arguments
 // `first` and `after` of the Extras conventions (`GraphQLPage`, `ListPaging`).
 //
 // Two kinds of list give pages:
 //
-// - A list that a git verb pages itself: the commits of `tools.git.log` and
-//   the files of `tools.git.commit`. The cursor is the cursor of the verb
+// - A list that a git verb pages itself: the commits of `Log` and
+//   the files of `Commit`. The cursor is the cursor of the verb
 //   (`GitPageCursor`), which holds the sha of the commit, thus a new commit
 //   between two calls does not move a page.
 // - A list that the endpoint holds whole: the branches, the changed files and
 //   the entity changes of a diff. `ListPaging.page(of:id:order:request:)`
 //   cuts the page.
+//
+// The page of a list that the endpoint holds whole has `total`. The page of
+// a list that a git verb pages itself has the `total` of the verb: each file of
+// a commit, and each commit of a log with no path. A log with a path has a
+// null `total`: the count would read the tree diff of each commit.
 
 import Foundation
 import FoundationModelsExtras
@@ -23,6 +28,11 @@ struct GitGraphPage<Item: Sendable>: Sendable {
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
+
+    /// The count of the items that match the request (`Page.total`), or
+    /// `nil` when the list cannot count them with no extra read: a log with
+    /// a path would read the tree diff of each commit.
+    let total: Int?
 }
 
 extension GitGraphPage {
@@ -42,8 +52,45 @@ extension GitGraphPage {
         _ items: [Item], arguments: PageArguments, id: (Item) -> String, order: PageOrder<Item>, list: PageList
     ) throws -> GitGraphPage {
         let page = try ListPaging.page(of: items, id: id, order: order, request: arguments.request(), list: list)
-        return GitGraphPage(items: page.items, nextCursor: page.nextCursor)
+        return GitGraphPage(items: page.items, nextCursor: page.nextCursor, total: page.total)
     }
+
+    /// Cuts one page from a list in the order of a name of git: a path or a
+    /// branch name. Git keeps two names that Swift calls equal as two items,
+    /// so each one gets a key of its own (``pageKey(of:)``) and the list is in
+    /// the order of these keys. With the name as the key, a page that ends at
+    /// the one would skip the other.
+    ///
+    /// - Parameters:
+    ///   - items: The list.
+    ///   - arguments: The arguments `first` and `after` of the call.
+    ///   - name: Gives the name of an item.
+    ///   - list: The identity of the list.
+    /// - Returns: The page.
+    /// - Throws: The errors of ``cut(_:arguments:id:order:list:)``.
+    static func cut(
+        _ items: [Item], arguments: PageArguments, named name: @escaping @Sendable (Item) -> String, list: PageList
+    ) throws -> GitGraphPage {
+        let key = { @Sendable (item: Item) in pageKey(of: name(item)) }
+        return try cut(
+            items.sorted { first, second in key(first) < key(second) }, arguments: arguments, id: key,
+            order: PageOrder { item in .text(key(item)) }, list: list)
+    }
+
+    /// The key of a name of git in a page: the name itself when it is ASCII,
+    /// else the name, a zero byte and its bytes in hexadecimal digits.
+    ///
+    /// - Parameter name: The name.
+    /// - Returns: The key. Two names with other bytes have two keys.
+    private static func pageKey(of name: String) -> String {
+        guard !name.isASCIIText else {
+            return name
+        }
+        return name + "\u{0}" + name.utf8.map { byte in String(byte, radix: hexadecimalRadix) }.joined(separator: ".")
+    }
+
+    /// The base of the digits of ``pageKey(of:)``.
+    private static var hexadecimalRadix: Int { 16 }
 
     /// Checks the arguments `first` and `after` of a list that a git verb
     /// pages itself, before the verb reads them.
@@ -108,6 +155,10 @@ extension GitGraphAPI {
             Field(GraphQLPage.itemsField, at: \.items).description("The items of the page, in the order of the list.")
             Field(GraphQLPage.nextCursorField, at: \.nextCursor)
                 .description("The cursor of the next page, for the argument after. Null on the last page.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description(
+                    "The count of the items that match the request, when the list can count them with no extra "
+                        + "read. Null when it cannot.")
         }
         .description(description)
     }

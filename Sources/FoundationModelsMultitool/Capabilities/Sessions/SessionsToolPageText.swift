@@ -2,8 +2,8 @@
 // tool: the sessions, the sessions of other agents, the messages and the turns
 // of a session.
 //
-// A list or a read with no `limit` gives a page of 10 (the decision of the
-// user of 2026-12-07). A page that does not fit gives its first
+// A list or a read with no `limit` gives a page of `ListPaging.defaultSize`
+// items. A page that does not fit gives its first
 // items that fit, and the next call starts at the first item that it does not
 // give. A call with no budget, for example a call of a snippet, gets the whole
 // page.
@@ -166,39 +166,5 @@ struct SessionsToolPageText: Sendable, Equatable {
     private static func cut(_ text: String, telling sentence: String, in room: ModelTextRoom) async throws -> String {
         let part = ModelTextRoom.Part(text: text) { _ in sentence }
         return try await room.fitting([part]) { $0[0].text }[0].text
-    }
-}
-
-/// The cursor of a page of `list sessions`: the place in the order of the
-/// session ids, the newest first.
-///
-/// The next page has the sessions with an older id. The read compares the ids
-/// and does not look for the session of the cursor. Thus the place is the same
-/// when that session does not match any more, when nobody can see it any more,
-/// and when no session has the id.
-struct SessionListCursor: Sendable, Equatable {
-    /// The id of the last session of the page before.
-    let lastID: ULID
-
-    /// Makes the cursor after a session.
-    ///
-    /// - Parameter lastID: The id of the last session of the page.
-    init(after lastID: ULID) {
-        self.lastID = lastID
-    }
-
-    /// Reads the cursor of a call.
-    ///
-    /// - Parameter text: The text of the argument, in any letter case.
-    /// - Throws: ``SessionsRefusal`` with the code `INVALID_CURSOR` when the
-    ///   text is not a cursor.
-    init(_ text: String) throws(SessionsRefusal) {
-        lastID = try SessionsToolInput.requiredULID(
-            text, kind: .invalidCursor, corrective: SessionsToolText.externalInvalidCursor)
-    }
-
-    /// The text of the cursor.
-    var text: String {
-        lastID.ulidString
     }
 }

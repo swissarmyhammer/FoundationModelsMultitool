@@ -16,33 +16,38 @@ import FoundationModelsExtras
 // it takes longer than grace, background'"). The outer `runCode` call waits for
 // `configuration.inlineSettleGrace`. Inner `tools.*` calls run on the same
 // engine under `RunBinding.innerCallMount`, which runs to completion, also for
-// a tool that declares the background, for example `tools.shell.execute` (see
+// a tool that declares the background, for example `tools.shell.run` (see
 // `RunToCompletionInnerTool`). So an inner call always gives the snippet its
 // real result, and a snippet that runs longer than the settle period goes to
 // the background as one run (task `^6nnykct`).
 
 /// The short description of one background call that a pending envelope and
-/// a standby answer name it by: the verb, and the first line of its main
-/// argument, cut to ``maximumTextLength`` characters.
+/// a standby answer name it by: the verb, and the full first line of its main
+/// argument. No count of characters cuts the line: a cut with no source can
+/// hide the part of a command that tells two calls apart. A client shortens
+/// the line for its display.
 enum CallDescription {
 
-    /// The most characters of the main argument a description keeps.
-    static let maximumTextLength = 60
-
-    /// `verb` and the first non-blank line of `text`, cut with `…`.
+    /// `verb` and the first non-blank line of `text`.
     ///
     /// - Parameters:
     ///   - verb: The name of the verb, such as `execute`.
     ///   - text: The main argument of the call, such as its command.
     /// - Returns: The description, or `verb` alone when `text` is blank.
     static func of(verb: String, text: String) -> String {
-        let line =
-            text.split(whereSeparator: \.isNewline)
+        let line = firstLine(of: text)
+        guard !line.isEmpty else { return verb }
+        return "\(verb) \(line)"
+    }
+
+    /// The first non-blank line of `text`, trimmed, and whole.
+    ///
+    /// - Parameter text: The main argument of a call, such as its command.
+    /// - Returns: The line, or the empty string when `text` is blank.
+    static func firstLine(of text: String) -> String {
+        text.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? ""
-        guard !line.isEmpty else { return verb }
-        let cut = line.count > maximumTextLength ? line.prefix(maximumTextLength) + "…" : Substring(line)
-        return "\(verb) \(cut)"
     }
 
     /// The string `field` of `arguments`, or `nil`.
@@ -141,25 +146,19 @@ extension MultiTool: BackgroundTool {
     }
 
     /// The tool-level timeout of a `runCode` call:
-    /// `configuration.executionTimeLimit` for a top-level run, and `nil` for a
-    /// nested `tools.runCode` run. Every call at one depth gets the same
-    /// timeout, so `arguments` is unread.
+    /// `configuration.executionTimeLimit`. Every call gets the same timeout, so
+    /// `arguments` is unread.
     ///
-    /// A top-level run answers the host's value, and `nil` when the host set
-    /// none: then the call has no clock, the same as the shell `execute` tool
-    /// with no `timeout`, and the caller cancels the run when it must end.
+    /// A run answers the host's value, and `nil` when the host set none: then
+    /// the call has no clock, the same as the shell `execute` tool with no
+    /// `timeout`, and the caller cancels the run when it must end.
     /// When the host sets a value, it is the one clock of a `runCode` call,
     /// and the interpreter has no clock of its own (see
     /// `MultiToolConfiguration.executionTimeLimit`).
     ///
-    /// A nested run (`depth > 0`) answers `nil`. It runs inside the outer
-    /// `runCode` call, and whatever bounds that call bounds it. A clock here
-    /// would be a second clock under the outer one.
-    ///
     /// Each progress event of the snippet resets the clock. When the clock
     /// fires, the engine cancels the run, and the call ends as timed out.
     public func timeout(from arguments: GeneratedContent) -> TimeInterval? {
-        guard depth == 0 else { return nil }
-        return configuration.executionTimeLimit
+        configuration.executionTimeLimit
     }
 }

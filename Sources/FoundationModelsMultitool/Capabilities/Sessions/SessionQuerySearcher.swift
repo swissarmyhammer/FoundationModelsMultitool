@@ -3,9 +3,15 @@
 //
 // The registry has the one query syntax and the one search, for each noun
 // (`QUERY.md` of FoundationModelsMetadataRegistry). This port gives the parsed
-// query to the host, and this package applies no filter of its own. The first
-// port, ``SessionTranscriptSearcher``, has a query type of its own. It stays
-// until no host uses it.
+// query and the parsed filter to the host, and this package applies no filter
+// of its own. It is the one port of the session search: the host gives the
+// chunks, the index and the order, and this package gives no order of its own.
+//
+// The searcher also finds the sessions of other agents, such as Claude Code
+// or Codex, in the index of the host (D212, design section 5.2). It matches
+// only the index fields of these sessions, not the text of their turns, and
+// it gives them in ``SessionQueryPage/externalSessions``, apart from the
+// sessions of this server, because they have no ULID.
 
 import Foundation
 import FoundationModelsExtras
@@ -14,14 +20,22 @@ import ULID
 
 /// Searches the session transcripts with the query of the metadata registry.
 ///
-/// A host gives its searcher in the same place as a ``SessionTranscriptSearcher``.
-/// When the searcher conforms to this protocol, the `search sessions` operation
-/// and the `searchSessions` field call ``search(_:)-(SessionQueryRequest)`` and
-/// never the method of ``SessionTranscriptSearcher``.
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``.
+/// The `search sessions` operation and the `searchSessions` field call
+/// ``search(_:)``. With no searcher, the operation gives a corrective that names
+/// the UI command Search (⌘F).
 ///
-/// The searcher gives ``SessionQueryRequest/query`` to its `MetadataSearcher` as
-/// it is. It obeys these rules:
+/// The searcher gives ``SessionQueryRequest/query`` and
+/// ``SessionQueryRequest/filter`` to its `MetadataSearcher` as they are: the
+/// query as the query, and the filter as the `filter` of the search. It obeys
+/// these rules:
 ///
+/// - The order of each list is the order of the registry. The searcher adds no
+///   order of its own, also not for a query with no ranking text.
+/// - The registry hides a session in the Trash (`not:trashed`), unless the
+///   query or the filter names the key `trashed` (`SearchMetadata.Key.trashed`).
+///   So `is:trashed` gives only the sessions in the Trash.
 /// - ``SessionQueryRequest/limit`` is the maximum of each of the two lists of the
 ///   page. With ``SessionQueryRequest/session`` it is the maximum of the hits.
 /// - ``SessionQueryRequest/includesExternalSessions`` alone decides if the page
@@ -40,8 +54,8 @@ import ULID
 ///   folder, a list is one group.
 /// - One cursor has the place in the two lists: the group and the place in the
 ///   group. On a later page, a list that is at its end is empty.
-/// - A cursor of a different query or of a different preferred folder gives
-///   ``SessionSearchError/invalidCursor(_:)``.
+/// - A cursor of a different query, of a different filter or of a different
+///   preferred folder gives ``SessionSearchError/invalidCursor(_:)``.
 /// - The same request gives the same page while the index does not change.
 /// - ``SessionQueryRequest/canSeeTarget`` goes to each search and each test of
 ///   the registry (`canSeeTarget:`). It is the one protection of a session that
@@ -53,7 +67,7 @@ import ULID
 /// - A cross reference of an item to a session has the id of that session in
 ///   upper case. A moniker adds nothing, because the query has ids in the place
 ///   of the names of sessions.
-public protocol SessionQuerySearcher: SessionTranscriptSearcher {
+public protocol SessionQuerySearcher: Sendable {
     /// One page of the sessions that match a query.
     ///
     /// - Parameter request: The query, the sessions that the caller can see, and
@@ -74,8 +88,16 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     ///
     /// The value of each `folder` term is an absolute path, and the name of each
     /// `@` term is a full session id in upper case. The `folder` argument and
-    /// the `archived` argument of `search sessions` are terms of the query.
+    /// the `trashed` argument of `search sessions` are terms of the query.
     public var query: SearchQuery
+
+    /// The filter, with each value that depends on the caller resolved as in
+    /// ``query``, or `nil` for no filter.
+    ///
+    /// The filter only tests: a session that does not pass it is not in the
+    /// page, and its plain words do not rank. The searcher gives it to the
+    /// `filter` of the search of the registry, apart from ``query``.
+    public var filter: SearchQuery?
 
     /// The sessions of this server that the caller can see. `nil` is each
     /// session, and an empty set is no session.
@@ -131,9 +153,10 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     /// True when the page also gives the sessions of other agents that match
     /// (``SessionQueryPage/externalSessions``), and false when it gives none.
     ///
-    /// It is true when the query can match a session of another agent. This
-    /// means: the query has no `@` term and no term with the key `tags`, `agent`
-    /// or `folder`, in any position, and ``session`` is `nil`. A
+    /// It is true when the query and the filter can match a session of another
+    /// agent. This means: the query and the filter have no `@` term and no term
+    /// with the key `tags`, `agent` or `folder`, in any position, and ``session``
+    /// is `nil`. A
     /// ``preferredFolder`` does not change it. A session of another agent has none of these facts
     /// as a session of this server has them.
     ///
@@ -153,6 +176,7 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
     ///   - cursor: The cursor of the page, or `nil` for the first page.
     ///   - includesExternalSessions: True when the page also gives the sessions
     ///     of other agents.
+    ///   - filter: The filter, or `nil` for no filter. The default is `nil`.
     public init(
         query: SearchQuery,
         visible: Set<ULID>?,
@@ -160,9 +184,11 @@ public struct SessionQueryRequest: Sendable, Equatable, Codable {
         session: ULID?,
         limit: Int,
         cursor: String?,
-        includesExternalSessions: Bool
+        includesExternalSessions: Bool,
+        filter: SearchQuery? = nil
     ) {
         self.query = query
+        self.filter = filter
         self.visible = visible
         self.preferredFolder = preferredFolder
         self.session = session
@@ -203,6 +229,12 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     /// keys that an argument added to the query are not in it.
     public var unknownKeys: [String]
 
+    /// The count of the sessions of this server that match the query, or `nil`
+    /// when the searcher does not count them. It counts the matching sessions,
+    /// not the matches of the registry: a session with many matched items
+    /// counts one time. It is a count, not a score.
+    public var total: Int?
+
     /// Makes a page.
     ///
     /// - Parameters:
@@ -211,18 +243,22 @@ public struct SessionQueryPage: Sendable, Equatable, Codable {
     ///   - nextCursor: The cursor of the next page, or `nil`.
     ///   - unavailableFolders: The folders that the server cannot read now.
     ///   - unknownKeys: The keys of the query that no visible item has.
+    ///   - total: The count of the sessions of this server that match, or `nil`
+    ///     when the searcher does not count them. The default is `nil`.
     public init(
         sessions: [SessionQueryResult],
         externalSessions: [ExternalSessionQueryResult],
         nextCursor: String?,
         unavailableFolders: [URL],
-        unknownKeys: [String]
+        unknownKeys: [String],
+        total: Int? = nil
     ) {
         self.sessions = sessions
         self.externalSessions = externalSessions
         self.nextCursor = nextCursor
         self.unavailableFolders = unavailableFolders
         self.unknownKeys = unknownKeys
+        self.total = total
     }
 }
 
@@ -252,13 +288,34 @@ public struct SessionQueryResult: Sendable, Equatable, Codable {
 }
 
 /// One session of another agent whose index fields match a
-/// ``SessionQueryRequest``.
+/// ``SessionQueryRequest`` (D212, design section 5.2).
+///
+/// The searcher matches only the index fields of the session: the title, the
+/// first prompt, the last prompt, the folder and the branch. It does not
+/// search the text of the turns. To read the session, a client uses
+/// `read external session` or `externalSessionUpdates`.
 public struct ExternalSessionQueryResult: Sendable, Equatable, Codable {
     /// The session, as the index of the host gives it.
     public var session: ExternalSessionSummary
 
-    /// The index field of the best match: one of the field names of
-    /// ``ExternalSessionSearchResult``. `nil` for a match by meaning only.
+    /// The index field of the title.
+    public static let titleField = "title"
+
+    /// The index field of the first prompt.
+    public static let firstPromptField = "firstPrompt"
+
+    /// The index field of the last prompt.
+    public static let lastPromptField = "lastPrompt"
+
+    /// The index field of the folder.
+    public static let folderField = "cwd"
+
+    /// The index field of the git branch.
+    public static let branchField = "gitBranch"
+
+    /// The index field of the best match: ``titleField``,
+    /// ``firstPromptField``, ``lastPromptField``, ``folderField`` or
+    /// ``branchField``. `nil` for a match by meaning only.
     public var field: String?
 
     /// Makes a result.

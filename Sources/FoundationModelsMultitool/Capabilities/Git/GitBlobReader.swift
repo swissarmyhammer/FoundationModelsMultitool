@@ -2,9 +2,9 @@
 // file at one ref, or the correction that says why there is none.
 //
 // git.md § "Decisions", item 6: each verb that reads a file at a ref reads the
-// blob through libgit2. `tools.git.show` reads through this reader,
-// `tools.git.diff` reads each `path@ref` side through it too, and
-// `tools.git.blame` reads the file at its `rev` through it. Thus the path
+// blob through libgit2. `show` of the group `git` reads through this reader,
+// `diff` of the group `git` reads each `path@ref` side through it too, and
+// `blame` of the group `git` reads the file at its `rev` through it. Thus the path
 // rules, the binary rule, and the text of each correction are the same in the
 // three verbs.
 //
@@ -25,7 +25,7 @@
 // failure of another kind comes back as a correction with the libgit2 text,
 // the same as a failed blame.
 //
-// `tools.git.log` and `tools.git.commit` do not read a file, but each reads
+// `log` of the group `git` and `commit` of the group `git` do not read a file, but each reads
 // at one ref through `read(at:in:failedDescription:_:)` here. Thus the
 // correction for an unknown ref has the same text in each verb.
 
@@ -92,12 +92,27 @@ extension GitContext {
     func repositoryPath(of path: String, in location: GitRepositoryLocation) -> Result<String, CorrectiveRejection> {
         pathGuard.validatePath(path, absentFolders: .accepted)
             .mapError { violation in CorrectiveRejection(correctiveMessage: violation.correctiveMessage) }
-            .flatMap { url in
-                guard let repositoryPath = location.repositoryPath(ofFile: url) else {
-                    return .failure(Self.pathRejection(Self.outsideWorkFolderDescription, path: path))
-                }
-                return .success(repositoryPath)
-            }
+            .flatMap { url in Self.repositoryPath(ofGuarded: url, in: location, requestedPath: path) }
+    }
+
+    /// Changes the URL that the path guard gave into a repository path.
+    ///
+    /// The `git` endpoint calls it after its own guard pass, which keeps the
+    /// kind of a refusal (`PATH_DENIED`).
+    ///
+    /// - Parameters:
+    ///   - url: The URL that the guard gave.
+    ///   - location: The repository of the root.
+    ///   - path: The path argument, for the text of a correction.
+    /// - Returns: The path relative to the work folder, or the correction for
+    ///   a path that is not in the work folder.
+    static func repositoryPath(
+        ofGuarded url: URL, in location: GitRepositoryLocation, requestedPath path: String
+    ) -> Result<String, CorrectiveRejection> {
+        guard let repositoryPath = location.repositoryPath(ofFile: url) else {
+            return .failure(pathRejection(outsideWorkFolderDescription, path: path))
+        }
+        return .success(repositoryPath)
     }
 
     /// The correction for a ref that names no commit.
@@ -113,7 +128,7 @@ extension GitContext {
     /// Opens the repository of the root, and runs one read at a ref through
     /// the `LibGit2` layer.
     ///
-    /// `tools.git.log` and `tools.git.commit` each read at one ref, and each
+    /// `log` of the group `git` and `commit` of the group `git` each read at one ref, and each
     /// read has the same two failures. Thus the two corrections have the same
     /// text in each verb.
     ///
@@ -147,7 +162,7 @@ extension GitContext {
 
     /// Reads the blob at a repository path through the `LibGit2` layer.
     ///
-    /// `tools.git.blame` with a `rev` calls this step directly, after
+    /// `blame` of the group `git` with a `rev` calls this step directly, after
     /// ``repositoryPath(of:in:)``, because it needs the repository path for
     /// its blame too.
     ///

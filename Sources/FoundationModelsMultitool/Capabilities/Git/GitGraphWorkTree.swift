@@ -1,7 +1,7 @@
 // The working tree of the `git` GraphQL endpoint (task `^21ch58j`): the
 // `GitStatus` of the session folder with its changed files and their diffs,
 // the `GitBlame` of a file whose lines point to commits, and the semantic
-// `GitDiff`, by `tools.git.status`, `tools.git.blame` and `tools.git.diff`.
+// `GitDiff`, by `GitContext.status()`, `Blame` and `Diff`.
 //
 // The diff of a changed file is the diff of the `files` endpoint
 // (`FilesGraphDiffReader`): the same text for the same file.
@@ -57,12 +57,13 @@ struct GitGraphStatus: Sendable {
     func files(context _: GitGraphContext, arguments: PageArguments) throws -> GitGraphPage<GitGraphStatusFile> {
         let files = status.allFiles.map { path in
             GitGraphStatusFile(
-                resolver: resolver, path: path, oldPath: status.oldPathsOfRenamedFiles[path],
-                isStaged: status.staged.contains(path), isUnstaged: status.unstaged.contains(path),
-                isUntracked: status.untracked.contains(path), isRenamed: status.renamed.contains(path))
+                resolver: resolver, path: path, oldPath: status.oldPathsOfRenamedFiles[exactly: path],
+                isStaged: status.staged.containsBytes(of: path), isUnstaged: status.unstaged.containsBytes(of: path),
+                isUntracked: status.untracked.containsBytes(of: path),
+                isRenamed: status.renamed.containsBytes(of: path))
         }
         return try GitGraphPage.cut(
-            files, arguments: arguments, id: \.path, order: PageOrder { file in .text(file.path) },
+            files, arguments: arguments, named: { file in file.path },
             list: PageList("statusFiles"))
     }
 }
@@ -143,7 +144,7 @@ enum GitGraphBlameState: String, Codable, CaseIterable, Sendable {
     /// git does not track the file.
     case untracked = "UNTRACKED"
 
-    /// The state of a state of `tools.git.blame`.
+    /// The state of a state of `Blame`.
     ///
     /// - Parameter state: The state of the verb.
     init(_ state: BlameLineState) {
@@ -160,7 +161,7 @@ struct GitGraphBlameLine: Sendable {
     /// The resolver of the endpoint, for the commit of the line.
     let resolver: GitGraphResolver
 
-    /// The line, as `tools.git.blame` gives it.
+    /// The line, as `Blame` gives it.
     let line: BlameLine
 
     /// Where the line comes from.
@@ -182,7 +183,7 @@ struct GitGraphBlameLine: Sendable {
 }
 
 /// The arguments of the lines of a blame: the parameters of
-/// `tools.git.blame` with no `rev`.
+/// `Blame` with no `rev`.
 protocol GitGraphLines: Decodable, Sendable {
     /// The path of the file.
     var path: String { get }
@@ -198,7 +199,7 @@ protocol GitGraphLines: Decodable, Sendable {
 }
 
 extension GitGraphLines {
-    /// The arguments of `tools.git.blame` at a rev.
+    /// The arguments of `Blame` at a rev.
     ///
     /// - Parameter rev: The rev, or `nil` for the file in the work folder.
     /// - Returns: The arguments.
@@ -222,7 +223,7 @@ struct GitGraphLinesArguments: GitGraphLines, Codable {
     let limit: Int?
 }
 
-/// The arguments of `Query.blame`: the parameters of `tools.git.blame`.
+/// The arguments of `Query.blame`: the parameters of `Blame`.
 struct GitGraphBlameArguments: GitGraphLines, Codable {
     /// The path of the file.
     let path: String
@@ -243,7 +244,7 @@ struct GitGraphBlameArguments: GitGraphLines, Codable {
 
 // MARK: - Diff
 
-/// The `GitDiff` object: a semantic diff, as `tools.git.diff` gives it.
+/// The `GitDiff` object: a semantic diff, as `Diff` gives it.
 struct GitGraphDiff: Sendable {
     /// The result of the verb.
     let result: GitDiffResult
@@ -276,7 +277,7 @@ struct GitGraphEntityChange: Sendable {
     /// unique id: two changes can name one entity.
     let index: Int
 
-    /// The change, as `tools.git.diff` gives it.
+    /// The change, as `Diff` gives it.
     let change: DiffChange
 
     /// The id of the change: its place in the diff.
@@ -285,7 +286,7 @@ struct GitGraphEntityChange: Sendable {
     }
 }
 
-/// The arguments of `Query.diff`: the parameters of `tools.git.diff`.
+/// The arguments of `Query.diff`: the parameters of `Diff`.
 struct GitGraphDiffArguments: Codable, Sendable {
     /// The old side of the file mode: a path, or `path@ref`.
     let left: String?
@@ -323,7 +324,7 @@ extension GitGraphResolver {
         }
     }
 
-    /// Resolves `Query.blame`: each line of one file, by `tools.git.blame`.
+    /// Resolves `Query.blame`: each line of one file, by `Blame`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
@@ -334,16 +335,20 @@ extension GitGraphResolver {
         try await blame(arguments.blameArguments(rev: arguments.ref))
     }
 
-    /// Resolves `Query.diff`: a semantic diff, by `tools.git.diff`.
+    /// Resolves `Query.diff`: a semantic diff, by `Diff`.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The sides of the diff, or none for the working tree.
     /// - Returns: The diff.
-    /// - Throws: ``GitGraphError/invalidRequest(correction:)`` for a
+    /// - Throws: ``GitGraphError/pathDenied(reason:)`` for a side in a denied
+    ///   path; ``GitGraphError/invalidRequest(correction:)`` for a
     ///   correction of the verb, for example a missing side or a side that
     ///   cannot be read.
     func diff(context _: GitGraphContext, arguments: GitGraphDiffArguments) async throws -> GitGraphDiff {
+        for side in [arguments.left, arguments.right].compactMap(\.self) {
+            try checkPath(DiffFileSpec(parsing: side).path, refusing: [.denied])
+        }
         let verb = Diff(context: git)
         let verbArguments = DiffArguments(
             left: arguments.left, right: arguments.right, leftText: arguments.leftText,
@@ -358,7 +363,7 @@ extension GitGraphResolver {
         return GitGraphDiff(result: result, list: list)
     }
 
-    /// The blame of one file, by `tools.git.blame`.
+    /// The blame of one file, by `Blame`.
     ///
     /// - Parameter arguments: The arguments of the verb.
     /// - Returns: The blame.
@@ -377,7 +382,7 @@ extension GitGraphResolver {
             path: result.path, lines: try result.lines.map(blameLine(of:)), nextStartLine: result.nextStartLine)
     }
 
-    /// The object of one line of `tools.git.blame`.
+    /// The object of one line of `Blame`.
     ///
     /// - Parameter line: The line of the verb.
     /// - Returns: The object.
@@ -386,7 +391,7 @@ extension GitGraphResolver {
     ///   know yet.
     private func blameLine(of line: BlameLine) throws -> GitGraphBlameLine {
         guard let state = BlameLineState(rawValue: line.state) else {
-            throw GraphQLToolkitError.internalFailure(detail: "tools.git.blame gave the unknown state \(line.state).")
+            throw GraphQLToolkitError.internalFailure(detail: "The blame gave the unknown state \(line.state).")
         }
         return GitGraphBlameLine(resolver: self, line: line, state: GitGraphBlameState(state))
     }
@@ -417,9 +422,7 @@ extension GitGraphAPI {
             Argument("endLine", at: \Arguments.endLine)
                 .description("The 1-based last line to blame, included. None: the last line."),
             Argument("limit", at: \Arguments.limit)
-                .description(
-                    "The most lines to give. None: each line to endLine, or \(Blame.defaultLineCount) lines when "
-                        + "endLine is none too. nextStartLine then reads the rest."),
+                .description("The most lines to give. None: each line of the range. nextStartLine then reads the rest."),
         ]
     }
 
@@ -436,7 +439,7 @@ extension GitGraphAPI {
             Field("isClean", at: \.status.isClean)
                 .description("True when no file below the session folder differs from HEAD.")
             Field("files", at: GitGraphStatus.files) { return pageArguments(of: PageArguments.self) }
-                .description("Each uncommitted file below the session folder, in path order.")
+                .description("Each uncommitted file below the session folder, in path order. " + deniedFilesSentence)
         }
         .description("The working tree of the session folder: its uncommitted files.")
     }
@@ -486,7 +489,7 @@ extension GitGraphAPI {
             Field("nextStartLine", at: \.nextStartLine)
                 .description("The startLine of the rest of the range, or null at the end of the range.")
         }
-        .description("The lines of one file, each with the commit that last changed it, as tools.git.blame gives them.")
+        .description("The lines of one file, each with the commit that last changed it.")
     }
 
     /// The `GitBlameLine` type.
@@ -556,9 +559,9 @@ extension GitGraphAPI {
         Type(GitGraphDiff.self, as: "GitDiff") {
             Field("summary", at: \.result.summary).description("The counts of the changes.")
             Field("changes", at: GitGraphDiff.changes) { return pageArguments(of: PageArguments.self) }
-                .description("The changes, file by file, in the order of tools.git.diff.")
+                .description("The changes, file by file.")
         }
-        .description("A semantic diff, as tools.git.diff gives it: the counts and the changes of the entities.")
+        .description("A semantic diff: the counts and the changes of the entities.")
     }
 
     /// The `Query.status` field.
@@ -581,7 +584,7 @@ extension GitGraphAPI {
             ] + linesArguments(of: GitGraphBlameArguments.self)
         }
         .description(
-            "Each line of one file, with the commit that last changed it, as tools.git.blame gives them. A bad line "
+            "Each line of one file, with the commit that last changed it. A bad line "
                 + "range, a file that the ref does not hold and a binary file give INVALID_GIT_REQUEST.")
     }
 
@@ -607,7 +610,7 @@ extension GitGraphAPI {
                         + "language compares chunks of lines.")
         }
         .description(
-            "A semantic diff, as tools.git.diff gives it: of two texts, of two files, or with no argument of each "
+            "A semantic diff: of two texts, of two files, or with no argument of each "
                 + "uncommitted file against HEAD. A missing side and a side that cannot be read give "
                 + "INVALID_GIT_REQUEST.")
     }

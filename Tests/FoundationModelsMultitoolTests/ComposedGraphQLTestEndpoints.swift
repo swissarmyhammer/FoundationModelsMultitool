@@ -192,6 +192,9 @@ struct CompositionContext: GraphQLRunContext {
     /// The transaction of the call in `extensions.txn`, or `nil` for no `txn` key.
     let transaction: String?
 
+    /// The client of the call, or `nil` for the agent.
+    let viewer: GraphQLViewer?
+
     /// Gives `txn` when the call has a transaction.
     ///
     /// - Returns: The keys of `extensions`.
@@ -220,6 +223,9 @@ struct CompositionNotesResolver: Sendable {
 
     /// The events of each feed of the package.
     static let events = [CompositionNoteChange(cursor: "1", id: "n1"), CompositionNoteChange(cursor: "2", id: "n2")]
+
+    /// The noun of a note in the text of a notice for the person.
+    static let noticeNoun = "note"
 
     /// The message of the warning of `pinNote`.
     static let pinWarning = "The note is pinned already."
@@ -271,20 +277,22 @@ struct CompositionNotesResolver: Sendable {
         return CompositionNote(id: "new-\(arguments.input.title)", title: arguments.input.title)
     }
 
-    /// Resolves `Mutation.trashNote`.
+    /// Resolves `Mutation.trashNote`, and notes the change for the person when the agent made it.
     func trashNote(
-        context _: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
+        context: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
     ) throws -> CompositionNote? {
-        try Self.note(withID: arguments.input.id)
+        let note = try Self.note(withID: arguments.input.id)
+        ResolverNotices.noteModelChange(
+            viewer: context.viewer,
+            PersonNotice(noun: Self.noticeNoun, itemID: note.id, itemName: note.title, kind: .movedToTrash))
+        return note
     }
 
-    /// Resolves `Mutation.pinNote`, with a warning and a resolver rewrite.
+    /// Resolves `Mutation.pinNote`, with a warning.
     func pinNote(
         context: CompositionContext, arguments: CompositionInputArguments<CompositionNoteIDInput>
     ) async throws -> CompositionNote {
         await context.warnings.add(Self.pinWarning, code: Self.pinWarningCode)
-        ResolverRewrites.current?.add(
-            NameRewrite(from: arguments.input.id, to: arguments.input.id, path: ["pinNote", "input", "id"]))
         return try Self.note(withID: arguments.input.id)
     }
 
@@ -506,9 +514,20 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The marks of the root fields of the package, which the gate reads.
     var fieldMarks = GraphQLFieldMarks.none
 
+    /// The name hints of the package: none. The engine gets `[:]` too.
+    let nameHints: [String: String] = [:]
+
+    /// `true` when the endpoint gives its schema that runs the documents (``executableSchema``).
+    var givesExecutableSchema = false
+
     /// The schema in SDL.
     var schema: String {
         engine.sdl
+    }
+
+    /// The schema that runs the documents, or `nil` for an endpoint with only the SDL.
+    var executableSchema: GraphQLSchema? {
+        givesExecutableSchema ? engine.schema.schema : nil
     }
 
     /// Runs one document, and records it.
@@ -519,8 +538,8 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.respond(
-            to: query, variables: variables, operationName: operationName,
-            context: CompositionContext(transaction: transaction))
+            to: query, variables: variables, operationName: operationName, nameHints: [:],
+            context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
     /// Starts one subscription, and records it.
@@ -531,8 +550,8 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
             records.runs.append(Run(package: name, document: query, variables: variables, viewer: viewer))
         }
         return try await engine.subscribe(
-            to: query, variables: variables, operationName: operationName,
-            context: CompositionContext(transaction: transaction))
+            to: query, variables: variables, operationName: operationName, nameHints: [:],
+            context: CompositionContext(transaction: transaction, viewer: viewer))
     }
 
     /// One run of the probe.
@@ -547,11 +566,16 @@ enum CompositionGroups {
     /// - Parameters:
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
-    ///   - fieldMarks: The marks of the root fields of the package. The default has none.
+    ///   - fieldMarks: The marks of the root fields of the package. The default is ``CompositionMarks/notes``: the
+    ///     gate refuses a mutation with no operation mark (`UNMARKED_MUTATION`).
+    ///   - declaresPin: `true` when the group declares `pin` as an extra field with its verb and its noun
+    ///     (`GraphQLCatalogGroup.ExtraField`), and `false` when the hand map of extra fields holds it. The default is
+    ///     `false`.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func notes(
-        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = .none
+        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = CompositionMarks.notes,
+        declaresPin: Bool = false
     ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
@@ -567,12 +591,25 @@ enum CompositionGroups {
                 ],
                 mutation: [GraphQLCatalogGroup.Standard.add: "addNote", GraphQLCatalogGroup.Standard.trash: "trashNote"]
             ),
-            extraFields: GraphQLCatalogGroup.Fields(query: ["node": "node"], mutation: ["pin": "pinNote"]),
-            fieldAliases: [
-                GraphQLCatalogGroup.Standard.trash: ["delete", "discard", "pin"], "pin": ["discard"],
-            ],
+            extraFields: GraphQLCatalogGroup.Fields(
+                query: ["node": "node"], mutation: declaresPin ? [:] : [pinField: pinPackageField]),
+            declaredExtraFields: declaresPin
+                ? [.init(root: .mutation, packageField: pinPackageField, verb: pinField, noun: "note")] : [],
+            nameHints: [deleteHintKey: GraphQLCatalogGroup.Standard.trash],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: "notes", extraFeeds: ["pins"]))
     }
+
+    /// The name of the extra field `pin` of the `notes` group.
+    static let pinField = "pin"
+
+    /// The wrong name `delete` of a mutation of the `notes` group: the group gives the name hint `trash` for it.
+    static let deleteField = "delete"
+
+    /// The key of the name hint of ``deleteField``: a mutation of the group (`GraphQLCatalogGroup.nameHints`).
+    static let deleteHintKey = "Mutation.\(deleteField)"
+
+    /// The root field of the package of the extra field `pin` of the `notes` group.
+    static let pinPackageField = "pinNote"
 
     /// The `tags` group: `list` and `add`, and no feed.
     ///
@@ -584,7 +621,7 @@ enum CompositionGroups {
             name: "tags",
             engine: CompositionTagsAPI(
                 resolver: CompositionTagsResolver(probe: probe), schema: try CompositionTagsAPI.builtSchema.get()),
-            probe: probe, transaction: nil)
+            probe: probe, transaction: nil, fieldMarks: CompositionMarks.tags)
         return group(
             "tags", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -600,18 +637,20 @@ enum CompositionGroups {
     ///   - endpoint: The endpoint of the package.
     ///   - probe: The probe of the case.
     ///   - fields: The standard fields.
-    ///   - extraFields: The extra fields.
-    ///   - fieldAliases: The verb aliases of the fields of the group.
+    ///   - extraFields: The extra fields of the hand map.
+    ///   - declaredExtraFields: The extra fields with their verbs and their nouns. The default has none.
+    ///   - nameHints: The name hints of the group. The default has none.
     ///   - feeds: The feeds.
     /// - Returns: The group.
     private static func group(
         _ name: String, over endpoint: any GraphQLEndpoint, probe: CompositionProbe,
         fields: GraphQLCatalogGroup.Fields, extraFields: GraphQLCatalogGroup.Fields = GraphQLCatalogGroup.Fields(),
-        fieldAliases: [String: [String]] = [:], feeds: [String: String]
+        declaredExtraFields: [GraphQLCatalogGroup.ExtraField] = [], nameHints: [String: String] = [:],
+        feeds: [String: String]
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            fieldAliases: fieldAliases, feeds: feeds, fieldMarks: .none,
+            declaredExtraFields: declaredExtraFields, nameHints: nameHints, feeds: feeds, fieldMarks: .none,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }
@@ -657,6 +696,9 @@ struct RootNamedEndpoint: GraphQLEndpoint {
     /// The schema in SDL.
     let schema = sdl
 
+    /// The name hints of the package: none.
+    let nameHints: [String: String] = [:]
+
     /// The documents that the endpoint ran, in the order of the runs.
     let documents = RecordedTexts()
 
@@ -701,6 +743,15 @@ struct RootNamedEndpoint: GraphQLEndpoint {
 /// The fault that a test feed ends with.
 struct CompositionFeedFault: Error, Equatable {}
 
+/// The coded error that a test feed ends with, as a `ChangeLog` ends a feed with `RESYNC_REQUIRED`.
+struct CompositionFeedCodedFault: CodedError {
+    /// The code of the error.
+    let code = "FEED_ENDED"
+
+    /// The message of the error.
+    let message = "The feed ended. Subscribe again."
+}
+
 /// Some texts that a test endpoint records, behind a lock.
 final class RecordedTexts: Sendable {
     /// The texts, in the order of the records.
@@ -716,5 +767,100 @@ final class RecordedTexts: Sendable {
     /// - Parameter text: The text.
     func append(_ text: String) {
         texts.withLock { texts in texts.append(text) }
+    }
+}
+
+// MARK: - The marks of the packages
+
+/// The marks of the mutations of the test packages. The gate refuses a mutation with no operation mark
+/// (`UNMARKED_MUTATION`), so each mutation of a package runs one test operation.
+enum CompositionMarks {
+    /// The name of the tool of the `notes` package.
+    static let notesTool = "notes"
+
+    /// The name of the tool of the `tags` package.
+    static let tagsTool = "tags"
+
+    /// Gives the operation `<verb> <noun>` of a test package, a change.
+    ///
+    /// - Parameters:
+    ///   - verb: The verb.
+    ///   - noun: The noun.
+    ///   - tool: The name of the tool: the name of the package, for example `notes`.
+    /// - Returns: The operation.
+    static func operation(_ verb: String, _ noun: String, tool: String) -> GraphQLFieldOperation {
+        GraphQLFieldOperation(
+            tool: tool,
+            descriptor: OperationDescriptor(
+                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "\(verb) a \(noun).", parameters: [],
+                facts: [.change]))
+    }
+
+    /// The operation `add note` of `Mutation.addNote`.
+    static let addNote = operation("add", "note", tool: notesTool)
+
+    /// The operation `trash note` of `Mutation.trashNote`.
+    static let trashNote = operation("trash", "note", tool: notesTool)
+
+    /// The operation `pin note` of `Mutation.pinNote`.
+    static let pinNote = operation("pin", "note", tool: notesTool)
+
+    /// The read operation `watch note` of the feed `Subscription.changes` of the `notes` package, for the cases
+    /// that give the feed an operation.
+    static let watchNotes = GraphQLFieldOperation(
+        tool: notesTool,
+        descriptor: OperationDescriptor(
+            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
+            isReadOnly: true))
+
+    /// The marks of the `notes` package: each mutation runs its operation.
+    static let notes = GraphQLFieldMarks([
+        "Mutation.addNote": GraphQLFieldMark(operations: [addNote], parentOnly: false, personOnly: false),
+        "Mutation.trashNote": GraphQLFieldMark(operations: [trashNote], parentOnly: false, personOnly: false),
+        "Mutation.pinNote": GraphQLFieldMark(operations: [pinNote], parentOnly: false, personOnly: false),
+    ])
+
+    /// The marks of the `tags` package: `addTag` runs `add tag`.
+    static let tags = GraphQLFieldMarks([
+        "Mutation.addTag": GraphQLFieldMark(
+            operations: [operation("add", "tag", tool: tagsTool)], parentOnly: false, personOnly: false)
+    ])
+}
+
+// MARK: - The gate of a root run
+
+extension ComposedGraphQLGate {
+    /// The gate of a test call in a root run with no rule of a host: no check, not a child run, each group of the
+    /// schema, and no folder hook. The gate has no default, so a test states this one by its name.
+    static let rootRunWithNoHostRule = ComposedGraphQLGate(
+        checks: [], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+
+    /// The gate of a test call in a child run with no rule of a host: no check, each group of the schema, and no
+    /// folder hook.
+    static let childRunWithNoHostRule = ComposedGraphQLGate(
+        checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil)
+
+    /// Gives the gate of a test call in a root run with some checks: each group of the schema, and no folder hook.
+    ///
+    /// - Parameter checks: The checks of the gate.
+    /// - Returns: The gate.
+    static func rootRun(checks: [any GraphQLFieldCheck]) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run of a session with some groups: no check, and no folder hook.
+    ///
+    /// - Parameter sessionGroups: The groups of the session.
+    /// - Returns: The gate.
+    static func rootRun(sessionGroups: Set<String>) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: sessionGroups, folderCheck: nil)
+    }
+
+    /// Gives the gate of a test call in a root run with a folder hook: no check, and each group of the schema.
+    ///
+    /// - Parameter folderCheck: The folder hook.
+    /// - Returns: The gate.
+    static func rootRun(folderCheck: any GroupFolderCheck) -> ComposedGraphQLGate {
+        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: folderCheck)
     }
 }

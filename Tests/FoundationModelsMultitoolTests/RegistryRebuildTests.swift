@@ -26,9 +26,9 @@ import Testing
 /// test server, whose three stages add, re-schema and remove a tool. Each
 /// case runs a stage with `advanceDynamicToolsetScenario()`, thus no timer
 /// decides what the catalog holds when the case reads it.
-/// Every server sleeps on a `ManualClock`, so the coalesce window of a
-/// `tools/list_changed` re-list takes no real time — the convention of
-/// `LiveCatalogTests`.
+/// Every server sleeps on a `ManualClock`, so no delay between retries takes
+/// real time — the convention of `LiveCatalogTests`. A `tools/list_changed`
+/// re-list waits on no clock.
 @Suite("RegistryRebuildTests")
 struct RegistryRebuildTests {
 
@@ -59,9 +59,6 @@ struct RegistryRebuildTests {
     /// A tool name that is not a legal TypeScript identifier, which a server
     /// may publish and the renderer must refuse.
     private static let illegalVerb = "bad verb!"
-
-    /// The rendered path of the `getLines` verb of the shell.
-    private static let shellGetLinesPath = "shell.getLines"
 
     /// The rendered path of the `read` verb of the files capability.
     private static let filesReadPath = "files.read"
@@ -347,18 +344,19 @@ struct RegistryRebuildTests {
             let storeDirectory = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
             let builder = try await MultiTool.Builder(mode: .open)
                 .withShell(storeDirectory: storeDirectory)
-                .withFiles(root: root)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .withMCP(servers: [server])
             let first = try builder.buildRegistry()
 
             let rebuilt = try await builder.rebuildRegistry()
 
-            let firstGetLines = try #require(first.tools[Self.shellGetLinesPath] as? GetLines)
-            let rebuiltGetLines = try #require(rebuilt.tools[Self.shellGetLinesPath] as? GetLines)
-            #expect(firstGetLines.state === rebuiltGetLines.state)
+            let firstShell = try ShellExecuteVerb.verbs(in: first)
+            let rebuiltShell = try ShellExecuteVerb.verbs(in: rebuilt)
+            #expect(firstShell.getLines.state === rebuiltShell.getLines.state)
 
-            let firstRead = try #require(first.tools[Self.filesReadPath] as? Read)
-            let rebuiltRead = try #require(rebuilt.tools[Self.filesReadPath] as? Read)
+            let firstRead = try #require((first.tools[Self.filesReadPath] as? OperationVerbTool)?.parent as? FilesTool)
+            let rebuiltRead = try #require(
+                (rebuilt.tools[Self.filesReadPath] as? OperationVerbTool)?.parent as? FilesTool)
             #expect(firstRead.context === rebuiltRead.context)
 
             // The MCP verb is a new instance over the same server: the catalog

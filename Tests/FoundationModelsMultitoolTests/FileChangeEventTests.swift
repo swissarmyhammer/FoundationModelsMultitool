@@ -11,7 +11,7 @@
 // the journal for `drain()`, as `FileChangeSetTests` reads them.
 //
 // The ground of each test is the one `FilesCapabilityTests` mounts a verb on:
-// a stub run from `makeStubRun()`, and `context.mount(verb, as: .synchronous)`.
+// a stub run from `makeStubRun(workingDirectory:in:runClock:)`, and `context.mount(verb, as: .synchronous)`.
 
 import Foundation
 import FoundationModels
@@ -19,6 +19,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Behavioral tests for the delivery of a change set through the session.
 ///
@@ -81,8 +82,9 @@ struct FileChangeEventTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = FilesCapability(root: root, recordsChanges: true)
-        try await withStubRun { run in
+        let capability = try FilesCapability(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .none)
+        // The folder of the session is the files root.
+        try await withStubRun(workingDirectory: root) { run in
             try await body(Ground(run: run, capability: capability, root: root))
         }
     }
@@ -99,7 +101,12 @@ struct FileChangeEventTests {
     private static func mounted<Verb: Tool>(
         _ kind: Verb.Type, in ground: Ground
     ) throws -> any Tool<Verb.Arguments, Verb.Output> {
-        let verb = try #require(ground.capability.tools.compactMap { $0 as? Verb }.first)
+        let context = ground.capability.context
+        let engines: [any Tool] = [
+            Write(context: context), Edit(context: context), Patch(context: context), Delete(context: context),
+            MakeDirectory(context: context), RemoveDirectory(context: context), Read(context: context),
+        ]
+        let verb = try #require(engines.compactMap { $0 as? Verb }.first)
         return try #require(
             ground.run.context.mount(verb, as: .synchronous)
                 as? any Tool<Verb.Arguments, Verb.Output>)
@@ -111,7 +118,7 @@ struct FileChangeEventTests {
     /// - Returns: the journal.
     /// - Throws: when the capability holds no write verb.
     private static func journal(of ground: Ground) throws -> FileChangeJournal {
-        try #require(ground.capability.tools.compactMap { $0 as? Write }.first).context.changes
+        ground.capability.context.changes
     }
 
     /// The one `fileChanges` event the run delivered, and the change set it carries.
@@ -238,7 +245,7 @@ struct FileChangeEventTests {
     @Test("a verb called with no ambient context keeps its change for drain")
     func aVerbCalledWithNoAmbientContextKeepsItsChangeForDrain() async throws {
         try await Self.withGround { ground in
-            let write = try #require(ground.capability.tools.compactMap { $0 as? Write }.first)
+            let write = Write(context: ground.capability.context)
             let path = TestSupport.path("new.txt", in: ground.root)
 
             _ = try await write.call(arguments: WriteArguments(path: path, content: Self.writtenContent))

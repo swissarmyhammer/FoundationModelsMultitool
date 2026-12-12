@@ -302,7 +302,8 @@ struct SuspendedContextTests {
             configuration: configuration
         )
         let clock = ManualRunClock()
-        let run = try await makeStubRun(runClock: clock)
+        // No folder: the calls of this test have no root folder.
+        let run = try await makeStubRun(workingDirectory: nil, runClock: clock)
         // A caller-supplied sink, so a terminal carries the run's OWN token
         // rather than the mounting run's.
         let sink = RecordingEventSink()

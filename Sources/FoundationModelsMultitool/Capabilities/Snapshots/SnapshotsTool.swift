@@ -1,15 +1,16 @@
 // `SnapshotsTool` — the `snapshots` tool: the operation tool of the snapshots
-// noun, with ONE operation, `take snapshot` (the unified namespace,
-// 2026-12-08: "SNAPSHOTS: `take snapshot` only").
+// noun, with ONE operation that a model sees, `take snapshot` (the unified
+// namespace, 2026-12-08: "SNAPSHOTS: `take snapshot` only").
 //
 // The list and the rollback of the snapshots are GraphQL only: they stay in
-// the `snapshots` endpoint of `SnapshotsCapability`. The tool gives no
-// endpoint of its own.
+// the `snapshots` endpoint of `SnapshotsCapability`. The tool declares the
+// GraphQL-only operation `rollback snapshot` (`exposure: .graphQL`), the
+// identity of the rollback mutations of that endpoint for the gate. The tool
+// gives no endpoint of its own.
 //
 // The tool has the shape of `SessionsTool`: a public struct that holds an
-// `OperationTool` of its operations. It is built BESIDE the verbs of
-// `SnapshotsCapability` (`tools.snapshots.list`, `take` and `rollback`), which
-// do not change. No builder mounts the tool yet.
+// `OperationTool` of its operations. `SnapshotsCapability` mounts it as its
+// one tool, so its model view renders as `tools.snapshots.take`.
 
 import Foundation
 import FoundationModels
@@ -26,7 +27,7 @@ import Operations
 /// ```
 ///
 /// Each answer is the JSON text of the result of the `tools.snapshots.take`
-/// verb: the new checkpoint, `isUnchanged` when no file changed after the
+/// verb: the new snapshot, `isUnchanged` when no file changed after the
 /// last snapshot, or the `correction` that tells why no snapshot was taken.
 ///
 /// **The session key is read at call time**, as the verbs of
@@ -47,7 +48,8 @@ public struct SnapshotsTool: Tool, OperationDescribing {
 
     /// The operations of the tool, in the order of the schema.
     static let operations: [AnyOperation<SnapshotsContext>] = [
-        AnyOperation(TakeSnapshotOperation.self)
+        AnyOperation(TakeSnapshotOperation.self),
+        AnyOperation(RollbackSnapshotOperation.self),
     ]
 
     /// The tool that resolves and dispatches each call.
@@ -99,6 +101,16 @@ public struct SnapshotsTool: Tool, OperationDescribing {
     /// One descriptor for each operation, in tool order.
     public var operationDescriptors: [OperationDescriptor] {
         operationTool.operationDescriptors
+    }
+
+    /// The descriptor of the operation that ``call(arguments:)`` runs for
+    /// `arguments`: the answer of the operation tool, which reads the short
+    /// form, the verb synonyms and the verb families.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call runs no operation.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        operationTool.operationDescriptor(for: arguments)
     }
 
     /// Resolves `arguments` to one operation and dispatches it.

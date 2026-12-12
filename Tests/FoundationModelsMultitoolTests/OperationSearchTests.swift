@@ -17,30 +17,32 @@ import Testing
 struct OperationSearchTests {
     // MARK: - Shared test constants
 
-    /// The verb name of the `tag note` operation.
-    private static let tagNoteVerbName = "tagNote"
+    /// The verb name of the `tag note` operation: the verb alone, because the
+    /// noun is the noun of the tool `notes`.
+    private static let tagNoteVerbName = "tag"
 
     /// The path of the `tag note` verb of the standalone fixture.
     private static let tagNotePath = "notes.\(tagNoteVerbName)"
 
     /// The path of the `list note` verb of the standalone fixture.
-    private static let listNotePath = "notes.listNote"
+    private static let listNotePath = "notes.list"
 
-    /// The task the searcher must answer with the `tagNote` verb first.
+    /// The task the searcher must answer with the `tag` verb first.
     ///
     /// Lexical wording on purpose: the unit target has no semantic embedder,
     /// so the ranking is BM25 and trigram over the verb blocks, and the task
-    /// must hold words the `tagNote` block holds. A paraphrase such as
+    /// must hold words the `tag` block holds. A paraphrase such as
     /// `attach a label to a note` needs an embedder, and card `^km5wdgd`
     /// measures it against the live one.
     private static let tagTask = "tag a note"
 
-    /// The task the searcher must answer with the `listNote` verb first, in
+    /// The task the searcher must answer with the `list` verb first, in
     /// lexical wording for the reason ``tagTask`` gives.
     private static let listTask = "list every note"
 
-    /// A path one letter away from the `tagNote` verb, which no entry has.
-    private static let nearMissPath = "notes.tagNotes"
+    /// A path near the `tag` verb, which no entry has: the long form of
+    /// `tag note`, as the verb was named before the model form.
+    private static let nearMissPath = "notes.tagNote"
 
     /// A snippet that calls the near miss, with no `try`, so the run fails
     /// and the hint runs.
@@ -87,7 +89,7 @@ struct OperationSearchTests {
 
     // MARK: - Ranking
 
-    @Test("the discovery searcher ranks notes.tagNote first for the task to tag a note")
+    @Test("the discovery searcher ranks notes.tag first for the task to tag a note")
     func tagNoteRanksFirstForTaggingANote() async throws {
         let registry = try Self.makeRegistry()
 
@@ -96,7 +98,7 @@ struct OperationSearchTests {
         #expect(match.id == Self.tagNotePath)
     }
 
-    @Test("the discovery searcher ranks notes.listNote first for the task to list every note")
+    @Test("the discovery searcher ranks notes.list first for the task to list every note")
     func listNoteRanksFirstForListingEveryNote() async throws {
         let registry = try Self.makeRegistry()
 
@@ -144,7 +146,7 @@ struct OperationSearchTests {
 
     // MARK: - The did-you-mean hint
 
-    @Test("a snippet that names tools.notes.tagNotes is told to call tools.notes.tagNote")
+    @Test("a snippet that names tools.notes.tagNote is told to call tools.notes.tag")
     func nearMissOnAVerbProposesTheVerb() async throws {
         let registry = try Self.makeRegistry()
         let multiTool = MultiTool(registry: registry)

@@ -36,29 +36,29 @@ extension SnapshotsVerbResult {
     }
 }
 
-/// A result of a snapshots verb that can make a checkpoint: the new
-/// checkpoint, or "no change", or a correction.
-protocol SnapshotCheckpointResult: SnapshotsVerbResult {
+/// A result of a snapshots verb that can make a snapshot: the new
+/// snapshot, or "no change", or a correction.
+protocol SnapshotRecordResult: SnapshotsVerbResult {
 
     /// Makes a result from its three fields.
     ///
     /// - Parameters:
-    ///   - checkpoint: The new checkpoint, or `nil` when no checkpoint was
+    ///   - checkpoint: The new snapshot, or `nil` when no snapshot was
     ///     made.
     ///   - isUnchanged: Whether the work tree had no change, thus no
-    ///     checkpoint was made.
+    ///     snapshot was made.
     ///   - correction: Why the verb gave no value, or `nil`.
-    init(checkpoint: SnapshotCheckpoint?, isUnchanged: Bool, correction: String?)
+    init(checkpoint: SnapshotRecord?, isUnchanged: Bool, correction: String?)
 }
 
-extension SnapshotCheckpointResult {
+extension SnapshotRecordResult {
 
-    /// The result of a store operation that makes a checkpoint.
+    /// The result of a store operation that makes a snapshot.
     ///
-    /// - Parameter checkpoint: The new checkpoint, or `nil` when the store
+    /// - Parameter checkpoint: The new snapshot, or `nil` when the store
     ///   found no change.
-    /// - Returns: The new checkpoint, or "no change".
-    static func result(of checkpoint: SnapshotCheckpoint?) -> Self {
+    /// - Returns: The new snapshot, or "no change".
+    static func result(of checkpoint: SnapshotRecord?) -> Self {
         Self(checkpoint: checkpoint, isUnchanged: checkpoint == nil, correction: nil)
     }
 }

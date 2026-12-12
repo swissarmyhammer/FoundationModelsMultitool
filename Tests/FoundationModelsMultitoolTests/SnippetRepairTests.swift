@@ -4,7 +4,10 @@
 //
 // SWE-bench run bench24-1023b, django__django-13964 (child session, seq
 // 4702): one missing `:` failed a whole snippet of three `grepCode` calls
-// with "Expected a ':' following the property name 'pattern'".
+// with "Expected a ':' following the property name 'pattern'". The snippets
+// stay byte for byte, thus the stand-in group keeps the name `code_context`
+// of the run; the real group is now `code`, and `grepCode` a field of its
+// GraphQL group.
 
 import Foundation
 import FoundationModels
@@ -204,9 +207,50 @@ struct SnippetRepairTests {
         #expect(repaired == nil)
     }
 
-    @Test("the edits stop at the most edits")
-    func theEditsStopAtTheMost() {
-        // Each edit moves the error one line further and none parses.
+    /// A fake snippet of six lines with one slip on each line: the edit of a
+    /// step fixes the first slip, and the parser blames the line of the next
+    /// slip.
+    private static let sixSlips = Array(repeating: "b", count: 6).joined(separator: "\n")
+
+    @Test("the same slip on six lines is repaired on each: progress ends the repair, not a count")
+    func aSlipOnEachOfSixLinesIsRepaired() {
+        let repaired = SnippetRepair.repair(
+            Self.sixSlips,
+            check: { code in
+                let lines = code.components(separatedBy: "\n")
+                return lines.firstIndex(of: "b").map { .fails(line: $0 + 1) } ?? .parses
+            },
+            candidates: { code in
+                var lines = code.components(separatedBy: "\n")
+                guard let index = lines.firstIndex(of: "b") else { return [] }
+                lines[index] = "a"
+                return [.init(code: lines.joined(separator: "\n"), note: "fixed line \(index + 1)")]
+            })
+        #expect(repaired?.code == Array(repeating: "a", count: 6).joined(separator: "\n"))
+    }
+
+    @Test("an edit that adds a line is no progress, so the repair stops before it")
+    func anEditThatAddsALineIsNoProgress() {
+        // The edit of the first step adds a line and moves the blamed line
+        // from 1 to 2. Its next edit would parse, but the first step is no
+        // progress: the code would grow, and the repair would not end.
+        let repaired = SnippetRepair.repair(
+            "a\nb",
+            check: { code in
+                switch code.components(separatedBy: "\n").count {
+                case 2: .fails(line: 1)
+                case 3: .fails(line: 2)
+                default: .parses
+                }
+            },
+            candidates: { [.init(code: "z\n" + $0, note: "added a line")] })
+        #expect(repaired == nil)
+    }
+
+    @Test("the edits stop when the parser blames a line after the last line of the code")
+    func theEditsStopAtTheLastLine() {
+        // Each edit moves the error one line further and none parses. The code
+        // has one line, thus a later line is no progress.
         let repaired = SnippetRepair.repair(
             "",
             check: { .fails(line: $0.count + 1) },

@@ -48,7 +48,7 @@ import Testing
         let root = try makeRoot()
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code(root)))
@@ -66,7 +66,7 @@ import Testing
         // `python3` for the model's `python`, which this host does not have.
         let output = try await Self.run(
             """
-            const r = await tools.shell.execute({ command: "python3 tests/runtests.py forms_tests", cwd: "." });
+            const r = await tools.shell.run({ command: "python3 tests/runtests.py forms_tests", cwd: "." });
             return { status: r.status, out: r.stdout.slice(-3000), err: r.stderr.slice(-1500) };
             """)
 
@@ -84,7 +84,7 @@ import Testing
     func aShellResultAnswersItsOtherNames() async throws {
         let output = try await Self.run(
             #"""
-            const r = await tools.shell.execute({ cmd: "echo hi; exit 3", workdir: "." });
+            const r = await tools.shell.run({ cmd: "echo hi; exit 3", workdir: "." });
             return [r.code, r.returncode, r.returnCode, r.exit, r.ok, r.success, r.out, r.text];
             """#)
 
@@ -98,7 +98,7 @@ import Testing
         // a function`.
         let output = try await Self.run(
             #"""
-            const r = await tools.shell.execute({ command: "printf 'Ran 3 tests\\nOK\\n'" });
+            const r = await tools.shell.run({ command: "printf 'Ran 3 tests\\nOK\\n'" });
             const o = r.output;
             return [o.trim().split("\n"), o.match(/Ran (\d+)/)[1], o.toLowerCase().startsWith("ran"),
               `${o}`.endsWith("OK"), o.length, String(o[0]), o.map((l) => l.length > 0).length];
@@ -116,7 +116,7 @@ import Testing
         // lines, and `output.slice(-6).join(...)`.
         let output = try await Self.run(
             #"""
-            const r = await tools.shell.execute({ command: "seq 1 20" });
+            const r = await tools.shell.run({ command: "seq 1 20" });
             return [r.output.slice(-6).join("\n").split("\n").length, r.output.slice(-15).length === 15,
               r.output.includes("20: 20"), r.output.indexOf("1: 1"), r.output.concat(["x"]).length];
             """#)
@@ -129,7 +129,7 @@ import Testing
         // checked24 django__django-13710: in a snippet `r.output` is the raw
         // lines, so `/^FAIL:/` matches; `r.lines` keeps the "N: text" form.
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: "echo hi" }); return JSON.stringify(r.output);"#)
+            #"const r = await tools.shell.run({ command: "echo hi" }); return JSON.stringify(r.output);"#)
 
         #expect(try RunOutput.decoded(String.self, from: output) == #"["hi"]"#, "output was: \(output)")
     }
@@ -141,7 +141,7 @@ import Testing
         var name = ""
         let output = try await Self.run { root in
             name = root.lastPathComponent
-            return #"const r = await tools.shell.execute({ command: "pwd", workingDirectory: "\#(name)" }); "#
+            return #"const r = await tools.shell.run({ command: "pwd", workingDirectory: "\#(name)" }); "#
                 + #"return { status: r.status, out: r.stdout, note: r.note };"#
         }
 
@@ -160,7 +160,7 @@ import Testing
     @Test("each other name of workingDirectory is accepted", arguments: ["cwd", "dir", "directory", "workdir", "cd"])
     func eachOtherNameOfWorkingDirectory(name: String) async throws {
         let output = try await Self.run(
-            #"const r = await tools.shell.execute({ command: "pwd", \#(name): "tests" }); return r.stdout;"#)
+            #"const r = await tools.shell.run({ command: "pwd", \#(name): "tests" }); return r.stdout;"#)
 
         #expect(try RunOutput.decoded(String.self, from: output).hasSuffix("/tests"), "output was: \(output)")
     }
@@ -170,11 +170,13 @@ import Testing
         let lines: [String]
     }
 
+    /// The snippet of seq 13418 gave `offset` and `limit`; `tools.files.read`
+    /// takes the range as `start` and `end`, thus the snippet here gives them.
     @Test("the snippet of seq 13418: a path and then an options object read the range")
     func aPathAndOptionsAreMerged() async throws {
         let output = try await Self.run(
             #"""
-            const r = await tools.files.read("tests/forms_tests/tests/test_forms.py", { offset: 70, limit: 5 });
+            const r = await tools.files.read("tests/forms_tests/tests/test_forms.py", { start: 70, end: 74 });
             return r;
             """#)
 

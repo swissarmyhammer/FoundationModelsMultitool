@@ -1,6 +1,6 @@
-// `Changes` — the `tools.git.changes` verb.
+// `Changes` — an engine of the `git` GraphQL group.
 //
-// git.md § "Verbs": `tools.git.changes` takes `branch?` and `range?`, and
+// git.md § "Verbs": `changes` of the group `git` takes `branch?` and `range?`, and
 // gives `{ branch, parentBranch, range, files }`. The source is the `get
 // changes` operation of the MCP tool `git`
 // (`swissarmyhammer-tools/src/mcp/tools/git/changes/mod.rs`, `execute`). The
@@ -9,10 +9,9 @@
 // (`GitStatusReader.swift`) reads the uncommitted files, and this verb calls
 // only those, never the C API (git.md § "Decisions", item 10).
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// git capability, in the pattern of `Capabilities/Files/Glob.swift`. The
-// capability supplies the noun, thus this verb's `name` is the bare `changes`
-// and the surface path renders as `tools.git.changes`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// git capability, in the pattern of `Capabilities/Files/Glob.swift`. No
+// registry mounts it as a verb: the `git` GraphQL group calls it.
 //
 // The rules are the ones of the source, in this order:
 //
@@ -31,7 +30,7 @@
 //
 // Each path is relative to the root, and a file outside the root is in no
 // list (git.md § "Decisions", item 8). The clean test of rule 4 reads the same
-// status as `tools.git.status`, thus a file outside the root does not make the
+// status as `status` of the group `git`, thus a file outside the root does not make the
 // tree dirty.
 //
 // Three steps differ from the source on purpose. A `branch` that is not a
@@ -51,7 +50,7 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.git.changes`: the branch to read, and the range
+/// The arguments of `changes` of the group `git`: the branch to read, and the range
 /// that takes the place of the parent rule.
 @Generable
 struct ChangesArguments {
@@ -73,7 +72,7 @@ struct ChangesArguments {
     var range: String?
 }
 
-/// The result of `tools.git.changes`: the files that changed on the branch,
+/// The result of `changes` of the group `git`: the files that changed on the branch,
 /// or the correction that says why there is no list.
 ///
 /// `correction` and the files are exclusive. A result that answers files
@@ -179,7 +178,10 @@ extension Changes {
         let corrective = { (message: String) in Self.corrective(message, branch: arguments.branch) }
         let result = context.repository.resolve(corrective: corrective) { location in
             context.status().resolve(corrective: corrective) { status in
-                Self.changes(for: arguments, status: status, in: location).resolve(corrective: corrective) { $0 }
+                Self.changes(
+                    for: arguments, status: status, in: location, omitting: context.deniedPathCheck(below: context.root)
+                )
+                .resolve(corrective: corrective) { $0 }
             }
         }
         try Task.checkCancellation()
@@ -195,13 +197,17 @@ extension Changes {
     ///   - arguments: The branch and the range.
     ///   - status: The uncommitted files below the root.
     ///   - location: The repository of the root.
+    ///   - isDenied: Tells if a denied path of the host holds a committed
+    ///     file, given by its path relative to the root, or `nil` when the
+    ///     host denies no path. Such a file is not in the result. The status has no denied file already.
     /// - Returns: The result with its files, or the correction for a
     ///   repository with no commit, an unknown branch, a bad range, or a
     ///   failed read.
     private static func changes(
         for arguments: ChangesArguments,
         status: GitStatus,
-        in location: GitRepositoryLocation
+        in location: GitRepositoryLocation,
+        omitting isDenied: ((_ rootRelativePath: String) -> Bool)?
     ) -> Result<ChangesResult, CorrectiveRejection> {
         let repository: LibGit2Repository
         let target: BranchTarget
@@ -221,9 +227,10 @@ extension Changes {
             in: repository
         ).map { committed in
             let committedFiles = committed.paths.compactMap(location.rootRelativePath(fromRepositoryPath:))
+                .filter { path in !(isDenied?(path) ?? false) }
             return ChangesResult(
                 branch: target.branch, parentBranch: target.parent, range: committed.range,
-                files: Set(committedFiles + status.allFiles).sorted(), correction: nil)
+                files: (committedFiles + status.allFiles).uniquedByBytes().sorted(), correction: nil)
         }
     }
 
@@ -330,7 +337,7 @@ extension Changes {
     ///   a local branch.
     private static func unknownBranchMessage(_ branch: String) -> String {
         "The branch `\(branch)` is not a local branch of the git repository. Give the name of a local branch "
-            + "(tools.git.branches lists them), or omit branch to read the branch that HEAD names."
+            + "(the field branches of the group git lists them), or omit branch to read the branch that HEAD names."
     }
 
     /// The correction for a range that names no commit.
@@ -367,11 +374,6 @@ extension Changes {
 
 /// Gives the files that changed on a branch.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const { parentBranch, files } = await tools.git.changes({});
-/// ```
-///
 /// The contract: the branch (the `branch` argument, else the branch of HEAD,
 /// else `HEAD` itself for a detached HEAD), its parent branch, and the files
 /// that changed, relative to the root, in path order. A `range` gives the
@@ -384,7 +386,7 @@ extension Changes {
 struct Changes: Tool {
 
     /// The verb this tool renders as, which the git noun stands in front of:
-    /// `tools.git.changes`.
+    /// `changes` of the group `git`.
     let name = "changes"
 
     /// The usage instructions, as the model reads them.

@@ -58,7 +58,9 @@ import Testing
     /// - Returns: the rendered output, as the model would read it.
     /// - Throws: whatever `MultiTool.call(arguments:)` throws.
     private static func run(_ code: String) async throws -> String {
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: try makeRoot()).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(
+            root: try makeRoot(), deniedPaths: .none, folderWatch: .none
+        ).buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
@@ -135,9 +137,9 @@ import Testing
 
     // MARK: - 3. A bare verb, and a single string argument
 
-    /// The part of a list result these tests read.
+    /// The part of a list result these tests read: the page of `list files`.
     private struct ListValue: Decodable {
-        let entries: [String]
+        let items: [String]
     }
 
     @Test("tools.ls(\".\") lists the root, as files.list does")
@@ -146,7 +148,7 @@ import Testing
 
         #expect(!output.contains("is not a function"), "output was: \(output)")
         #expect(
-            try RunOutput.decoded(ListValue.self, from: output).entries
+            try RunOutput.decoded(ListValue.self, from: output).items
                 == ["django/", "pyproject.toml", "tests/", "tox.ini"])
     }
 
@@ -267,9 +269,10 @@ import Testing
         let tox: String
     }
 
-    /// The part of a glob result the snippet returns.
+    /// The part of a glob result the snippet returns: the page of `search
+    /// files`.
     private struct GlobFiles: Decodable {
-        let files: [String]
+        let items: [String]
     }
 
     @Test("a read result's content, text, body, and data give its text without tags")
@@ -277,7 +280,9 @@ import Testing
         // bench24-1023b, django__django-14238 (seq 8967), with the root of
         // this test for the run's checkout.
         let root = try Self.makeRoot().path
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: URL(fileURLWithPath: root)).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(
+            root: URL(fileURLWithPath: root), deniedPaths: .none, folderWatch: .none
+        ).buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(
                 code: """

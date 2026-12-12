@@ -37,15 +37,13 @@ struct GuideNamesTests {
         }
     }
 
-    /// Gives each alias of a noun, at each position, and each name that has an
-    /// alias.
+    /// Gives each alias of a noun in the tool, at each position, and each name
+    /// that has an alias.
     ///
     /// - Parameter table: The table of the noun.
     /// - Returns: The names. A root field is not here: the schema gives it.
     private static func names(of table: NounAliasTable) -> Set<String> {
-        let verbsAndParameters = [table.verbs, table.parameters] + table.arguments.values
-        return Set(verbsAndParameters.flatMap { names in names.flatMap { [$0.key] + $0.value } })
-            .union(table.rootFields.values.flatMap { $0.values.flatMap { $0 } })
+        Set([table.verbs, table.parameters].flatMap { names in names.flatMap { [$0.key] + $0.value } })
             .union(table.nouns)
     }
 
@@ -88,9 +86,7 @@ struct GuideNamesTests {
         }
         .union(SessionsTool(directory: directory).operationDescriptors.map(\.opString))
         .union(Self.rootFields(of: SessionsGraph.endpoint(of: directory).schema))
-        .union(["export", "messages"].flatMap { field in
-            ["Session.\(field)"] + SessionsGraph.rules.aliases.aliases(of: field, in: .selection(type: "Session"))
-        })
+        .union(["export", "messages"].map { field in "Session.\(field)" })
         .union(SessionsRefusal.codes)
         .union(Self.toolkitCodes)
 

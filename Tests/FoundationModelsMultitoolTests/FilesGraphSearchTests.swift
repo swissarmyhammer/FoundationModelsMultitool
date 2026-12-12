@@ -45,6 +45,34 @@ struct FilesGraphSearchTests {
         return setup
     }
 
+    /// The fixed modification date of each file of the tie test, thus no
+    /// test reads the clock: 2023-11-14 22:13:20 UTC.
+    private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    /// The files of the tie test: more than two pages of ``smallPage``.
+    private static let tiedNames = ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"]
+
+    /// The size of a small page.
+    private static let smallPage = 2
+
+    /// A page size far above each page of the tests: the endpoint has no
+    /// largest page size.
+    private static let farAbovePage = ListPaging.defaultSize * 100
+
+    /// A session folder with the files of ``tiedNames``, each with
+    /// ``fixedDate``.
+    ///
+    /// - Returns: The setup.
+    private static func tiedTree() throws -> Setup {
+        let setup = Setup()
+        for name in tiedNames {
+            try setup.write(name)
+            try FileManager.default.setAttributes(
+                [.modificationDate: fixedDate], ofItemAtPath: setup.root.appendingPathComponent(name).path)
+        }
+        return setup
+    }
+
     /// The names of the arguments of a query of the schema.
     ///
     /// - Parameter query: The name of the query.
@@ -63,31 +91,24 @@ struct FilesGraphSearchTests {
         return Set(try #require(schema?["properties"] as? [String: Any]).keys)
     }
 
-    /// Each alias of `glob` and `grep`, with its query.
-    private static let aliases = [
-        ("globFiles", "glob"), ("matchFiles", "glob"), ("grepFiles", "grep"), ("searchFiles", "grep"),
+    /// Each old name of `glob` and `grep`, with its query. A document is
+    /// strict, so each one is refused with a correction.
+    private static let oldNames = [
+        ("globFiles", "glob"), ("matchFiles", "glob"), ("grepFiles", "grep"),
     ]
-
-    /// The query that the name rewrite gives for a name.
-    ///
-    /// - Parameters:
-    ///   - name: The name that a call writes.
-    ///   - rules: The rules of the rewrite. The default is the rules of the
-    ///     endpoint.
-    /// - Returns: The match.
-    private static func match(for name: String, rules: GraphQLNameRules = FilesGraph.rules) throws -> NameMatch {
-        let type = try #require(try buildSchema(source: Setup().graph.schema).queryType)
-        let queries = try type.fields().keys.map { query in
-            CanonicalName(name: query, aliases: rules.aliases.aliases(of: query, in: .selection(type: type.name)))
-        }
-        return NameMatcher.match(for: name, among: queries, at: .topLevelQuery, rules: rules)
-    }
 
     // MARK: - The names
 
-    @Test("glob has the parameter names of the glob verb")
+    /// The names of a page in a tool verb, by the names of the page in the
+    /// endpoint: the verb takes `limit` and `cursor`, the field `first` and
+    /// `after` (`ListPaging`).
+    private static let verbPageNames = [GraphQLPage.firstArgument: "limit", GraphQLPage.afterArgument: "cursor"]
+
+    @Test("glob has the parameter names of the glob verb, with the page names of the endpoint")
     func globHasTheParameterNamesOfTheVerb() throws {
-        #expect(try Self.argumentNames(of: "glob") == Self.parameterNames(of: Glob(context: Setup().context)))
+        let fieldNames = try Self.argumentNames(of: "glob").map { name in Self.verbPageNames[name] ?? name }
+
+        #expect(Set(fieldNames) == (try Self.parameterNames(of: Glob(context: Setup().context))))
     }
 
     @Test("grep has the parameter names of the grep verb")
@@ -95,53 +116,21 @@ struct FilesGraphSearchTests {
         #expect(try Self.argumentNames(of: "grep") == Self.parameterNames(of: Grep(context: Setup().context)))
     }
 
-    @Test("each alias of glob and grep names its query", arguments: aliases)
-    func eachAliasNamesItsQuery(alias: String, query: String) throws {
-        #expect(try Self.match(for: alias) == .found(canonical: query))
-    }
+    @Test("an old name of glob and grep is refused with a correction that names its query", arguments: oldNames)
+    func anOldNameIsRefused(oldName: String, query: String) async throws {
+        let reply = try await Self.sourceTree().run(#"{ \#(oldName)(pattern: "main.*") { __typename } }"#)
 
-    @Test("an alias of glob and grep takes no name that has a different meaning", arguments: aliases)
-    func anAliasTakesNoOtherName(alias: String, query: String) throws {
-        var rules = FilesGraph.rules
-        rules.aliases.byType["Query"]?[query] = nil
-
-        #expect(try Self.match(for: alias, rules: rules) == .notFound)
+        #expect(reply.refusesWrongName(correctingTo: query), "errors: \(reply.messages) \(reply.corrections)")
     }
 
     /// `find` names a search, never a list (catalog contract, the user
-    /// 2026-12-07). The files endpoint has no search field yet, so a `find`
-    /// name names no list (card 01M98A8VK8FJCHQJPRNJDXGEKT).
-    @Test(
-        "a name with the verb find names no list",
-        arguments: [
-            ("findFiles", "files"), ("filesFind", "files"), ("getFindFiles", "files"), ("findDiffs", "diffs"),
-            ("findCursor", "cursor"),
-        ])
-    func eachFindNameNamesNoList(name: String, query: String) throws {
-        #expect(try Self.match(for: name) != .found(canonical: query))
-    }
+    /// 2026-12-07). The search of the files is `search`, a field of its own,
+    /// and a document is strict, so `findFiles` is refused.
+    @Test("findFiles is refused with a correction that names the search")
+    func findFilesIsRefused() async throws {
+        let reply = try await Self.sourceTree().run("{ findFiles { __typename } }")
 
-    @Test("glob answers a call by each of its aliases", arguments: ["globFiles", "matchFiles"])
-    func globAnswersItsAliases(alias: String) async throws {
-        let reply = try await Self.sourceTree().run(#"{ \#(alias)(pattern: "main.*") { files } }"#)
-
-        #expect(try reply.object(alias)["files"] as? [String] == ["Sources/main.swift"])
-    }
-
-    @Test("grep answers a call by each of its aliases", arguments: ["grepFiles", "searchFiles"])
-    func grepAnswersItsAliases(alias: String) async throws {
-        let reply = try await Self.sourceTree().run(#"{ \#(alias)(pattern: "help") { fileCount } }"#)
-
-        #expect(try reply.object(alias)["fileCount"] as? Int == 1)
-    }
-
-    @Test("findFiles is not the file tree: find names a search, and the files search comes with its card")
-    func findFilesIsNotTheTree() async throws {
-        let reply = try await Self.sourceTree().run("{ findFiles { path } }")
-
-        withKnownIssue("findFiles is the search of the files: card 01M98A8VK8FJCHQJPRNJDXGEKT") {
-            #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
-        }
+        #expect(reply.refusesWrongName(correctingTo: FileNames.searchField), "errors: \(reply.messages)")
     }
 
     // MARK: - The skipped files
@@ -173,17 +162,106 @@ struct FilesGraphSearchTests {
         #expect(result["files"] as? [String] == ["kept.txt"])
     }
 
+    @Test("grep names a binary file in skipped, with its reason")
+    func grepNamesASkippedFile() async throws {
+        let setup = Setup()
+        try setup.write("bin.dat", data: Data("needle\u{0}\n".utf8))
+
+        let reply = try await setup.run(#"{ grep(pattern: "needle") { skipped { count files { file reason } } } }"#)
+
+        let skipped = try #require(try reply.object("grep")["skipped"] as? [String: Any], "\(reply.messages)")
+        #expect(skipped["files"] as? [[String: String]] == [["file": "bin.dat", "reason": "binary"]])
+    }
+
     // MARK: - glob
 
     @Test("glob gives the files whose path matches the pattern, as the glob verb does")
     func globGivesTheMatchingFiles() async throws {
         let result = try await Self.sourceTree().run(
-            #"{ glob(pattern: "*.swift", path: "Sources") { pattern files total capped } }"#
+            #"{ glob(pattern: "*.swift", path: "Sources") { pattern files total nextCursor } }"#
         ).object("glob")
 
         #expect(
             Set(result["files"] as? [String] ?? []) == ["Sources/main.swift", "Sources/util.swift"]
-                && result["total"] as? Int == 2 && result["capped"] as? Bool == false)
+                && result["total"] as? Int == 2 && result["nextCursor"] is NSNull)
+    }
+
+    @Test("glob with first gives one page and the cursor of the next page")
+    func globGivesAPage() async throws {
+        let result = try await Self.sourceTree().run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { files total nextCursor } }"#
+        ).object("glob")
+
+        #expect(
+            (result["files"] as? [String])?.count == 1 && result["total"] as? Int == 2
+                && result["nextCursor"] is String)
+    }
+
+    @Test("glob with the cursor of a page as after gives the next page")
+    func globAfterGivesTheNextPage() async throws {
+        let setup = try Self.sourceTree()
+        let first = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { files nextCursor } }"#
+        ).object("glob")
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let second = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1, after: "\#(cursor)") { files } }"#
+        ).object("glob")
+
+        #expect(
+            Set((first["files"] as? [String] ?? []) + (second["files"] as? [String] ?? []))
+                == ["Sources/main.swift", "Sources/util.swift"])
+    }
+
+    @Test("glob pages of files with one modification date lose and repeat no file, in descending path order")
+    func globPagesOfOneDateLoseAndRepeatNoFile() async throws {
+        let setup = try Self.tiedTree()
+        var paths: [String] = []
+        var total = 0
+        var cursor: String?
+        for _ in Self.tiedNames {
+            let after = cursor.map { #", after: "\#($0)""# } ?? ""
+            let page = try await setup.run(
+                #"{ glob(pattern: "*.txt", path: ".", first: \#(Self.smallPage)\#(after)) { files total nextCursor } }"#
+            ).object("glob")
+            paths += page["files"] as? [String] ?? []
+            total = page["total"] as? Int ?? 0
+            cursor = page["nextCursor"] as? String
+            if cursor == nil { break }
+        }
+
+        #expect(cursor == nil && paths == Self.tiedNames.sorted(by: >) && paths.count == total)
+    }
+
+    @Test("glob with a first far above the matches gives each match on one page")
+    func globWithAFirstFarAboveGivesEachMatch() async throws {
+        let result = try await Self.tiedTree().run(
+            #"{ glob(pattern: "*.txt", path: ".", first: \#(Self.farAbovePage)) { files nextCursor } }"#
+        ).object("glob")
+
+        #expect((result["files"] as? [String])?.count == Self.tiedNames.count && result["nextCursor"] is NSNull)
+    }
+
+    @Test("glob with first below 1 gives the shared code INVALID_PAGE_SIZE")
+    func globWithAPageSizeBelowOneIsInvalidPageSize() async throws {
+        let reply = try await Self.sourceTree().run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 0) { files } }"#)
+
+        #expect(reply.codes == [PageError.pageSizeBelowOne.code])
+    }
+
+    @Test("glob with a cursor of another search gives the shared code INVALID_CURSOR")
+    func globWithACursorOfAnotherSearchIsInvalidCursor() async throws {
+        let setup = try Self.sourceTree()
+        let first = try await setup.run(
+            #"{ glob(pattern: "*.swift", path: "Sources", first: 1) { nextCursor } }"#
+        ).object("glob")
+        let cursor = try #require(first["nextCursor"] as? String)
+
+        let reply = try await setup.run(#"{ glob(pattern: "*.md", path: ".", after: "\#(cursor)") { files } }"#)
+
+        #expect(reply.codes == [PageError.invalidCursor.code])
     }
 
     @Test("glob with a broad pattern and no path gives INVALID_FILE with the correction of the glob verb")
@@ -225,11 +303,11 @@ struct FilesGraphSearchTests {
         #expect(result["files"] as? [String] == ["Sources/main.swift"] && result["matches"] is NSNull)
     }
 
-    @Test("grep takes query, an alias of pattern in the grep verb, for pattern")
-    func grepTakesThePatternAliasOfTheVerb() async throws {
+    @Test("grep refuses query, an alias of pattern in the grep verb, with a correction that names pattern")
+    func grepRefusesThePatternAliasOfTheVerb() async throws {
         let reply = try await Self.sourceTree().run(#"{ grep(query: "help") { fileCount } }"#)
 
-        #expect(try reply.object("grep")["fileCount"] as? Int == 1)
+        #expect(reply.refusesWrongName(correctingTo: "pattern"), "errors: \(reply.messages)")
     }
 
     @Test("grep with a pattern that is not a regular expression gives INVALID_FILE")

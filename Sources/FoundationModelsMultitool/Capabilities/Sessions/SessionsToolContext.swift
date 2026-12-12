@@ -19,7 +19,7 @@ struct SessionsToolContext: Sendable {
 
     /// The searcher of the transcripts of the sessions, or `nil` when the
     /// host gave none: `search sessions` then gives a corrective (D207 (g)).
-    let searcher: (any SessionTranscriptSearcher)?
+    let searcher: (any SessionQuerySearcher)?
 
     /// The sharer of the sessions, or `nil` when the host gave none: the
     /// share operations then give a corrective (D208 (k)).
@@ -55,7 +55,7 @@ struct SessionsToolContext: Sendable {
     ///     message through this context, and give none.
     init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil
     ) {
@@ -119,12 +119,12 @@ struct SessionsToolContext: Sendable {
     ///   - text: The `id` as written, or `nil`.
     ///   - callerID: The caller session.
     ///   - scope: The sessions that a short id and a slug look at. The default
-    ///     is the sessions that are not archived.
+    ///     is the sessions that are not in the Trash.
     /// - Returns: The session id.
     /// - Throws: What ``SessionsVisibility/sessionID(referencedBy:callerID:scope:)``
     ///   throws.
     func sessionID(
-        referencedBy text: String?, defaultingTo callerID: ULID, scope: SessionsReferenceScope = .unarchived
+        referencedBy text: String?, defaultingTo callerID: ULID, scope: SessionsReferenceScope = .outsideTrash
     ) async throws -> ULID {
         guard let text else {
             return callerID

@@ -1,5 +1,7 @@
 import Foundation
 import FoundationModels
+import FoundationModelsExtras
+import MultitoolTestSupport
 import ScenarioGrading
 
 @testable import FoundationModelsMultitool
@@ -35,6 +37,8 @@ struct GatedAnswerReading {
 ///   - name: The scenario label of the skip note, the `SCENARIO` line, and the
 ///     `RESULT` line.
 ///   - prompt: The request that the model gets.
+///   - workingDirectory: The working directory of the session: the root folder of its tools, or `nil` when the
+///     tools have no folder.
 ///   - makeTools: Makes the session tools from the resolved fixture.
 ///   - reading: Gives the conditions and the `RESULT` line from the answer
 ///     and from how long the answer took, in seconds.
@@ -43,13 +47,18 @@ struct GatedAnswerReading {
 func runGatedAnswerScenario(
     named name: String,
     prompt: String,
+    workingDirectory: URL?,
     tools makeTools: (LiveRouterFixture) throws -> [any Tool],
     reading: (StreamedAnswer, TimeInterval) async -> GatedAnswerReading
 ) async throws {
     try await withLiveRouterFixture(name: name) { fixture in
         let session = fixture.profile.standard.makeSession(
+            workingDirectory: workingDirectory,
             tools: try makeTools(fixture),
-            discoveryPriming: scenarioDiscoveryPriming
+            discoveryPriming: scenarioDiscoveryPriming,
+            inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            correctiveRetryCap: FormerDefaults.operationToolRetryCap,
+            personNoticeSink: DroppingPersonNoticeSink()
         )
 
         // The session is closed on each path before this body returns: on a
@@ -77,7 +86,7 @@ func runGatedAnswerScenario(
 /// Makes the session tools of `registry` with the discovery seams of
 /// `fixture`: the same call that a Router host makes.
 ///
-/// No `sampleModel:` value comes from this harness. The seams carry none,
+/// No `sample:` value comes from this harness. The seams carry none,
 /// thus the product ships without one and this harness must also.
 ///
 /// - Parameters:
@@ -86,12 +95,12 @@ func runGatedAnswerScenario(
 ///     selection tier.
 /// - Returns: The tools to register with the session.
 /// - Throws: What
-///   `MultiTool.Registry.makeSessionTools(selection:embedder:sampleModel:)`
+///   `MultiTool.Registry.makeSessionTools(selection:embedder:sample:)`
 ///   throws.
 func makeSessionTools(of registry: MultiTool.Registry, on fixture: LiveRouterFixture) throws -> [any Tool] {
     let seams = fixture.discoverySeams
     return try registry.makeSessionTools(
-        selection: seams.selection, embedder: seams.embedder, sampleModel: seams.sampleModel)
+        selection: seams.selection, embedder: seams.embedder, sample: seams.sample)
 }
 
 /// The condition that the `runCode` snippets of an answer called each verb of
@@ -166,7 +175,7 @@ private func routeReading(of answer: StreamedAnswer, elapsed: TimeInterval) -> S
 /// The `RESULT` line of a gated answer: the route, the readings of the
 /// scenario, then the start of the reply.
 ///
-/// Each suite that uses `runGatedAnswerScenario(named:prompt:tools:reading:)`
+/// Each suite that uses `runGatedAnswerScenario(named:prompt:workingDirectory:tools:reading:)`
 /// prints its line through this function. Thus the route and the reply have
 /// one format, and each suite gives only the fields that are special to it.
 ///

@@ -29,7 +29,8 @@ struct RunCodeBudgetTests {
 
     /// Runs one snippet under a budget.
     private static func run(_ code: String, on runCode: MultiTool, in tokens: Int?) async throws -> String {
-        try await withModelTextBudget(tokens.map { .units($0) }) {
+        // No folder: the tool of these snippets has no root folder.
+        try await withModelTextBudget(tokens.map { .units($0) }, workingDirectory: nil) {
             try await runCode.call(arguments: RunCodeArguments(code: code))
         }
     }
@@ -95,7 +96,8 @@ struct RunCodeBudgetTests {
             + String(repeating: "c", count: 9000)
 
         #expect(try await Self.run(code, on: runCode, in: nil) == expected)
-        let notKnown = try await withModelTextBudget(.units(nil)) {
+        // No folder: the tool of these snippets has no root folder.
+        let notKnown = try await withModelTextBudget(.units(nil), workingDirectory: nil) {
             try await runCode.call(arguments: RunCodeArguments(code: code))
         }
         #expect(notKnown == expected)
@@ -179,7 +181,7 @@ struct RunCodeBudgetTests {
         #expect(ids.count == 1)
     }
 
-    @Test("a nested run and a copy of the tool read the same full texts, and another session does not")
+    @Test("a copy of the tool reads the same full texts, and another session does not")
     func theStoreBelongsToTheSession() async throws {
         let runCode = try Self.makeRunCode()
         let copy = runCode
@@ -187,9 +189,6 @@ struct RunCodeBudgetTests {
         let code = #"return fullText("\#(rest.id)").length;"#
 
         #expect(try await Self.run(code, on: copy, in: nil) == "900")
-        let nested = try await Self.run(
-            "return await tools.runCode(\(ToolAPIRenderer.jsStringLiteral(code)));", on: runCode, in: nil)
-        #expect(nested.hasPrefix("900"), "the text was: \(nested)")
         let other = try await Self.run(code, on: try Self.makeRunCode(), in: nil)
         #expect(
             other.contains(
@@ -276,38 +275,6 @@ struct RunCodeBudgetTests {
         #expect(length == "\("tools.answer: ".count + 3000 + 1)")
     }
 
-    /// A nested snippet with a long value and a long console. It has console
-    /// output, thus `tools.runCode` throws its text.
-    private static let longNestedCall =
-        "await tools.runCode("
-        + ToolAPIRenderer.jsStringLiteral(#"console.log("c".repeat(9000)); return "x".repeat(9000);"#) + ");"
-
-    @Test("a snippet that catches the error of a nested run reads the full text, also with a small budget")
-    func theCaughtNestedErrorIsWhole() async throws {
-        let code = """
-            try { \(Self.longNestedCall) } catch (error) {
-              const text = String(error);
-              return text.includes("x".repeat(9000)) && text.includes("c".repeat(9000)) && !text.includes("fullText");
-            }
-            """
-
-        #expect(try await Self.run(code, on: try Self.makeRunCode(), in: 600) == "true")
-    }
-
-    @Test("the error of a nested run that no snippet catches fits in the budget, and fullText gives the rest")
-    func theUncaughtNestedErrorFits() async throws {
-        let runCode = try Self.makeRunCode()
-
-        let text = try await Self.run(Self.longNestedCall, on: runCode, in: 600)
-
-        #expect(shownPart(of: text)?.contains("xxx") == true, "the text was: \(text)")
-        #expect(text.utf16.count <= 600)
-        let rest = try Self.rest(in: text)
-        let isWhole = try await Self.run(
-            #"return fullText("\#(rest.id)").includes("c".repeat(9000));"#, on: runCode, in: nil)
-        #expect(isWhole == "true")
-    }
-
     // MARK: - The mail
 
     @Test("the mail of a background run fits in the budget, also when the run fails")
@@ -315,8 +282,9 @@ struct RunCodeBudgetTests {
         let runCode = try Self.makeRunCode(configuration: MultiToolConfiguration(inlineSettleGrace: 0))
 
         for (code, isFailure) in [(#"return "x".repeat(5000);"#, false), (#"throw new Error("x".repeat(5000));"#, true)] {
+            // No folder: the tool of these snippets has no root folder.
             let mail = try await settledMail(
-                of: runCode, calledWith: RunCodeArguments(code: code), budget: .units(700))
+                of: runCode, calledWith: RunCodeArguments(code: code), budget: .units(700), workingDirectory: nil)
 
             #expect(shownPart(of: mail.detail)?.contains("xxx") == true, "the mail was: \(mail.detail)")
             #expect(mail.detail.utf16.count <= 700)
@@ -327,7 +295,8 @@ struct RunCodeBudgetTests {
     /// The host that gives the budget of the real context.
     @Test("the result fits in the budget that a session of Router gives")
     func theBudgetOfRouter() async throws {
-        try await withOuterRunContext { context in
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil) { context in
             let budget = try #require(context.modelTextBudget)
             let left = try #require(await budget.tokensLeft())
 

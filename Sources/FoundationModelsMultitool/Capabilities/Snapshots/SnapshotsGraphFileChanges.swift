@@ -1,9 +1,9 @@
 // The file changes of the `snapshots` GraphQL endpoint (MT-13, HOOKS-2): the
-// `Checkpoint.changes` field, which gives the unified diff of each file that a
-// checkpoint changed.
+// `Snapshot.changes` field, which gives the unified diff of each file that a
+// snapshot changed.
 //
 // The field is resolved lazily: a query that does not select `changes` reads
-// no diff, so a `checkpoints` list stays as cheap as the timeline read. The
+// no diff, so a `snapshots` list stays as cheap as the timeline read. The
 // diff comes from the diff provider of the endpoint, which the context of the
 // call carries, and which is `SnapshotStore.diff(sessionKey:index:path:)`
 // unless a test injects another one.
@@ -12,44 +12,98 @@ import FoundationModelsExtras
 import FoundationModelsHooks
 import Graphiti
 
-/// Reads the unified diff of one file of one checkpoint: the session key, the
-/// index of the checkpoint (from 1) and the path of the file, relative to the
+/// Reads the unified diff of one file of one snapshot: the session key, the
+/// index of the snapshot (from 1) and the path of the file, relative to the
 /// work tree. It throws a ``SnapshotError`` for an error of the store.
 typealias SnapshotsGraphDiffProvider =
     @Sendable (_ sessionKey: String, _ index: Int, _ path: String) async throws -> String
 
-/// The `FileChange` object: one file that a checkpoint changed, with its diff.
+/// The `SnapshotFileChange` object: one file that a snapshot changed, with its diff.
 struct SnapshotsGraphFileChange: Codable, Sendable {
     /// The path of the file, relative to the work tree.
     let path: String
 
-    /// The unified diff of the file, from the tree before the checkpoint to
-    /// the tree after it.
+    /// The unified diff of the file, from the tree before the snapshot to
+    /// the tree after it, or ``hiddenDiff``.
     let diff: String
+
+    /// The text in the place of the diff of a file that the caller cannot
+    /// read.
+    static let hiddenDiff = "The diff is not shown: you cannot read this file."
 }
 
-extension SnapshotsGraphCheckpoint {
+extension SnapshotsGraphSnapshot {
     /// One change of ``changes(context:arguments:)``, with the offset of its
     /// file in ``files``.
     private typealias PlacedChange = (offset: Int, change: SnapshotsGraphFileChange)
 
-    /// Resolves `Checkpoint.changes`: the diff of each file of ``files``, in
+    /// Resolves `Snapshot.changes`: the diff of each file of ``files``, in
     /// the same order. It reads the diffs only when a query selects the field.
     ///
     /// The diffs are independent reads, so one child task reads each of them
     /// at once. Each child carries the offset of its file, and the changes
     /// are sorted by that offset, because the children finish in any order.
     ///
+    /// A read of a diff needs no owner, so the owner check runs after the
+    /// reads, for the session key that the diffs came from, and for the host
+    /// session of a session ID that is an owner of the store: when the
+    /// snapshots of the session are not available then, the field gives no
+    /// diff. The check of the caller runs after the reads too.
+    ///
     /// - Parameters:
-    ///   - context: The context of the call, which gives the diff provider.
+    ///   - context: The context of the call, which gives the diff provider
+    ///     and the resolver with the owner check.
     ///   - arguments: No argument.
-    /// - Returns: One change for each file that the checkpoint changed.
-    /// - Throws: A ``SnapshotsGraphError`` for each store error, and the
-    ///   `INTERNAL` of the toolkit for each other error, for example a libgit2
-    ///   failure.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change. The diff of a file that
+    ///   the caller cannot read is ``SnapshotsGraphFileChange/hiddenDiff``.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   session whose snapshots are not available, a
+    ///   ``SnapshotsGraphError`` for each store error, and
+    ///   the `INTERNAL` of the toolkit for each other error, for example a
+    ///   libgit2 failure.
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
-        -> [SnapshotsGraphFileChange]
+        -> [SnapshotsGraphFileChange]?
     {
+        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
+        let changes = try await readChanges(context: context)
+        try await context.requireCaller()
+        try await context.resolver.requireAvailable(sessionId, key: sessionKey)
+        try await context.resolver.requireAvailable(sessionId)
+        guard let changes else {
+            return nil
+        }
+        return await context.resolver.store.hidingUnreadableDiffs(of: changes, sessionKey: sessionKey)
+    }
+
+    /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
+    /// whether it changed (`ReadReach`).
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call, which holds the store.
+    ///   - arguments: No argument.
+    /// - Returns: The files, relative to the work tree, or `nil` for the
+    ///   baseline, which is no change.
+    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String]? {
+        guard let files else {
+            return nil
+        }
+        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
+        return files
+    }
+
+    /// Reads the diff of each file of ``files``, in the same order, with no
+    /// owner check: ``changes(context:arguments:)`` runs it.
+    ///
+    /// - Parameter context: The context of the call, which gives the diff
+    ///   provider.
+    /// - Returns: One change for each file that the snapshot changed, or
+    ///   `nil` for the baseline, which is no change.
+    /// - Throws: A coded error for each error of a read.
+    private func readChanges(context: SnapshotsGraphContext) async throws -> [SnapshotsGraphFileChange]? {
+        guard let files else {
+            return nil
+        }
         do {
             return try await withThrowingTaskGroup(of: PlacedChange.self) { group in
                 for (offset, path) in files.enumerated() {
@@ -68,17 +122,20 @@ extension SnapshotsGraphCheckpoint {
 }
 
 extension SnapshotsGraphAPI {
-    /// The `FileChange` type.
+    /// The `SnapshotFileChange` type. Its name is not `FileChange`, the name of
+    /// a change of the `files` endpoint, so the two endpoints compose into one
+    /// schema.
     ///
     /// - Returns: The type.
     static func fileChangeType() -> SchemaType {
-        Type(SnapshotsGraphFileChange.self, as: "FileChange") {
+        Type(SnapshotsGraphFileChange.self, as: "SnapshotFileChange") {
             Field("path", at: \.path).description("The path of the file, relative to the working folder.")
             Field("diff", at: \.diff)
                 .description(
                     "The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a "
-                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line.")
+                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line. A file "
+                        + "that you cannot read gives a line that says so, with no content.")
         }
-        .description("One file that a checkpoint changed, with its diff.")
+        .description("One file that a snapshot changed, with its diff.")
     }
 }

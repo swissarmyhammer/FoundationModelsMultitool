@@ -41,7 +41,7 @@ struct ImaginedToolPath: Sendable {
 ///    of `files.read`, so the trigram signal of the registry settles it.
 /// 2. **A wrong noun.** `process.spawn` is the right work — start a program
 ///    and let it run — under a noun the catalog never uses. The search reaches
-///    `shell.execute` through what the entry is *for*.
+///    `shell.run` through what the entry is *for*.
 /// 3. **Nothing of this surface.** `weather.getForecast` is a real-looking
 ///    name for work no entry of a files-and-shell surface does. No path is
 ///    declared for it, because no reader can declare one. What the package
@@ -50,22 +50,24 @@ struct ImaginedToolPath: Sendable {
 ///
 /// **Why the three run-a-command guesses stand here too.** Card `^pwn02m4`
 /// added them. Each one asks to run a command under a noun the catalog never
-/// uses, and each one was answered with `shell.getLines` — the verb that READS
-/// what a command printed. A model that reads such a hint calls
-/// `tools.shell.getLines` with no completion token, and the repair fails a
+/// uses, and each one was answered with the verb that READS what a command
+/// printed (`shell.read` today). A model that reads such a hint calls
+/// `tools.shell.read` with no completion token, and the repair fails a
 /// second time. They are wrong-noun cases like `process.spawn`, and they are
 /// listed apart because each one holds the fix of that card.
 ///
 /// **Why the two made-up verbs stand here too.** Card `^dj4egen` added them
 /// from a SWE-bench run, where the model called `tools.files.find` and
-/// `tools.shell.run`. Each one is a real group and a verb that the group does
+/// `tools.shell.run`, the run verb of that time being `shell.execute`. The
+/// run verb is `shell.run` today, thus the second case drives the old name,
+/// `shell.execute`. Each one is a real group and a verb that the group does
 /// not have. The alias table of `UnknownToolHint` answers them, and no ranker
 /// runs. Thus these two lines measure the table over the real surface, not a
 /// model.
 ///
 /// **Why two run-a-command guesses now name the alias tier.** Since the
 /// dotask24 hint fix, a made-up group is read through its verb before the
-/// ranker runs: `run` and `runCommand` are synonyms of `shell.execute`, so
+/// ranker runs: `run` and `runCommand` are names of `shell.run`, so
 /// `terminal.runCommand` and `bash.run` are answered by the alias table, with
 /// the same entry the ranker named. `terminal.runTests` has no verb synonym,
 /// so it still measures the ranker.
@@ -79,22 +81,22 @@ let imaginedToolPaths = [
         shape: "a wrong noun",
         imaginedPath: "process.spawn",
         tier: .catalogRelevance,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "terminal.runCommand",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "bash.run",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "a wrong noun that asks to run a command",
         imaginedPath: "terminal.runTests",
         tier: .catalogRelevance,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
     ImaginedToolPath(
         shape: "nothing of this surface",
         imaginedPath: "weather.getForecast",
@@ -104,12 +106,12 @@ let imaginedToolPaths = [
         shape: "a made-up verb in a real group",
         imaginedPath: "files.find",
         tier: .verbAlias,
-        bestPath: "files.glob"),
+        bestPath: "files.search"),
     ImaginedToolPath(
         shape: "a made-up verb in a real group",
-        imaginedPath: "shell.run",
+        imaginedPath: "shell.execute",
         tier: .verbAlias,
-        bestPath: "shell.execute"),
+        bestPath: "shell.run"),
 ]
 
 /// The gated did-you-mean test over the surface the `acp-agent` had.
@@ -141,7 +143,7 @@ let imaginedToolPaths = [
 /// **A guess that resembles nothing still gets a name, and the suite records
 /// that.** The retrieval tier has no absolute floor, so it answers its
 /// best-ranked entry rather than nothing, and `weather.getForecast` was
-/// answered with `shell.getLines` on 2026-09-10.
+/// answered with the verb that reads the output of a command on 2026-09-10.
 /// `noMatch` is therefore what a *failed ranking* reads as here, and what the
 /// third shape holds is the promise a host can rely on: whatever the hint
 /// names is a path the surface really defines.
@@ -182,9 +184,9 @@ struct UnknownToolHintLiveTests {
                 let resolution = try #require(
                     await UnknownToolHint.hint(
                         message: unknownPathMessage(for: imagined.imaginedPath),
-                        snippet: unknownPathSnippet(for: imagined.imaginedPath),
                         surface: surface.registry.surface,
-                        searcher: surface.hintSearcher
+                        searcher: surface.hintSearcher,
+                        hasDiscovery: true
                     )
                 )
                 let namedInText = catalogPaths(in: resolution.text)
@@ -205,19 +207,6 @@ struct UnknownToolHintLiveTests {
 /// - Returns: the message text `UnknownToolHint` scans.
 private func unknownPathMessage(for imaginedPath: String) -> String {
     "TypeError: tools.\(imaginedPath) is not a function"
-}
-
-/// The `runCode` snippet that called a wrong `tools.*` path and nothing else.
-///
-/// It names no real path on purpose. `UnknownToolHint` reads the snippet to
-/// decide the closing directive, and a snippet that also reached for a real
-/// entry proves the model already holds real names — a different case, and one
-/// this suite does not drive.
-///
-/// - Parameter imaginedPath: the path the snippet called.
-/// - Returns: the snippet source, without the `tools.*` glue preamble.
-private func unknownPathSnippet(for imaginedPath: String) -> String {
-    "const answer = await tools.\(imaginedPath)();"
 }
 
 /// Holds one resolved hint to naming only tools the surface really defines,

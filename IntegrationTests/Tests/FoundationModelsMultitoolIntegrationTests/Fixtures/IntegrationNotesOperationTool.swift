@@ -137,7 +137,10 @@ struct IntegrationNotesContext: Sendable {
 
 /// Creates a note.
 @Generable
-@Operation(verb: "add", noun: "note", description: "Create a new note with a title, and optionally a body and tags")
+@Operation(
+    verb: "add", noun: "note",
+    description: "Create a new note with a title, and optionally a body and tags",
+    exposure: .tool)
 struct IntegrationAddNote {
     @Guide(description: "The title of the note")
     var title: String
@@ -161,7 +164,7 @@ extension IntegrationAddNote {
 
 /// Reads one note by id.
 @Generable
-@Operation(verb: "get", noun: "note", description: "Fetch one note by its id")
+@Operation(verb: "get", noun: "note", description: "Fetch one note by its id", exposure: .tool)
 struct IntegrationGetNote {
     @Guide(description: "The id of the note")
     var id: String
@@ -180,7 +183,10 @@ extension IntegrationGetNote {
 
 /// Lists every note. A unit struct: the operation has no parameters.
 @Generable
-@Operation(verb: "list", noun: "note", description: "List every stored note, to count them or to show them all")
+@Operation(
+    verb: "list", noun: "note",
+    description: "List every stored note, to count them or to show them all",
+    exposure: .tool)
 struct IntegrationListNotes {
 }
 
@@ -196,7 +202,7 @@ extension IntegrationListNotes {
 
 /// Deletes one note by id.
 @Generable
-@Operation(verb: "delete", noun: "note", description: "Delete one note by its id")
+@Operation(verb: "delete", noun: "note", description: "Delete one note by its id", exposure: .tool)
 struct IntegrationDeleteNote {
     @Guide(description: "The id of the note")
     var id: String
@@ -215,7 +221,10 @@ extension IntegrationDeleteNote {
 
 /// Attaches tags to one note.
 @Generable
-@Operation(verb: "tag", noun: "note", description: "Attach tags or labels to an existing note by its id")
+@Operation(
+    verb: "tag", noun: "note",
+    description: "Attach tags or labels to an existing note by its id",
+    exposure: .tool)
 struct IntegrationTagNote {
     @Guide(description: "The id of the note")
     var id: String
@@ -248,14 +257,15 @@ enum IntegrationNotesTool {
     /// The description of the fused tool.
     static let description = "Manage the user's notes: add, get, list, delete, and tag them."
 
-    /// The catalog path of the `add note` verb.
-    static let addNotePath = "\(name).addNote"
+    /// The catalog path of the `add note` verb. The noun of the operation is
+    /// the noun of the tool, thus the verb alone names it.
+    static let addNotePath = "\(name).add"
 
     /// The catalog path of the `list note` verb.
-    static let listNotePath = "\(name).listNote"
+    static let listNotePath = "\(name).list"
 
     /// The catalog path of the `tag note` verb.
-    static let tagNotePath = "\(name).tagNote"
+    static let tagNotePath = "\(name).tag"
 
     /// Fuses the five operations over `store`.
     ///

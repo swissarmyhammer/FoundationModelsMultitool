@@ -334,7 +334,8 @@ struct MCPToolTests {
         try await MCPTestSupport.withConnection(of: server) {
             let tool = try await MCPTestSupport.tool(named: ScriptedServer.echoToolName, on: server)
 
-            let output = try await withModelTextBudget(.units(Self.tightBudgetTokens)) {
+            // No folder: an MCP call has no root folder.
+            let output = try await withModelTextBudget(.units(Self.tightBudgetTokens), workingDirectory: nil) {
                 try await tool.call(arguments: Self.oversizedEchoArguments)
             }
 

@@ -1,9 +1,9 @@
-// `Delete` — the `tools.files.delete` verb.
+// `Delete` — an engine of the `files` noun tool and of the `files` GraphQL group.
 //
 // SWE-bench run bench24-1023b, django__django-13933 seq 4183: the model
 // called `tools.files.delete({ path })` to remove a scratch test file it had
 // made. There was no such verb (a file could only go through a `*** Delete
-// File:` hunk of `tools.files.patch`), and the failure took the rest of the
+// File:` hunk of `tools.files.edit`), and the failure took the rest of the
 // snippet — a test run — down with it. This verb deletes one file, in the
 // pattern of `Capabilities/Files/RemoveDirectory.swift`: a plain
 // `FoundationModels.Tool` that holds the `FileContext` it works against.
@@ -16,7 +16,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.files.delete`: the file to delete, and whether a
+/// The arguments of `tools.files.trash`: the file to delete, and whether a
 /// directory may be deleted.
 @Generable
 struct DeleteArguments {
@@ -26,7 +26,7 @@ struct DeleteArguments {
     var path: String
 }
 
-/// The result of `tools.files.delete`: the deleted path and whether this
+/// The result of `tools.files.trash`: the deleted path and whether this
 /// call deleted it, or the correction that says why nothing was deleted.
 ///
 /// A call that lands carries no correction. A correction carries an empty
@@ -62,7 +62,7 @@ extension Delete {
     /// deletes only a file.
     private static let directoryDescription =
         "The path is a directory, and delete deletes only a file. To delete a directory, use "
-        + "tools.files.removeDirectory, with recursive: true for a directory that is not empty"
+        + "removeFolder of the files group, with recursive: true for a directory that is not empty"
 
     /// The description of a path inside a `.git` folder, before the `: path` suffix.
     private static let gitInternalDescription =
@@ -137,12 +137,14 @@ extension Delete {
         let changes =
             context.changes.capturesChanges(through: toolContext)
             ? [FileChange(kind: .delete, path: url.path, oldContent: AtomicWriter.decodedText(at: url))] : []
+        // The old text of a link is the text of its target. Find the target while the link is there.
+        let spelledPaths = [context.pathGuard.absolutePath(of: path), resolvedPath(url.path)]
         do {
             try removal.remove(url)
         } catch {
             return corrective(Self.deleteFailureDescription, path: path)
         }
-        await context.changes.commit(changes, through: toolContext)
+        await context.changes.commit(changes, spelledPaths: spelledPaths, through: toolContext)
         return DeleteResult(path: url.path, deleted: true, correction: nil)
     }
 
@@ -194,11 +196,6 @@ extension Delete {
 /// Deletes one file under the session root. A directory goes to
 /// `removeDirectory`.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const gone = await tools.files.delete({ path: "tests/test_scratch.py" });
-/// ```
-///
 /// The contract: the path is bounded through the session's ``PathGuard``. A
 /// symlink is deleted as a link, and its target stays. When the session's
 /// ``FileChangeJournal`` records, the verb records one
@@ -211,15 +208,15 @@ extension Delete {
 /// thus each verb of one capability answers for the same session.
 struct Delete: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.delete`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.trash`.
     let name = "delete"
 
     /// The usage instructions, as the model reads them.
     let description = """
-        delete deletes one file: use it in place of tools.shell.execute to remove a file, for \
+        delete deletes one file: use it in place of tools.shell.run to remove a file, for \
         example a scratch test you made. It never deletes a directory: to delete a directory, use \
-        tools.files.removeDirectory, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
+        removeFolder of the files group, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
         and deleted. A missing path, a path outside the session root, a path inside .git, a path \
         the host keeps for itself, a read-only session, and a failed delete each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.

@@ -50,6 +50,11 @@ struct GitBlameTests {
     /// The `state` of a line of a file that git does not track.
     private static let untrackedState = "untracked"
 
+    /// The number of lines of a long file: one more line than the default
+    /// count of 1 000 that the verb had before (commit a5280f62, with no
+    /// source). The verb now blames the whole file, as `tools.files.read` does.
+    private static let longFileLineCount = 1_001
+
     // MARK: - Whole file
 
     /// Each line names the commit that last changed it, its author and date,
@@ -59,7 +64,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         let (first, second) = try Self.commitTwice(in: repository)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.path == Self.filePath)
@@ -81,7 +86,7 @@ struct GitBlameTests {
         try Self.commitTwice(in: repository)
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let result = try await Self.blame("a.txt", in: GitContext(root: root))
+        let result = try await Self.blame("a.txt", in: GitContext(root: root, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.path == "a.txt")
@@ -96,7 +101,7 @@ struct GitBlameTests {
     func aLineRangeGivesOnlyTheLinesInTheRange() async throws {
         let repository = try TemporaryGitRepository()
         let (first, second) = try Self.commitTwice(in: repository)
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let result = try await Self.blame(Self.filePath, in: context, startLine: 2, endLine: 3)
 
@@ -112,7 +117,7 @@ struct GitBlameTests {
     func oneEndOfTheRangeAloneGoesToTheOtherEndOfTheFile() async throws {
         let repository = try TemporaryGitRepository()
         try Self.commitTwice(in: repository)
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let fromTwo = try await Self.blame(Self.filePath, in: context, startLine: 2)
         let toTwo = try await Self.blame(Self.filePath, in: context, endLine: 2)
@@ -133,7 +138,7 @@ struct GitBlameTests {
         let first = try repository.commit(message: "first")
         try repository.write(Self.text(of: Self.secondLines), to: Self.filePath)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.lines.map(\.state) == [Self.committedState, Self.uncommittedState, Self.committedState])
@@ -152,7 +157,7 @@ struct GitBlameTests {
         try repository.commit(message: "first")
         try repository.write(Self.text(of: Self.secondLines), to: Self.filePath)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         #expect(result.correction == nil)
         #expect(result.lines.map(\.state) == Array(repeating: Self.untrackedState, count: Self.secondLines.count))
@@ -162,20 +167,16 @@ struct GitBlameTests {
 
     // MARK: - The window
 
-    /// A file longer than the default count gives the first
-    /// ``Blame/defaultLineCount`` rows, and `isCapped` and `nextStartLine`
-    /// say where the rest starts.
-    @Test("a file longer than the default count gives the first rows and the next start line")
-    func aFileLongerThanTheDefaultCountGivesTheFirstRowsAndTheNextStartLine() async throws {
-        let repository = try Self.repository(withLineCount: Blame.defaultLineCount + 1)
+    /// With neither `endLine` nor `limit`, a long file gives a row for each
+    /// of its lines: no cap and no next start line.
+    @Test("with neither endLine nor limit a long file gives each row")
+    func withNeitherEndLineNorLimitALongFileGivesEachRow() async throws {
+        let repository = try Self.repository(withLineCount: Self.longFileLineCount)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory))
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
-        #expect(result.correction == nil)
-        #expect(result.isCapped)
-        #expect(result.lines.count == Blame.defaultLineCount)
-        #expect(result.lines.last?.line == Blame.defaultLineCount)
-        #expect(result.nextStartLine == Blame.defaultLineCount + 1)
+        #expect(result.lines.count == Self.longFileLineCount)
+        #expect(!result.isCapped)
     }
 
     /// A limit gives that count of rows from the start line.
@@ -185,22 +186,22 @@ struct GitBlameTests {
         try Self.commitTwice(in: repository)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 1, limit: 2)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), startLine: 1, limit: 2)
 
         #expect(result.lines.map(\.line) == [1, 2])
         #expect(result.isCapped)
         #expect(result.nextStartLine == 3)
     }
 
-    /// A range with an end line gives each row of the range, also a range
-    /// that is longer than the default count.
+    /// A range with an end line gives each row of the range, also the range
+    /// of a long file.
     @Test("a range with an end line gives each row of the range")
     func aRangeWithAnEndLineGivesEachRowOfTheRange() async throws {
-        let lineCount = Blame.defaultLineCount + 1
+        let lineCount = Self.longFileLineCount
         let repository = try Self.repository(withLineCount: lineCount)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 1, endLine: lineCount)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), startLine: 1, endLine: lineCount)
 
         #expect(result.lines.count == lineCount)
         #expect(!result.isCapped)
@@ -210,30 +211,14 @@ struct GitBlameTests {
     /// A given limit has no maximum: the largest integer gives each row.
     @Test("the largest integer as limit gives each row")
     func theLargestIntegerAsLimitGivesEachRow() async throws {
-        let lineCount = Blame.defaultLineCount + 1
+        let lineCount = Self.longFileLineCount
         let repository = try Self.repository(withLineCount: lineCount)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), limit: Int.max)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: Int.max)
 
         #expect(result.lines.count == lineCount)
         #expect(!result.isCapped)
-    }
-
-    /// A call in the form of `tools.files.read`, with `offset` and `limit`,
-    /// blames that window: `offset` is a name of `startLine`.
-    @Test("offset is a name of startLine")
-    func offsetIsANameOfStartLine() async throws {
-        let repository = try TemporaryGitRepository()
-        try Self.commitTwice(in: repository)
-        let registry = try MultiTool.Builder(mode: .open).withGit(root: repository.workDirectory).buildRegistry()
-
-        let output = try await MultiTool(registry: registry).call(
-            arguments: RunCodeArguments(
-                code: #"return await tools.git.blame({ path: "\#(Self.filePath)", offset: 2, limit: 1 });"#))
-
-        let value = try RunOutput.decoded(BlameValue.self, from: output)
-        #expect(value.lines.map(\.line) == [2], "output was: \(output)")
     }
 
     /// A limit below 1 is a correction, the same rule as `tools.files.read`.
@@ -242,7 +227,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         try Self.commitTwice(in: repository)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory), limit: 0)
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: 0)
 
         try Self.expectCorrection(result, contains: "`limit` parameter must be a line count of 1 or more")
     }
@@ -256,7 +241,7 @@ struct GitBlameTests {
         try Self.commitTwice(in: repository)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 3, endLine: 2)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), startLine: 3, endLine: 2)
 
         try Self.expectCorrection(result, contains: "startLine")
     }
@@ -267,7 +252,7 @@ struct GitBlameTests {
     func aLinePastTheEndOfTheFileIsACorrection() async throws {
         let repository = try TemporaryGitRepository()
         try Self.commitTwice(in: repository)
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let startPastEnd = try await Self.blame(Self.filePath, in: context, startLine: 4)
         let endPastEnd = try await Self.blame(Self.filePath, in: context, startLine: 1, endLine: 4)
@@ -282,7 +267,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         try Self.commitTwice(in: repository)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 0)
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), startLine: 0)
 
         try Self.expectCorrection(result, contains: "startLine")
     }
@@ -295,7 +280,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         try Self.commitTwice(in: repository)
         try repository.write("b\n", to: "b.txt")
-        let context = GitContext(root: repository.workDirectory.appendingPathComponent("src", isDirectory: true))
+        let context = GitContext(root: repository.workDirectory.appendingPathComponent("src", isDirectory: true), deniedPaths: .none)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outsideFile = outside.appendingPathComponent("x.txt", isDirectory: false)
         try "x\n".write(to: outsideFile, atomically: true, encoding: .utf8)
@@ -317,7 +302,7 @@ struct GitBlameTests {
         try "x\n".write(
             to: outside.appendingPathComponent("a.txt", isDirectory: false), atomically: true, encoding: .utf8)
 
-        let result = try await Self.blame("a.txt", in: GitContext(root: outside))
+        let result = try await Self.blame("a.txt", in: GitContext(root: outside, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "not in a git repository")
     }
@@ -329,7 +314,7 @@ struct GitBlameTests {
         let url = repository.workDirectory.appendingPathComponent("blob.bin", isDirectory: false)
         try Data([0xFF, 0xFE, 0x00, 0x80]).write(to: url)
 
-        let result = try await Self.blame("blob.bin", in: GitContext(root: repository.workDirectory))
+        let result = try await Self.blame("blob.bin", in: GitContext(root: repository.workDirectory, deniedPaths: .none))
 
         try Self.expectCorrection(result, contains: "binary")
     }
@@ -344,7 +329,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         let (first, second, _) = try Self.commitThrice(in: repository)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory), rev: second)
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), rev: second)
 
         #expect(result.correction == nil)
         #expect(result.path == Self.filePath)
@@ -362,7 +347,7 @@ struct GitBlameTests {
         let (_, second, third) = try Self.commitThrice(in: repository)
         try repository.write(Self.text(of: Self.firstLines), to: Self.filePath)
 
-        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory), rev: second)
+        let result = try await Self.blame(Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), rev: second)
 
         #expect(result.correction == nil)
         #expect(!result.lines.isEmpty)
@@ -376,7 +361,7 @@ struct GitBlameTests {
         let repository = try TemporaryGitRepository()
         try Self.commitThrice(in: repository)
         try repository.write(Self.text(of: Self.firstLines), to: Self.filePath)
-        let context = GitContext(root: repository.workDirectory)
+        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
 
         let workFolder = try await Self.blame(Self.filePath, in: context)
         let head = try await Self.blame(Self.filePath, in: context, rev: GitContext.defaultRef)
@@ -394,7 +379,7 @@ struct GitBlameTests {
         try Self.commitThrice(in: repository)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), rev: "no-such-ref")
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), rev: "no-such-ref")
 
         try Self.expectCorrection(result, contains: "no-such-ref")
     }
@@ -404,7 +389,7 @@ struct GitBlameTests {
     func aPathThatDoesNotExistAtTheRevIsACorrection() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.blame("src/b.txt", in: GitContext(root: repository.workDirectory), rev: shas[0])
+        let result = try await Self.blame("src/b.txt", in: GitContext(root: repository.workDirectory, deniedPaths: .none), rev: shas[0])
 
         try Self.expectCorrection(result, contains: "holds no file at this path")
     }
@@ -416,7 +401,7 @@ struct GitBlameTests {
         let (first, second, _) = try Self.commitThrice(in: repository)
 
         let result = try await Self.blame(
-            Self.filePath, in: GitContext(root: repository.workDirectory), startLine: 2, endLine: 3, rev: second)
+            Self.filePath, in: GitContext(root: repository.workDirectory, deniedPaths: .none), startLine: 2, endLine: 3, rev: second)
 
         #expect(result.correction == nil)
         #expect(result.lines.map(\.line) == [2, 3])
@@ -432,7 +417,7 @@ struct GitBlameTests {
             firstText: Self.text(of: Self.firstLines), secondText: Self.text(of: Self.secondLines))
 
         let result = try await Self.blame(
-            GitTestHistory.removedFolderFile, in: GitContext(root: repository.workDirectory), rev: shas[1])
+            GitTestHistory.removedFolderFile, in: GitContext(root: repository.workDirectory, deniedPaths: .none), rev: shas[1])
 
         #expect(result.correction == nil)
         #expect(result.path == GitTestHistory.removedFolderFile)

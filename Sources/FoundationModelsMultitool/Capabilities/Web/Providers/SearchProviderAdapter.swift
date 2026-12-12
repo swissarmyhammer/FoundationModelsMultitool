@@ -196,6 +196,21 @@ enum ProviderFailure: Error, Sendable, Equatable {
     /// The HTTP statuses of a server failure.
     private static let serverErrorStatuses = 500...599
 
+    /// The HTTP status of a service that is not available now (RFC 9110,
+    /// section 15.6.4).
+    private static let serviceUnavailableStatus = 503
+
+    /// `true` when the failure can carry the time of a wait. HTTP 429 (RFC
+    /// 6585, section 4) and HTTP 503 (RFC 9110, section 10.2.3) name the
+    /// `Retry-After` field.
+    var asksForAWait: Bool {
+        switch self {
+        case .rateLimited: true
+        case .serverError(let status): status == Self.serviceUnavailableStatus
+        case .badKey, .queryTooLong, .challenge, .noResults, .parse: false
+        }
+    }
+
     /// Makes the failure that an HTTP status tells, before the adapter reads
     /// the body.
     ///

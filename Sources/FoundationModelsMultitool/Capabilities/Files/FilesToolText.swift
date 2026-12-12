@@ -48,7 +48,8 @@ enum FilesToolText {
 
     /// The `contextLines` guide of `search files`.
     static let contextLines = """
-        Optional. The number of context lines on each side of a matched line. None: two. A text search only.
+        Optional. The number of context lines on each side of a matched line. None: no context line, as in grep. \
+        A text search only.
         """
 
     /// The `outputMode` guide of `search files`.
@@ -64,15 +65,6 @@ enum FilesToolText {
 
     /// The `path` guide of an operation on one file.
     static let filePath = "The path of the file, relative to the session folder: the id of the file."
-
-    /// The `first` guide of `read file`.
-    static let firstLines = "Optional. The most lines of the page. The default is \(ListPaging.defaultSize)."
-
-    /// The `after` guide of `read file`.
-    static let afterLine = """
-        Optional. The nextCursor of the page before: it names the last line of that page. Leave it out for the \
-        first page.
-        """
 
     /// The `format` guide of `read file`.
     static let format = """
@@ -142,8 +134,8 @@ enum FilesToolText {
         ("the `removeDirectory` verb cannot remove a directory", "trash file cannot move a folder to the Trash"),
         ("The file could not be deleted", "The file could not be moved to the Trash"),
         ("The directory could not be removed completely", "The folder could not be moved to the Trash"),
-        ("tools.files.removeDirectory", "trash file"),
-        ("tools.files.delete", "trash file"),
+        ("removeFolder of the files group", "trash file"),
+        ("removeFile of the files group", "trash file"),
         ("tools.files.read", "read file"),
     ]
 
@@ -231,8 +223,8 @@ enum FilesToolAnswer {
 ///
 /// The JSON form has `items` and, while more items follow, `nextCursor`, as
 /// each page of `ListPaging`. A text search adds `matchCount` and
-/// `fileCount`, the counts of the whole search. A refused call gives no item
-/// and its `correction`.
+/// `fileCount`, the counts of the whole search, and `skipped`, the files that
+/// it did not search. A refused call gives no item and its `correction`.
 struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     /// The items of the page.
     var items: [Item]
@@ -247,6 +239,10 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     /// The number of files with a matched line of the whole text search, or
     /// `nil` for another page.
     var fileCount: Int?
+
+    /// The files that the whole text search did not search, or `nil` when it
+    /// searched each file, and for another page.
+    var skipped: GrepSkipped?
 
     /// Why the call gave no item, or `nil` when the items stand.
     var correction: String?
@@ -276,8 +272,18 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
                 of: sources, id: id, order: nil, request: try PageRequest(size: limit, cursor: cursor), list: list)
             return Self(items: page.items.map(item), nextCursor: page.nextCursor)
         } catch {
-            return corrected("\(error.code): \(error.message)")
+            return refused(error)
         }
+    }
+
+    /// A page with no item and the correction of a bad page: the shared code
+    /// of the error, then its text. Each branch of `search files` gives a bad
+    /// page in this one form.
+    ///
+    /// - Parameter error: The error of the page request.
+    /// - Returns: The page.
+    static func refused(_ error: PageError) -> Self {
+        corrected("\(error.code): \(error.message)")
     }
 
     /// A page with no item and a correction, which names the operations of

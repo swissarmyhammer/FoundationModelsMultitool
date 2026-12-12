@@ -60,7 +60,8 @@ struct InlineSettleGraceTests {
     private static func withContextOnStoppedClock<Result>(
         _ body: (ToolContext) async throws -> Result
     ) async throws -> Result {
-        try await withOuterRunContext(runClock: ManualRunClock(), body)
+        // No folder: the tools of this test have no root folder.
+        try await withOuterRunContext(workingDirectory: nil, runClock: ManualRunClock(), body)
     }
 
     /// Mounts `tool` the way a Router session mounts every tool.
@@ -86,10 +87,10 @@ struct InlineSettleGraceTests {
 
     // MARK: - The knob
 
-    @Test("the stock wait is the one hosting default, and a host's own value reaches the tool")
+    @Test("the stock wait is the default of the configuration, and a host's own value reaches the tool")
     func configurationCarriesTheWait() throws {
-        #expect(MultiToolConfiguration.default.inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
-        #expect(MultiToolConfiguration().inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
+        #expect(MultiToolConfiguration.default.inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
+        #expect(MultiToolConfiguration().inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
 
         let registry = try Self.registry()
         let configured = MultiTool(
@@ -97,7 +98,12 @@ struct InlineSettleGraceTests {
         )
 
         #expect(configured.inlineSettleGrace == 12)
-        #expect(MultiTool(registry: registry).inlineSettleGrace == ToolMount.defaultInlineSettleGrace)
+        #expect(MultiTool(registry: registry).inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
+    }
+
+    @Test("the stock wait is the former settle period of Extras, its named source")
+    func theStockWaitIsTheFormerSettlePeriod() {
+        #expect(MultiToolConfiguration.defaultInlineSettleGrace == FormerDefaults.inlineSettleGrace)
     }
 
     @Test("a negative wait is clamped to no wait at all")

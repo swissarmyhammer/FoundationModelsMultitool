@@ -62,21 +62,6 @@ struct MultiToolExecutionTests {
         #expect(bound == nil)
     }
 
-    /// A nested `tools.runCode` runs inside the outer `runCode` call. The
-    /// clock of the outer call bounds it, thus the nested run states no clock
-    /// of its own.
-    @Test("a nested runCode states no tool-level timeout, so the outer runCode clock is its one clock")
-    func nestedRunCodeStatesNoTimeout() throws {
-        let ceiling: TimeInterval = 30
-        let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
-        let nested = MultiTool(
-            registry: registry, configuration: MultiToolConfiguration(executionTimeLimit: ceiling), depth: 1)
-
-        let bound = nested.timeout(from: RunCodeArguments(code: "return 1;").generatedContent)
-
-        #expect(bound == nil)
-    }
-
     @Test("runCode arguments carrying only code still decode")
     func runCodeArgumentsDecodeFromCodeAlone() async throws {
         let registry = try MultiTool.Builder(mode: .open).addTool(TempTool()).buildRegistry()
@@ -506,7 +491,9 @@ struct MultiToolExecutionTests {
         let gate = ReleaseGate()
         let prompts = MailProbePrompts()
         let pending = OSAllocatedUnfairLock<PendingRunEnvelope?>(initialState: nil)
+        // No folder: the runCode of this test has no root folder.
         let session = try await makeMailProbeSession(
+            workingDirectory: nil,
             mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
             prompts: prompts
         ) { index, runCode in
@@ -569,12 +556,15 @@ struct MultiToolExecutionTests {
         let prompts = MailProbePrompts()
         let refused = OSAllocatedUnfairLock<String?>(initialState: nil)
         let token = OSAllocatedUnfairLock<String?>(initialState: nil)
-        try await withStubRun(runClock: ManualRunClock()) { collectorRun in
+        // No folder: the runCode of this test has no root folder.
+        try await withStubRun(workingDirectory: nil, runClock: ManualRunClock()) { collectorRun in
             let collectorMount = try #require(
                 collectorRun.context.mount(
                     Self.gatedRunCode(gate: gate, inlineSettleGrace: Self.collectorGrace), as: .synchronous)
                     as? any Tool<RunCodeArguments, String>)
+            // No folder: the runCode of this test has no root folder.
             let session = try await makeMailProbeSession(
+                workingDirectory: nil,
                 mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
                 prompts: prompts
             ) { index, runCode in

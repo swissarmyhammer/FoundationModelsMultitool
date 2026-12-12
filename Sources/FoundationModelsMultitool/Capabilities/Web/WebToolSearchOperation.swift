@@ -48,7 +48,7 @@ struct WebSearchPage {
         the best hits with read web. It never reads a page. A page whose provider gave each hit that the call asked \
         for has a next cursor, because more hits can follow; thus the last page can be empty.
         """,
-    isReadOnly: true)
+    isReadOnly: true, facts: [.read, .network, .send], exposure: .tool)
 struct SearchWeb {
     /// The text to search for.
     @Guide(description: "The text to search for.")

@@ -51,11 +51,10 @@ struct SharedParameterTextTests {
 
     /// Why the texts of a parameter are different, by the tool and the name.
     private static let reasons = [
-        "sessions.agent": "One finds sessions, and one selects the agent of a new session and has a default.",
-        "sessions.archived": "One changes a session, and one makes a search wider.",
         "sessions.cursor": "A list starts at the newest session, and a read can also start at an offset.",
+        "sessions.filter": "One keeps the sessions of the list, and one tests the results of a search.",
         "sessions.folder": "One group finds sessions, and two make a session: the default and the rule of . differ.",
-        "sessions.id": "The default and the cut of a fork differ, and a change of archived needs the id.",
+        "sessions.id": "The default and the cut of a fork differ, and a restore finds the session in the Trash.",
         "sessions.limit":
             "The items are sessions, messages or turns, and the search counts only its own sessions.",
         "sessions.message": "Only a fork can have no message.",
@@ -68,10 +67,14 @@ struct SharedParameterTextTests {
         "mcpServers.args": "An edit replaces the old arguments.",
         "mcpServers.command": "An edit can remove the url and the headers.",
         "mcpServers.enabled": "An edit with true on a server that is on starts a new connect, and writes nothing.",
+        "mcpServers.filter":
+            "A list keeps each server that matches it, in the stored order; a search ranks by its query, and the "
+            + "filter only tests.",
         "mcpServers.env": "An edit removes each variable that the call does not give, also each secret one.",
-        "mcpServers.id": "A show with no id gives the first page of the list; each other operation needs the id.",
         "mcpServers.tags": "An add gives the tags, a tag adds them, and an untag removes only the named ones.",
         "mcpServers.url": "An edit can remove the command, the arguments and the env.",
+        "ask.max": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
+        "ask.min": "A number ask limits the number, and a choose many ask limits the count of the chosen options.",
         "files.content": "A write makes or replaces the file, and an edit replaces only a file that is there.",
         "files.path":
             "A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search "
@@ -83,6 +86,11 @@ struct SharedParameterTextTests {
     ]
 
     /// Finds each shared parameter of each operation tool of the package.
+    ///
+    /// The text of a parameter is the text of the schema of the tool, which
+    /// a model reads. A parameter that only GraphQL-only operations share is
+    /// in no schema of the tool, thus its text is the text of its first
+    /// operation.
     ///
     /// The tools are the tools of ``ToolParameterDescriptionTests``, whose test
     /// fails for a new tool type that is not there.
@@ -102,7 +110,8 @@ struct SharedParameterTextTests {
                 .map { name, uses in
                     SharedParameter(
                         name: "\(tool.name).\(name)", operations: uses.map(\.opString),
-                        hasDifferentTexts: Set(uses.map(\.text)).count > 1, text: try #require(texts[name]))
+                        hasDifferentTexts: Set(uses.map(\.text)).count > 1,
+                        text: try #require(texts[name] ?? uses.first?.text))
                 }
         }
     }
@@ -114,7 +123,7 @@ struct SharedParameterTextTests {
         #expect(parameters.filter(\.hasDifferentTexts).map(\.name).sorted() == Self.reasons.keys.sorted())
         #expect(
             Set(parameters.map { $0.name.prefix { $0 != "." } })
-                == ["sessions", "mcpServers", "files", "shell", "web"])
+                == ["sessions", "mcpServers", "files", "shell", "web", "ask"])
     }
 
     @Test("the text of each shared parameter is the text that a person read for each of its operations")

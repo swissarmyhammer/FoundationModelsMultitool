@@ -1,5 +1,5 @@
 // `SessionsTool` — the `sessions` tool: the operations that find, check,
-// read, message, start, tag, rename, archive, fork, export, search, share
+// read, message, start, tag, rename, trash, restore, fork, export, search, share
 // and import the sessions of the server, and that list, count, read and continue
 // the sessions of other agents and rebuild their index
 // through a `SessionDirectory` (session.md sections 8 and 14, MT-2 and MT-9).
@@ -18,18 +18,24 @@ import Operations
 /// The `sessions` tool: find the sessions of the server, check one of them,
 /// read its transcript message by message,
 /// read the messages that other sessions sent to the caller session, send a
-/// message and reply to one, start a new session, edit, tag, untag and
-/// archive a session, fork a session from here, export a session as Markdown,
+/// message and reply to one, start a new session, edit, tag and untag a
+/// session, move a session to the Trash, restore it and empty the Trash, fork
+/// a session from here, export a session as Markdown,
 /// search the transcripts of the sessions, show, add, edit and remove the
 /// share of a session, list, count, read and continue the
 /// external sessions of the index of the host: the sessions of other agents,
 /// such as Claude Code or Codex, and rebuild the index of one source (D212).
 ///
-/// The operations are ``operations``. In code mode each one is a verb of
-/// `tools.sessions`, for example `editSession` for `edit session` and
-/// `addShare` for `add share`. Each operation name is a verb and a noun
-/// (TestudoApp D250): a change of one field of a session is `edit session`
-/// with that field. Each answer is plain text, and each error is a corrective
+/// The operations are ``operations``. Each operation name is a verb and a
+/// noun (TestudoApp D250): a change of one field of a session is `edit
+/// session` with that field. The model view of the tool is `search
+/// sessions`, `read session`, `send message`, `reply message`, `read inbox`
+/// and `read external session` (also GraphQL), and `export session` (tool
+/// only). In code mode each operation of the model view is a verb of
+/// `tools.sessions`, for example `tools.sessions.read` for `read session` and
+/// `tools.sessions.readInbox` for `read inbox`. Each other operation is a
+/// field of the `sessions` GraphQL group only, which the model reaches
+/// through the tool `graphql`. Each answer is plain text, and each error is a corrective
 /// text the model reads in the same turn, never a thrown error.
 ///
 /// The caller session is `ToolContext.current?.sessionID`. A call with no
@@ -46,8 +52,14 @@ import Operations
 /// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` makes one time and `reply message`
 /// reads.
 ///
+/// A host with deny rules gives the tool its check with
+/// ``checkingContentReads(with:)``, so that a rule on a read stops each direct
+/// call that gives the content of that read.
+///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
-/// endpoint, ``SessionsGraph``, over the same directory (D75). The endpoint
+/// endpoint, ``SessionsGraph``, over the same directory (D75). This package
+/// reads the group (`graphQLGroups`); a host reads the endpoint, for example
+/// the GraphQL tunnel of FoundationModelsACPAgent. The endpoint
 /// is made one time for each directory, never for each copy: each copy of
 /// the tool, and each tool over the same directory, gives the same instance.
 public struct SessionsTool: Tool, OperationDescribing {
@@ -72,13 +84,16 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ShowSession.self),
         AnyOperation(ReadSession.self),
         AnyOperation(ReadInbox.self),
+        AnyOperation(ReadMessage.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
         AnyOperation(AddSession.self),
         AnyOperation(EditSession.self),
         AnyOperation(TagSession.self),
         AnyOperation(UntagSession.self),
-        AnyOperation(RemoveSession.self),
+        AnyOperation(TrashSession.self),
+        AnyOperation(RestoreSession.self),
+        AnyOperation(EmptyTrash.self),
         AnyOperation(ForkSession.self),
         AnyOperation(ExportSession.self),
         AnyOperation(SearchSessions.self),
@@ -101,6 +116,10 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
+
+    /// The check of the host for the reads of content of a direct call, or
+    /// `nil` for no check — see ``checkingContentReads(with:)``.
+    var contentReadCheck: InnerCallCheck?
 
     /// Makes the `sessions` tool over `directory`.
     ///
@@ -139,28 +158,45 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
-        searcher: (any SessionTranscriptSearcher)? = nil, sharer: (any SessionSharer)? = nil,
+        searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
         messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
             externalSessionHost: externalSessionHost, messageSource: messageSource)
-        operationTool = try OperationTool(
-            name: Self.toolName,
-            description: SessionsToolText.toolDescription,
+        operationTool = try Self.makeOperationTool(
             context: SessionsToolContext(
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
-                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource),
-            operations: Self.operations,
+                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource))
+        payloadReader = SessionsPayloadReader(tool: operationTool)
+    }
+
+    /// Makes the tool that resolves and dispatches each call of the `sessions`
+    /// tool over a context. The tool and the marks of the `sessions` group
+    /// (``SessionsGraph/describedMarks()``) make it in the same way, so the
+    /// marks read the declarations of the real operations.
+    ///
+    /// - Parameter context: The context of each operation.
+    /// - Returns: The tool.
+    /// - Throws: The error of `OperationTool.init` when the schema of the
+    ///   operations cannot be fused.
+    static func makeOperationTool(context: SessionsToolContext) throws -> OperationTool<SessionsToolContext> {
+        try OperationTool(
+            name: toolName,
+            description: SessionsToolText.toolDescription,
+            context: context,
+            operations: operations,
             resolver: OperationResolver(
                 nouns: SessionNames.tables,
                 defaultOp: SessionNames.defaultOp),
             // Only Extras 8571cd8 and later has this argument: an older Extras, whose schema has false texts, does not
             // compile.
-            namesOperationsInTexts: true)
-        payloadReader = SessionsPayloadReader(tool: operationTool)
+            namesOperationsInTexts: true,
+            // The nouns of the tool (a share, an external session, a message) are in one group, `sessions`, so the
+            // corrective of a GraphQL-only operation names that group and not the plural of its noun.
+            graphQLGroup: toolName)
     }
 
     /// The model-facing name of the tool: `sessions`.
@@ -190,18 +226,56 @@ public struct SessionsTool: Tool, OperationDescribing {
         operationTool.operationDescriptors
     }
 
+    /// The descriptor of the operation that a call names: the operation of
+    /// the op that ``call(arguments:)`` reads (the short form, a verb synonym,
+    /// a verb family, a bare verb or an alias of a whole op).
+    ///
+    /// As for each operation tool of Extras, `show session` with no `id`
+    /// gives `show session`, also when the call runs `list sessions`.
+    ///
+    /// - Parameter arguments: The payload of the model call.
+    /// - Returns: The descriptor, or `nil` when the call names no operation,
+    ///   or names an operation that is now a field of `edit session`.
+    public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        guard payloadReader.retiredOpCorrective(of: arguments) == nil,
+            let opString = payloadReader.namedOpString(of: arguments)
+        else {
+            return nil
+        }
+        return operationTool.operationDescriptor(
+            for: GeneratedContent(properties: [OperationKeys.opFieldName: opString]))
+    }
+
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
+    /// - Returns: The plain-text answer of the operation, a corrective
+    ///   text, or the denial of a read of content
+    ///   (``checkingContentReads(with:)``).
+    /// - Throws: The error of `OperationTool.call(arguments:)`, and
+    ///   `CancellationError` when the call was cancelled during a check.
+    public func call(arguments: GeneratedContent) async throws -> String {
+        if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
+            return corrective
+        }
+        let payload = payloadReader.payload(of: arguments)
+        if let denial = try await contentReadDenial(of: payload) {
+            return denial
+        }
+        guard let contentReadCheck else {
+            return try await answer(to: payload)
+        }
+        return try await ReadAccess.asking(contentReadCheck) { try await answer(to: payload) }
+    }
+
+    /// Runs the operation of a payload.
+    ///
+    /// - Parameter payload: The payload that the operation tool runs.
     /// - Returns: The plain-text answer of the operation, or a corrective
     ///   text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
-    public func call(arguments: GeneratedContent) async throws -> String {
-        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
-            return corrective
-        }
-        return OperationToolAnswer.plainText(
-            of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
+    private func answer(to payload: GeneratedContent) async throws -> String {
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -213,7 +287,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// - Throws: The refusal of `OperationTool.perform(_:)` for a payload
     ///   that names no operation or lacks a required field.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        if let corrective = payloadReader.retiredOpCorrective(of: arguments) {
+        if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
         return OperationToolAnswer.plainText(of: try await operationTool.perform(payloadReader.payload(of: arguments)))
@@ -226,5 +300,12 @@ extension SessionsTool: GraphQLEndpointTool {
     /// same directory, gives the same instance.
     public var graphQLEndpoints: [any GraphQLEndpoint] {
         [endpoint]
+    }
+}
+
+extension SessionsTool: GraphQLCatalogGroupProviding {
+    /// The group of the endpoint of the tool (``SessionsGraph/catalogGroup``).
+    public var graphQLGroups: [GraphQLCatalogGroup] {
+        [endpoint.catalogGroup]
     }
 }

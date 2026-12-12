@@ -6,6 +6,7 @@ import MCPTestServer
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// Coverage for `MCPCapability` and for `MultiTool.Builder.withMCP(servers:)` —
 /// eventplan.md § "The capability contract": *"The modules are opt-in:
@@ -205,7 +206,8 @@ struct MCPCapabilityTests {
             let items = ["the first item", "the second item", "the last item"]
             let list = try #require(String(data: try JSONEncoder().encode(items), encoding: .utf8))
 
-            let result = try await withModelTextBudget(.units(Self.smallBudgetTokens)) {
+            // No folder: an MCP call has no root folder.
+            let result = try await withModelTextBudget(.units(Self.smallBudgetTokens), workingDirectory: nil) {
                 try await Self.stringResult(
                     of: """
                         const list = await tools.\(Self.echoPath)({ \(ScriptedServer.echoTextArgument): \(ToolAPIRenderer.jsStringLiteral(list)) });
@@ -264,14 +266,14 @@ struct MCPCapabilityTests {
     /// server with the name `files`, against the files capability, fails
     /// loudly at `buildRegistry()`." `withCapability(_:)` claims the noun, so
     /// no new code decides this; the test pins it for the real server.
-    @Test("a server named files beside withFiles(root:) fails at buildRegistry() with duplicateNoun")
+    @Test("a server named files beside withFiles(root:deniedPaths:folderWatch:) fails at buildRegistry() with duplicateNoun")
     func aServerNamedFilesBesideTheFilesCapabilityThrowsAtBuild() async throws {
         let (scripted, server) = try await MCPTestSupport.connectedLoopbackMCPServer(
             over: .inMemory, name: Self.filesNoun)
         try await MCPTestSupport.withConnection(of: server) {
             let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
             let builder = try await MultiTool.Builder(mode: .open)
-                .withFiles(root: root)
+                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
                 .withMCP(servers: [server])
 
             #expect {

@@ -1,7 +1,7 @@
 // The text of the change operations of the `sessions` tool: the answers of
 // `add session`, `edit session`, `tag session`, `untag session`,
-// `remove session` and `fork session`, and their
-// correctives (session.md section 8.2, D204, D205).
+// `trash session`, `restore session`, `empty trash` and `fork session`, and
+// their correctives (session.md section 8.2, D204, D205).
 
 import FoundationModelsExtras
 import ULID
@@ -16,16 +16,17 @@ extension SessionsToolText {
     /// The sentence of the answer of `add session`.
     static let startSentence = "The session works in the background. Its reply comes to you as a message."
 
-    /// The sentence of the answer of an archive (D204).
-    static let archiveSentence = """
-        The session is archived. All its work stopped, also its background runs, and it is hidden from the lists. A \
-        message to it waits in its inbox, and \(unarchiveCall) brings it back.
+    /// The sentence of the answer of a trash (D204).
+    static let trashSentence = """
+        The session is in the Trash. All its work stopped, also its background runs, and it is hidden from the \
+        lists. A message to it waits in its inbox. \(restoreCall) puts it back, and \(emptyTrashCall) deletes it for \
+        good.
         """
 
-    /// The sentence of the answer of an unarchive (D204 (d)).
-    static let unarchiveSentence = """
-        The session is unarchived: it shows in the lists again. The messages that wait in its inbox can start a turn. \
-        The work that the archive stopped does not start again.
+    /// The sentence of the answer of a restore (D204 (d)).
+    static let restoreSentence = """
+        The session is out of the Trash: it shows in the lists again. The messages that wait in its inbox can start \
+        a turn. The work that the trash stopped does not start again.
         """
 
     /// The sentence of the answer of `fork session` (D205): the fork works
@@ -41,13 +42,15 @@ extension SessionsToolText {
 
     /// The corrective of an `edit session` call with no field to change.
     static let nothingToChange = """
-        The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags, pinned and archived.
+        The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags and pinned.
         """
 
-    /// The corrective of an `edit session` call that changes the archive
-    /// state of no given session.
-    static let noArchiveTarget = """
-        The call has archived and no id. Give the id of the session to archive or to unarchive.
+    /// The corrective of `empty trash` with an empty list of `ids`: it names
+    /// no session, and only a call with no `ids` deletes each session in the
+    /// Trash.
+    static let noTrashIDs = """
+        The ids list is empty, so it names no session. Give the sessions in the Trash to delete, or give no ids to \
+        delete each session in the Trash. \(notChangedSentence)
         """
 
     /// The corrective of a call of an operation that is now a field of
@@ -64,6 +67,20 @@ extension SessionsToolText {
         """
     }
 
+    /// The corrective of a `list sessions` call with a filter field that the
+    /// operation had: each field is a term of the query text in `filter` now.
+    ///
+    /// - Parameter fields: Each old field of the call, as the call writes its
+    ///   name, with the query form that takes its place.
+    /// - Returns: The corrective.
+    static func retiredListFilters(_ fields: [(name: String, queryForm: String)]) -> String {
+        let forms = fields.map { field in "For \(field.name), use \(field.queryForm)." }.joined(separator: " ")
+        return """
+            `\(ListSessions.opString)` takes one filter now: the query text in `filter`. \(forms) \
+            No session was listed.
+            """
+    }
+
     /// The corrective of an edit with a tag in `addTags` and in `removeTags`.
     ///
     /// - Parameter tags: The tags in the two lists.
@@ -77,10 +94,25 @@ extension SessionsToolText {
     /// The corrective of a `tag session` or `untag session` call with no tag.
     static let noTags = "Give at least one tag in \(tagsParameter). \(tagRule)"
 
-    /// The call that unarchives a session, which the answer of an archive and
-    /// the corrective of a session that is archived already name (D204).
-    static var unarchiveCall: String {
-        "\(OperationVerbTool.verbName(for: EditSession.opString)) (op `\(EditSession.opString)`) with archived false"
+    /// The corrective of a tag that only looks like a tag of the session: the same text in other characters.
+    ///
+    /// - Parameter tag: The tag of the call.
+    /// - Returns: The corrective.
+    static func lookalikeTag(_ tag: String) -> String {
+        "The tag \"\(tag)\" looks like a tag of the session, but it has other characters. Give the tag as the session "
+            + "has it. " + notChangedSentence
+    }
+
+    /// The call that restores a session, which the answer of a trash and the
+    /// corrective of a session in the Trash name (D204).
+    static var restoreCall: String {
+        "\(codeModeVerb(of: RestoreSession.self)) (op `\(RestoreSession.opString)`)"
+    }
+
+    /// The call that deletes the sessions in the Trash for good, which the
+    /// answer of a trash names.
+    static var emptyTrashCall: String {
+        "\(codeModeVerb(of: EmptyTrash.self)) (op `\(EmptyTrash.opString)`)"
     }
 
     /// The answer of `add session`: the new session, its agent and its
@@ -104,7 +136,7 @@ extension SessionsToolText {
             changes.title.map { _ in renamed(summary) },
             changes.tags.map { _ in tags(of: summary) },
             changes.pinned.map { _ in pinState(of: summary) },
-            changes.archive.map { $0.archived ? archived(summary) : unarchived(summary) },
+            changes.trash.map { $0.trashed ? trashed(summary) : restored(summary) },
         ]
         .compactMap(\.self)
         .joined(separator: "\n")
@@ -141,42 +173,56 @@ extension SessionsToolText {
             : "Session \(summary.id.ulidString) is not pinned."
     }
 
-    /// The answer of an archive: the session, its agent and its
-    /// folder, then ``archiveSentence``.
+    /// The answer of a trash: the session, its agent and its folder, then
+    /// ``trashSentence``.
     ///
-    /// - Parameter summary: The archived session.
+    /// - Parameter summary: The session in the Trash.
     /// - Returns: The answer.
-    static func archived(_ summary: SessionSummary) -> String {
-        answer("Archived", identity(of: summary), then: archiveSentence)
+    static func trashed(_ summary: SessionSummary) -> String {
+        answer("Trashed", identity(of: summary), then: trashSentence)
     }
 
-    /// The corrective of an archive of a session that is archived already.
+    /// The corrective of a trash of a session that is in the Trash already.
     ///
-    /// - Parameter id: The archived session.
-    /// - Returns: The corrective, which names ``unarchiveCall``.
-    static func archivedAlready(_ id: ULID) -> String {
+    /// - Parameter id: The session in the Trash.
+    /// - Returns: The corrective, which names ``restoreCall``.
+    static func trashedAlready(_ id: ULID) -> String {
         """
-        Session \(id.ulidString) is archived already: it is hidden from the lists, and a message to it waits in its \
-        inbox. To bring it back, call \(unarchiveCall).
+        Session \(id.ulidString) is in the Trash already: it is hidden from the lists, and a message to it waits in \
+        its inbox. To put it back, call \(restoreCall).
         """
     }
 
-    /// The answer of an unarchive: the session, its agent and its
-    /// folder, then ``unarchiveSentence``.
+    /// The answer of a restore: the session, its agent and its folder, then
+    /// ``restoreSentence``.
     ///
-    /// - Parameter summary: The unarchived session.
+    /// - Parameter summary: The restored session.
     /// - Returns: The answer.
-    static func unarchived(_ summary: SessionSummary) -> String {
-        answer("Unarchived", identity(of: summary), then: unarchiveSentence)
+    static func restored(_ summary: SessionSummary) -> String {
+        answer("Restored", identity(of: summary), then: restoreSentence)
     }
 
-    /// The corrective of an unarchive of a session that is not
-    /// archived (D204 (c)): the call changes nothing.
+    /// The corrective of a restore of a session that is not in the Trash
+    /// (D204 (c)): the call changes nothing.
     ///
     /// - Parameter id: The session.
     /// - Returns: The corrective.
-    static func notArchived(_ id: ULID) -> String {
-        "Session \(id.ulidString) is not archived: it shows in the lists already. \(notChangedSentence)"
+    static func notInTrash(_ id: ULID) -> String {
+        "Session \(id.ulidString) is not in the Trash: it shows in the lists already. \(notChangedSentence)"
+    }
+
+    /// The answer of `empty trash`: the count of the deleted sessions and
+    /// the id of each one.
+    ///
+    /// - Parameter ids: The deleted sessions, their subagent sessions too.
+    /// - Returns: The answer.
+    static func emptied(_ ids: [ULID]) -> String {
+        guard !ids.isEmpty else {
+            return "The Trash has no session to delete. \(notChangedSentence)"
+        }
+        let count = ids.count
+        return "Deleted \(count) \(count == 1 ? "session" : "sessions") for good: "
+            + ids.map(\.ulidString).joined(separator: ", ") + "."
     }
 
     /// The answer of `fork session`: the id, the short id and the name of the
@@ -197,7 +243,7 @@ extension SessionsToolText {
         "The \(parameter) is empty. Give a \(parameter) with text."
     }
 
-    /// The answer of an operation that starts, archives, unarchives or forks a
+    /// The answer of an operation that starts, trashes, restores or forks a
     /// session: the verb, the session, then a sentence.
     ///
     /// - Parameters:

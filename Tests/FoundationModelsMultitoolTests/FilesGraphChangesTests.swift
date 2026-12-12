@@ -4,15 +4,21 @@
 //
 // Most cases give the endpoint no watch of the disk and examine the tree again
 // by hand, so the case knows when each change is in the log. The cases of the
-// watch give each event themselves. No case waits for an event of the system,
-// because the system decides when it gives one, and a busy system can give none
-// for more than a minute (task `^2rh1e53`).
+// watch use a folder watcher with a fake FSEvents service
+// (`FolderWatchTestSupport.GivenFolderEvents`): they give each event and each
+// proof themselves. No case waits for an event of the system, because the
+// system decides when it gives one, and a busy system can give none for more
+// than a minute (task `^2rh1e53`).
 
 import CoreServices
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
+import FoundationModels
 import FoundationModelsExtras
 import GraphQL
-import Synchronization
+import Logging
+import TelemetryTestSupport
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -133,128 +139,329 @@ struct FilesGraphChangesTests {
         #expect(try GraphQLReply(json: response).codes == ["RESYNC_REQUIRED"])
     }
 
+    /// One more change than the 1 024 that the log kept before. The log
+    /// (Extras `KeyedChangeLog`) keeps the newest change of each path and no
+    /// count, so no number of changes makes a cursor too old.
+    private static let changesPastTheOldLog = 1025
+
+    @Test("a cursor before more than 1 024 changes of one file gives its newest change, not RESYNC_REQUIRED")
+    func aCursorFarBehindGivesTheNewestChange() async throws {
+        let setup = FilesGraphTests.Setup()
+        try setup.write("a.txt", text: "x")
+        let old = try await GraphQLReply.cursor(of: setup.graph)
+        // Each write has a new length, so each examination finds a change.
+        for length in 2...(Self.changesPastTheOldLog + 1) {
+            try setup.write("a.txt", text: String(repeating: "x", count: length))
+            await setup.graph.changes.rescan()
+        }
+        let newest = try await GraphQLReply.cursor(of: setup.graph)
+
+        var iterator = try await Self.subscribe(to: setup.graph, after: old).makeAsyncIterator()
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(change["cursor"] as? String == newest)
+    }
+
     // MARK: - The watch of the disk
 
-    /// A watch that the case controls: it keeps the change handler of the feed,
-    /// and calls it when the case says that the disk changed.
-    private final class ManualWatch: Sendable {
-        /// What the feed gives to the start of the watch.
-        private struct Start: Sendable {
-            /// The folder to watch.
-            let root: URL
+    /// An endpoint whose folder watcher has a fake FSEvents service: the case
+    /// gives each event and each proof itself. The clock of the markers ends
+    /// no pause, so the watcher writes only the first marker of each stream.
+    private struct GivenWatch {
+        /// The session folder and its file context.
+        let setup = FilesGraphTests.Setup()
 
-            /// The change handler of the feed.
-            let onChange: @Sendable () -> Void
+        /// The fake FSEvents service of the watcher.
+        let service: GivenFolderEvents
+
+        /// The folder watcher of the endpoint.
+        let watcher: FolderWatcher
+
+        /// The endpoint over the session folder.
+        let graph: FilesGraph
+
+        /// Makes the endpoint.
+        ///
+        /// - Parameters:
+        ///   - service: The fake FSEvents service. The default writes each
+        ///     marker and gives no event.
+        ///   - batchLogger: The logger of the reads that the batches start,
+        ///     or `nil` for the logger of the library.
+        init(service: GivenFolderEvents = GivenFolderEvents(), batchLogger: Logger? = nil) {
+            self.service = service
+            watcher = FolderWatcher(events: service, clock: GivenClock())
+            graph = FilesGraph(context: setup.context, folderWatch: .watcher(watcher), batchLogger: batchLogger)
         }
 
-        /// The start of the watch, or `nil` before it.
-        private let started = Mutex<Start?>(nil)
-
-        /// The folder that the feed watches, or `nil` before the start.
-        var root: URL? { started.withLock { $0?.root } }
-
-        /// Starts this watch. The feed needs no stream of the system for it.
-        var starter: FolderTreeWatch.Starter {
-            { root, onChange in
-                self.started.withLock { $0 = Start(root: root, onChange: onChange) }
-                return nil
-            }
-        }
-
-        /// Tells the feed that the disk changed.
-        func tell() throws {
-            let start = started.withLock { $0 }
-            try #require(start).onChange()
+        /// The URL of a path in the session folder.
+        ///
+        /// - Parameter path: The path, relative to the session folder.
+        /// - Returns: The URL.
+        func url(_ path: String) -> URL {
+            setup.root.appendingPathComponent(path)
         }
     }
 
-    @Test("an event of the watch gives the change of the disk to the subscription")
-    func anEventOfTheWatchGivesAChange() async throws {
-        let setup = FilesGraphTests.Setup()
-        let watch = ManualWatch()
-        let graph = FilesGraph(context: setup.context, watch: watch.starter)
-        let cursor = try await GraphQLReply.cursor(of: graph)
-        var iterator = try await Self.subscribe(to: graph, after: cursor).makeAsyncIterator()
+    /// The stream loses the events of two files before its proof. The read
+    /// at the proof finds the two files, in one change.
+    @Test("a change before the proof of the stream comes at the batch live, as one change")
+    func aChangeBeforeTheProofComesAtLive() async throws {
+        let watch = GivenWatch()
+        let cursor = try await GraphQLReply.cursor(of: watch.graph)
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
 
-        try setup.write("new.txt")
-        try watch.tell()
+        try watch.setup.write("a.txt")
+        try watch.setup.write("b.txt")
+        _ = await watch.service.nextMarker()
+        watch.service.give(markerOf: watch.setup.root)
         let change = try await Self.nextChange(of: &iterator)
 
-        #expect(watch.root == setup.root)
+        #expect(
+            [change["added"], change["changed"], change["removed"]] as? [[String]] == [["a.txt", "b.txt"], [], []])
+        #expect(Array(watch.watcher.states.values) == [.live])
+    }
+
+    /// FSEvents tells that it dropped events, and gives no event of the file.
+    /// The read after the change finds no more difference: the cursor stays.
+    @Test("a lost event gives a full read of the tree, and the change comes")
+    func aLostEventGivesOneFullRead() async throws {
+        let watch = GivenWatch()
+        let cursor = try await GraphQLReply.cursor(of: watch.graph)
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+
+        try watch.setup.write("a.txt")
+        watch.service.give([
+            watch.service.event(FSEventStreamEventFlags(kFSEventStreamEventFlagKernelDropped), at: "/")
+        ])
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(change["added"] as? [String] == ["a.txt"])
+        #expect(try await GraphQLReply.cursor(of: watch.graph) == change["cursor"] as? String)
+    }
+
+    /// The system refuses each marker. A watch of a second folder starts a new
+    /// stream, and the watcher sends the refusal of the session folder again
+    /// for that stream. Then the case gives a real event of a file. The case
+    /// counts the streams and the markers while both watches live: the stop
+    /// of one of them starts a third stream at a time that the watcher decides
+    /// (FolderWatch `shrinkStream()`).
+    @Test("a refused marker goes to the log one time, also at a new stream, and the events of the folder still come")
+    func aRefusedMarkerIsLoggedOneTime() async throws {
+        let service = GivenFolderEvents(refusingMarkersWith: FolderMarkerFailure(code: EPERM))
+        let other = FilesGraphTests.Setup().root
+
+        let (records, change, streams) = try await TelemetryCapture.run(forbidding: []) { context in
+            let watch = GivenWatch(service: service, batchLogger: context.logger)
+            let cursor = try await GraphQLReply.cursor(of: watch.graph)
+            var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+            _ = await watch.service.nextMarker()
+            let otherWatch = try await watch.watcher.watch(other)
+            _ = await watch.service.nextMarker()
+            _ = await watch.service.nextMarker()
+            try watch.setup.write("new.txt")
+            watch.service.give(changeAt: watch.url("new.txt"))
+            let change = try await Self.nextChange(of: &iterator)
+            let streams = (
+                started: service.startedPaths.count,
+                rootMarkers: service.markerPaths.filter { $0 == FolderWatcher.eventPath(of: watch.setup.root) }.count
+            )
+            withExtendedLifetime(otherWatch) {}
+            return (LogReadback.records(.filesFolderNotWatched, in: context), change, streams)
+        }
+
+        #expect(streams.started == 2)
+        #expect(streams.rootMarkers == 2)
         #expect(change["added"] as? [String] == ["new.txt"])
+        #expect(records.map(\.level) == [.warning])
+        #expect(
+            records.first?.metadata[MultitoolTelemetry.LogMetadataKey.posixCode.rawValue] == "\(EPERM)")
+    }
+
+    @Test("a watch that cannot start ends each changes subscription with WATCH_NOT_STARTED, and goes to the log")
+    func aWatchThatCannotStartEndsTheFeed() async throws {
+        let service = GivenFolderEvents()
+        service.refuseStarts()
+        let watch = GivenWatch(service: service)
+
+        let (records, codes) = try await TelemetryCapture.run(forbidding: []) { context in
+            let cursor = try await GraphQLReply.cursor(of: watch.graph)
+            var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+            let response = try #require(try await iterator.next())
+            return (LogReadback.records(.filesWatchNotStarted, in: context), try GraphQLReply(json: response).codes)
+        }
+
+        #expect(codes == ["WATCH_NOT_STARTED"])
+        #expect(records.map(\.level) == [.error])
+    }
+
+    /// The case gives no proof, so the folder stays "not watched".
+    @Test("cursor, changes and a mutation do not wait for the proof of the stream")
+    func theFeedDoesNotWaitForTheProof() async throws {
+        let watch = GivenWatch()
+        let cursor = try await GraphQLReply.cursor(of: watch.graph)
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+
+        let reply = try await GraphQLReply.run(
+            #"mutation { addFile(input: { id: "a.md", content: "x" }) { id } }"#, on: watch.graph)
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(reply.codes.isEmpty)
+        #expect(change["added"] as? [String] == ["a.md"])
+        #expect(Array(watch.watcher.states.values) == [.notWatched(nil)])
     }
 
     /// The watch starts before the first read, thus no change is between the
-    /// two. An event during the first read waits for its end, and then reads the
-    /// tree again.
-    @Test("a file written during the start of the watch is in the first tree, and an event then is no change")
+    /// two.
+    @Test("a file written during the start of the watch is in the first tree")
     func aFileDuringTheStartIsInTheFirstTree() async throws {
-        let setup = FilesGraphTests.Setup()
-        let graph = FilesGraph(context: setup.context) { _, onChange in
-            #expect(throws: Never.self) { try setup.write("a.txt") }
-            onChange()
-            return nil
+        let watch = GivenWatch()
+        watch.service.onStart { _ in
+            #expect(throws: Never.self) { try watch.setup.write("a.txt") }
         }
-        let cursor = try await GraphQLReply.cursor(of: graph)
-        try setup.write("b.txt")
-        await graph.changes.rescan()
+        let cursor = try await GraphQLReply.cursor(of: watch.graph)
+        try watch.setup.write("b.txt")
+        await watch.graph.changes.rescan()
 
-        var iterator = try await Self.subscribe(to: graph, after: cursor).makeAsyncIterator()
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
         let change = try await Self.nextChange(of: &iterator)
 
         #expect(change["added"] as? [String] == ["b.txt"])
     }
 
-    /// The case examines only how the stream starts. It waits for no event.
-    @Test("the stream of the system watches the folder, from an event before its start")
-    func theStreamStartsAtAKnownEvent() throws {
+    // MARK: - The watcher of the host, the logger and the one waiting read
+
+    @Test("withFiles watches the session folder with the folder watcher that the host gives")
+    func theHostWatcherIsUsed() async throws {
         let root = FilesGraphTests.Setup().root
+        let service = GivenFolderEvents()
+        let registry = try MultiTool.Builder(mode: .open)
+            .withFiles(root: root, deniedPaths: .none, folderWatch: .watcher(FolderWatcher(events: service, clock: GivenClock())))
+            .buildRegistry()
+        let endpoint = try #require(registry.graphQLGroups.first { $0.name == "files" }?.endpoint(nil))
 
-        let started = FolderTreeWatch.fileSystemEvents(root) {}
-        let watch = try #require(started)
+        _ = try await GraphQLReply.cursor(of: endpoint)
 
-        #expect(FSEventStreamCopyPathsBeingWatched(watch.stream) as? [String] == [root.path])
-        #expect(FSEventStreamGetLatestEventId(watch.stream) != FSEventStreamEventId(kFSEventStreamEventIdSinceNow))
+        #expect(service.startedPaths == [[FolderWatcher.eventPath(of: root)]])
     }
 
-    /// A value that tells when it goes away.
-    private final class ReleaseWitness: Sendable {
-        /// Called when the value goes away.
-        private let onRelease: @Sendable () -> Void
+    @Test("the change feed with the watcher of the host watches the disk")
+    func theHostWatcherWatchesTheDisk() async throws {
+        let watch = GivenWatch()
 
-        /// Makes the value.
-        ///
-        /// - Parameter onRelease: Called when the value goes away.
-        init(onRelease: @escaping @Sendable () -> Void) {
-            self.onRelease = onRelease
+        _ = try await GraphQLReply.cursor(of: watch.graph)
+
+        #expect(await watch.graph.changes.isWatchingTheDisk)
+    }
+
+    /// `FolderWatcher.watch(_:)` throws `FolderWatchError.cancelled` in a
+    /// cancelled task. The start of the feed is not such a task.
+    @Test("a first call whose task is cancelled still starts the watch of the disk")
+    func aCancelledFirstCallStillStartsTheWatch() async throws {
+        let watch = GivenWatch()
+
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = await watch.graph.changes.readyLog
+        }.value
+
+        #expect(await watch.graph.changes.isWatchingTheDisk)
+    }
+
+    @Test("the change feed with no watch starts no stream")
+    func noWatchStartsNoStream() async throws {
+        let graph = try FilesCapability(root: FilesGraphTests.Setup().root, deniedPaths: .none, folderWatch: .none).graph
+
+        _ = try await GraphQLReply.cursor(of: graph)
+
+        #expect(await !graph.changes.isWatchingTheDisk)
+    }
+
+    @Test("with no watch, the change of a mutation still comes in the change feed")
+    func noWatchKeepsTheChangesOfTheTools() async throws {
+        let root = FilesGraphTests.Setup().root
+        let graph = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none).graph
+        let cursor = try await GraphQLReply.cursor(of: graph)
+        var iterator = try await Self.subscribe(to: graph, after: cursor).makeAsyncIterator()
+
+        _ = try await GraphQLReply.run(#"mutation { addFile(input: { id: "a.md", content: "x" }) { id } }"#, on: graph)
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(change["added"] as? [String] == ["a.md"])
+    }
+
+    /// The first call binds the logger of its capture, as a `runCode` call
+    /// does. After its end, a new stream refuses the marker, and the read of
+    /// that batch logs.
+    @Test("a read of a batch after the end of the first call does not log to the logger of that call")
+    func aLaterReadDoesNotLogToTheFirstCall() async throws {
+        let watch = GivenWatch()
+        let other = FilesGraphTests.Setup().root
+        let (first, cursor) = try await TelemetryCapture.run(forbidding: []) { context in
+            let cursor = try await MultitoolTelemetry.$boundLogger.withValue(context.logger) {
+                try await GraphQLReply.cursor(of: watch.graph)
+            }
+            _ = await watch.service.nextMarker()
+            return (context, cursor)
+        }
+        var iterator = try await Self.subscribe(to: watch.graph, after: cursor).makeAsyncIterator()
+
+        watch.service.refuseMarkers(with: FolderMarkerFailure(code: EPERM))
+        let otherWatch = try await watch.watcher.watch(other)
+        _ = await watch.service.nextMarker()
+        _ = await watch.service.nextMarker()
+        try watch.setup.write("new.txt")
+        watch.service.give(changeAt: watch.url("new.txt"))
+        let change = try await Self.nextChange(of: &iterator)
+        withExtendedLifetime(otherWatch) {}
+
+        #expect(change["added"] as? [String] == ["new.txt"])
+        #expect(LogReadback.records(.filesFolderNotWatched, in: first).isEmpty)
+    }
+
+    /// A mutation holds the line, so the read of the first batch waits. Five
+    /// more batches come in that time. A refused marker of a new stream comes
+    /// last, and its log record tells that the reader took each batch before
+    /// it. Then the mutation ends. The case counts the streams while both
+    /// watches live: the stop of one of them starts a third stream at a time
+    /// that the watcher decides (FolderWatch `shrinkStream()`).
+    @Test("many batches while a read of a batch waits give exactly one more read")
+    func manyBatchesGiveOneRead() async throws {
+        let service = GivenFolderEvents()
+        let other = FilesGraphTests.Setup().root
+
+        let (reads, streams) = try await TelemetryCapture.run(forbidding: []) { context in
+            let watch = GivenWatch(service: service, batchLogger: context.logger)
+            _ = try await GraphQLReply.cursor(of: watch.graph)
+            _ = await service.nextMarker()
+            let gate = FolderWatchTestSupport.TestGate()
+            let arrival = gate.entry
+            let (held, release) = AsyncStream.makeStream(of: Void.self)
+            let changes = watch.graph.changes
+            let write = Task {
+                try await changes.record {
+                    arrival.recordArrival()
+                    for await _ in held {}
+                }
+            }
+            await gate.waitForArrival()
+
+            try watch.setup.write("a.txt")
+            for _ in 0..<5 {
+                service.give(changeAt: watch.url("a.txt"))
+            }
+            service.refuseMarkers(with: FolderMarkerFailure(code: EPERM))
+            let otherWatch = try await watch.watcher.watch(other)
+            await context.wait { LogReadback.records(.filesFolderNotWatched, in: $0).count == 1 }
+            release.finish()
+            gate.release()
+            try await write.value
+            await watch.graph.changes.rescan()
+            let streams = service.startedPaths.count
+            withExtendedLifetime(otherWatch) {}
+            return (await watch.graph.changes.batchReadCount, streams)
         }
 
-        deinit { onRelease() }
-    }
-
-    /// The case holds the queue of the watch, as a call in progress does. It
-    /// waits for no event and for no time.
-    @Test("the change handler stays until the queue of the released watch is free")
-    func theReleaseOfTheHandlerWaitsForTheQueue() async throws {
-        let root = FilesGraphTests.Setup().root
-        let isReleased = Mutex(false)
-        let (releases, release) = AsyncStream.makeStream(of: Void.self)
-        let queue = try {
-            let witness = ReleaseWitness {
-                isReleased.withLock { $0 = true }
-                release.finish()
-            }
-            let started = FolderTreeWatch.fileSystemEvents(root) { withExtendedLifetime(witness) {} }
-            let watch = try #require(started)
-            watch.queue.suspend()
-            return watch.queue
-        }()
-
-        let isReleasedDuringTheCall = isReleased.withLock { $0 }
-        queue.resume()
-        for await _ in releases {}
-
-        #expect(!isReleasedDuringTheCall)
-        #expect(isReleased.withLock { $0 })
+        #expect(reads == 1)
+        #expect(streams == 2)
     }
 }

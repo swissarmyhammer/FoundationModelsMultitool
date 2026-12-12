@@ -116,6 +116,10 @@ struct SessionsGraphTranscriptPage: Sendable {
     /// The number of the last message of the transcript, or 0.
     let lastNumber: Int
 
+    /// The count of the messages of the transcript that the read gives
+    /// (``TranscriptPage/total``).
+    let total: Int?
+
     /// Makes the object of a page.
     ///
     /// - Parameter page: The page.
@@ -123,6 +127,7 @@ struct SessionsGraphTranscriptPage: Sendable {
         messages = page.messages.map(SessionsGraphTranscriptMessage.init)
         nextOffset = page.nextOffset
         lastNumber = page.lastNumber
+        total = page.total
     }
 }
 
@@ -236,6 +241,8 @@ extension SessionsGraphAPI {
                 .description("The offset of the next page, or null when no message follows.")
             Field("lastNumber", at: \.lastNumber)
                 .description("The number of the last message of the transcript, or 0 when it has no message.")
+            Field(GraphQLPage.totalField, at: \.total)
+                .description("The count of the messages of the transcript that the read gives, also before offset.")
         }
         .description("One page of the messages of the transcript of a session.")
     }

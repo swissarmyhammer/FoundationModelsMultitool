@@ -11,8 +11,8 @@ import Testing
 /// Driven end to end through `MultiTool.call`, because the notice is a fact
 /// about a whole run — which `tools.*` calls it made, and what it handed
 /// back — and a test that poked the ledger directly would prove the arithmetic
-/// while proving that no snippet reaches it. The one bound no snippet can reach
-/// is graded on the ledger itself, at the end.
+/// while proving that no snippet reaches it. The cases of many values are
+/// graded on the ledger itself, at the end.
 ///
 /// The notice text is read from ``ToolReturnLedger/uncarriedReturnNotice``
 /// rather than restated here, for ``RepairDirective/closingLine``'s reason: a
@@ -144,30 +144,102 @@ struct ToolReturnLedgerTests {
         #expect(output == "\"nothing was called here\"")
     }
 
-    // MARK: - The bound no snippet can reach
+    // MARK: - Many values
 
-    @Test("a run whose recorded values pass the bound judges nothing rather than guessing")
-    func aLedgerPastItsBoundJudgesNothing() async throws {
-        // The check is bounded, and past the bound it stays silent instead of
-        // reporting on a comparison it did not make. Reached here directly:
-        // a snippet large enough to cross the bound would grade the fixture's
-        // size rather than this rule.
+    /// The first of ``manyValues``. Each value has four digits, thus no value
+    /// is inside another one.
+    private static let firstManyValue = 1000
+
+    /// The most values that the ledger compared before, on either side.
+    private static let formerRecordedValueBound = 512
+
+    /// The last of ``manyValues``: one past the values that bounded the
+    /// ledger before.
+    private static let lastManyValue = firstManyValue + formerRecordedValueBound
+
+    /// The values of the tests of many values, more than the ledger held
+    /// before.
+    private static let manyValues = (firstManyValue...lastManyValue).map { InterpreterValue.number(Double($0)) }
+
+    @Test("a run that recorded more values than the old bound still gets the notice when its answer carries none")
+    func manyRecordedValuesStillJudge() async throws {
         let ledger = ToolReturnLedger()
-        let wide = InterpreterValue.array(
-            (0...ToolReturnLedger.maximumRecordedValues).map { .number(Double($0)) }
-        )
-        ledger.record(wide)
-
-        #expect(ledger.notice(forReturnValue: .string("a sentence carrying none of that")) == nil)
-    }
-
-    @Test("a run that recorded one value still judges the answer beside it")
-    func aLedgerInsideItsBoundStillJudges() async throws {
-        // The control for the bound above: the same ledger, one value under it,
-        // reports.
-        let ledger = ToolReturnLedger()
-        ledger.record(.number(Double(ToolReturnLedger.maximumRecordedValues)))
+        ledger.record(.array(Self.manyValues))
 
         #expect(ledger.notice(forReturnValue: .string("a sentence carrying none of that")) != nil)
+    }
+
+    /// The control of ``manyRecordedValuesStillJudge()``: it pins the
+    /// containment search over many values. The old ledger also gave no
+    /// notice here, because it judged nothing past its bound.
+    @Test("a run that recorded more values than the old bound gets no notice when its answer carries the last")
+    func manyRecordedValuesFindTheCarriedOne() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.array(Self.manyValues))
+
+        #expect(ledger.notice(forReturnValue: .string("the count is \(Self.lastManyValue) today")) == nil)
+    }
+
+    @Test("an answer of more values than the old bound gets the notice when it carries none of the recorded value")
+    func manyReturnedValuesStillJudge() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string("the recorded text"))
+
+        #expect(ledger.notice(forReturnValue: .array(Self.manyValues)) != nil)
+    }
+
+    /// The control of ``manyReturnedValuesStillJudge()``: it pins the
+    /// containment search over many values. The old ledger also gave no
+    /// notice here, because it judged nothing past its bound.
+    @Test("an answer of more values than the old bound gets no notice when its last is inside the recorded value")
+    func manyReturnedValuesFindTheCarriedOne() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string("there were \(Self.lastManyValue) issues"))
+
+        #expect(ledger.notice(forReturnValue: .array(Self.manyValues)) == nil)
+    }
+
+    // MARK: - Large values and Unicode forms
+
+    /// The length of each large value: far longer than a short answer.
+    private static let largeValueLength = 100_000
+
+    /// It passes on the old ledger too, which held one value under its
+    /// bound. It pins the answer of the length filter of the automaton:
+    /// the filter leaves out a pattern that cannot fit, and the notice stays.
+    @Test("a large recorded value beside a short answer that carries none of it gets the notice")
+    func aLargeRecordedValueBesideAShortAnswerGetsTheNotice() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string(String(repeating: "x", count: Self.largeValueLength)))
+
+        #expect(ledger.notice(forReturnValue: .string("done")) != nil)
+    }
+
+    @Test("the automaton of a short answer holds no pattern that is longer than the answer")
+    func aPatternLongerThanEachTextIsLeftOut() {
+        let long = String(repeating: "x", count: Self.largeValueLength)
+
+        #expect(PatternSet.patterns([long, "do"], thatFitIn: ["done"]) == ["do"])
+    }
+
+    /// Each side is large and they share no text: each automaton holds the
+    /// whole of its side, and the notice still comes.
+    @Test("a large recorded value beside a large answer that shares no text gets the notice")
+    func twoLargeValuesThatShareNoTextGetTheNotice() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string(String(repeating: "x", count: Self.largeValueLength)))
+
+        #expect(ledger.notice(forReturnValue: .string(String(repeating: "y", count: Self.largeValueLength))) != nil)
+    }
+
+    /// It passes on the old ledger too: `String.contains` compared by
+    /// canonical equivalence. It pins the NFC form of the values, which the
+    /// byte automaton needs.
+    @Test("an answer that has a recorded value in another Unicode normal form carries it")
+    func anotherNormalFormOfTheValueIsCarried() async throws {
+        let ledger = ToolReturnLedger()
+        ledger.record(.string("cafe\u{301}"))
+
+        #expect(ledger.notice(forReturnValue: .string("the order: caf\u{E9} au lait")) == nil)
     }
 }

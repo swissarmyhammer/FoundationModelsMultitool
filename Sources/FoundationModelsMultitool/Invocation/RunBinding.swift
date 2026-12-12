@@ -43,7 +43,7 @@ import FoundationModelsExtras
 /// engine as a `RunToCompletionRunner` — "two mounts, one engine, two
 /// policies." An inner call runs to completion, bounded by the clock of the
 /// outer `runCode` call. That holds also for a tool that declares the
-/// background, for example `tools.shell.execute`: `RunToCompletionInnerTool`
+/// background, for example `tools.shell.run`: `RunToCompletionInnerTool`
 /// keeps it out of the background, so a snippet that awaits the call gets
 /// its real result and never a pending object (task `^6nnykct`). The engine
 /// still owns correlation, events, and outcomes for inner calls: it mints
@@ -175,7 +175,7 @@ struct RunBinding: Sendable {
 /// **Why the wrapper is necessary.** `ToolMounting.makeWrapped` of
 /// FoundationModelsExtras lets the mount that a tool declares through
 /// `BackgroundTool` win over the mount of the call site. `Execute` declares
-/// the background, so an inner `tools.shell.execute` call went to the
+/// the background, so an inner `tools.shell.run` call went to the
 /// background after the settle period, and the snippet got a pending object
 /// in place of the value it awaited. The snippet then continued as if the
 /// command had ended. In the SWE-bench run `pending-inner-1012` (instance
@@ -188,7 +188,12 @@ struct RunBinding: Sendable {
 /// the timeout that the tool gives for one call, stay. The settle period
 /// applies only to the outer `runCode` call: a snippet that runs longer than
 /// that period goes to the background as one run.
-struct RunToCompletionInnerTool<Wrapped: Tool>: Tool, BackgroundTool {
+///
+/// The wrapper is a `ToolDecorator`, so that a reader of the mounted tool goes
+/// down to the tool beneath it: the witness of an inner call
+/// (`ToolCallWitness`) and `OperationLookup` give the operation that the tool
+/// beneath resolves for the call.
+struct RunToCompletionInnerTool<Wrapped: Tool>: Tool, BackgroundTool, ToolDecorator {
     /// The tool beneath this wrapper.
     let wrapped: Wrapped
 

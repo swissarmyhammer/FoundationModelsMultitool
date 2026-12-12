@@ -61,7 +61,7 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// cost of a long snippet is this delay, one time, and nothing else.
     ///
     /// The wait applies to the `runCode` call only. An inner `tools.*` call of
-    /// a snippet, also of a background tool such as `tools.shell.execute`,
+    /// a snippet, also of a background tool such as `tools.shell.run`,
     /// runs to completion and gives the snippet its real result (task
     /// `^6nnykct`).
     ///
@@ -69,21 +69,26 @@ public struct MultiToolConfiguration: Sendable, Equatable {
     /// never shortens ``executionTimeLimit``.
     public let inlineSettleGrace: TimeInterval
 
-    /// The stock wait before a `runCode` call answers — see
+    /// The stock wait before a `runCode` call answers, in seconds: 6 — see
     /// ``inlineSettleGrace``.
     ///
-    /// It is `ToolMount.defaultInlineSettleGrace` of FoundationModelsExtras,
-    /// and this package states no number of its own. Thus `runCode`, every
-    /// other background tool of a session, and each inner `tools.*` call of a
-    /// snippet wait for the same time when no host changes it. The rule is
-    /// the decision of the user: a background call goes to the background
-    /// only when it takes longer than this wait.
+    /// THE SOURCE of the number is the design of FoundationModelsExtras
+    /// c18a9aa ("a background call goes to the background only when it takes
+    /// longer than its settle period"), which stated it as
+    /// `ToolMount.defaultInlineSettleGrace`. Extras removed that constant
+    /// (numbers-required, b87da43): each host now states the settle period of
+    /// its session on its `MountSite`. ACPAgent keeps the same 6 s with the
+    /// same source (the coordinator's decision of 2026-12-09). A host that
+    /// states another period on its `MountSite` gives the same value here, so
+    /// `runCode` waits as long as each other background tool of the session.
+    /// The rule is the decision of the user: a background call goes to the
+    /// background only when it takes longer than this wait.
     ///
     /// The cost: while the wait runs, the call is in-band, so a snippet that
     /// does not settle holds the model for up to this time
     /// (Router's `generation-queue.md` §5.5 rule 5). A host that needs the
     /// model free sooner sets a smaller value.
-    public static let defaultInlineSettleGrace: TimeInterval = ToolMount.defaultInlineSettleGrace
+    public static let defaultInlineSettleGrace: TimeInterval = 6
 
     /// The stock limits: no work clock (see ``executionTimeLimit``), and
     /// ``defaultInlineSettleGrace`` for the wait.

@@ -5,8 +5,8 @@ import Testing
 /// prove the background path end to end."
 ///
 /// One live message and its answer on the shipped configuration: `MultiTool.Builder(mode: .open).withShell()`
-/// vended through `makeSessionTools(selection:embedder:sampleModel:)` and mounted on a
-/// `RoutedSession`. The model discovers `tools.shell.execute` and starts a
+/// vended through `makeSessionTools(selection:embedder:sample:)` and mounted on a
+/// `RoutedSession`. The model discovers `tools.shell.run` and starts a
 /// never-ending command from a `runCode` snippet. Under the settle-period rule
 /// (card `^38j4bbn`) the outer `runCode` call goes to the background, and the
 /// inner execute run runs to completion inside the snippet (card `^6nnykct`).
@@ -43,7 +43,7 @@ import Testing
     // No test checks the speed of the machine (card `^tm4x2hp`).
     //
     // No step waits on time. When the answer never gets to
-    // `tools.shell.execute`, the watcher stops on the event that the answer
+    // `tools.shell.run`, the watcher stops on the event that the answer
     // ended. Then the harness reports what it read.
 )
 struct ShellBackgroundTests {

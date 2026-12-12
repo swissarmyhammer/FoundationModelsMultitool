@@ -407,11 +407,19 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 /// The session is the whole seam a host holds. ``ToolCallingBackend`` calls the
 /// first tool of the list that takes ``CaptureArguments``, thus a test drives
 /// one REAL tool call — a live run, with a live ``ToolContext`` bound around it
-/// — by asking the session to respond. ``makeStubRun(in:)`` below is one caller,
+/// — by asking the session to respond. ``makeStubRun(workingDirectory:in:runClock:)`` below is one caller,
 /// and a test that must read a run's own `SessionEvent` stream is the other:
 /// `ToolCallReport` reaches a host on that stream alone.
 ///
+/// The session states the settle period ``FormerDefaults/inlineSettleGrace``
+/// (the tests ran on it), no corrective retry cap, and no person to show a
+/// notice to (`DroppingPersonNoticeSink`).
+///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
+///     `directory` is the folder of the router, never of the session.
 ///   - tools: The tools the session mounts.
 ///   - loader: The loader the router loads its models through. The default
 ///     hands out ``StubLLMContainer``.
@@ -424,6 +432,7 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 /// - Returns: The session, and the recorder of its transcript.
 /// - Throws: Whatever resolving the profile throws.
 func makeStubSession(
+    workingDirectory: URL?,
     mounting tools: [any Tool],
     loader: StubModelLoader = StubModelLoader(),
     standardModel: ModelRef = stubStandardModel,
@@ -433,7 +442,11 @@ func makeStubSession(
     let recorder = CollectingTranscriptRecorder()
     let profile = try await makeStubProfile(
         recorder: recorder, loader: loader, standardModel: standardModel, in: directory, runClock: runClock)
-    return (profile.standard.makeSession(instructions: nil, tools: tools), recorder)
+    let session = profile.standard.makeSession(
+        instructions: nil, workingDirectory: workingDirectory, tools: tools,
+        inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+        personNoticeSink: DroppingPersonNoticeSink())
+    return (session, recorder)
 }
 
 /// Stands up a router over the stub model and resolves the stub profile on it.
@@ -441,6 +454,9 @@ func makeStubSession(
 /// The profile is the whole seam a host resolves: its `standard` and `flash`
 /// handles vend sessions over ``ToolCallingBackend``, and its `embedding`
 /// handle answers ``StubEmbeddingContainer``'s constant vector.
+///
+/// The router watches the folders of its sessions with
+/// `TestFolderWatcher.shared`, the one folder watcher of the test process.
 ///
 /// - Parameters:
 ///   - recorder: Where the router journals every transcript event. Defaults
@@ -475,7 +491,8 @@ func makeStubProfile(
         recorder: recorder,
         probe: StubMachine(),
         metadataSource: StubMetadata(),
-        loader: loader
+        loader: loader,
+        folderWatcher: TestFolderWatcher.shared
     )
     if let runClock {
         await router.useRunClock(runClock)
@@ -497,22 +514,28 @@ func makeStubProfile(
 /// out of a tool call on it.
 ///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
+///     `directory` is the folder of the router, never of the session.
 ///   - directory: Where the router caches and records. A fresh temporary
 ///     directory per call keeps runs of one suite apart.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
 /// - Returns: The session and its context. The caller owns the session and
-///   must close it on every path. ``withStubRun(in:runClock:_:)`` does that.
+///   must close it on every path. ``withStubRun(workingDirectory:in:runClock:_:)`` does that.
 /// - Throws: Whatever resolving the profile throws, or
 ///   ``StubRunFailure/noContextCaptured``. Before this function throws after
 ///   it made the session, it closes the session.
 func makeStubRun(
+    workingDirectory: URL?,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
     runClock: (any RunClock)? = nil
 ) async throws -> StubRun {
     let box = CapturedContextBox()
     let stub = try await makeStubSession(
-        mounting: [ContextCaptureTool(box: box)], in: directory, runClock: runClock)
+        workingDirectory: workingDirectory, mounting: [ContextCaptureTool(box: box)], in: directory,
+        runClock: runClock)
     let context: ToolContext
     do {
         _ = try await stub.session.respond(to: "capture", maxTokens: nil)
@@ -582,18 +605,23 @@ func ensuring<Result>(
 /// path.
 ///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
+///     `directory` is the folder of the router, never of the session.
 ///   - directory: Where the router caches and records. See
-///     ``makeStubRun(in:runClock:)``.
+///     ``makeStubRun(workingDirectory:in:runClock:)``.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
 ///   - body: The work that uses the run.
 /// - Returns: What `body` returned.
 /// - Throws: What making the run throws, or what `body` threw.
 func withStubRun<Result>(
+    workingDirectory: URL?,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
     runClock: (any RunClock)? = nil,
     _ body: (StubRun) async throws -> Result
 ) async throws -> Result {
-    let run = try await makeStubRun(in: directory, runClock: runClock)
+    let run = try await makeStubRun(workingDirectory: workingDirectory, in: directory, runClock: runClock)
     return try await closing(run.session) { try await body(run) }
 }
 
@@ -601,6 +629,10 @@ func withStubRun<Result>(
 /// the session on every path.
 ///
 /// - Parameters:
+///   - workingDirectory: The working directory of the session: the root
+///     folder of its tools or the working folder of the session, or `nil`
+///     when the session has no folder.
+///     `directory` is the folder of the router, never of the session.
 ///   - tools: The tools the session mounts.
 ///   - loader: The loader the router loads its models through.
 ///   - standardModel: The model reference of the `standard` slot.
@@ -609,8 +641,9 @@ func withStubRun<Result>(
 ///   - body: The work that uses the session and its recorder.
 /// - Returns: What `body` returned.
 /// - Throws: What making the session throws, or what `body` threw.
-/// - SeeAlso: ``makeStubSession(mounting:loader:standardModel:in:runClock:)``.
+/// - SeeAlso: ``makeStubSession(workingDirectory:mounting:loader:standardModel:in:runClock:)``.
 func withStubSession<Result>(
+    workingDirectory: URL?,
     mounting tools: [any Tool],
     loader: StubModelLoader = StubModelLoader(),
     standardModel: ModelRef = stubStandardModel,
@@ -619,7 +652,8 @@ func withStubSession<Result>(
     _ body: (any RoutedSession, CollectingTranscriptRecorder) async throws -> Result
 ) async throws -> Result {
     let stub = try await makeStubSession(
-        mounting: tools, loader: loader, standardModel: standardModel, in: directory, runClock: runClock)
+        workingDirectory: workingDirectory, mounting: tools, loader: loader, standardModel: standardModel,
+        in: directory, runClock: runClock)
     return try await closing(stub.session) { try await body(stub.session, stub.recorder) }
 }
 
@@ -800,7 +834,7 @@ func recordedOperationEvents(
 ///
 /// **Pass `correlatedTo` for anything that sweeps.** `RoutedSession.close()`
 /// settles EVERY background run the session holds, and one of those is the
-/// capture run ``makeStubRun(in:)`` makes to obtain its `ToolContext`. That run
+/// capture run ``makeStubRun(workingDirectory:in:runClock:)`` makes to obtain its `ToolContext`. That run
 /// is fixture scaffolding rather than anything a test asked for, and whether it
 /// is still on the plane at sweep time is a matter of timing: it had settled on
 /// a warm machine and had not on CI, which is how it reached an assertion as a

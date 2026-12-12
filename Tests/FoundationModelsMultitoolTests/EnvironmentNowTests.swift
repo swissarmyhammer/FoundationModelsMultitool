@@ -34,10 +34,6 @@ struct EnvironmentNowTests {
     /// 2026-11-01T09:00:00Z.
     private static let endOfDaylightSavingTime = Date(timeIntervalSince1970: 1_793_523_600)
 
-    /// The snippet that calls the verb with no argument and returns its
-    /// result.
-    private static let nowSnippet = "return await tools.environment.now({});"
-
     /// The fields at ``instant`` in Los Angeles.
     private static let losAngelesFields = Fields(
         iso8601: "2026-10-08T14:03:27-07:00",
@@ -123,21 +119,6 @@ struct EnvironmentNowTests {
         let correction = try #require(result.correction)
         #expect(correction.contains(Self.unknownZone))
         #expect(Fields(result) == Fields(correction: correction))
-    }
-
-    // MARK: - The snippet
-
-    /// `tools.environment.now({})` renders in a snippet and gives each field.
-    @Test("tools.environment.now({}) renders and gives each field")
-    func theSnippetRendersAndGivesEachField() async throws {
-        let registry = try MultiTool.Builder(mode: .open)
-            .withEnvironment(context: Self.context(at: Self.instant))
-            .buildRegistry()
-
-        let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: Self.nowSnippet))
-
-        let fields = try RunOutput.decoded(Fields.self, from: output)
-        #expect(fields == Self.losAngelesFields, "the output was \(output)")
     }
 
     // MARK: - Helpers

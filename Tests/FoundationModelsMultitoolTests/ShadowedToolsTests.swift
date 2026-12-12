@@ -31,7 +31,7 @@ struct ShadowedToolsTests {
         let toolsCorr: String?
     }
 
-    private static let paths = ["files.list", "files.read", "shell.execute"]
+    private static let paths = ["files.list", "files.read", "shell.run"]
 
     /// Runs `code` with the files group over a root with `Lib/` and `Tools/`.
     private static func run(_ code: String) async throws -> String {
@@ -41,7 +41,8 @@ struct ShadowedToolsTests {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data("x\n".utf8).write(to: url)
         }
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root).buildRegistry()
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 

@@ -70,7 +70,7 @@ extension List {
     /// Finds the directory that a path names, and reads the names in it.
     ///
     /// The path is bounded through the context's ``PathGuard`` for a
-    /// directory, as `tools.files.glob` bounds its search root, and an absent
+    /// directory, as `tools.files.search` bounds its search root, and an absent
     /// path is the session root. `Query.files` of the `files` endpoint uses
     /// this function too, so the verb and the field refuse the same paths.
     ///
@@ -96,15 +96,18 @@ extension List {
     /// says why there are none.
     ///
     /// ``readDirectory(at:)`` finds the directory. Each entry the host exclude
-    /// patterns name is left out, as the search walks leave it out.
+    /// patterns name is left out, as the search walks leave it out, and so is
+    /// each denied path (``FilesDeniedPaths``).
     ///
     /// - Parameter arguments: The directory to list.
     /// - Returns: The entries, or the correction.
     func call(arguments: ListArguments) async throws -> ListResult {
         readDirectory(at: arguments.path).resolve(corrective: Self.corrective) { directory, names in
             let root = FileWalker.canonicalDirectory(context.root).path
+            let denied = context.pathGuard.resolvedDeniedPaths()
             let entries = names.sorted().compactMap { name -> String? in
                 let url = directory.appendingPathComponent(name)
+                if denied.denial(of: url.path) != nil { return nil }
                 let isFolder = FileWalker.isDirectory(url.path)
                 if let relative = FileWalker.relativePath(ofAbsolute: url.path, under: root) {
                     let excluded =
@@ -122,15 +125,10 @@ extension List {
 
 /// Lists the entries of one directory under the session root.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const listed = await tools.files.list({ path: "django/utils" });
-/// ```
-///
 /// The contract: the entries are the names directly inside the directory,
 /// sorted, each folder with a trailing `/`, hidden entries included. The path
 /// is bounded through the session's ``PathGuard``, and an entry the host
-/// exclude patterns name is left out. A path outside the root, a missing
+/// exclude patterns name, or a denied path, is left out. A path outside the root, a missing
 /// directory, and a file at the path each come back as a `correction` rather
 /// than as an error.
 ///
@@ -138,8 +136,8 @@ extension List {
 /// thus each verb of one capability answers for the same session.
 struct List: Tool {
 
-    /// The verb this tool renders as, which the files noun stands in front
-    /// of: `tools.files.list`.
+    /// The name of this engine. No registry mounts it as a verb: it does the work
+    /// of `tools.files.list`.
     let name = "list"
 
     /// The usage instructions, as the model reads them.

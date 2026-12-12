@@ -33,7 +33,7 @@ struct WebCapabilityTests {
     private static let webNoun = "web"
 
     /// The verbs the capability holds, in the order they render.
-    private static let webVerbs = ["search", "fetch"]
+    private static let webVerbs = ["search", "read"]
 
     /// The rendered call path of each verb, made from the two segments.
     private static let webPaths = webVerbs.map { "\(webNoun).\($0)" }
@@ -59,14 +59,6 @@ struct WebCapabilityTests {
     /// last call.
     private static let replacedByteLimit = 1_234
 
-    /// The `url` of the inline fetch test. It is not `http` or `https`, thus
-    /// the verb gives a correction and sends no request.
-    private static let rejectedURL = "ftp://x"
-
-    /// The `query` of the inline search test. It is empty after the trim,
-    /// thus the verb gives a correction and sends no request.
-    private static let rejectedQuery = "   "
-
     /// The stub whose session each capability of the test uses. It has no
     /// routes, thus a request that the test did not expect gets a 404 and
     /// never goes to the network.
@@ -79,8 +71,9 @@ struct WebCapabilityTests {
     /// - Parameter configuration: The providers and the fetch policy. The
     ///   default is `.keyless`, which reads no environment.
     /// - Returns: The capability.
-    private func makeCapability(configuration: WebConfiguration = .keyless) -> WebCapability {
-        WebCapability(configuration: configuration, sessionConfiguration: stub.sessionConfiguration)
+    private func makeCapability(configuration: WebConfiguration = .keyless) throws -> WebCapability {
+        try WebCapability(
+            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// A configuration with one keyless provider and a fetch policy with the
@@ -95,34 +88,9 @@ struct WebCapabilityTests {
     /// A builder that holds the web capability and nothing else.
     ///
     /// - Returns: The builder.
-    private func makeWebBuilder() -> MultiTool.Builder {
-        MultiTool.Builder(mode: .open)
-            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
-    }
-
-    /// The one verb of `capability` that is a `Verb`.
-    ///
-    /// - Parameters:
-    ///   - kind: The verb type to find.
-    ///   - capability: The capability to read.
-    /// - Returns: That verb.
-    /// - Throws: When the capability holds no such verb.
-    private static func verb<Verb: Tool>(_ kind: Verb.Type, in capability: WebCapability) throws -> Verb {
-        try #require(capability.tools.compactMap { $0 as? Verb }.first)
-    }
-
-    /// Mounts `verb` the way the session mounts it, as a synchronous verb.
-    ///
-    /// - Parameters:
-    ///   - verb: The verb to mount.
-    ///   - context: The ambient context of the outer run.
-    /// - Returns: The mounted verb, with the arguments and the output of
-    ///   `verb`.
-    /// - Throws: When the mounted tool does not keep the types of `verb`.
-    private static func mountedInline<Verb: Tool>(
-        _ verb: Verb, in context: ToolContext
-    ) throws -> any Tool<Verb.Arguments, Verb.Output> {
-        try #require(context.mount(verb, as: .synchronous) as? any Tool<Verb.Arguments, Verb.Output>)
+    private func makeWebBuilder() throws -> MultiTool.Builder {
+        try MultiTool.Builder(mode: .open)
+            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// The expectation that `builder` fails at `buildRegistry()` with
@@ -138,73 +106,16 @@ struct WebCapabilityTests {
         }
     }
 
-    // MARK: - The noun and its verbs
+    // MARK: - The noun and its tool
 
-    /// A capability is a noun plus its tools. The capability gives the first
-    /// segment one time, and each verb gives the second.
-    @Test("the capability owns the web noun and holds exactly its two verbs")
-    func theCapabilityOwnsTheWebNounAndHoldsItsTwoVerbs() {
-        let capability = makeCapability()
+    /// A capability is a noun plus its tools. The capability gives the noun
+    /// one time, and its one tool is the `web` noun tool.
+    @Test("the capability owns the web noun and holds the web noun tool")
+    func theCapabilityOwnsTheWebNounAndHoldsItsTool() throws {
+        let capability = try makeCapability()
 
         #expect(capability.noun == Self.webNoun)
-        #expect(capability.tools.map { $0.name } == Self.webVerbs)
-    }
-
-    /// The two verbs hold the one context that the capability made, thus
-    /// they share one session and one page cache.
-    @Test("the two verbs hold one shared context")
-    func theTwoVerbsHoldOneSharedContext() throws {
-        let capability = makeCapability()
-
-        let search = try Self.verb(Search.self, in: capability)
-        let fetch = try Self.verb(Fetch.self, in: capability)
-
-        #expect(search.context === fetch.context)
-    }
-
-    /// The configuration of the initializer reaches the one context of the
-    /// verbs.
-    @Test("the configuration reaches the one context of the verbs")
-    func theConfigurationReachesTheOneContext() throws {
-        let capability = makeCapability(configuration: Self.webConfiguration(maxBytes: Self.distinctByteLimit))
-
-        let fetch = try Self.verb(Fetch.self, in: capability)
-        #expect(fetch.context.fetcher.policy.maxBytes == Self.distinctByteLimit)
-    }
-
-    // MARK: - Each verb answers inline
-
-    /// `search` declares no background mount, thus a mounted search answers
-    /// its value in band.
-    @Test("a search verb mounted by the session answers its value inline")
-    func aSearchVerbMountedByTheSessionAnswersInline() async throws {
-        try await withOuterRunContext { context in
-            let search = try Self.mountedInline(Self.verb(Search.self, in: makeCapability()), in: context)
-
-            let result = try await search.call(
-                arguments: .init(query: Self.rejectedQuery, count: nil, freshness: nil, site: nil))
-
-            #expect(result.correction != nil)
-            #expect(await context.backgroundRuns().isEmpty)
-            #expect(stub.requests.isEmpty)
-        }
-    }
-
-    /// `fetch` declares no background mount, thus a mounted fetch answers
-    /// its value in band.
-    @Test("a fetch verb mounted by the session answers its value inline")
-    func aFetchVerbMountedByTheSessionAnswersInline() async throws {
-        try await withOuterRunContext { context in
-            let fetch = try Self.mountedInline(Self.verb(Fetch.self, in: makeCapability()), in: context)
-
-            let result = try await fetch.call(
-                arguments: .init(
-                    url: Self.rejectedURL, format: nil, offset: nil, maxCharacters: nil))
-
-            #expect(result.correction != nil)
-            #expect(await context.backgroundRuns().isEmpty)
-            #expect(stub.requests.isEmpty)
-        }
+        #expect(capability.tools.map { $0.name } == [Self.webNoun])
     }
 
     // MARK: - The rendered surface
@@ -231,24 +142,19 @@ struct WebCapabilityTests {
     }
 
     /// A second `withWeb` replaces the first. It is not a second owner of the
-    /// noun: one `tools.web` namespace renders, and its verbs hold the
-    /// configuration of the last call.
-    @Test("a second withWeb replaces the first, and the last configuration wins")
+    /// noun: one `tools.web` namespace renders.
+    @Test("a second withWeb replaces the first")
     func aSecondWithWebReplacesTheFirst() throws {
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: Self.webConfiguration(maxBytes: Self.replacedByteLimit),
+                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.replacedByteLimit)),
                 sessionConfiguration: stub.sessionConfiguration)
             .withWeb(
-                configuration: Self.webConfiguration(maxBytes: Self.distinctByteLimit),
+                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.distinctByteLimit)),
                 sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
 
         #expect(registry.surface.entries.map(\.path) == Self.webPaths)
-        let search = try #require(registry.tools[Self.webPaths[0]] as? Search)
-        let fetch = try #require(registry.tools[Self.webPaths[1]] as? Fetch)
-        #expect(search.context === fetch.context)
-        #expect(fetch.context.fetcher.policy.maxBytes == Self.distinctByteLimit)
     }
 
     /// The replacement keeps the position of the first `withWeb`, thus a
@@ -257,7 +163,7 @@ struct WebCapabilityTests {
     func aSecondWithWebKeepsThePositionOfTheFirst() throws {
         let surface = try makeWebBuilder()
             .addTool(WeatherTool())
-            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
+            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
             .build()
 
         #expect(surface.entries.map(\.path) == Self.webPaths + [Self.unrelatedToolPath])
@@ -266,8 +172,8 @@ struct WebCapabilityTests {
     /// A registration of another tool under the noun `web` fails loudly at
     /// `buildRegistry()`.
     @Test("a second registration under the web noun makes buildRegistry() throw duplicateNoun")
-    func aSecondRegistrationUnderTheWebNounThrows() {
-        Self.expectDuplicateWebNoun(makeWebBuilder().register(noun: Self.webNoun, tool: WeatherTool()))
+    func aSecondRegistrationUnderTheWebNounThrows() throws {
+        Self.expectDuplicateWebNoun(try makeWebBuilder().register(noun: Self.webNoun, tool: WeatherTool()))
     }
 
     /// An MCP server with the name `web`, beside the web capability, fails

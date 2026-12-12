@@ -30,7 +30,7 @@ import ULID
         starts work at once when you give a message. With no id, the fork has your history up to this \
         call. With an id, also your own, it has the history of that session up to its last completed turn. The fork \
         does not report back: to tell it something, use `send message`.
-        """, facts: [.change, .delegate])
+        """, facts: [.read, .change, .delegate], exposure: .graphQL)
 struct ForkSession {
     /// The session to fork: its id, its short id or its slug.
     @Guide(description: SessionsToolText.forkSourceReference)
@@ -44,19 +44,21 @@ struct ForkSession {
 
 extension ForkSession {
     /// Forks the caller session at this call, or the session `id` at its last
-    /// completed turn.
+    /// completed turn. The person gets a notice that the agent added the
+    /// fork (D78 (c)).
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The id, the short id and the name of the fork, and the
     ///   sentence that tells that it works alone. A corrective for a call
     ///   with no caller, an id that names no session or more than one
-    ///   session, an archived source, a server that cannot fork, or another
+    ///   session, a source in the Trash, a server that cannot fork, or another
     ///   error of the directory.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let source = try await context.sessionID(referencedBy: id, defaultingTo: callerID)
             let cut: SessionForkCut = id == nil ? .callingToolCall : .lastCompletedTurn
             let fork = try await context.fork(session: source, at: cut, firstPrompt: message, by: .session(callerID))
+            context.sessions.noteChange(of: fork, as: .added)
             return SessionsToolText.forked(fork)
         }
     }
@@ -77,8 +79,9 @@ extension SessionsToolContext {
     ///     or `nil` for none. A text that holds only space is none.
     ///   - forker: The session or the user that asks for the fork.
     /// - Returns: The fork.
-    /// - Throws: Each error of `SessionDirectory.fork(_:)`: an unknown or
-    ///   archived source, a cut out of range, and a server that cannot fork.
+    /// - Throws: Each error of `SessionDirectory.fork(_:)`: an unknown source
+    ///   or a source in the Trash, a cut out of range, and a server that
+    ///   cannot fork.
     func fork(
         session source: ULID, at cut: SessionForkCut, firstPrompt message: String?, by forker: SessionMessageSender
     ) async throws -> SessionSummary {

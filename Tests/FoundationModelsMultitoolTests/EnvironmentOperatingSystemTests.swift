@@ -32,10 +32,6 @@ struct EnvironmentOperatingSystemTests {
         physicalMemoryBytes: 1_234_567_890,
         locale: "de_CH")
 
-    /// The snippet that calls the verb with no argument and returns its
-    /// result.
-    private static let osSnippet = "return await tools.environment.os({});"
-
     /// The pattern of a `major.minor.patch` version. A `Regex` is not
     /// `Sendable`, thus each read makes a new value.
     private static var versionPattern: Regex<Substring> { /\d+\.\d+\.\d+/ }
@@ -50,20 +46,6 @@ struct EnvironmentOperatingSystemTests {
         let result = try await verb.call(arguments: OperatingSystemArguments())
 
         #expect(Facts(result) == Facts(Self.injected))
-    }
-
-    /// `tools.environment.os({})` renders in a snippet and gives each field of
-    /// the injected facts.
-    @Test("tools.environment.os({}) renders and gives each field")
-    func theSnippetRendersAndGivesEachField() async throws {
-        let registry = try MultiTool.Builder(mode: .open)
-            .withEnvironment(context: EnvironmentContext(operatingSystem: { Self.injected }))
-            .buildRegistry()
-
-        let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: Self.osSnippet))
-
-        let facts = try RunOutput.decoded(Facts.self, from: output)
-        #expect(facts == Facts(Self.injected), "the output was \(output)")
     }
 
     // MARK: - The default context

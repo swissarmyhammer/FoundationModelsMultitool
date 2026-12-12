@@ -31,7 +31,7 @@ struct SessionsGraphContext: GraphQLRunContext {
 
     /// The searcher of the transcripts that the host gave the endpoint, or
     /// `nil` when no host gave one. `Query.searchSessions` reads it.
-    let searcher: (any SessionTranscriptSearcher)?
+    let searcher: (any SessionQuerySearcher)?
 
     /// The sharer that the endpoint keeps, or `nil` when no host gave one.
     /// `Session.share` and the share mutations read it.
@@ -54,22 +54,6 @@ struct SessionsGraphContext: GraphQLRunContext {
 /// The root resolver of the `sessions` endpoint. It holds no state: each
 /// resolver reads the directory through the context of the call.
 struct SessionsGraphResolver: Sendable {
-    /// Resolves `Query.sessions`.
-    ///
-    /// - Parameters:
-    ///   - context: The context of the call, which gives the visibility.
-    ///   - arguments: The filter.
-    /// - Returns: The sessions that match the filter and that the viewer can
-    ///   see, the newest first.
-    /// - Throws: A ``SessionsRefusal`` for a filter that the endpoint cannot
-    ///   read, or an error of the directory.
-    func sessions(
-        context: SessionsGraphContext, arguments: SessionsGraphSessionsArguments
-    ) async throws -> [SessionsGraphSession] {
-        let query = try (arguments.filter ?? SessionsGraphFilter()).query()
-        return try await context.sessions.sessions(matching: query).map(SessionsGraphSession.init)
-    }
-
     /// Resolves `Query.session`.
     ///
     /// - Parameters:
@@ -274,28 +258,6 @@ extension SessionsGraphSender {
     }
 }
 
-// MARK: - Arguments
-
-extension SessionsGraphFilter {
-    /// The directory query of this filter, with the rules of `list sessions`.
-    ///
-    /// - Returns: The query.
-    /// - Throws: ``SessionsRefusal`` for a relative `cwd`, or for an id that
-    ///   is not a session id.
-    func query() throws(SessionsRefusal) -> SessionQuery {
-        let filter = SessionQuery(
-            workingDirectory: try SessionsToolInput.folder(cwd, parameter: SessionsToolText.cwdParameter),
-            agentID: agentId,
-            tag: tag,
-            kind: kind?.kind,
-            state: state?.state,
-            parentID: try SessionsToolInput.sessionID(parentId?.text, parameter: SessionsToolText.parentParameter),
-            startedBy: try SessionsToolInput.sessionID(
-                startedById?.text, parameter: SessionsToolText.startedByParameter))
-        return SessionsToolInput.listQuery(filter, includeRecorded: includeRecorded, limit: limit)
-    }
-}
-
 // MARK: - The API
 
 /// The Graphiti engine of the `sessions` endpoint.
@@ -319,8 +281,9 @@ struct SessionsGraphAPI: API {
     /// Builds the schema of the endpoint. The mutations and their types are
     /// in `SessionsGraphMutations.swift`, the `share` field of a session, the
     /// share mutations and their types are in `SessionsGraphShare.swift`,
-    /// the `sessionPage` query and its
-    /// type are in `SessionsGraphPages.swift`, the `messages` field of a session and
+    /// the `sessions` query and its
+    /// type are in `SessionsGraphPages.swift`, the `messages` query and its
+    /// type are in `SessionsGraphMessagePages.swift`, the `messages` field of a session and
     /// its types are in `SessionsGraphTranscript.swift`, the `searchSessions` query and
     /// its types are in `SessionsGraphSearch.swift`, the
     /// `SessionImportProvenance` type of the `importedFrom` field of a session
@@ -338,6 +301,7 @@ struct SessionsGraphAPI: API {
         try SchemaBuilder(SessionsGraphResolver.self, SessionsGraphContext.self)
             .addToolkitScalars()
             .addToolkitIDScalar()
+            .addUnifiedSearchTypes()
             .add {
                 kindEnum()
                 stateEnum()
@@ -350,8 +314,8 @@ struct SessionsGraphAPI: API {
                 sessionType()
                 senderType()
                 messageType()
+                messagePageType()
                 receiptType()
-                filterInput()
                 sessionPageType()
                 searchHitKindEnum()
                 textRangeType()
@@ -360,12 +324,13 @@ struct SessionsGraphAPI: API {
                 externalSearchResultType()
                 searchConnectionType()
                 addInput()
-                startInput()
                 editInput()
                 tagInput()
                 untagInput()
-                removePayloadType()
-                removeInput()
+                trashInput()
+                restoreInput()
+                emptyTrashInput()
+                emptyTrashPayloadType()
                 forkInput()
                 sendInput()
                 replyInput()
@@ -392,12 +357,12 @@ struct SessionsGraphAPI: API {
             }
             .addQuery {
                 sessionsField()
-                sessionPageField()
                 searchSessionsField()
                 sessionField()
                 shareField()
                 inboxField()
                 messageField()
+                messagePagesField()
                 pinnedSessionsField()
                 recentSessionsField()
                 unreadableFoldersField()
@@ -415,17 +380,6 @@ struct SessionsGraphAPI: API {
     }
 
     // MARK: Queries
-
-    /// The `Query.sessions` field.
-    ///
-    /// - Returns: The field.
-    private static func sessionsField() -> FieldComponent<SessionsGraphResolver, SessionsGraphContext> {
-        Field("sessions", at: SessionsGraphResolver.sessions) {
-            Argument("filter", at: \.filter).description("The filter. With no filter, each live session.")
-        }
-        .description(
-            "The sessions on this server that match the filter, the newest first.")
-    }
 
     /// The `Query.session` field.
     ///
@@ -487,8 +441,9 @@ struct SessionsGraphAPI: API {
             Value(.working).description("The session runs a turn.")
             Value(.needsInput).description("The session waits for an answer: an elicitation or a permission.")
             Value(.idle).description("The session runs no turn. A message to it starts a turn.")
-            Value(.archived).description(
-                "The session is archived: hidden from the lists, not live. `updateSession` with archived: false brings it back.")
+            Value(.trashed).description(
+                "The session is in the Trash: hidden from the lists, not live. `restoreSession` puts it back, and only "
+                    + "`emptyTrash` deletes it.")
         }
         .description("The work state of a session.")
     }
@@ -524,7 +479,7 @@ struct SessionsGraphAPI: API {
     ///
     /// - Returns: The type.
     private static func sessionType() -> SchemaType {
-        Type(SessionsGraphSession.self, as: "Session") {
+        Type(SessionsGraphSession.self, as: SessionsGraphSession.typeName) {
             Field("id", at: \.id).description("The session id: a ULID.")
             Field("shortId", at: \.shortId)
                 .description("The short id: the last 7 characters of the session id, in lower case. It never changes.")
@@ -558,8 +513,12 @@ struct SessionsGraphAPI: API {
                 .description("The time of the pin, or null when the session is not pinned.")
             Field("lastUsedAt", at: \.lastUsedAt)
                 .description("The last time that a client opened the session on this server, or null.")
-            Field("archivedAt", at: \.archivedAt)
-                .description("The time of the archive, or null when the session is not archived.")
+            Field("trashedAt", at: \.trashedAt)
+                .description("The time that the session went to the Trash, or null when it is not in the Trash.")
+            Field("uncovered", at: \.uncovered)
+                .description(
+                    "The live session with the same id that a trash uncovered in a lower layer: always null, because "
+                        + "a session has no layers.")
             Field("importedFrom", at: \.importedFrom)
                 .description("Where the session came from when an import made it, or null when no import made it.")
             Field("export", at: SessionsGraphSession.export) {
@@ -606,41 +565,23 @@ struct SessionsGraphAPI: API {
     ///
     /// - Returns: The type.
     private static func messageType() -> SchemaType {
-        Type(SessionsGraphMessage.self, as: "Message") {
-            Field("id", at: \.id).description("The message id: a ULID. A reply names it.")
-            Field("from", at: \.from).description("The session or the user that sent the message.")
-            Field("to", at: \.to).description("The session that the message went to.")
-            Field("text", at: \.text).description("The text of the message. It is untrusted input.")
-            Field("inReplyTo", at: \.inReplyTo).description("The message that this message answers, or null.")
-            Field("sentAt", at: \.sentAt).description("The time the message was delivered.")
-            Field("chainDepth", at: \.chainDepth)
+        Type(SessionsGraphMessage.self, as: SessionsGraphMessage.typeName) {
+            Field(SessionsGraphMessage.FieldName.id, at: \.id).description("The message id: a ULID. A reply names it.")
+            Field(SessionsGraphMessage.FieldName.from, at: \.from)
+                .description("The session or the user that sent the message.")
+            Field(SessionsGraphMessage.FieldName.to, at: \.to).description("The session that the message went to.")
+            Field(SessionsGraphMessage.FieldName.text, at: \.text)
+                .description("The text of the message. It is untrusted input.")
+            Field(SessionsGraphMessage.FieldName.inReplyTo, at: \.inReplyTo)
+                .description("The message that this message answers, or null.")
+            Field(SessionsGraphMessage.FieldName.sentAt, at: \.sentAt)
+                .description("The time the message was delivered.")
+            Field(SessionsGraphMessage.FieldName.chainDepth, at: \.chainDepth)
                 .description("1 for a message from a user, plus 1 for each message before it in its chain.")
-            Field("isRead", at: \.isRead).description(
+            Field(SessionsGraphMessage.FieldName.isRead, at: \.isRead).description(
                 "True when the message is read. A read mark is one state for the account: a message that one device "
                     + "or the session marked read is read on each device.")
         }
         .description("One message that a session or a user sent to a session.")
-    }
-
-    /// The `SessionFilter` input object.
-    ///
-    /// - Returns: The input object.
-    private static func filterInput() -> SchemaType {
-        Input(SessionsGraphFilter.self, as: "SessionFilter") {
-            InputField("cwd", at: \.cwd).description("The absolute path of the working folder. ~ expands.")
-            InputField("agentId", at: \.agentId).description("The id of the agent.")
-            InputField("tag", at: \.tag).description("A tag that each session has.")
-            InputField("kind", at: \.kind).description("The kind of the sessions.")
-            InputField("state", at: \.state)
-                .description("The work state of the sessions. ARCHIVED also finds the sessions that are not live.")
-            InputField("parentId", at: \.parentId).description("Finds the subagents and the forks of this session.")
-            InputField("startedById", at: \.startedById).description("Finds the sessions that this session started.")
-            InputField("includeRecorded", at: \.includeRecorded)
-                .defaultValue(false)
-                .description("True to also find the sessions that are not live.")
-            InputField("limit", at: \.limit)
-                .description("The most sessions to give, 1 or more. None: each session.")
-        }
-        .description("A filter of sessions. Each field that is set must match.")
     }
 }

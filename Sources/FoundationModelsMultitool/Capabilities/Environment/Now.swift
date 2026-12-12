@@ -1,4 +1,4 @@
-// `Now` — the `tools.environment.now` verb.
+// `Now` — an engine of the `environment` GraphQL group.
 //
 // The verb gives the date and the time now, in one time zone: the local time
 // with its offset, the same instant in UTC, the date, the time, the day of the
@@ -6,10 +6,9 @@
 // (2026-10-08) that one `now` verb gives the date and the time, not two verbs
 // `date` and `time`.
 //
-// The verb is a plain `FoundationModels.Tool` that holds the context of the
-// environment capability, in the pattern of `Variables.swift`. The capability
-// supplies the noun, thus this verb's `name` is the bare `now` and the surface
-// path renders as `tools.environment.now`.
+// The engine is a plain `FoundationModels.Tool` that holds the context of the
+// environment capability, in the pattern of `Variables.swift`. No registry
+// mounts it as a verb: the `environment` GraphQL group calls it.
 //
 // The verb reads the clock through `EnvironmentContext.now` at each call, and
 // uses `EnvironmentContext.timeZone` when the model gives no time zone. A test
@@ -25,7 +24,7 @@
 import Foundation
 import FoundationModels
 
-/// The arguments of `tools.environment.now`: one time zone, or none.
+/// The arguments of `now` of the group `environment`: one time zone, or none.
 @Generable(description: "The time zone to show the date and the time in, or none for the time zone of the session.")
 struct NowArguments {
 
@@ -38,7 +37,7 @@ struct NowArguments {
     var timeZone: String?
 }
 
-/// The result of `tools.environment.now`: the date and the time now, or the
+/// The result of `now` of the group `environment`: the date and the time now, or the
 /// correction that says why there is no date.
 ///
 /// `correction` and the other fields are exclusive. A result that gives the
@@ -113,9 +112,6 @@ extension Now {
         static let utcOffset = "xxxxx"
     }
 
-    /// The locale of each format. It does not change with the user.
-    private static let posixLocale = Locale(identifier: "en_US_POSIX")
-
     // MARK: Corrective text
 
     /// The correction for an identifier that names no time zone. The
@@ -182,12 +178,7 @@ extension Now {
     ///   - zone: The time zone of the text.
     /// - Returns: The text.
     private static func text(of instant: Date, as pattern: String, in zone: TimeZone) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = posixLocale
-        formatter.timeZone = zone
-        formatter.dateFormat = pattern
-        return formatter.string(from: instant)
+        DateFormatter.makePOSIX(pattern: pattern, zone: zone).string(from: instant)
     }
 
     // MARK: Corrective results
@@ -206,18 +197,13 @@ extension Now {
 
 /// Gives the date and the time now.
 ///
-/// ```swift
-/// // In a snippet the model writes:
-/// //   const { date, time, weekday } = await tools.environment.now({ timeZone: "Europe/Paris" });
-/// ```
-///
 /// The contract: with no argument, the date and the time in the time zone of
 /// the session; with `timeZone`, the date and the time in that time zone. An
 /// unknown time zone comes back as a `correction`, not as an error.
 struct Now: Tool {
 
     /// The verb this tool renders as, which the environment noun stands in
-    /// front of: `tools.environment.now`.
+    /// front of: `now` of the group `environment`.
     let name = "now"
 
     /// The usage instructions, as the model reads them.

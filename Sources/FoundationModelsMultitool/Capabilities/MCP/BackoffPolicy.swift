@@ -121,9 +121,19 @@ public struct BackoffPolicy: Sendable, Equatable {
 /// dead stdio server comes back only when something respawns it. A retry of
 /// `connect()` on the same, already-dead instance can never succeed for such a
 /// transport. A factory closes that gap: for stdio, `StdioServerProcess.respawn`
-/// spawns a fresh subprocess on every call; for a transport that re-establishes
-/// itself when reused (an HTTP transport that redials on `connect()`), a
-/// factory can return the same instance every time.
+/// spawns a fresh subprocess on every call.
+///
+/// A factory makes a NEW transport on each call. No transport of swift-sdk
+/// connects again after its `disconnect()`: `HTTPClientTransport`,
+/// `StdioTransport` and `InMemoryTransport` refuse that `connect()`. Thus a
+/// factory that gives the same such instance again makes the second attempt
+/// fail with ``MCPServerError/transportClosed(serverName:underlying:)``. Only a
+/// transport of your own that connects again after its disconnect can be given
+/// again. When such a transport cannot connect again for a short time, its
+/// `connect()` must throw an error that is not `MCPError.connectionClosed`,
+/// for example `MCPError.transportError`. The server reads
+/// `MCPError.connectionClosed` from an instance that connected before as a
+/// closed instance, and does not retry it.
 ///
 /// `MCPServer` never constructs a `Transport` itself outside of this closure.
 public typealias TransportFactory = @Sendable () async throws -> any Transport
@@ -183,6 +193,22 @@ public enum MCPServerError: Error, Sendable, Equatable, LostRunError {
     /// `MCPServer.connect(via:backoffPolicy:)` exceeded its
     /// ``BackoffPolicy/connectTimeout``.
     case connectAttemptTimedOut
+
+    /// A connect gave a transport instance that connected before, over this
+    /// or another server of the process, and that a disconnect closed. That
+    /// transport refused to connect again. Carries the name of the server and, as `underlying`,
+    /// a text for a person that gives the cause and the fix. Each such refusal
+    /// has the same text.
+    ///
+    /// Each transport of swift-sdk connects one time only:
+    /// `HTTPClientTransport`, `StdioTransport` and `InMemoryTransport` refuse
+    /// a `connect()` after their `disconnect()`. Thus a retry or a
+    /// `MCPServer.reconnect()` over ONE such instance cannot succeed. After
+    /// this refusal, the connect makes no other attempt and waits for no
+    /// further backoff delay.
+    /// To connect again, give `MCPServer.connect(via:)` a ``TransportFactory``
+    /// that makes a new transport for each attempt.
+    case transportClosed(serverName: String, underlying: String)
 
     /// `MCPServer.reconnect()` was called on a server that no `connect(via:)`
     /// call ever gave a transport factory to, so there is nothing to
