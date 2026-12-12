@@ -38,17 +38,16 @@ struct ToolParameterDescriptionTests {
 
     // MARK: - The tools
 
-    /// Each tool of the package: the tools of each capability (the `files`,
-    /// `shell`, `snapshots` and `web` noun tools), the verb of each operation,
-    /// `runCode`, `searchTools` and `graphql`.
+    /// The builder of the one surface that holds each capability of the package: the `files`, `shell`, `git`,
+    /// `environment`, `web`, `snapshots`, `mcpServers`, `sessions` and `ask` tools.
     ///
-    /// - Returns: The tools.
-    /// - Throws: What a tool or the registry throws.
-    static func tools() throws -> [any Tool] {
+    /// - Returns: The builder.
+    /// - Throws: What a capability throws.
+    static func makeBuilder() throws -> MultiTool.Builder {
         let root = TestSupport.makeTemporaryDirectory(named: directoryName)
         let snapshots = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: directoryName))
         let servers = MCPServerRegistry(storage: InMemoryMCPServerStorage([]))
-        let builder = try MultiTool.Builder(mode: .open)
+        return try MultiTool.Builder(mode: .open)
             .withShell(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
             .withFiles(root: root, folderWatch: .none)
             .withGit(root: root)
@@ -58,6 +57,16 @@ struct ToolParameterDescriptionTests {
             .withOperationTool(noun: MCPServersTool.toolName, tool: MCPServersTool(registry: servers) { _ in true })
             .withSessions(SessionsTool(directory: InMemorySessionDirectory()))
             .withAsk(AskTool())
+    }
+
+    /// Each tool of the package: the tools of each capability (the `files`,
+    /// `shell`, `snapshots` and `web` noun tools), the verb of each operation,
+    /// `runCode`, `searchTools` and `graphql`.
+    ///
+    /// - Returns: The tools.
+    /// - Throws: What a tool or the registry throws.
+    static func tools() throws -> [any Tool] {
+        let builder = try makeBuilder()
         let registered = builder.registrySource.registrations.flatMap { registration -> [any Tool] in
             guard case .capability(let capability) = registration else { return [] }
             return capability.tools
