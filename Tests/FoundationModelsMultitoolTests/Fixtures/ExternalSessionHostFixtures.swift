@@ -108,15 +108,18 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// The most sessions that the host puts on one page.
     let hostPageSize: Int
 
-    /// True when the cursor of a page is the source id of its last session,
-    /// so a session that comes before it between two calls does not move the
-    /// next page. False when the cursor is the place of the next session, as
-    /// the host of ACPAgent gives it now.
+    /// True when the fake pages as the host of ACPAgent does
+    /// (`ExternalSessionIndexSupport.swift`: `pageDate` and `pageID`): the
+    /// rows come newest first by their ``ExternalSessionSummary/displayDate``
+    /// in milliseconds, then by their path, also descending, and the cursor
+    /// of a page names its last row by that date and that path. The next page
+    /// starts at the first row after that pair, so a row that goes away or
+    /// comes between two calls moves no row of the next page, and the row of
+    /// the cursor can be gone. False when the cursor is the place of the next
+    /// session in the list.
     ///
-    /// True models the cursor that the host of ACPAgent must give (the open
-    /// review box on `SessionsToolExternalOperations.swift:213` of card
-    /// ^p0ja6sb). A test with it proves only that the tool gives the cursor
-    /// of the host unchanged, not that the cursor of the real host is stable.
+    /// A test with it proves that the tool gives the cursor of the host
+    /// unchanged, over a host whose cursor is stable (card ^ws6qak9).
     let cursorNamesLastRow: Bool
 
     /// The date of each entry of each update stream. The host of ACPAgent
@@ -202,9 +205,9 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     ///     the next session, and none on the last page.
     ///   - hostPageSize: The most sessions that the host puts on one page.
     ///     The default is each session.
-    ///   - cursorNamesLastRow: True when the cursor of a page is the source id
-    ///     of its last session. The default is false: the place of the next
-    ///     session.
+    ///   - cursorNamesLastRow: True when the fake pages by the date and the
+    ///     path of the last row, as the host of ACPAgent does. The default is
+    ///     false: the place of the next session.
     ///   - unreadableSources: The sources that the fake cannot read. The
     ///     default is none.
     ///   - batches: The batches of the history of each session. The default
@@ -440,10 +443,11 @@ final class FakeExternalSessionHost: ExternalSessionHost {
                 && (query.automated || !session.isAutomated)
         }
         let size = min(query.limit ?? .max, hostPageSize)
-        let page = matching.dropFirst(start(of: query.cursor, in: matching)).prefix(size)
+        let ordered = cursorNamesLastRow ? matching.sorted { Self.key(of: $0) > Self.key(of: $1) } : matching
+        let page = ordered.dropFirst(try start(of: query.cursor, in: ordered)).prefix(size)
         return ExternalSessionPage(
             sessions: Array(page), indexState: indexState,
-            nextCursor: nextCursor ?? (page.endIndex < matching.endIndex ? cursor(after: page) : nil),
+            nextCursor: nextCursor ?? (page.endIndex < ordered.endIndex ? cursor(after: page) : nil),
             unreadableSources: unreadableSources, folderIndexState: query.folder == nil ? nil : folderIndexState)
     }
 
@@ -596,20 +600,88 @@ final class FakeExternalSessionHost: ExternalSessionHost {
         return dated
     }
 
+    /// The order key of a row in a fake that pages by the last row: the
+    /// date in milliseconds, then the path.
+    private struct RowKey: Comparable {
+        /// The ``ExternalSessionSummary/displayDate`` in milliseconds.
+        let milliseconds: Int64
+
+        /// The path of the file, relative to the root of its source.
+        let path: String
+
+        /// The text of the key in a cursor: a word of letters and digits, as the
+        /// cursor of a real host is, so the answer of the tool shows it with no
+        /// quotation marks. The date, then the hexadecimal bytes of the path.
+        var text: String {
+            "\(milliseconds)\(Self.separator)" + path.utf8.map { String($0, radix: Self.hexRadix) }.joined(separator: Self.byteSeparator)
+        }
+
+        /// The text between the date and the path of a cursor.
+        private static let separator = "x"
+
+        /// The text between two bytes of the path in a cursor.
+        private static let byteSeparator = "z"
+
+        /// The radix of a byte in a cursor.
+        private static let hexRadix = 16
+
+        /// Reads the key of a cursor.
+        ///
+        /// - Parameter text: The cursor, as ``text`` writes it.
+        /// - Returns: The key, or `nil` for a text that is not a key.
+        init?(parsing text: String) {
+            let parts = text.split(separator: Character(Self.separator), maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, let milliseconds = Int64(parts[0]) else {
+                return nil
+            }
+            let bytes = parts[1].split(separator: Character(Self.byteSeparator)).compactMap { UInt8($0, radix: Self.hexRadix) }
+            self.init(milliseconds: milliseconds, path: String(decoding: bytes, as: UTF8.self))
+        }
+
+        /// Makes a key.
+        ///
+        /// - Parameters:
+        ///   - milliseconds: The date in milliseconds.
+        ///   - path: The path of the file.
+        init(milliseconds: Int64, path: String) {
+            self.milliseconds = milliseconds
+            self.path = path
+        }
+
+        /// Orders by the date, then by the path.
+        static func < (first: RowKey, second: RowKey) -> Bool {
+            (first.milliseconds, first.path) < (second.milliseconds, second.path)
+        }
+    }
+
+    /// The key of a row.
+    ///
+    /// - Parameter session: The row.
+    /// - Returns: The key.
+    private static func key(of session: ExternalSessionSummary) -> RowKey {
+        RowKey(milliseconds: Int64((session.displayDate.timeIntervalSince1970 * 1000).rounded()), path: session.path)
+    }
+
     /// The place of the first session of a page.
     ///
     /// - Parameters:
     ///   - cursor: The cursor of the query, or `nil` for the first page.
-    ///   - matching: The sessions that match the query.
+    ///   - matching: The sessions that match the query, in the order of the
+    ///     fake.
     /// - Returns: The place, from 0.
-    private func start(of cursor: String?, in matching: [ExternalSessionSummary]) -> Int {
+    /// - Throws: ``ExternalSessionError/invalidCursor(_:)`` for a cursor that
+    ///   is not a key of a row, in a fake that pages by the last row.
+    private func start(of cursor: String?, in matching: [ExternalSessionSummary]) throws -> Int {
         guard let cursor else {
             return 0
         }
         guard cursorNamesLastRow else {
             return Int(cursor) ?? 0
         }
-        return matching.firstIndex { $0.sourceID == cursor }.map { $0 + 1 } ?? 0
+        guard let after = RowKey(parsing: cursor) else {
+            throw ExternalSessionError.invalidCursor(cursor)
+        }
+        return matching.firstIndex { Self.key(of: $0) < after } ?? matching.count
     }
 
     /// The cursor of the page after a page.
@@ -617,7 +689,10 @@ final class FakeExternalSessionHost: ExternalSessionHost {
     /// - Parameter page: The sessions of the page.
     /// - Returns: The cursor, as ``cursorNamesLastRow`` tells.
     private func cursor(after page: ArraySlice<ExternalSessionSummary>) -> String? {
-        cursorNamesLastRow ? page.last?.sourceID : String(page.endIndex)
+        guard cursorNamesLastRow else {
+            return String(page.endIndex)
+        }
+        return page.last.map { Self.key(of: $0).text }
     }
 
     /// The error of a read or a continue of a session.
