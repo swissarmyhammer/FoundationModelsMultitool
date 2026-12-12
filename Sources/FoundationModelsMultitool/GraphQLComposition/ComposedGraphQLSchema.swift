@@ -107,7 +107,7 @@ public struct ComposedGraphQLSchema: Sendable {
     private static func partsOf(
         _ sortedGroups: [GraphQLCatalogGroup], cache: ComposedSchemaPartsCache
     ) throws(GraphQLCompositionError) -> ComposedSchemaParts {
-        let composition = cache.value(for: sortedGroups.map(GroupCompositionFingerprint.init(of:))) {
+        let composition = cache.value(for: sortedGroups.map(ComposedGroupInputs.init(of:))) {
             Result { () throws(GraphQLCompositionError) in
                 try ComposedSchemaParts(sortedGroups: sortedGroups, packageCache: GroupPackageSchema.sharedCache)
             }

@@ -102,40 +102,40 @@ struct ComposedSchemaPartsCacheTests {
     @Test("a group with other name hints has another fingerprint")
     func nameHintsChangeTheFingerprint() throws {
         var group = try Self.groups()[0]
-        let before = GroupCompositionFingerprint(of: group)
+        let before = ComposedGroupInputs(of: group)
         group.nameHints = ["Query.old": "new"]
-        #expect(GroupCompositionFingerprint(of: group) != before)
+        #expect(ComposedGroupInputs(of: group) != before)
     }
 
     @Test("a group with other feeds has another fingerprint")
     func feedsChangeTheFingerprint() throws {
         var group = try Self.groups()[0]
-        let before = GroupCompositionFingerprint(of: group)
+        let before = ComposedGroupInputs(of: group)
         group.feeds = [:]
-        #expect(GroupCompositionFingerprint(of: group) != before)
+        #expect(ComposedGroupInputs(of: group) != before)
     }
 
     @Test("a group with another scope has another fingerprint")
     func scopeChangesTheFingerprint() throws {
         var group = try Self.groups()[0]
-        let before = GroupCompositionFingerprint(of: group)
+        let before = ComposedGroupInputs(of: group)
         group.scope = group.scope == .server ? .sessionFolder : .server
-        #expect(GroupCompositionFingerprint(of: group) != before)
+        #expect(ComposedGroupInputs(of: group) != before)
     }
 
     @Test("a group with another SDL has another fingerprint")
     func sdlChangesTheFingerprint() throws {
         var group = try Self.groups()[0]
-        let before = GroupCompositionFingerprint(of: group)
+        let before = ComposedGroupInputs(of: group)
         group.sdl += "\ntype Extra { id: ID }"
-        #expect(GroupCompositionFingerprint(of: group) != before)
+        #expect(ComposedGroupInputs(of: group) != before)
     }
 
     @Test("the fingerprint has each stored property of the group but its endpoint")
     func fingerprintHasEachGroupProperty() throws {
         let group = try Self.groups()[0]
-        let groupProperties = Set(Mirror(reflecting: group).children.compactMap(\.label))
-        let fingerprintProperties = Set(Mirror(reflecting: GroupCompositionFingerprint(of: group)).children.compactMap(\.label))
+        let groupProperties = Set(Mirror(reflecting: group).children.compactMap { child in child.label })
+        let fingerprintProperties = Set(Mirror(reflecting: ComposedGroupInputs(of: group)).children.compactMap { child in child.label })
         #expect(groupProperties.subtracting(["endpoint"]) == fingerprintProperties)
     }
 }
