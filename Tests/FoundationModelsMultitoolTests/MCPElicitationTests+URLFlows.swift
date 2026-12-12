@@ -142,7 +142,6 @@ extension MCPElicitationTests {
                     let request = try #require(await sink.observedRequest)
 
                     #expect(request.source == .mcpServer(Self.serverName))
-                    #expect(request.source == Self.serverName)
                 }
             }
         }
@@ -162,7 +161,6 @@ extension MCPElicitationTests {
                 _ = try await call.value
 
                 #expect(request.source == .mcpServer(Self.serverName))
-                #expect(request.source == Self.serverName)
             }
         }
         withExtendedLifetime(scripted) {}
