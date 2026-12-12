@@ -87,7 +87,7 @@ struct FilesGraphGroupTests {
             columns: FilesGraph.catalogColumns, exceptions: FilesGraph.standardFieldExceptions,
             operations: Self.toolOperations)
 
-        #expect(problems.withoutMarkProblems.isEmpty, "problems: \(problems)")
+        #expect(problems.isEmpty, "problems: \(problems)")
     }
 
     // MARK: - files

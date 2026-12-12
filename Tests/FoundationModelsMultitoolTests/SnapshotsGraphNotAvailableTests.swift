@@ -82,9 +82,9 @@ struct SnapshotsGraphNotAvailableTests {
     /// The `list` of the group on the composed endpoint `sah`.
     private static let composedList = "{ snapshots { list { items \(selection) } } }"
 
-    /// The `rollbackSnapshot` of the group on the composed endpoint `sah`.
+    /// The `rollback` of the group on the composed endpoint `sah`.
     private static let composedRollback =
-        "mutation($input: RollbackSnapshotInput!) { snapshots { rollbackSnapshot(input: $input) \(selection) } }"
+        "mutation($input: RollbackSnapshotInput!) { snapshots { rollback(input: $input) \(selection) } }"
 
     /// The subscription of the changes after a cursor, of a named session.
     private static let namedChangesSubscription =
@@ -607,9 +607,9 @@ struct SnapshotsGraphNotAvailableTests {
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
-    /// `snapshots { rollbackSnapshot }` on the composed endpoint `sah` for an
+    /// `snapshots { rollback }` on the composed endpoint `sah` for an
     /// id of the session gives the refusal.
-    @Test("the composed rollbackSnapshot of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    @Test("the composed rollback of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
     func theComposedRollbackIsRefused(cause: SnapshotUnavailableCause) async throws {
         let setup = try await Self.setup(cause)
 

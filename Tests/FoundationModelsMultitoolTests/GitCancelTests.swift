@@ -339,7 +339,7 @@ struct GitCancelTests {
 
     /// The file tree of the files endpoint ends with the cancel, not with a
     /// tree of folders and no file. The toolkit gives the cancel the code
-    /// `INTERNAL`.
+    /// `CANCELLED`.
     @Test("the file tree of the files endpoint ends with the cancel")
     func theFileTreeOfTheFilesEndpointEndsWithTheCancel() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
@@ -351,7 +351,7 @@ struct GitCancelTests {
             return try await GraphQLReply.run("{ files { items { path } } }", on: graph).codes
         }.value
 
-        #expect(codes == ["INTERNAL"])
+        #expect(codes == ["CANCELLED"])
     }
 
     /// The diffs of the files endpoint end with the cancel, not with

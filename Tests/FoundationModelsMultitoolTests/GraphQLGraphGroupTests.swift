@@ -98,6 +98,6 @@ struct GraphQLGraphGroupTests {
         let problems = await GraphQLCatalogGroupConformance.problems(
             group: try Self.group(of: testCase), tool: NoOperationTool(), noun: testCase.noun, columns: [])
 
-        #expect(problems.withoutMarkProblems.isEmpty, "problems: \(problems)")
+        #expect(problems.isEmpty, "problems: \(problems)")
     }
 }

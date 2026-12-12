@@ -332,7 +332,7 @@ extension CountExternalSessions {
         counts messages in place of turns, as read session does. It does not give the thoughts. It does not change \
         the session.
         """,
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .tool)
 struct ReadExternalSession {
     /// The source agent.
     @Guide(description: SessionsToolText.requiredSource)

@@ -27,8 +27,9 @@ extension SessionsGraph: SchemaOnlyGroupSource {
     /// name: `inbox`, `message` and `messages` read messages and mark none read.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
-        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox"),
-        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "message"),
+        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox", verb: ReadInbox.verb, noun: ReadInbox.noun),
+        GraphQLCatalogGroup.ExtraField(
+            root: .query, packageField: "message", verb: ReadMessage.verb, noun: ReadMessage.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "messages"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "pinnedSessions"),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "recentSessions"),

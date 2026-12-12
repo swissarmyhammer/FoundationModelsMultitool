@@ -51,13 +51,13 @@ struct SnapshotsBaselineTests {
     private static let groupListQuery =
         "{ snapshots { list(sessionId: \"\(Base.sessionId)\") { items { id kind } } } }"
 
-    /// The `rollbackSnapshot` of the group `snapshots` of an id, as the model
+    /// The `rollback` of the group `snapshots` of an id, as the model
     /// writes it in the tool `graphql`.
     ///
     /// - Parameter id: The id of the snapshot.
     /// - Returns: The document.
     private static func groupRollback(to id: String) -> String {
-        "mutation { snapshots { rollbackSnapshot(input: {id: \"\(id)\"}) { index } } }"
+        "mutation { snapshots { rollback(input: {id: \"\(id)\"}) { index } } }"
     }
 
     /// The file that the work tree holds when the session opens.

@@ -20,7 +20,7 @@ struct SessionsConformanceTests {
             group: group, tool: tool, noun: SessionNames.session, columns: SessionsGraph.catalogColumns,
             hostMakesKey: true)
 
-        #expect(problems.withoutMarkProblems == [])
+        #expect(problems == [])
     }
 
     /// `read inbox` is a name that the catalog contract does not have (rule

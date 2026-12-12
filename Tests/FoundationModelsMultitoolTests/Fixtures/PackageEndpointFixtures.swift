@@ -60,11 +60,3 @@ enum PackageGroup: String, CaseIterable, Sendable, CustomTestStringConvertible {
         }
     }
 }
-
-extension [String] {
-    /// The problems of a group check without the problems about field marks: Extras still asks each query field and
-    /// each mutation of a group for a mark, and this package has none.
-    var withoutMarkProblems: [String] {
-        filter { problem in !problem.localizedCaseInsensitiveContains("mark") }
-    }
-}

@@ -83,8 +83,13 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
             standardFields: GraphQLCatalogGroup.Fields(
                 query: standard.query,
                 mutation: standard.mutation.filter { name, _ in standardFieldExceptions[name] == nil }),
-            extraFields: GraphQLCatalogGroup.Fields(
-                mutation: [takeField: takeField, rollbackSnapshotField: rollbackSnapshotField]),
+            declaredExtraFields: [
+                GraphQLCatalogGroup.ExtraField(
+                    root: .mutation, packageField: takeField, verb: TakeSnapshotOperation.verb, noun: TakeSnapshotOperation.noun),
+                GraphQLCatalogGroup.ExtraField(
+                    root: .mutation, packageField: rollbackSnapshotField, verb: RollbackSnapshotOperation.verb,
+                    noun: RollbackSnapshotOperation.noun),
+            ],
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             endpoint: endpoint)
     }

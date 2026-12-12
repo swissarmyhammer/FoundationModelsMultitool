@@ -216,7 +216,7 @@ struct ExternalTranscriptReading: Sendable {
         page. Each user message, agent response, thought, message from another session, tool call and plan is \
         one message.
         """,
-    isReadOnly: true, exposure: .both)
+    isReadOnly: true, exposure: .tool)
 struct ReadSession {
     /// The session to read: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

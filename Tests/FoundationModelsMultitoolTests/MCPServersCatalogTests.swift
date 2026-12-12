@@ -217,7 +217,7 @@ struct MCPServersCatalogTests {
         let problems = await GraphQLCatalogGroupConformance.problems(
             group: group, tool: setup.tool, noun: MCPServerNames.server, columns: MCPServersGraph.catalogColumns)
 
-        #expect(problems.withoutMarkProblems == [])
+        #expect(problems == [])
     }
 
     @Test("the group states the package that gives it, so the group check gives no owner line")

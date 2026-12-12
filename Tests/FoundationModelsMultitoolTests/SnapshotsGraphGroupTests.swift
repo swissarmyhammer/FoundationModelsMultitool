@@ -112,7 +112,7 @@ struct SnapshotsGraphGroupTests {
     func theGroupCheckFindsNoProblem() async throws {
         let problems = try await Self.groupProblems(of: try await Base.makeFixture())
 
-        #expect(problems.withoutMarkProblems.isEmpty, "problems: \(problems)")
+        #expect(problems.isEmpty, "problems: \(problems)")
     }
 
     // MARK: - snapshots
