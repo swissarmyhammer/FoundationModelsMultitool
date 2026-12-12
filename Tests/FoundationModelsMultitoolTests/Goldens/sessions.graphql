@@ -365,6 +365,11 @@ type Session {
   hasOwner: Boolean!
 
   """
+  The reasoning effort of the session, read from the host now, or null when the session has none or this server has no reasoning effort host. updateSession with reasoningEffort sets it. REASONING_EFFORT_FAILED when the host cannot read it.
+  """
+  reasoningEffort: String
+
+  """
   The link and the state of the share of the session, or null when it has no share. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   share: SessionShare
@@ -657,6 +662,11 @@ input UpdateSessionInput {
 
   """True to pin the session, false to unpin it."""
   pinned: Boolean
+
+  """
+  The new reasoning effort. The host checks the value, stores it and tells the owner of the session; the session then has the value that the host stored. REASONING_EFFORT_FAILED when the host refuses it, REASONING_EFFORT_UNAVAILABLE when this server has no reasoning effort host.
+  """
+  reasoningEffort: String
 }
 
 """The tags to add to a session."""
@@ -1330,7 +1340,7 @@ type Mutation {
   ): Session!
 
   """
-  Changes a session: its title, its tags and its pin, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
+  Changes a session: its title, its tags, its pin and its reasoning effort, each field that the input gives, in one call. pinned: true puts it into the Pinned list of this server, after the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives the session.
   """
   updateSession(
     """The session and the fields to change."""

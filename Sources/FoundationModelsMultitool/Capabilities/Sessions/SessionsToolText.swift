@@ -190,8 +190,12 @@ enum SessionsToolText {
     ///   - callerID: The caller session, which gets ``callerMark``.
     ///   - unreadFromIt: The count of the unread messages from the session to
     ///     the caller, or `nil` when the call has no known caller.
+    ///   - reasoningEffort: The reasoning effort from the host, or `nil` when the server has no host of it: the
+    ///     facts then have no line of it.
     /// - Returns: The facts, one on each line.
-    static func facts(of summary: SessionSummary, callerID: ULID?, unreadFromIt: Int?) -> String {
+    static func facts(
+        of summary: SessionSummary, callerID: ULID?, unreadFromIt: Int?, reasoningEffort: String? = nil
+    ) -> String {
         [
             singleLine(
                 """
@@ -202,6 +206,7 @@ enum SessionsToolText {
             singleLine("Folder: \(word: summary.workingDirectory.path)"),
             singleLine("Title: \(quotedOrNone(summary.title))"),
             singleLine("Tags: \(summary.tags.isEmpty ? noneText : tagList(of: summary))"),
+            reasoningEffortLine(reasoningEffort),
             singleLine("Recap: \(quotedOrNone(summary.recap))"),
             singleLine("Last summary: \(quotedOrNone(summary.lastSummary))"),
             unreadFromIt.map { "Unread messages from it to you: \($0)" },

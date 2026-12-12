@@ -117,7 +117,7 @@ import Synchronization
 /// session, through ``SessionsVisibility``, which the `sessions` tool reads
 /// too.
 ///
-/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` gives
+/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` gives
 /// the same instance for each call over the same directory, thus each copy of
 /// ``SessionsTool``, of each session and each fork, gives the same endpoint,
 /// with one change log and one cursor.
@@ -207,26 +207,31 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// feed from the moment the endpoint is made.
     private let changes: SessionsGraphChangeFeed
 
-    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
+    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or `nil`.
     private let storedExporter = Mutex<(any SessionTranscriptExporter)?>(nil)
 
-    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
+    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or `nil`.
     private let storedSearcher = Mutex<(any SessionQuerySearcher)?>(nil)
 
-    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`: a
+    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or `nil`: a
     /// ``SessionsGraphRecordingSharer`` over the sharer of the host.
     private let storedSharer = Mutex<(any SessionSharer)?>(nil)
 
     /// The external session host that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or `nil`.
     private let storedExternalSessionHost = Mutex<(any ExternalSessionHost)?>(nil)
 
     /// The message source that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or `nil`.
     private let storedMessageSource = Mutex<(any SessionTranscriptMessageSource)?>(nil)
 
+    /// The reasoning effort host that
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)`` keeps, or
+    /// `nil`: a ``SessionsGraphRecordingReasoningEffortHost`` over the host of the app.
+    private let storedReasoningEffortHost = Mutex<(any SessionReasoningEffortHost)?>(nil)
+
     /// Makes the endpoint over a directory, and starts its change feed. A
-    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``,
+    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)``,
     /// which makes one for each directory.
     ///
     /// - Parameter directory: The directory that the `sessions` tool also
@@ -237,8 +242,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     }
 
     /// Gives the one endpoint of `directory` (EXTRAS-9 rule 1), and keeps
-    /// `exporter`, `searcher`, `sharer`, `externalSessionHost` and
-    /// `messageSource` with it.
+    /// `exporter`, `searcher`, `sharer`, `externalSessionHost`,
+    /// `messageSource` and `reasoningEffortHost` with it.
     ///
     /// The first call for a directory makes the endpoint, and each later call
     /// gives the same instance while a caller holds it. A directory with no
@@ -249,8 +254,8 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// exporter that an earlier call gave. A call with no exporter keeps the
     /// exporter of the endpoint. Thus a tool that a host makes with no
     /// exporter does not remove the exporter of the directory. The searcher,
-    /// the sharer, the external session host and the message source follow
-    /// the same rule.
+    /// the sharer, the external session host, the message source and the
+    /// reasoning effort host follow the same rule.
     ///
     /// The endpoint keeps these values only while a caller holds it. After the
     /// last caller releases it, the next call makes a new endpoint with only
@@ -275,12 +280,16 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///     its index (D212), or `nil` to keep the host of the endpoint.
     ///   - messageSource: The source of the messages of the transcripts, or
     ///     `nil` to keep the source of the endpoint.
+    ///   - reasoningEffortHost: The host of the reasoning effort of the sessions, or `nil` to keep the host of the
+    ///     endpoint. The endpoint keeps it inside a recorder, which puts each set that succeeds into the change
+    ///     feed.
     /// - Returns: The endpoint.
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil,
+        reasoningEffortHost: (any SessionReasoningEffortHost)? = nil
     ) -> SessionsGraph {
         let endpoint = sharedEndpoint(of: directory)
         storeIfPresent(exporter, in: endpoint.storedExporter)
@@ -288,6 +297,7 @@ public final class SessionsGraph: GraphQLEndpoint {
         endpoint.keep(sharer)
         storeIfPresent(externalSessionHost, in: endpoint.storedExternalSessionHost)
         storeIfPresent(messageSource, in: endpoint.storedMessageSource)
+        endpoint.keep(reasoningEffortHost)
         return endpoint
     }
 
@@ -316,6 +326,19 @@ public final class SessionsGraph: GraphQLEndpoint {
         changes.followShareChanges(of: sharer)
         let recording: any SessionSharer = SessionsGraphRecordingSharer(base: sharer, recorder: changes.recorder)
         Self.storeIfPresent(recording, in: storedSharer)
+    }
+
+    /// Keeps a reasoning effort host of the app inside a recorder of the change feed. A call with no host keeps
+    /// the host of the endpoint.
+    ///
+    /// - Parameter host: The host of the app, or `nil`.
+    private func keep(_ host: (any SessionReasoningEffortHost)?) {
+        guard let host else {
+            return
+        }
+        let recording: any SessionReasoningEffortHost = SessionsGraphRecordingReasoningEffortHost(
+            base: host, recorder: changes.recorder)
+        Self.storeIfPresent(recording, in: storedReasoningEffortHost)
     }
 
     /// Reads the value of a store of the endpoint.
@@ -384,6 +407,13 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// and the `messages` field of a session read it.
     var messageSource: (any SessionTranscriptMessageSource)? {
         Self.read(storedMessageSource)
+    }
+
+    /// The reasoning effort host that a host gave for the directory, inside the recorder of the change feed, or
+    /// `nil` when no host gave one: the `reasoningEffort` field of a session, `show session` and the
+    /// `reasoningEffort` of `edit session` and of `updateSession` read it.
+    var reasoningEffortHost: (any SessionReasoningEffortHost)? {
+        Self.read(storedReasoningEffortHost)
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -456,7 +486,7 @@ public final class SessionsGraph: GraphQLEndpoint {
         SessionsGraphContext(
             sessions: SessionsVisibility(directory: directory, viewer: viewer), changes: changes, exporter: exporter,
             searcher: searcher, sharer: sharer, externalSessionHost: externalSessionHost,
-            messageSource: messageSource)
+            messageSource: messageSource, reasoningEffortHost: reasoningEffortHost)
     }
 
     /// The Graphiti engine of a call: the schema of the process.

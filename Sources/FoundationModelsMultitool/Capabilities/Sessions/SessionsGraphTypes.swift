@@ -483,6 +483,9 @@ struct SessionsGraphEditInput: Codable, Sendable {
 
     /// True to pin the session, false to unpin it.
     let pinned: Bool?
+
+    /// The new reasoning effort, which the host checks and stores.
+    let reasoningEffort: String?
 }
 
 /// The `TagSessionInput` input object of `Mutation.tagSession`.

@@ -49,6 +49,10 @@ struct SessionsGraphContext: GraphQLRunContext {
     /// The message source that the host gave the endpoint, or `nil` when no
     /// host gave one. `Session.messages` reads it.
     let messageSource: (any SessionTranscriptMessageSource)?
+
+    /// The reasoning effort host that the endpoint keeps, or `nil` when no host gave one.
+    /// `Session.reasoningEffort` and `Mutation.updateSession` read it.
+    let reasoningEffortHost: (any SessionReasoningEffortHost)?
 }
 
 /// The root resolver of the `sessions` endpoint. It holds no state: each
@@ -502,6 +506,11 @@ struct SessionsGraphAPI: API {
                 .description(
                     "True when a client owns the session now, your client or another one. False for a call with "
                         + "no client.")
+            Field("reasoningEffort", at: SessionsGraphSession.reasoningEffort)
+                .description(
+                    "The reasoning effort of the session, read from the host now, or null when the session has none "
+                        + "or this server has no reasoning effort host. updateSession with reasoningEffort sets it. "
+                        + "REASONING_EFFORT_FAILED when the host cannot read it.")
             Field("share", at: SessionsGraphSession.share)
                 .description(
                     "The link and the state of the share of the session, or null when it has no share. "

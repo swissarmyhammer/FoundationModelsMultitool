@@ -110,7 +110,10 @@ extension ShowSession {
             let sessionID = try await context.sessions.sessionID(referencedBy: id, callerID: callerID)
             let summary = try await context.existingSummary(of: sessionID)
             let unread = try await Self.unreadCount(from: sessionID, to: callerID, in: context.directory)
-            return SessionsToolText.facts(of: summary, callerID: callerID, unreadFromIt: unread)
+            let effort = try await SessionsToolContext.currentReasoningEffort(
+                of: sessionID, from: context.reasoningEffortHost)
+            return SessionsToolText.facts(
+                of: summary, callerID: callerID, unreadFromIt: unread, reasoningEffort: effort)
         } catch {
             return SessionsToolText.corrective(for: error)
         }

@@ -47,7 +47,7 @@ import Operations
 /// the top-level tools of a session, to the registry of `runCode`, and to a
 /// forked session. Each copy shares the directory, the exporter, the
 /// searcher, the sharer, the external session host and the message source that
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)``
 /// gets.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
@@ -112,13 +112,13 @@ public struct SessionsTool: Tool, OperationDescribing {
 
     /// Makes the `sessions` tool over `directory`.
     ///
-    /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`
-    /// and `messageSource` with the one endpoint of the directory
-    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``).
+    /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`,
+    /// `messageSource` and `reasoningEffortHost` with the one endpoint of the directory
+    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:reasoningEffortHost:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
-    /// the sharer, the external session host and the message source follow
-    /// the same rule. The endpoint lives only while a tool
+    /// the sharer, the external session host, the message source and the
+    /// reasoning effort host follow the same rule. The endpoint lives only while a tool
     /// or a different caller holds it, so a host gives each value to each tool.
     ///
     /// - Parameters:
@@ -139,22 +139,27 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   - messageSource: The source of the messages of the transcripts, for
     ///     `read session` and the `offset` and the `entry` of `read external session`, or
     ///     `nil` when the host cannot give them.
+    ///   - reasoningEffortHost: The host of the reasoning effort of the sessions, for the `reasoningEffort` of
+    ///     `edit session` and the line of `show session`, or `nil` when the host has none.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil,
+        reasoningEffortHost: (any SessionReasoningEffortHost)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
-            externalSessionHost: externalSessionHost, messageSource: messageSource)
+            externalSessionHost: externalSessionHost, messageSource: messageSource,
+            reasoningEffortHost: reasoningEffortHost)
         operationTool = try Self.makeOperationTool(
             context: SessionsToolContext(
                 directory: directory, exporter: endpoint.exporter, searcher: endpoint.searcher,
                 sharer: endpoint.sharer,
-                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource))
+                externalSessionHost: endpoint.externalSessionHost, messageSource: endpoint.messageSource,
+                reasoningEffortHost: endpoint.reasoningEffortHost))
         payloadReader = SessionsPayloadReader(tool: operationTool)
     }
 

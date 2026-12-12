@@ -1,7 +1,7 @@
 // `edit session` of the `sessions` tool, and the one code path of each change
 // of the facts of a session (TestudoApp D250).
 //
-// `edit session` changes the title, the tags and the pin. `tag session` and
+// `edit session` changes the title, the tags, the pin and the reasoning effort. `tag session` and
 // `untag session` each do a part of its work. Each one, `trash session`,
 // `restore session`, and the mutation of each one, makes a ``SessionChanges``
 // and gives it to ``SessionsToolContext/change(session:with:)``. Thus each one
@@ -14,7 +14,7 @@ import FoundationModelsExtras
 import Operations
 import ULID
 
-/// Changes the title, the tags and the pin of a session (`edit session`).
+/// Changes the title, the tags, the pin and the reasoning effort of a session (`edit session`).
 /// The verbs `rename`, `update` and `change` are its aliases.
 @Generable
 @Operation(
@@ -46,6 +46,14 @@ struct EditSession {
     /// Whether the session is in the Pinned list.
     @Guide(description: "Optional. True to pin the session, false to unpin it.")
     var pinned: Bool?
+
+    /// The new reasoning effort of the session.
+    @Guide(
+        description: """
+            Optional. The new reasoning effort of the session. The host checks the value and stores it, and the \
+            answer gives the value that the host stored.
+            """)
+    var reasoningEffort: String?
 }
 
 extension EditSession {
@@ -56,7 +64,9 @@ extension EditSession {
     ///   change gives it, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answerChange(of: id, opString: Self.opString) { _ in
-            SessionChanges(title: title, tags: SessionChanges.Tags(add: addTags, remove: removeTags), pinned: pinned)
+            SessionChanges(
+                title: title, tags: SessionChanges.Tags(add: addTags, remove: removeTags), pinned: pinned,
+                reasoningEffort: reasoningEffort)
         }
     }
 }
@@ -131,6 +141,9 @@ struct SessionChanges: Sendable {
     /// True to pin the session, false to unpin it.
     var pinned: Bool?
 
+    /// The new reasoning effort, which the host of the effort checks and stores, or `nil` for no change.
+    var reasoningEffort: String?
+
     /// The move to the Trash or out of it.
     var trash: Trash?
 
@@ -142,6 +155,17 @@ struct SessionChanges: Sendable {
     }
 }
 
+/// A session after a call of ``SessionsToolContext/change(session:with:)``, and the value that the host stored when
+/// the call set the reasoning effort.
+struct ChangedSession: Sendable {
+    /// The session after the call.
+    let summary: SessionSummary
+
+    /// The reasoning effort that the host stored, or `nil` when the call did not set it. The host can normalize
+    /// the value of the call, so this is the value that the answer gives.
+    let reasoningEffort: String?
+}
+
 extension SessionsToolContext {
     /// Makes each change of `changes` on a session, for `edit session`, for
     /// each operation that does a part of its work, and for their mutations.
@@ -149,19 +173,22 @@ extension SessionsToolContext {
     /// It reads each value before the first write. The add of the tags is the
     /// first write, and the directory refuses a tag outside the tag rule there.
     /// The removal of a tag has no rule. Thus a value that is not valid changes
-    /// nothing. The move to the Trash or out of it is the last change, because
-    /// a trash stops the turn of the session.
+    /// nothing. The set of the reasoning effort comes before the writes of the directory, because only the host
+    /// can check its value: a host that refuses the value changes nothing. The move to the Trash or out of it is
+    /// the last change, because a trash stops the turn of the session.
     ///
     /// - Parameters:
     ///   - target: The session.
     ///   - changes: The changes.
-    /// - Returns: The session after the call.
+    /// - Returns: The session after the call, and the reasoning effort that the host stored.
     /// - Throws: ``SessionsRefusal`` for a call with no change, a blank title,
-    ///   a tag change with no tag, the trash of a session in the Trash and the
-    ///   restore of a session that is not in the Trash;
+    ///   a tag change with no tag, the trash of a session in the Trash, the
+    ///   restore of a session that is not in the Trash, a reasoning effort
+    ///   with no host of it (`REASONING_EFFORT_UNAVAILABLE`) and a host that
+    ///   refuses the effort (`REASONING_EFFORT_FAILED`);
     ///   `SessionDirectoryError.unknownSession` when no session has the id;
     ///   and each other error of the directory.
-    func change(session target: ULID, with changes: SessionChanges) async throws -> SessionSummary {
+    func change(session target: ULID, with changes: SessionChanges) async throws -> ChangedSession {
         var summary = try await existingSummary(of: target)
         let title = try changes.title.map { text in
             try SessionsToolInput.requiredText(text, parameter: SessionsToolText.titleParameter)
@@ -170,8 +197,18 @@ extension SessionsToolContext {
         if let trash = changes.trash {
             try Self.requireChange(of: summary, by: trash)
         }
-        guard title != nil || tags != nil || changes.pinned != nil || changes.trash != nil else {
+        guard
+            title != nil || tags != nil || changes.pinned != nil || changes.reasoningEffort != nil
+                || changes.trash != nil
+        else {
             throw SessionsRefusal(.invalidSession, SessionsToolText.nothingToChange)
+        }
+
+        // The host checks the effort, so the set comes before each write of the directory.
+        var stored: String?
+        if let effort = changes.reasoningEffort {
+            let host = try Self.requiredReasoningEffortHost(reasoningEffortHost)
+            stored = try await Self.setReasoningEffort(effort, of: target, with: host)
         }
 
         // The add is the first write, and it refuses a tag outside the rule. So
@@ -194,7 +231,7 @@ extension SessionsToolContext {
                 ? try await directory.trash(target, by: trash.actor)
                 : try await directory.putBack(target, by: trash.actor)
         }
-        return summary
+        return ChangedSession(summary: summary, reasoningEffort: stored)
     }
 
     /// Checks that a move to the Trash or out of it changes the session.
@@ -235,8 +272,8 @@ extension SessionsToolContext {
             let changes = changes(.session(callerID))
             let target = try await sessionID(referencedBy: id, defaultingTo: callerID, scope: changes.scope)
             let changed = try await change(session: target, with: changes)
-            sessions.noteChange(of: changed, as: changes.noticeKind)
-            return SessionsToolText.changed(changed, by: changes)
+            sessions.noteChange(of: changed.summary, as: changes.noticeKind)
+            return SessionsToolText.changed(changed.summary, by: changes, reasoningEffort: changed.reasoningEffort)
         }
     }
 }

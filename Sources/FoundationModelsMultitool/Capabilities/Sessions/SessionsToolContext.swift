@@ -34,6 +34,11 @@ struct SessionsToolContext: Sendable {
     /// gave none: `read session` then gives a corrective.
     let messageSource: (any SessionTranscriptMessageSource)?
 
+    /// The host of the reasoning effort of the sessions, or `nil` when the host
+    /// gave none: `edit session` with a `reasoningEffort` then gives a
+    /// corrective, and `show session` gives no line of the effort.
+    let reasoningEffortHost: (any SessionReasoningEffortHost)?
+
     /// Makes the context.
     ///
     /// - Parameters:
@@ -53,11 +58,14 @@ struct SessionsToolContext: Sendable {
     ///   - messageSource: The source of the messages of the transcripts, or
     ///     `nil` for none. The mutations of the `sessions` endpoint read no
     ///     message through this context, and give none.
+    ///   - reasoningEffortHost: The host of the reasoning effort, or `nil` for
+    ///     none.
     init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil,
+        reasoningEffortHost: (any SessionReasoningEffortHost)? = nil
     ) {
         self.directory = directory
         self.exporter = exporter
@@ -65,6 +73,7 @@ struct SessionsToolContext: Sendable {
         self.sharer = sharer
         self.externalSessionHost = externalSessionHost
         self.messageSource = messageSource
+        self.reasoningEffortHost = reasoningEffortHost
     }
 
     /// The sessions of the directory as the tool sees them: through the

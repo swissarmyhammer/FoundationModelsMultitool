@@ -119,6 +119,12 @@ struct SessionsRefusal: CodedError {
         /// The sharer could not read, make, update or stop a share.
         case shareFailed = "SHARE_FAILED"
 
+        /// The server has no reasoning effort host, so it cannot set the reasoning effort of a session.
+        case reasoningEffortUnavailable = "REASONING_EFFORT_UNAVAILABLE"
+
+        /// The reasoning effort host refused the value of a set, or could not set or read the effort.
+        case reasoningEffortFailed = "REASONING_EFFORT_FAILED"
+
         /// The host cannot read the sessions of the source agent: it does not
         /// know the source, or the user gave no access to their folder.
         case noSourceAccess = "NO_SOURCE_ACCESS"

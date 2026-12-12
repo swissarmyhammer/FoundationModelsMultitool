@@ -180,7 +180,7 @@ struct SessionsGraphMutation: Sendable {
 extension SessionsGraphContext {
     /// The work of the tool ops, over the directory of the call.
     var actions: SessionsToolContext {
-        SessionsToolContext(directory: sessions.directory)
+        SessionsToolContext(directory: sessions.directory, reasoningEffortHost: reasoningEffortHost)
     }
 
     /// The session or the user that makes a mutation: the user of the client
@@ -422,7 +422,7 @@ extension SessionsGraphResolver {
         return try await Self.changedSession(input.id, in: context) {
             SessionChanges(
                 title: input.title, tags: SessionChanges.Tags(add: input.addTags, remove: input.removeTags),
-                pinned: input.pinned)
+                pinned: input.pinned, reasoningEffort: input.reasoningEffort)
         }
     }
 
@@ -591,8 +591,8 @@ extension SessionsGraphResolver {
             let target = try await context.referencedSession(id, scope: changes.scope)
             try await context.requireExisting(target)
             let changed = try await context.actions.change(session: target, with: changes)
-            context.sessions.noteChange(of: changed, as: changes.noticeKind)
-            return SessionsGraphSession(changed)
+            context.sessions.noteChange(of: changed.summary, as: changes.noticeKind)
+            return SessionsGraphSession(changed.summary)
         }
     }
 
@@ -779,6 +779,10 @@ extension SessionsGraphAPI {
             InputField("removeTags", at: \.removeTags).description(
                 "The tags to remove. The other tags stay. A tag in addTags and in removeTags is INVALID_SESSION.")
             InputField("pinned", at: \.pinned).description("True to pin the session, false to unpin it.")
+            InputField("reasoningEffort", at: \.reasoningEffort).description(
+                "The new reasoning effort. The host checks the value, stores it and tells the owner of the session; "
+                    + "the session then has the value that the host stored. REASONING_EFFORT_FAILED when the host "
+                    + "refuses it, REASONING_EFFORT_UNAVAILABLE when this server has no reasoning effort host.")
         }
         .description("The fields of a session to change. A field that is absent or null does not change.")
     }
@@ -888,7 +892,7 @@ extension SessionsGraphAPI {
                     + "opens it in a tab. Gives the session."),
             mutationField(
                 .edit, at: SessionsGraphResolver.updateSession, input: "The session and the fields to change.",
-                description: "Changes a session: its title, its tags and its pin, each field that "
+                description: "Changes a session: its title, its tags, its pin and its reasoning effort, each field that "
                     + "the input gives, in one call. pinned: true puts it into the Pinned list of this server, after "
                     + "the other pins, and a second pin keeps its place. An input with no field to change gives INVALID_SESSION. Gives "
                     + "the session."),

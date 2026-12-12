@@ -1161,6 +1161,8 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `NOT_SHARED` | The session has no share. | The request is wrong: share the session first, if it must have a share. |
 | `SHARE_EXISTS` | The session has a share already. | The request is wrong: use `edit share` to change the share. |
 | `SHARE_FAILED` | The host failed to do the work on the share. | After a failed new share, the user must act: look at the shares in the app before a new try, because a retry can make a second link. After a failed read, update or stop, a retry can help. |
+| `REASONING_EFFORT_UNAVAILABLE` | The host has no host of the reasoning effort, so it cannot set it. | A retry does not help: the user can change the effort in the app. |
+| `REASONING_EFFORT_FAILED` | The host refused the value of the reasoning effort, or failed to read or set it. | After a refusal, the request is wrong: give a value that the message names. After a failed read, a retry can help. |
 | `EXTERNAL_SESSIONS_UNAVAILABLE` | The host cannot read the sessions of other agents. | A retry does not help: the user can see them in the app. |
 | `UNKNOWN_EXTERNAL_SESSION` | The index has no session with the source and the id. | The request is wrong: list the external sessions again, and give a source and an id from the list. |
 | `NO_SOURCE_ACCESS` | The host cannot read the sessions of the source. | Check the source first. If it is correct, the user must give access in the app. Then a retry can help. |

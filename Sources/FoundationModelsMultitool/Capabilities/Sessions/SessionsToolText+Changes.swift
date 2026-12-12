@@ -42,7 +42,7 @@ extension SessionsToolText {
 
     /// The corrective of an `edit session` call with no field to change.
     static let nothingToChange = """
-        The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags and pinned.
+        The call gives no field to change. Give one or more of \(titleParameter), addTags, removeTags, pinned and \(reasoningEffortParameter).
         """
 
     /// The corrective of `empty trash` with an empty list of `ids`: it names
@@ -142,12 +142,16 @@ extension SessionsToolText {
     /// - Parameters:
     ///   - summary: The session after the call.
     ///   - changes: The changes of the call.
+    ///   - reasoningEffort: The reasoning effort that the host stored, or `nil` when the call did not set it.
     /// - Returns: The answer.
-    static func changed(_ summary: SessionSummary, by changes: SessionChanges) -> String {
+    static func changed(
+        _ summary: SessionSummary, by changes: SessionChanges, reasoningEffort: String? = nil
+    ) -> String {
         [
             changes.title.map { _ in renamed(summary) },
             changes.tags.map { _ in tags(of: summary) },
             changes.pinned.map { _ in pinState(of: summary) },
+            reasoningEffort.map { reasoningEffortSet(of: summary.id, stored: $0) },
             changes.trash.map { $0.trashed ? trashed(summary) : restored(summary) },
         ]
         .compactMap(\.self)
