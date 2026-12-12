@@ -57,6 +57,10 @@ struct GitRepositoryState: Equatable, Sendable {
         let modified: Date?
     }
 
+    /// The state of a repository with no commit, no branch and no changed file:
+    /// the state that a change is recorded against when the first read failed.
+    static let empty = GitRepositoryState(head: Head(branch: nil, commit: nil), branches: [:], files: [:])
+
     /// Where HEAD points.
     let head: Head
 

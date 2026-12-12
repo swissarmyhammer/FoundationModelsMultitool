@@ -564,14 +564,22 @@ These are the rules of the group:
   branch is new, has another commit, or is gone: `branches`), and `status:<path>`
   (a file differs from HEAD that did not, differs in another way, or is clean
   again: `status`; the path is relative to the root). The feed reads the state of
-  the repository after each batch of the watch, so a commit is one change with
-  `head` and `branch:<name>`, and an event that changes none of these (an object
-  file, a refresh of the index, an ignored file) gives no change. A client
-  follows the usual order: query `cursor`, then the state, then subscribe with
+  the repository after each batch of the watch and records the difference, and an
+  event that changes none of these (an object file, a refresh of the index, an
+  ignored file) gives no change. One git operation can span several batches (a
+  commit writes the index, then the ref), so it can give more than one change:
+  after ANY change, query `status`, `branches` and `commits` again, and do not
+  count on one change for one operation. When the first read of the feed fails
+  (git is in the middle of a write), the next read is recorded against an empty
+  state: each id is then `added`. The feed belongs to the capability (the `git`
+  endpoint that `GitCapability` holds) and runs until the capability is freed. A
+  client follows the usual order: query `cursor`, then the state, then subscribe with
   that cursor. With no folder watcher (the default `.none`), the group has no
   change feed: `cursor` and `changes` refuse with `NO_CHANGE_FEED`, and the
   client queries `status`, `branches` and `commits` again. A watch that cannot
-  start ends each `changes` subscription with `WATCH_NOT_STARTED`.
+  start ends each `changes` subscription with `WATCH_NOT_STARTED`. When the
+  stream of a started watch ends (the host stopped its folder watcher), the feed
+  goes to the log and refuses with `WATCH_ENDED`.
 
 The `diff` of the group compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,

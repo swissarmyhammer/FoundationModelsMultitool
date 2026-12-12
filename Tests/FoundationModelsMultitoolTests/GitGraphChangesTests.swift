@@ -13,6 +13,7 @@ import FolderWatchTestSupport
 import Foundation
 import FoundationModelsExtras
 import GraphQL
+import Synchronization
 import TelemetryTestSupport
 import Testing
 
@@ -122,8 +123,8 @@ struct GitGraphChangesTests {
         #expect(Self.ids(of: change) == [[Self.branchID(Self.topicBranch)], [], []])
     }
 
-    @Test("a commit is one entry: the branch tip and HEAD changed")
-    func aCommitIsOneEntry() async throws {
+    @Test("a commit with a clean work tree gives the branch tip and HEAD changed")
+    func aCommitGivesTheTipAndHead() async throws {
         let watch = try GivenWatch()
         var iterator = try await watch.subscribed()
 
@@ -134,6 +135,63 @@ struct GitGraphChangesTests {
 
         #expect(Self.ids(of: change) == [[], [Self.branchID(TemporaryGitRepository.defaultBranch), "head"], []])
         #expect(try await GraphQLReply.cursor(of: watch.graph) == change["cursor"] as? String)
+    }
+
+    /// A commit writes the index and then the ref, so it can span batches: the
+    /// case gives the two events one after the other and reads each change
+    /// until the final state is there. It counts no change.
+    @Test("a commit of a dirty file reaches the final state: HEAD and the branch changed, the file is clean")
+    func aCommitReachesTheFinalState() async throws {
+        let watch = try GivenWatch()
+        try watch.repository.write("edited\n", to: Self.trackedFile)
+        await watch.graph.changes.rescan()
+        var iterator = try await watch.subscribed()
+
+        try watch.repository.commit(message: "fourth")
+        watch.event(at: ".git/index")
+        watch.event(at: ".git/refs/heads/\(TemporaryGitRepository.defaultBranch)")
+        var changed: Set<String> = []
+        var removed: Set<String> = []
+        var last: [String: Any] = [:]
+        let finalChanged: Set = [Self.branchID(TemporaryGitRepository.defaultBranch), "head"]
+        let finalRemoved: Set = ["status:\(Self.trackedFile)"]
+        while !(finalChanged.isSubset(of: changed) && finalRemoved.isSubset(of: removed)) {
+            last = try await Self.nextChange(of: &iterator)
+            changed.formUnion(Self.ids(of: last)[1])
+            removed.formUnion(Self.ids(of: last)[2])
+        }
+
+        #expect(try await GraphQLReply.cursor(of: watch.graph) == last["cursor"] as? String)
+    }
+
+    @Test("a first read that fails gives a baseline of nothing: the next read records each id as added")
+    func aFailedFirstReadRecordsAgainstAnEmptyState() async throws {
+        let repository = try GitTestHistory.makeThreeCommits().repository
+        let hasFailed = Mutex(false)
+        let service = GivenFolderEvents()
+        let graph = GitGraph(
+            context: GitContext(root: repository.workDirectory),
+            folderWatch: .watcher(FolderWatcher(events: service, clock: GivenClock())),
+            readState: { location in
+                if hasFailed.withLock({ failed in defer { failed = true }; return !failed }) {
+                    throw LibGit2Error(code: -1, message: "git is in the middle of a write")
+                }
+                return try GitRepositoryState.read(location: location)
+            })
+        let cursor = try await GraphQLReply.cursor(of: graph)
+        var iterator = try await graph.subscribe(
+            query: Self.subscription, variables: ["after": .string(cursor)], operationName: nil, viewer: nil
+        ).makeAsyncIterator()
+
+        service.give(changeAt: repository.workDirectory.appendingPathComponent(".git/index"))
+        let change = try await Self.nextChange(of: &iterator)
+
+        #expect(
+            Self.ids(of: change)
+                == [
+                    [Self.branchID(GitTestHistory.featureBranch), Self.branchID(TemporaryGitRepository.defaultBranch)],
+                    ["head"], [],
+                ])
     }
 
     @Test("a checkout of another branch changes HEAD only")
@@ -300,6 +358,20 @@ struct GitGraphChangesTests {
         _ = try await GraphQLReply.cursor(of: endpoint)
 
         #expect(service.startedPaths.count == 1)
+    }
+
+    @Test("a watch whose stream ends makes the feed refuse with WATCH_ENDED")
+    func aWatchThatEndsRefuses() async throws {
+        let watch = try GivenWatch()
+        _ = try await GraphQLReply.cursor(of: watch.graph)
+
+        await watch.watcher.stop()
+        while await watch.graph.changes.isWatchingTheDisk {
+            await Task.yield()
+        }
+        let reply = try await GraphQLReply.run("{ cursor }", on: watch.graph)
+
+        #expect(reply.codes == [GitGraphError.Code.watchEnded.rawValue])
     }
 
     @Test("a watch that cannot start ends each changes subscription with WATCH_NOT_STARTED, and goes to the log")

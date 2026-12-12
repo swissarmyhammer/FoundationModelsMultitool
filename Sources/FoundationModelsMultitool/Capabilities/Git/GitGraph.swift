@@ -125,9 +125,14 @@ public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
     /// - Parameters:
     ///   - context: The git context of the session folder.
     ///   - folderWatch: How the change feed watches the repository.
-    init(context: GitContext, folderWatch: FilesFolderWatch) {
+    ///   - readState: Reads the state of the repository for the change feed.
+    ///     The default reads it with libgit2.
+    init(
+        context: GitContext, folderWatch: FilesFolderWatch,
+        readState: @escaping GitChangeFeed.StateReader = { location in try GitRepositoryState.read(location: location) }
+    ) {
         resolver = GitGraphResolver(git: context)
-        changes = GitChangeFeed(context: context, folderWatch: folderWatch)
+        changes = GitChangeFeed(context: context, folderWatch: folderWatch, readState: readState)
         groupNameHints = Self.describedNameHints()
     }
 
@@ -264,6 +269,9 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
 
         /// The code of ``GitGraphError/watchNotStarted``.
         case watchNotStarted = "WATCH_NOT_STARTED"
+
+        /// The code of ``GitGraphError/watchEnded``.
+        case watchEnded = "WATCH_ENDED"
     }
 
     /// Each code of the endpoint itself, for the conformance check. The
@@ -296,6 +304,11 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     /// the path of the disk.
     case watchNotStarted
 
+    /// `WATCH_ENDED`: the stream of the watch of the repository ended after it
+    /// started: the host stopped its folder watcher. The feed gives no change
+    /// from then on.
+    case watchEnded
+
     /// The code of the error, for example `PATH_REFUSED`.
     var code: String {
         switch self {
@@ -304,6 +317,7 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
         case .invalidRequest: Code.invalidRequest.rawValue
         case .noChangeFeed: Code.noChangeFeed.rawValue
         case .watchNotStarted: Code.watchNotStarted.rawValue
+        case .watchEnded: Code.watchEnded.rawValue
         }
     }
 
@@ -321,6 +335,9 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
                 + "Query status, branches and commits to see the changes."
         case .watchNotStarted:
             "The watch of the repository cannot start, so no change of the repository can come. "
+                + "Query status, branches and commits to see the changes."
+        case .watchEnded:
+            "The watch of the repository ended, so no change of the repository can come. "
                 + "Query status, branches and commits to see the changes."
         }
     }

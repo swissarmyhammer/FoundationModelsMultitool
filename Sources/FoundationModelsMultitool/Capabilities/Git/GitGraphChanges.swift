@@ -14,15 +14,31 @@
 // the newest change of each id, and no count (`IDChangeLog`). A read that finds
 // no difference records no change.
 //
-// The reads run one after the other. A batch that comes while a read that a
-// batch started waits for its turn starts no read of its own: the read that
+// The reads run one after the other, off the actor (a big status does not block
+// it): one read runs and at most one waits. A batch that comes while a read that
+// a batch started waits for its turn starts no read of its own: the read that
 // waits starts after it, so it finds its change. Thus a checkout of a large
 // tree gives at most one read that waits.
+//
+// One git operation can span several batches (a commit writes the index and
+// then the ref), so it can give more than one change. A client reads the state
+// again after ANY change, and does not count on one change for one operation.
+// A read that fails (git is in the middle of a write) keeps the last state. The
+// first read can fail too: then the feed has no baseline, and the next
+// successful read is recorded against an EMPTY state, because a client can
+// already hold a cursor from before it: each id of the repository is then
+// `added`, and the client reads them again.
+//
+// The feed is owned by the endpoint (`GitCapability.graph`), and the watch runs
+// until the endpoint is freed; a running subscription also keeps it alive. If
+// the stream of a watched folder ends (the host stopped its watcher), the feed
+// goes to the log and refuses with `WATCH_ENDED`, and it does not look live.
 //
 // With no folder watcher (`FilesFolderWatch.none`) the repository has no watch,
 // and no change could come: the feed refuses with `NO_CHANGE_FEED`. A host
 // that wants the feed gives its one folder watcher. A watch that cannot start
-// ends the feed with `WATCH_NOT_STARTED`.
+// ends the feed with `WATCH_NOT_STARTED`, and a watch that ended with
+// `WATCH_ENDED`.
 
 import Foundation
 import FolderWatch
@@ -34,9 +50,10 @@ import GraphQL
 
 /// The change log of one repository, and the reads of its state that feed it.
 ///
-/// The endpoint holds the feed, and a running subscription holds it through its
-/// context. The task that reads the batches of the watch holds the feed only
-/// weakly, so the last release of the feed stops the watch.
+/// The endpoint holds the feed (`GitCapability.graph` owns the endpoint), and a
+/// running subscription also holds it through its context. The tasks that read
+/// the batches of the watch hold the feed only weakly, so the watch runs until
+/// the last holder lets the feed go, and its release stops the watch.
 actor GitChangeFeed {
     /// The change log. Its key is the id of a change (``GitRepositoryState``).
     private let log = IDChangeLog()
@@ -65,9 +82,19 @@ actor GitChangeFeed {
     /// session folder is in no repository (the watch is then ``WatchState/refused``).
     private let location: GitRepositoryLocation?
 
+    /// Reads the state of the repository. Tests give a reader that fails.
+    typealias StateReader = @Sendable (GitRepositoryLocation) throws -> GitRepositoryState
+
+    /// Reads the state of the repository.
+    private let readState: StateReader
+
     /// The state that the last read gave, or `nil` before the first read and
-    /// after a read that failed.
+    /// after a first read that failed.
     private var state: GitRepositoryState?
+
+    /// `true` after the first read was tried, also when it failed. A read with
+    /// no state before it then compares with an empty state.
+    private var hasTriedFirstRead = false
 
     /// The start: the watch and the first read. Each later call of
     /// ``start()`` waits for the same task.
@@ -87,7 +114,13 @@ actor GitChangeFeed {
     ///   - context: The git context of the session folder.
     ///   - folderWatch: How the feed watches the repository: with the folder
     ///     watcher of the host, or with no watch.
-    init(context: GitContext, folderWatch: FilesFolderWatch) {
+    ///   - readState: Reads the state of the repository. The default reads it
+    ///     with libgit2.
+    init(
+        context: GitContext, folderWatch: FilesFolderWatch,
+        readState: @escaping StateReader = { location in try GitRepositoryState.read(location: location) }
+    ) {
+        self.readState = readState
         switch (context.repository, folderWatch) {
         case (.failure(let rejection), _):
             location = nil
@@ -172,8 +205,9 @@ actor GitChangeFeed {
         }
         watch = await startWatch(of: location, with: watcher)
         if state == nil {
-            state = try? GitRepositoryState.read(location: location)
+            state = await read(location)
         }
+        hasTriedFirstRead = true
     }
 
     /// Starts the watch of the folders of the repository, and a task that reads
@@ -202,6 +236,7 @@ actor GitChangeFeed {
                     }
                     await self.takeBatch()
                 }
+                await self?.endWatch()
             }
         }
         return .watching(folders, readers: readers)
@@ -221,6 +256,21 @@ actor GitChangeFeed {
             return [location.workDirectory]
         }
         return [location.workDirectory, common]
+    }
+
+    /// The stream of a watched folder ended while the feed lives: the host
+    /// stopped its watcher. The feed goes to the log, refuses from now on with
+    /// ``GitGraphError/watchEnded``, and ends each running subscription (a
+    /// client that subscribes again gets the error). The release of the state
+    /// stops the other folders.
+    private func endWatch() async {
+        guard case .watching(_, let readers) = watch else {
+            return
+        }
+        MultitoolTelemetry.logger.log(.gitWatchEnded, level: .error)
+        readers.forEach { reader in reader.cancel() }
+        watch = .refused(.watchEnded)
+        await log.finishAll()
     }
 
     /// Takes one batch of the watch: it puts a read in the line, and the read
@@ -253,15 +303,24 @@ actor GitChangeFeed {
     /// read finds the difference.
     private func readAndRecord() async {
         isBatchReadWaiting = false
-        guard let location, let next = try? GitRepositoryState.read(location: location) else {
+        guard let location, let next = await read(location) else {
             return
         }
-        let previous = state
+        let previous = state ?? (hasTriedFirstRead ? GitRepositoryState.empty : nil)
         state = next
         guard let previous else {
             return
         }
         await log.append(next.change(since: previous))
+    }
+
+    /// Reads the state off the actor, so a big status does not block it.
+    ///
+    /// - Parameter location: The place of the session folder in its repository.
+    /// - Returns: The state, or `nil` when the read failed.
+    private func read(_ location: GitRepositoryLocation) async -> GitRepositoryState? {
+        let readState = readState
+        return await Task.detached { try? readState(location) }.value
     }
 }
 
@@ -367,7 +426,7 @@ extension GitGraphAPI {
                 + "time you get only the newest change of each id. RESYNC_REQUIRED ends it when the endpoint "
                 + "cannot resume after the cursor, for example a cursor of an earlier run: forget your cursor and "
                 + "your state. NO_CHANGE_FEED ends it when the host gave no folder watcher to the git capability, "
-                + "and WATCH_NOT_STARTED ends it when the watch cannot start: query status, branches and commits "
-                + "to see the changes. \(GraphQLChangeFeedText.order)")
+                + "WATCH_NOT_STARTED ends it when the watch cannot start, and WATCH_ENDED ends it when the watch "
+                + "ended after it started: query status, branches and commits to see the changes. \(GraphQLChangeFeedText.order)")
     }
 }
