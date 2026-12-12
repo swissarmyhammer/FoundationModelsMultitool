@@ -155,7 +155,8 @@ extension ListMCPServers {
                 return MCPServersToolText.noMatch(filter: filterText)
             }
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString, filter: filterText)
+            return try await MCPServersToolText.fittedPage(
+                page, lines: lines, op: Self.opString, filter: filterText)
         }
     }
 }
@@ -223,9 +224,9 @@ extension SearchMCPServers {
             let page = try await MCPServerSearch.page(
                 in: context.registry, query: query, filter: filter, limit: limit, cursor: cursor)
             let lines = await MCPServersToolText.lines(of: page.items, in: context.registry)
-            return MCPServersToolText.page(
-                lines, nextCursor: page.nextCursor, op: Self.opString, filter: CatalogListFilter.text(of: filter))
-                + MCPServersToolText.unknownKeys(page.unknownKeys)
+            return try await MCPServersToolText.fittedPage(
+                page.entries, lines: lines, op: Self.opString, filter: CatalogListFilter.text(of: filter),
+                suffix: MCPServersToolText.unknownKeys(page.unknownKeys))
         }
     }
 }
@@ -265,7 +266,7 @@ extension ListMCPServerDiagnostics {
             let lines = page.items.map { finding in
                 "- \(finding.id?.text ?? "") \(finding.severity.rawValue) \(finding.code): \(finding.message)"
             }
-            return MCPServersToolText.page(lines, nextCursor: page.nextCursor, op: Self.opString, items: "findings")
+            return try await MCPServersToolText.fittedPage(page, lines: lines, op: Self.opString, items: "findings")
         }
     }
 }
@@ -916,6 +917,37 @@ enum MCPServersToolText {
         let filterPart = filter.map { text in "filter \"\(text)\" and " } ?? ""
         return "More \(items): call \(op) again with \(filterPart)the cursor \(cursor)."
     }
+
+    /// The text of a page that fits the room of the call: the first items that
+    /// fit, and the call for the next page with the cursor after the last of
+    /// them. A page that fits stays whole.
+    ///
+    /// - Parameters:
+    ///   - page: The page of the registry.
+    ///   - lines: The lines of the items of the page, in the same order.
+    ///   - op: The op string of the operation, for the call of the next page.
+    ///   - filter: The text of the filter of the list, or `nil` for no filter.
+    ///   - items: The word for the items, in the call for the next page.
+    ///   - suffix: The text after the page. The default is none.
+    /// - Returns: The text.
+    /// - Throws: The error of the token counter of the host.
+    static func fittedPage<Item: Sendable>(
+        _ page: Page<Item>, lines: [String], op: String, filter: String? = nil, items: String = "servers",
+        suffix: String = ""
+    ) async throws -> String {
+        try await page.fitted(in: ToolContext.current?.modelTextBudget) { shown in
+            Self.page(
+                Array(lines.prefix(shown.count)), nextCursor: page.cursor(afterShowing: shown.count), op: op,
+                filter: filter, items: items) + suffix
+        } readingItem: { _ in
+            restOfLine
+        }
+        .text
+    }
+
+    /// The sentence that tells how to read the rest of a line that does not
+    /// fit alone in the room of the call.
+    private static let restOfLine = "The rest of this line does not fit in your context now."
 
     /// The answer of a list whose filter no server matches.
     ///

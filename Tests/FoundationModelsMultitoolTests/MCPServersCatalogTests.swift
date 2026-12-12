@@ -913,4 +913,103 @@ struct MCPServersCatalogTests {
         #expect(order == ["load", "save", "load", "save"])
         #expect(try await registry.server(named: "github")?.tags == ["x", "y"])
     }
+
+    // MARK: - The pages of the tool: a given count, a new server and the budget
+
+    /// One list of the tool: `list mcp servers`, `search mcp servers`.
+    enum ToolList: CaseIterable, Sendable, CustomTestStringConvertible {
+        /// `list mcp servers`.
+        case list
+
+        /// `search mcp servers`.
+        case search
+
+        /// The op string.
+        var op: String {
+            self == .list ? "list mcp servers" : "search mcp servers"
+        }
+
+        /// The fields of the first call.
+        var fields: [(String, any ConvertibleToGeneratedContent)] {
+            self == .list ? [] : [("query", MCPServersCatalogTests.everyServerQuery)]
+        }
+
+        /// The name of the case.
+        var testDescription: String {
+            op
+        }
+    }
+
+    /// The size of the small pages of the cursor cases.
+    private static let smallPage = 3
+
+    /// The servers of the cases of the pages of the tool: more than one page.
+    private static let pagedServers = (1...12).map { String(format: "s%02d", $0) }
+
+    /// The ids of the servers in an answer of a list of the tool, in order.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The ids.
+    private static func ids(in answer: String) -> [String] {
+        answer.matches(of: #/(?m)^- (\S+)/#).map { String($0.output.1) }
+    }
+
+    /// The cursor that an answer of a list of the tool names for the next call.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The cursor, or `nil` when the answer names none.
+    private static func cursor(in answer: String) -> String? {
+        answer.firstMatch(of: #/(?m)the cursor (\S+)\.$/#).map { String($0.output.1) }
+    }
+
+    @Test("a limit gives that many servers, and the cursor gives the next ones", arguments: ToolList.allCases)
+    func aLimitGivesThatCountAndTheCursorTheNext(_ list: ToolList) async throws {
+        let setup = try Setup(Self.pagedServers.map { Self.server($0) })
+        let page: [(String, any ConvertibleToGeneratedContent)] = [("limit", Self.smallPage)]
+        let whole = Self.ids(in: try await setup.call(list.op, list.fields + [("limit", Self.pagedServers.count)]))
+
+        let first = try await setup.call(list.op, list.fields + page)
+        let cursor = try #require(Self.cursor(in: first), "answer: \(first)")
+        let second = try await setup.call(list.op, list.fields + page + [("cursor", cursor)])
+
+        #expect(Self.ids(in: first) == Array(whole.prefix(Self.smallPage)))
+        #expect(Self.ids(in: second) == Array(whole[Self.smallPage..<(Self.smallPage * 2)]))
+    }
+
+    @Test("a server that comes between two calls moves no server of the next page", arguments: ToolList.allCases)
+    func aNewServerMovesNoPage(_ list: ToolList) async throws {
+        let setup = try Setup(Self.pagedServers.map { Self.server($0) })
+        let page: [(String, any ConvertibleToGeneratedContent)] = [("limit", Self.smallPage)]
+        let whole = Self.ids(in: try await setup.call(list.op, list.fields + [("limit", Self.pagedServers.count)]))
+        let first = try await setup.call(list.op, list.fields + page)
+        let cursor = try #require(Self.cursor(in: first), "answer: \(first)")
+
+        _ = try await setup.registry.add(Self.server("a00"))
+        let second = try await setup.call(list.op, list.fields + page + [("cursor", cursor)])
+
+        #expect(Self.ids(in: second) == Array(whole[Self.smallPage..<(Self.smallPage * 2)]))
+    }
+
+    @Test(
+        "a page that does not fit the budget gives the servers that fit, and the cursor gives the first one cut",
+        arguments: ToolList.allCases)
+    func aCutPageCursorGivesTheFirstCutServer(_ list: ToolList) async throws {
+        let setup = try Setup(Self.pagedServers.map { Self.server($0) })
+        let all: [(String, any ConvertibleToGeneratedContent)] = [("limit", Self.pagedServers.count)]
+        let whole = try await setup.call(list.op, list.fields + all)
+        let ids = Self.ids(in: whole)
+
+        // No folder: the registry has no root folder.
+        // The next call names a long cursor, so the budget stays near the whole page: one item and that call fit.
+        let cut = try await withModelTextBudget(.units(whole.utf16.count - 1), workingDirectory: nil) {
+            try await setup.call(list.op, list.fields + all)
+        }
+        let cursor = try #require(Self.cursor(in: cut), "answer: \(cut)")
+        let next = try await setup.call(list.op, list.fields + all + [("cursor", cursor)])
+
+        let shown = Self.ids(in: cut)
+        #expect(!shown.isEmpty && shown.count < ids.count)
+        #expect(shown == Array(ids.prefix(shown.count)))
+        #expect(Self.ids(in: next).first == ids[shown.count])
+    }
 }

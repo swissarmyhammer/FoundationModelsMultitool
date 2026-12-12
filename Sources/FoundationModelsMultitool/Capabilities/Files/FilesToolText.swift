@@ -151,6 +151,10 @@ enum FilesToolText {
         }
     }
 
+    /// The sentence that tells how to read the rest of an item of a page that
+    /// does not fit alone in the room of the call.
+    static let readingItem = "The rest of this item does not fit in your context now. Read the file with read file."
+
     /// The correction of `edit file` with a patch and another field.
     static let patchAlone = """
         Give patch alone. A patch names its files, so it takes no path, find, replace, replacesAll, occurrence or \
@@ -247,10 +251,14 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     /// Why the call gave no item, or `nil` when the items stand.
     var correction: String?
 
-    /// Cuts one page from the whole list, with `ListPaging`.
+    /// Cuts one page from the whole list, with `ListPaging`, and makes it fit
+    /// the room of the call.
     ///
     /// The list keeps the order of the verb, so the cursor is the id of the
-    /// last item of the page before (a user order of `ListPaging`).
+    /// last item of the page before (a user order of `ListPaging`). A page that
+    /// does not fit the text budget of the call gives the first items that
+    /// fit, and its cursor names the last item that stays, so the next call
+    /// gives the first item that was cut (``fit(_:in:item:)``).
     ///
     /// - Parameters:
     ///   - sources: The whole list, in the order of the verb.
@@ -263,17 +271,47 @@ struct FilesPage<Item: Encodable & Sendable>: Encodable, Sendable {
     ///   - cursor: The cursor of the page before, or `nil` for the first page.
     /// - Returns: The page, or the correction of a size below 1 or of a
     ///   cursor of another list.
+    /// - Throws: The error of the token counter of the host, and
+    ///   `CancellationError` when the task of the call is cancelled.
     static func cut<Source: Sendable>(
         _ sources: [Source], id: (Source) -> String, item: (Source) -> Item, list: PageList, limit: Int?,
         cursor: String?
-    ) -> Self {
+    ) async throws -> Self {
+        let page: Page<Source>
         do throws(PageError) {
-            let page = try ListPaging.page(
+            page = try ListPaging.page(
                 of: sources, id: id, order: nil, request: try PageRequest(size: limit, cursor: cursor), list: list)
-            return Self(items: page.items.map(item), nextCursor: page.nextCursor)
         } catch {
             return refused(error)
         }
+        return try await fit(page, in: ToolContext.current?.modelTextBudget, item: item)
+    }
+
+    /// Makes the page of a list fit the text budget of the call: the first
+    /// items that fit, and the cursor of `ListPaging` after the last of them.
+    /// A page that fits stays whole. One item always stays, so that each call
+    /// moves forward.
+    ///
+    /// - Parameters:
+    ///   - page: The page that `ListPaging` cut.
+    ///   - budget: The budget of the call, or `nil` for no limit.
+    ///   - item: Gives the item of the page of an element of the list.
+    /// - Returns: The page.
+    /// - Throws: The error of the token counter of the host.
+    static func fit<Source: Sendable>(
+        _ page: Page<Source>, in budget: ModelTextBudget?, item: (Source) -> Item
+    ) async throws -> Self {
+        let fitted = try await page.fitted(in: budget) { shown in
+            Self(items: shown.map(item), nextCursor: page.cursor(afterShowing: shown.count)).jsonText
+        } readingItem: { _ in
+            FilesToolText.readingItem
+        }
+        return Self(items: page.items.prefix(fitted.itemCount).map(item), nextCursor: fitted.nextCursor)
+    }
+
+    /// The JSON text of the page, as the model reads it.
+    private var jsonText: String {
+        (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
     /// A page with no item and the correction of a bad page: the shared code
