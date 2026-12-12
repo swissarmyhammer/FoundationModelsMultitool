@@ -4,9 +4,9 @@
 //
 // Each field of the group delegates to a root field of this endpoint: `list`
 // to `snapshots`, `show` to `snapshot`, `cursor` to `cursor`, and the fields
-// of the noun that are not standard, `takeSnapshot` and `rollbackSnapshot`,
-// to the root fields of the same name. The feed is `snapshotsChanged`.
-// `rollbackSnapshot` is the one path of a rollback, to the baseline too: the
+// of the noun that are not standard, `take` and `rollback`, to the root fields
+// `takeSnapshot` and `rollbackSnapshot` of the endpoint. The feed is
+// `snapshotsChanged`. `rollback` is the one path of a rollback, to the baseline too: the
 // list gives the baseline with its id.
 
 import Foundation
@@ -18,19 +18,19 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
     /// layer, no switch, no findings, no tags, no search and no Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = []
 
-    /// The root field of the endpoint, and the field of the group, that takes
-    /// a snapshot.
+    /// The root field of the endpoint that takes a snapshot; its field in the
+    /// group is `take`.
     static let takeField = "takeSnapshot"
 
-    /// The root field of the endpoint, and the field of the group, that rolls
-    /// the work tree back to a snapshot.
+    /// The root field of the endpoint that rolls the work tree back to a
+    /// snapshot; its field in the group is `rollback`.
     static let rollbackSnapshotField = "rollbackSnapshot"
 
     /// The standard fields of the noun that the group does not have, each with
     /// its reason, by the standard name.
     static let standardFieldExceptions: [String: String] = [
         GraphQLCatalogGroup.Standard.add:
-            "A caller does not add a snapshot: takeSnapshot records the work tree of a session as a new snapshot.",
+            "A caller does not add a snapshot: `take` records the work tree of a session as a new snapshot.",
         GraphQLCatalogGroup.Standard.update: "A snapshot never changes.",
         GraphQLCatalogGroup.Standard.remove:
             "A snapshot never leaves the timeline: a rollback is a new snapshot, and the later snapshots stay.",

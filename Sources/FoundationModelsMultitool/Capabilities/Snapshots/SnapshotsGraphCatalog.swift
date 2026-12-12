@@ -3,7 +3,7 @@
 // unified namespace", part 4; step 3, the first half): `snapshots` and
 // `snapshot` for the standard `list` and `show` of the group, and
 // `takeSnapshot` and `rollbackSnapshot` for the fields of the noun that are
-// not standard.
+// not standard (`take` and `rollback` in the group).
 //
 // The id of a snapshot is the id of its snapshot, `<sessionId>:<index>`. A
 // caller treats it as opaque: it reads the session and the index from the
