@@ -120,8 +120,9 @@ struct SessionsCallerSessionTests {
                 try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
             return try await tool.call(arguments: GraphQLArguments(query: document))
         case .snippet:
+            let literal = document.replacingOccurrences(of: "\"", with: "\\\"")
             let code = """
-                try { return JSON.stringify(await tools.graphql("\(document)")); } \
+                try { return JSON.stringify(await tools.graphql("\(literal)")); } \
                 catch (error) { return "refused: " + String(error); }
                 """
             return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -154,6 +155,9 @@ struct SessionsCallerSessionTests {
         let forks = try await world.directory.sessions(matching: SessionQuery(kind: .fork))
         return forks.compactMap(\.parentID)
     }
+
+    /// The code of the refusal of a blank `id`: the id names no session.
+    private static let blankIDCode = "NOT_FOUND"
 
     // MARK: - No id: the caller session
 
@@ -188,6 +192,20 @@ struct SessionsCallerSessionTests {
             let fork = try #require(try await world.directory.sessions(matching: SessionQuery(kind: .fork)).first)
             let request = try #require(world.directory.forkRequest(of: fork.id))
             #expect(request.sourceID == world.other.id)
+            #expect(request.cut == .lastCompletedTurn)
+        }
+    }
+
+    @Test("fork with the caller's own id given cuts it at its last completed turn")
+    func forkWithTheCallersOwnIDCutsAtTheLastCompletedTurn() async throws {
+        try await Self.inWorld(.fork) { world in
+            let document = #"mutation { sessions { fork(input: { id: "\#(world.caller.ulidString)" }) { id } } }"#
+
+            _ = try await Self.answer(document: document, through: .graphqlTool, in: world)
+
+            let fork = try #require(try await world.directory.sessions(matching: SessionQuery(kind: .fork)).first)
+            let request = try #require(world.directory.forkRequest(of: fork.id))
+            #expect(request.sourceID == world.caller)
             #expect(request.cut == .lastCompletedTurn)
         }
     }
@@ -240,14 +258,16 @@ struct SessionsCallerSessionTests {
         }
     }
 
-    @Test("a blank id is an id that is refused, and the caller session is not used", arguments: Change.allCases)
-    func aBlankIDIsRefused(_ change: Change) async throws {
+    @Test(
+        "a blank id is an id that is refused, and the caller session is not used", arguments: Change.allCases,
+        Door.allCases)
+    func aBlankIDIsRefused(_ change: Change, through door: Door) async throws {
         try await Self.inWorld(change) { world in
             let document = #"mutation { sessions { \#(change.groupField)(input: { id: "  " }) { id } } }"#
 
-            let answer = try await Self.answer(document: document, through: .graphqlTool, in: world)
+            let answer = try await Self.answer(document: document, through: door, in: world)
 
-            #expect(answer.contains("errors"), "answer: \(answer)")
+            #expect(answer.contains(Self.blankIDCode), "answer: \(answer)")
             #expect(try await Self.actedOn(change, in: world).isEmpty)
         }
     }

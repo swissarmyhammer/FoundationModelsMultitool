@@ -79,13 +79,13 @@ struct SessionsToolContext: Sendable {
     /// `ToolContext` (outside a Router session). A call with no caller can
     /// only read the directory (session.md section 8.2).
     var callerID: ULID? {
-        ToolContext.current?.sessionID
+        Self.callerSession(of: nil)
     }
 
-    /// The caller session of a call of the endpoint: the session of the current
-    /// call for a call with no viewer. A client has no session of its own, so
-    /// a call with a viewer has none. The check of a rule and the resolver of a
-    /// mutation both read the caller session here, so they agree on it.
+    /// The caller session: the session of the current call for a call with no
+    /// viewer. A client has no session of its own, so a call with a viewer has
+    /// none. This is the only read of the caller session: ``callerID`` and the
+    /// resolvers of the endpoint go through it.
     ///
     /// - Parameter viewer: The viewer of the call, or `nil` for the agent.
     /// - Returns: The caller session, or `nil`.

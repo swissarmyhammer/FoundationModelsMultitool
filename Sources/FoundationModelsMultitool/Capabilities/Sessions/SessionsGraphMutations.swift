@@ -272,9 +272,6 @@ extension SessionsGraphContext {
     /// that the `id` names, or, with no `id`, the caller session. A model has
     /// no other way to name its own session.
     ///
-    /// The check of the rules reads the same session
-    /// (``SessionCheckArguments/ofCallerMutation(_:argumentsJSON:caller:)``).
-    ///
     /// - Parameters:
     ///   - id: The `id` argument, or `nil` for the caller session.
     ///   - mutation: The mutation, for the corrective of a call with no
