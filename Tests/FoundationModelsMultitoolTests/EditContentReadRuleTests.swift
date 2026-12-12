@@ -139,18 +139,12 @@ struct EditContentReadRuleTests {
         /// - Parameters:
         ///   - call: The call.
         ///   - rule: The rule.
-        ///   - allowSymlinks: Whether the verbs follow a symbolic link. The
-        ///     default is `false`.
         /// - Returns: The detail of each progress event of the session, which
         ///   the model reads.
         /// - Throws: An error of the build or of the snippet.
-        func progressDetails(of call: String, under rule: PersonRule, allowSymlinks: Bool = false) async throws
-            -> [String]
-        {
+        func progressDetails(of call: String, under rule: PersonRule) async throws -> [String] {
             let registry = try MultiTool.Builder(mode: .open)
-                .withFiles(
-                    root: root, allowSymlinks: allowSymlinks, recordsChanges: true,
-                    folderWatch: .none)
+                .withFiles(root: root, recordsChanges: true, folderWatch: .none)
                 .withInnerCallCheck(rule.check)
                 .buildRegistry()
             let sink = RecordingEventSink()
