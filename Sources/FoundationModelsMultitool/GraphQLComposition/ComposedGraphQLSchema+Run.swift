@@ -112,7 +112,7 @@ extension ComposedGraphQLSchema {
         do {
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
-                viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
+                owner: owner, viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
             planning = try await engineResult(of: request, in: planningRun)
         } catch let error as GraphQLError {
             return try refusal([error.codedAsParseFailure()])
@@ -138,8 +138,8 @@ extension ComposedGraphQLSchema {
             return try refusal([GroupScopeCheck.responseError(of: error)])
         }
         let run = GroupRunContext(
-            viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),
-            searches: searches)
+            owner: owner, viewer: viewer, session: session, typenameAlias: typenameAlias,
+            phase: .delegating(delegations), searches: searches)
         let engineResult: GraphQLResult
         do {
             engineResult = try await self.engineResult(of: request, in: run)

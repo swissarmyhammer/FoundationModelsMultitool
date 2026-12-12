@@ -3,9 +3,10 @@
 //
 // The GraphQL library keeps the object types of each schema that it builds
 // for the life of the process: the `fields` thunk of each type holds the type
-// map, and the type map holds the type. So each resolver on those types lives
-// for the process too. So a resolver of the composed schema holds no group:
-// it holds this owner WEAKLY, and it reads the resolver of its group from the
+// map, and the type map holds the type. And the composed schemas of equal
+// groups share one schema. So a resolver of the composed schema holds no group
+// and no owner: it reads the owner from the context of the run
+// (`GroupRunContext.owner`), and it reads the resolver of its group from the
 // owner. The composed schema holds the owner. The close of the schema, or the
 // release of its last holder, releases each group, and so the graph of each
 // group.
@@ -16,8 +17,9 @@ import Synchronization
 
 /// The one owner of the groups of a composed schema, and of the resolver of the root field of each group.
 ///
-/// Only the composed schema holds the owner strongly. Each resolver on a type of the GraphQL library holds it weakly,
-/// because the library keeps those types for the life of the process.
+/// Only the composed schema holds the owner for longer than a run. The resolvers on the types of the GraphQL library
+/// read it from the context of each run, because the library keeps those types for the life of the process, and the
+/// composed schemas of equal groups share them.
 final class ComposedGraphQLOwner: Sendable {
     /// What the owner holds until the close.
     private struct Contents: Sendable {

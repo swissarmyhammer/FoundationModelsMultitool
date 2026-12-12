@@ -44,6 +44,10 @@ final class GroupRunContext: Sendable {
         var extensions: [(responseKey: String, keys: [String: Map])] = []
     }
 
+    /// The owner of the groups of the schema that runs. The resolvers of the root fields of the groups read the
+    /// groups from it: the composed schemas of equal groups share one schema, so the schema holds no owner.
+    let owner: ComposedGraphQLOwner
+
     /// The client that makes the call, or `nil` for the agent of the session itself.
     let viewer: GraphQLViewer?
 
@@ -73,6 +77,7 @@ final class GroupRunContext: Sendable {
     /// Makes the context of one call.
     ///
     /// - Parameters:
+    ///   - owner: The owner of the groups of the schema that runs.
     ///   - viewer: The client that makes the call, or `nil`.
     ///   - session: The session of the call, or `nil`.
     ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
@@ -81,9 +86,10 @@ final class GroupRunContext: Sendable {
     ///     run. The run gives each result, and the response gets the warnings, the notices and the other `extensions`
     ///     keys of each one under its response key. The default has none.
     init(
-        viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
+        owner: ComposedGraphQLOwner, viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
         searches: [String: UnifiedSearchOutcome] = [:]
     ) {
+        self.owner = owner
         self.viewer = viewer
         self.session = session
         self.typenameAlias = typenameAlias

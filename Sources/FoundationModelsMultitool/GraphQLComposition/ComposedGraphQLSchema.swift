@@ -23,8 +23,12 @@ import GraphQL
 /// stays. So a write of another group in the same mutation stays visible, and
 /// a model does not send it again.
 public struct ComposedGraphQLSchema: Sendable {
-    /// The composed schema. Introspection runs on it.
+    /// The composed schema. Introspection runs on it. Each composed schema of equal groups shares it: no resolver of
+    /// it holds a group, and a run reads the groups from its context (``GroupRunContext/owner``).
     public let schema: GraphQLSchema
+
+    /// The composed schema in SDL.
+    public let sdl: String
 
     /// The groups of the schema, in the order of their names, or no group after ``close()``.
     public var groups: [GraphQLCatalogGroup] {
@@ -35,8 +39,9 @@ public struct ComposedGraphQLSchema: Sendable {
     /// no group, so they stay after ``close()``.
     let unifiedSearch: UnifiedSearchCatalog
 
-    /// The one owner of the groups and of the resolvers of their root fields. Each resolver on a type of ``schema``
-    /// holds it weakly, so the release of the last copy of this schema releases each group.
+    /// The one owner of the groups and of the resolvers of their root fields. Each run gives it to the resolvers of
+    /// ``schema`` in its context (``GroupRunContext/owner``), and no resolver holds it, so the release of the last
+    /// copy of this schema releases each group.
     let owner: ComposedGraphQLOwner
 
     /// Composes the one schema from the static SDL of each group.
@@ -61,6 +66,17 @@ public struct ComposedGraphQLSchema: Sendable {
     ///   one type, and ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the composed SDL does not
     ///   build.
     public init(groups: [GraphQLCatalogGroup]) throws(GraphQLCompositionError) {
+        try self.init(groups: groups, cache: ComposedSchemaParts.sharedCache)
+    }
+
+    /// Composes the one schema from the static SDL of each group, reading the parts of an earlier schema of equal
+    /// groups from a cache.
+    ///
+    /// - Parameters:
+    ///   - groups: The groups, in any order.
+    ///   - cache: The cache of the parts of the composed schemas.
+    /// - Throws: Each refusal of ``init(groups:)``.
+    init(groups: [GraphQLCatalogGroup], cache: ComposedSchemaPartsCache) throws(GraphQLCompositionError) {
         let sortedGroups = groups.sorted { first, second in first.name < second.name }
         if let duplicate = zip(sortedGroups, sortedGroups.dropFirst()).first(where: { $0.name == $1.name }) {
             throw .duplicateGroup(name: duplicate.0.name)
@@ -70,26 +86,33 @@ public struct ComposedGraphQLSchema: Sendable {
         }) {
             throw .reservedRootFieldName(group: reserved.name)
         }
-        let packages = try sortedGroups.map { group throws(GraphQLCompositionError) in
-            try GroupPackageSchema(group: group)
-        }
-        let reservedNames = Dictionary(
-            sortedGroups.flatMap { group in [(group.queryTypeName, group.name), (group.mutationTypeName, group.name)] }
-        ) { first, _ in first }
-        let rootNames = Set(OperationType.allCases.map(\.conventionalRootTypeName))
-        var merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
-        let searchTypes = try ComposedUnifiedSearch.typeDefinitions()
-        try merge.add(shared: searchTypes, for: ComposedUnifiedSearch.fieldName)
-        let sdl = try ComposedGraphQLSDL(packages: packages, merge: merge).text
-        do {
-            schema = try buildSchema(source: sdl)
-        } catch {
-            throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
-        }
-        unifiedSearch = try UnifiedSearchCatalog(packages: packages, searchTypes: searchTypes)
+        let parts = try Self.partsOf(sortedGroups, cache: cache)
+        schema = parts.schema
+        sdl = parts.sdl
+        unifiedSearch = parts.unifiedSearch
         owner = ComposedGraphQLOwner(
-            groups: sortedGroups, delegations: ComposedGraphQLResolvers.delegations(of: packages))
-        ComposedGraphQLResolvers.install(on: schema, groupNames: Set(sortedGroups.map(\.name)), owner: owner)
+            groups: sortedGroups,
+            delegations: ComposedGraphQLResolvers.delegations(
+                of: sortedGroups, packageRootTypeNames: parts.packageRootTypeNames))
+    }
+
+    /// Gives the parts of the schema of some groups: the composition of an earlier schema of equal groups, or a new
+    /// composition.
+    ///
+    /// - Parameters:
+    ///   - sortedGroups: The groups, in the order of their names.
+    ///   - cache: The cache of the parts.
+    /// - Returns: The parts.
+    /// - Throws: Each refusal of the composition of the groups.
+    private static func partsOf(
+        _ sortedGroups: [GraphQLCatalogGroup], cache: ComposedSchemaPartsCache
+    ) throws(GraphQLCompositionError) -> ComposedSchemaParts {
+        let composition = cache.value(for: sortedGroups.map(GroupFingerprint.init(of:))) {
+            Result { () throws(GraphQLCompositionError) in
+                try ComposedSchemaParts(sortedGroups: sortedGroups, packageCache: GroupPackageSchema.sharedCache)
+            }
+        }
+        return try composition.get()
     }
 
     /// Closes the schema: it releases each group, and so the graph of each group. Each copy of the schema shares
@@ -115,10 +138,5 @@ public struct ComposedGraphQLSchema: Sendable {
     ) throws -> String {
         try GraphQLResponse(result: GraphQLResult(errors: [GroupScopeCheck.responseError(of: closed)]))
             .json(formattedWith: formatting)
-    }
-
-    /// The composed schema in SDL.
-    public var sdl: String {
-        printSchema(schema: schema)
     }
 }
