@@ -141,12 +141,12 @@ struct SchemaOnlyGroupTests {
     /// The start of each line of the output of the exit test that holds the fingerprint of one group.
     private static let fingerprintMark = "schema-only-group: "
 
-    /// Gives the fingerprint of each schema-only group of the package, one line each (``GroupFingerprint``).
+    /// Gives the fingerprint of each schema-only group of the package, one line each (``GroupCompositionFingerprint``).
     ///
     /// - Returns: The lines, in the order of ``Group/allCases``.
     /// - Throws: The error of a schema that does not build.
     static func schemaOnlyFingerprints() throws -> [String] {
-        try schemaOnlyGroups().map { group in fingerprintMark + GroupFingerprint.text(of: group) }
+        try schemaOnlyGroups().map { group in fingerprintMark + GroupCompositionFingerprint.text(of: group) }
     }
 
     /// The exit test makes the groups in a new process, with no static value made yet, while the process can open
@@ -248,7 +248,7 @@ enum FileDescriptorLimit {
 /// The fingerprint of a group: each value of the group, and each value of its endpoint for a call with no session,
 /// as one line of text that is the same in each process. A set and a dictionary have their elements in sorted order,
 /// because their order of iteration changes from one process to the next.
-enum GroupFingerprint {
+enum GroupCompositionFingerprint {
     /// The label of the endpoint resolver of a group. It is a closure, so the fingerprint reads the endpoint that it
     /// gives in its place.
     private static let endpointLabel = "endpoint"

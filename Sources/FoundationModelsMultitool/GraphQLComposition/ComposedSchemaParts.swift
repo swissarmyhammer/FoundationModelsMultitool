@@ -7,7 +7,7 @@ import GraphQL
 /// The fields of a catalog group that decide its composed schema: each stored field of the group but its endpoint
 /// resolver, which the composition never reads for the schema. Two groups with an equal fingerprint compose the same
 /// schema.
-struct GroupFingerprint: Hashable, Sendable {
+struct GroupCompositionFingerprint: Hashable, Sendable {
     /// The name of the group.
     let name: String
 
@@ -132,4 +132,4 @@ struct ComposedSchemaParts: @unchecked Sendable {
 
 /// The parts of the composed schema of each group set, by the fingerprints of the groups in the order of their names:
 /// the result of the composition, or its refusal.
-typealias ComposedSchemaPartsCache = OnceCache<[GroupFingerprint], Result<ComposedSchemaParts, GraphQLCompositionError>>
+typealias ComposedSchemaPartsCache = OnceCache<[GroupCompositionFingerprint], Result<ComposedSchemaParts, GraphQLCompositionError>>
