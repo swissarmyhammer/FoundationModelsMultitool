@@ -30,7 +30,8 @@ enum ComposedGraphQLResolvers {
     /// Gives each field of the composed schema its resolver, and each object type of a package its type check.
     ///
     /// The fields of each type get their resolver here, one time, before the schema is shared or runs a document, so
-    /// the schema is immutable after this call.
+    /// the schema is immutable after this call (its lazy members, the validation, the field maps and the interfaces
+    /// of each type, are filled by it).
     ///
     /// The GraphQL library keeps the object types of the schema for the life of the process, and the composed schemas
     /// of equal groups share one schema. So no closure on a type holds a group or an owner: the resolver of the root
@@ -58,6 +59,10 @@ enum ComposedGraphQLResolvers {
                 type.isTypeOf = isTypeOf(typeNamed: type.name)
             }
         }
+        // The first `graphql` run on a schema validates it and keeps the errors in a member that the library does not
+        // guard, and reads the field maps and the interfaces of each type into their caches. Do it here, before the
+        // schema is shared, so no two runs write them at the same time.
+        _ = validateSchema(schema: schema)
     }
 
     /// Gives the resolver of one root field: the delegation of a group, the unified search of the field `search` in

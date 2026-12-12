@@ -59,4 +59,14 @@ struct GroupPackageSchemaCacheTests {
             #expect(name == "ping")
         }
     }
+
+    @Test("an SDL that does not build is built once for each of its builds")
+    func invalidSDLBuildsOnce() {
+        let cache = GroupPackageSchemaCache()
+        let group = Self.group(sdl: "type Query {")
+        for _ in 0..<2 {
+            _ = try? GroupPackageSchema(group: group, cache: cache)
+        }
+        #expect(cache.builds == 1)
+    }
 }

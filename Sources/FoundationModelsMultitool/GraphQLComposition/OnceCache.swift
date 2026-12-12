@@ -10,7 +10,12 @@ import Synchronization
 /// that work one time here, and every other caller, concurrent or later, reads the value. A caller that waits for the
 /// computation of the same key does not run it again. A caller of another key does not wait for it.
 ///
-/// The cache keeps at most ``capacity`` keys: when it is full, the next new key starts it again empty.
+/// The cache keeps at most ``capacity`` keys: when it is full, the next new key evicts the oldest key whose value is
+/// computed. A key whose computation runs is never evicted, so a concurrent caller never computes it again (when
+/// every key is computing, the cache grows past ``capacity`` until one ends).
+///
+/// The computation of a value must stay synchronous and short: a caller of the same key waits for it on a lock, and
+/// that blocks a thread of the cooperative pool.
 final class OnceCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     /// The value of one key. It is made empty when the key is first asked for, and filled by the first computation.
     private final class Slot: Sendable {
@@ -21,8 +26,17 @@ final class OnceCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     /// The number of keys that the cache keeps.
     let capacity: Int
 
-    /// The slot of each key.
-    private let slots = Mutex<[Key: Slot]>([:])
+    /// The slot of each key, and the keys in the order of their first request.
+    private struct Table {
+        /// The slot of each key.
+        var slots: [Key: Slot] = [:]
+
+        /// The keys, the oldest first.
+        var order: [Key] = []
+    }
+
+    /// The table of the cache.
+    private let table = Mutex(Table())
 
     /// The number of computations that this cache has run.
     private let computations = Atomic<Int>(0)
@@ -47,15 +61,16 @@ final class OnceCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     ///   - compute: The computation of the value of the key. It runs at most one time for the key.
     /// - Returns: The value.
     func value(for key: Key, compute: () -> Value) -> Value {
-        let slot = slots.withLock { slots in
-            if let slot = slots[key] {
+        let slot = table.withLock { table in
+            if let slot = table.slots[key] {
                 return slot
             }
-            if slots.count >= capacity {
-                slots.removeAll()
+            if table.slots.count >= capacity {
+                Self.evictOldestComputed(from: &table)
             }
             let slot = Slot()
-            slots[key] = slot
+            table.slots[key] = slot
+            table.order.append(key)
             return slot
         }
         return slot.value.withLock { value in
@@ -67,5 +82,20 @@ final class OnceCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
             value = computed
             return computed
         }
+    }
+
+    /// Removes the oldest key whose value is computed. A slot whose computation runs holds its lock, so the lock is
+    /// only tried, and that slot stays.
+    ///
+    /// - Parameter table: The table of the cache.
+    private static func evictOldestComputed(from table: inout Table) {
+        let index = table.order.firstIndex { key in
+            table.slots[key]?.value.withLockIfAvailable { value in value != nil } ?? false
+        }
+        guard let index else {
+            return
+        }
+        table.slots[table.order[index]] = nil
+        table.order.remove(at: index)
     }
 }
