@@ -109,3 +109,64 @@ struct SnapshotsContext: Sendable {
         + "checkpoints."
 
 }
+
+extension SnapshotError: CorrectiveFailure {
+
+    /// The last sentence of each correction after which no snapshot
+    /// operation of the session can give a value.
+    private static let stopCallingSnapshots = "Do not call tools.snapshots again in this session."
+
+    /// The correction that tells the model why the operation gave no value,
+    /// and what to do next.
+    ///
+    /// The operations and the fields of this capability call only the list,
+    /// take and rollback operations of the store. Thus ``sessionKeyOpen``, ``invalidSessionKey``
+    /// and ``unreadableTimeline`` come only from an open or a remove that a
+    /// caller of ``SnapshotsContext/perform(_:)`` runs, and ``noTimeline``
+    /// comes only from `SnapshotStore.timelineSummary(sessionKey:)`, which no
+    /// verb calls. ``fileNotInCheckpoint(path:)`` comes only from the file
+    /// reads of the store, which no verb calls. Each case has its own text all
+    /// the same.
+    ///
+    /// ``unavailable`` means that no session is bound, that the session did
+    /// not open its session key, or that its working folder is not in a git
+    /// work tree. ``notAvailable(cause:)`` means that an earlier open of the
+    /// session or a timeline conflict of the key stopped the snapshots of the
+    /// session; its text names only the cause case, never a path or the text
+    /// of a file.
+    var correctiveMessage: String {
+        switch self {
+        case .unavailable:
+            "No snapshots are available for this session: no session is bound to the call, this session did not "
+                + "open its session key, or the working folder of the session is not in a git work tree. "
+                + Self.stopCallingSnapshots
+        case .notAvailable(let cause):
+            "Snapshots are not available for this session: \(cause.rawValue). \(Self.stopCallingSnapshots)"
+        case .noTimeline:
+            "This session key has no snapshot timeline, thus no snapshot is available for this session. "
+                + Self.stopCallingSnapshots
+        case .invalidCheckpoint(let index):
+            "There is no checkpoint \(index). A valid index is from 0 (the baseline, the state when the "
+                + "session opened) to the count of checkpoints. \(SnapshotsContext.seeCheckpoints)"
+        case .workingDirectoryMismatch:
+            "The snapshots of this session key belong to a different working folder, thus no snapshot is "
+                + "available for this working folder."
+        case .timelineConflict:
+            "Another writer changed the snapshot timeline of this session after this session read it, for "
+                + "example a second app instance on the same session. The operation recorded no checkpoint, and "
+                + "the checkpoints of this session are not current. \(Self.stopCallingSnapshots)"
+        case .unreadableTimeline:
+            "The snapshot timeline of this session holds a checkpoint that cannot be read, thus no snapshot is "
+                + "available for this session. \(Self.stopCallingSnapshots)"
+        case .sessionKeyOpen:
+            "The snapshots of this session cannot be removed while a session has them open. The checkpoints did "
+                + "not change. \(SnapshotsContext.seeCheckpoints)"
+        case .invalidSessionKey:
+            "The session key of this session is not a valid name for its snapshots, thus no snapshot is "
+                + "available for this session. \(Self.stopCallingSnapshots)"
+        case .fileNotInCheckpoint(let path):
+            "The file \(path) is not one of the files that this checkpoint changed. "
+                + SnapshotsContext.seeCheckpoints
+        }
+    }
+}
