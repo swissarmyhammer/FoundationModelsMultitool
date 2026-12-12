@@ -257,9 +257,7 @@ type GitStatus {
   """True when no file below the session folder differs from HEAD."""
   isClean: Boolean!
 
-  """
-  Each uncommitted file below the session folder, in path order.
-  """
+  """Each uncommitted file below the session folder, in path order."""
   files(
     """The most items of the page. The default is 10."""
     first: Int = 10

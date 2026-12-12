@@ -181,7 +181,7 @@ struct GraphQLReadCoverageTests {
             Unchecked(type: "FileSearchPage", fields: "items nextCursor unknownKeys total rows skipped", reason: page),
             Unchecked(type: "FileSearchHit", fields: "path line isMatch", reason: searchFact),
             Unchecked(type: "SearchRow", fields: "id noun title matchedKeys", reason: searchFact),
-            Unchecked(type: "GlobResult", fields: "pattern files total nextCursor skipped", reason: searchFact),
+            Unchecked(type: "GlobResult", fields: "pattern files total nextCursor", reason: searchFact),
             Unchecked(
                 type: "GrepResult", fields: "matches files matchCount fileCount elapsedMs skipped", reason: searchFact),
             Unchecked(type: "GrepLine", fields: "file line isMatch", reason: searchFact),
