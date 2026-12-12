@@ -142,7 +142,7 @@ struct InlineSettleGraceTests {
                 latch.release()
                 // The spin stops with the latch, and the slow snippet settles.
                 let settled = await context.wait(
-                    completionToken: slow.completionToken, seconds: scriptedRunSettlementSeconds)
+                    completionToken: slow.completionToken, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false)
                 if case .settled = settled {} else {
                     Issue.record("the slow snippet never settled: \(settled)")
                 }

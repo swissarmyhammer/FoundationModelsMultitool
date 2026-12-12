@@ -414,7 +414,8 @@ struct MCPServerCallTests {
                 #expect(PendingRunEnvelope.isRendered(text: rendered), "answer was: \(rendered)")
                 let envelope = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(rendered.utf8))
                 let settlement = await context.wait(
-                    completionToken: envelope.completionToken, seconds: scriptedRunSettlementSeconds)
+                    completionToken: envelope.completionToken, seconds: scriptedRunSettlementSeconds,
+                    endsWhenBlocked: false)
                 guard case .settled(let terminal) = settlement else {
                     Issue.record("the background run never settled: \(settlement)")
                     return

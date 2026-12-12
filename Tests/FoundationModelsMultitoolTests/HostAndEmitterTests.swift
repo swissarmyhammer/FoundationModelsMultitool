@@ -91,7 +91,7 @@ struct HostAndEmitterTests {
             let token = try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(rendered.utf8)).completionToken
             latch.release()
             let settlement = await run.context
-                .wait(completionToken: token, seconds: scriptedRunSettlementSeconds)
+                .wait(completionToken: token, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false)
             guard case .settled(let terminal) = settlement else {
                 Issue.record("the background run never settled: \(settlement)")
                 return

@@ -362,7 +362,7 @@ struct SuspendedContextTests {
         of completionToken: String, on context: ToolContext
     ) async throws -> OperationEvent {
         let settlement = await context.wait(
-            completionToken: completionToken, seconds: scriptedRunSettlementSeconds
+            completionToken: completionToken, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false
         )
         guard case .settled(let terminal) = settlement else {
             Issue.record("run \(completionToken) did not settle: \(settlement)")

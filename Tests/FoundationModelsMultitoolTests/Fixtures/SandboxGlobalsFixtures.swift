@@ -362,7 +362,7 @@ private func expectProgress(
 func settle(_ run: ScriptedRun, on context: ToolContext) async {
     await run.gate.open()
     _ = await context.wait(
-        completionToken: run.completionToken, seconds: scriptedRunSettlementSeconds
+        completionToken: run.completionToken, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false
     )
 }
 

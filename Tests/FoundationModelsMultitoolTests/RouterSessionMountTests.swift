@@ -135,7 +135,9 @@ struct RouterSessionMountTests {
                 // finishes, and the token the envelope names resolves to a result.
                 await gate.release()
                 let collected = await context
-                    .wait(completionToken: envelope.completionToken, seconds: scriptedRunSettlementSeconds)
+                    .wait(
+                        completionToken: envelope.completionToken, seconds: scriptedRunSettlementSeconds,
+                        endsWhenBlocked: false)
                 guard case .settled = collected else {
                     Issue.record("the background snippet never settled: \(collected)")
                     return

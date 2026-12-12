@@ -125,10 +125,11 @@ private enum CallResult {
 
 /// The deadline a lifecycle lookup gives the run plane: none at all.
 ///
-/// `RunPlane.wait(completionToken:seconds:)` resolves immediately for a
+/// `RunPlane.wait(completionToken:seconds:endsWhenBlocked:)` resolves immediately for a
 /// finished or unknown token and reports its deadline elapsed for a run that is
 /// still going, so a zero-second wait is the lifecycle probe of the run plane — it
-/// never suspends the calling snippet.
+/// never suspends the calling snippet. The probe asks only whether the run
+/// settled, so a blocker of the run does not change what it reports.
 private let lifecycleProbeSeconds: Double = 0
 
 /// One ambient global's `docs(name)` entry.
@@ -507,14 +508,18 @@ extension MultiTool {
         // — the run plane keeps its terminal event — or the token names
         // nothing at all. A zero-second wait separates exactly those two
         // without suspending.
-        switch await context.wait(completionToken: token, seconds: lifecycleProbeSeconds) {
+        switch await context.wait(
+            completionToken: token, seconds: lifecycleProbeSeconds, endsWhenBlocked: false
+        ) {
         case .settled(let terminal):
             return .object(terminalEventFields(of: terminal))
         case .unknownToken:
             return .object(tokenOnlyFields(result: CallResult.unknown, token: token))
-        case .deadlineElapsed, .cancelled:
+        case .deadlineElapsed, .blocked, .cancelled:
             // The run registered between the snapshot and the probe, or the
-            // probe itself was cancelled; either way the run is still going. Re-read
+            // probe itself was cancelled; either way the run is still going.
+            // A blocked run is going too, and the probe asked not to end at
+            // a blocker, so `.blocked` is the same answer as the elapsed deadline. Re-read
             // it, so the reported row carries the same fields a running run
             // always does rather than a partial one.
             let going = await context.backgroundRuns().first { $0.completionToken == token }

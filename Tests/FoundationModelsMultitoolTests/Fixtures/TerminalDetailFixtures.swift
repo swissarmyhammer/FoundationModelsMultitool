@@ -23,7 +23,8 @@ enum TerminalDetail {
         of completionToken: String, in context: ToolContext
     ) async throws -> OperationEvent {
         try terminalEvent(
-            of: await context.wait(completionToken: completionToken, seconds: scriptedRunSettlementSeconds))
+            of: await context.wait(
+                completionToken: completionToken, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false))
     }
 
     /// Waits for the terminal event of one background run, on the run plane
@@ -40,7 +41,8 @@ enum TerminalDetail {
         of completionToken: String, on runPlane: RunPlane
     ) async throws -> OperationEvent {
         try terminalEvent(
-            of: await runPlane.wait(completionToken: completionToken, seconds: scriptedRunSettlementSeconds))
+            of: await runPlane.wait(
+                completionToken: completionToken, seconds: scriptedRunSettlementSeconds, endsWhenBlocked: false))
     }
 
     /// The terminal event of one wait for a run.
@@ -69,7 +71,7 @@ enum TerminalDetail {
     ///   - completionToken: The token of the run.
     ///   - context: The session context that tracks the run.
     static func waitForEnd(of completionToken: String, in context: ToolContext) async {
-        _ = await context.wait(completionToken: completionToken, seconds: nil)
+        _ = await context.wait(completionToken: completionToken, seconds: nil, endsWhenBlocked: false)
     }
 
     /// The wait for the end of the run of a pending envelope — see

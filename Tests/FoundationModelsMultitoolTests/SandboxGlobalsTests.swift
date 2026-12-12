@@ -265,6 +265,26 @@ struct SandboxGlobalsTests {
         }
     }
 
+    @Test("status(completionToken) reports a run that waits for a permission request as running")
+    func statusWithATokenReportsABlockedRunAsRunning() async throws {
+        let clock = ManualRunClock()
+        let runPlane = RunPlane(clock: clock, userPresence: .interactive)
+        let context = makeContext(on: runPlane)
+        try await withScriptedRun(on: context, clock: clock) { run in
+            await runPlane.openPermissionRequest(ULID(), runToken: run.completionToken)
+
+            let output = try await runSnippet(
+                """
+                const row = await status("\(run.completionToken)");
+                return [row.state, row.completionToken];
+                """,
+                under: context
+            )
+
+            #expect(try RunOutput.decoded([String].self, from: output) == ["running", run.completionToken])
+        }
+    }
+
     @Test("status(completionToken) reports a finished run as complete, with its terminal outcome")
     func statusWithATokenReportsAFinishedRun() async throws {
         let clock = ManualRunClock()
@@ -757,9 +777,19 @@ private struct InstalledGlobalsProbe: Decodable {
 /// - Parameter userPresence: tells if a user can answer questions.
 /// - Returns: the context.
 private func makeContext(userPresence: UserPresence) -> ToolContext {
+    makeContext(on: RunPlane(userPresence: userPresence))
+}
+
+/// Makes a session context over `runPlane`, with a sink that records and no
+/// Router session.
+///
+/// - Parameter runPlane: the run plane of the session; the test keeps it, to
+///   act on it as a host does.
+/// - Returns: the context.
+private func makeContext(on runPlane: RunPlane) -> ToolContext {
     ToolContext(
         sessionID: ULID(),
-        runPlane: RunPlane(userPresence: userPresence),
+        runPlane: runPlane,
         sink: RecordingEventSink(),
         tool: "runCode",
         op: "runCode",
