@@ -175,6 +175,18 @@ extension Glob {
     ///   a cancel stops the git-aware listing of the files, and the answer
     ///   would hold no file.
     func call(arguments: GlobArguments) async throws -> GlobResult {
+        try await pageWithCursors(arguments: arguments).result
+    }
+
+    /// Finds the matching files as ``call(arguments:)`` does, and gives the
+    /// cursor after each file of the page too. A caller that cuts the page to
+    /// fit the room of the call uses them.
+    ///
+    /// - Parameter arguments: What to match, and how.
+    /// - Returns: The matches newest first, or the correction, and the cursor
+    ///   after each file of the page (none for the correction).
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    func pageWithCursors(arguments: GlobArguments) async throws -> (result: GlobResult, cursors: [String]) {
         let resolved = Resolved(arguments)
         let pattern = resolved.pattern
         let output = await GlobEngine().run(
@@ -188,21 +200,23 @@ extension Glob {
         try Task.checkCancellation()
         switch output {
         case .content(let matches):
-            return GlobResult(
+            let result = GlobResult(
                 pattern: matches.pattern,
                 files: matches.files,
                 total: matches.total,
                 nextCursor: matches.nextCursor,
                 correction: nil
             )
+            return (result, matches.cursors)
         case .corrective(let message):
-            return GlobResult(
+            let result = GlobResult(
                 pattern: pattern,
                 files: [],
                 total: 0,
                 nextCursor: nil,
                 correction: message
             )
+            return (result, [])
         }
     }
 }

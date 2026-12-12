@@ -1,8 +1,20 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: a280
+comments:
+- actor: claude-code
+  id: 01m9bnj8nmw6dbr0bwxmn9nv14
+  text: |-
+    HELP CARD (self-contained). Branch `help/01M98NHN`, from origin/main.
+    Files: Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsToolText+Share.swift, Capabilities/Sessions/SessionsGraphShare.swift (field texts only), the `add share` description, Tests/FoundationModelsMultitoolTests/SessionsShare*Tests.swift, and the sessions golden if the texts change (record locally).
+    Acceptance:
+    - With a fake sharer that keeps a private share private, `add share` and `edit share` with anyoneWithLink true give an answer that has the stated sentence.
+    - A request that agrees with the result does not have that sentence.
+    - The GraphQL field text of `anyoneWithLink` says it is the actual access.
+    - No new field.
+  timestamp: 2026-12-08T20:29:49.108783+00:00
+position_column: done
+position_ordinal: ffffffffe980
 title: A share answer says why a share stayed private
 ---
 ## Why

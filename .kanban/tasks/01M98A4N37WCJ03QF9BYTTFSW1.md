@@ -21,8 +21,12 @@ comments:
 
     What the host must give: nothing new beyond the web context of the tool; the host rule applies the deny rules and hooks of the tool call to the mutation. The host rule of ACPAgent reads one mark on each field: "safe for an external viewer" or "not safe". No field with the mark "not safe" goes to main before the id of that rule.
   timestamp: 2026-12-07T14:16:37.790584+00:00
-position_column: todo
-position_ordinal: '9880'
+- actor: claude-code
+  id: 01m9n24crda7b2z44cm6434192
+  text: 'Closed by the sweep (2026-12-12), OBSOLETE: step 5 made web a tool-only noun on purpose. Web/WebTool.swift:12 "the web has no GraphQL group"; operations state exposure: .tool; shown as tools.web.search and tools.web.read; search web pages with limit and cursor.'
+  timestamp: 2026-12-12T12:02:35.917465+00:00
+position_column: done
+position_ordinal: fffffffffff280
 title: The web verbs have a GraphQL endpoint
 ---
 ## Why

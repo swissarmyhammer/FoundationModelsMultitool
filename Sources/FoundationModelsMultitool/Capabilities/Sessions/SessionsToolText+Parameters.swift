@@ -10,17 +10,23 @@
 // decides if a call is accepted, or what a call removes, is in the text of the
 // parameter, and not only in the description of the operation.
 
+import FoundationModelsExtras
+
 extension SessionsToolText {
+    /// The sentence of each size parameter of a page: a size has no maximum,
+    /// and a size below 1 is the shared refusal of the page standard.
+    static let sizeBelowOne = "A size below 1 gives \(PageError.pageSizeBelowOne.code)."
+
     /// The `limit` guide of `list sessions` and `list external sessions`.
     static let pageLimit = """
-        Optional. The most sessions to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+        Optional. The most sessions to give. \(SessionsToolText.sizeBelowOne) The default is \(SessionsToolInput.defaultPageSize). \
         When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call \
         for the rest.
         """
 
     /// The `limit` guide of `read session`.
     static let itemLimit = """
-        Optional. The most messages to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+        Optional. The most messages to give. \(SessionsToolText.sizeBelowOne) The default is \(SessionsToolInput.defaultPageSize). \
         When the messages do not all fit in your context, the answer has the first ones that fit, and the next call \
         for the rest.
         """

@@ -1,0 +1,1 @@
+{"id":"01M9N24N84NDM18XNSWGWAJ5W5","timestamp":"2026-12-12T12:02:44.612177Z","op":"create","item_id":"01M9N24N83AAR6S9KQ2KDS9JTY","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 0e8a16\n+tag_name: sweep\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 0e8a16\n-tag_name: sweep\n","transaction_id":null}

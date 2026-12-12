@@ -258,8 +258,22 @@ comments:
     - rules: no limit with no source (10 is the decision of ^w21dqj), no time, no forEach. The new declarations `messageSeparator`, `isMessage`, `id`, `session(ofItem:)` and `message` have doc comments.
     - new findings: none.
   timestamp: 2026-12-07T16:46:31.415024+00:00
-position_column: review
-position_ordinal: '9480'
+- actor: claude-code
+  id: 01m98vzsv8k9k1a4tkngryhzsr
+  text: |-
+    ### review — clean, done
+    - By hand: the two findings (SessionQueryRequestReader.swift:174, SessionQueryRequestTests.swift:206) are corrected by ae6452ed (review of 2026-12-07); the boxes are ticked.
+    - Engine, one run for each own commit of the card, on the main checkout (clean, built): 84bc8d3c, 83476660, b8dd4d03, 9ec17733, 122a1f19, ae6452ed: 0 findings each. 50b25952 is a merge of main 498be0c5 into the branch: its diff is the work of other cards (one engine task failed on it); its own conflict lines are in the commits above. The code is on main.
+    - The last step (delete the first port, SessionSearchQuery(parsing:) and score) waits for ACPAgent and TestudoApp, which still use the first port on origin/main: card 01M98VZNXA07GR46F740H9XZ9D.
+  timestamp: 2026-12-07T18:24:20.840126+00:00
+- actor: claude-code
+  id: 01m98w85hc16jpqde06d6qbngf
+  text: |-
+    ### review — correction of my closing comment
+    - My closing comment said that the conflict lines of the merge 50b25952 are in the other commits. That is not true: the merge has its own resolved lines. I ran the engine on 50b25952 again: 1 finding (SessionsToolText+Messages.swift:130, reuse, from e7489900 of card ^47qbhfz), corrected by 37344af1; one of 14 engine tasks failed again on this merge, as in the first run (the same task, on a diff of 51 files of other cards). The resolved lines of the merge are in the reviewed diff. The card stays done.
+  timestamp: 2026-12-07T18:28:54.956309+00:00
+position_column: done
+position_ordinal: ffffffffca80
 title: Session search has no parser of its own
 ---
 ## Context

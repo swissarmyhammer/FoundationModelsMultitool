@@ -1,0 +1,1 @@
+{"id":"01M9C613FJMXH0BH15FH8011GG","timestamp":"2026-12-09T01:17:32.530199Z","op":"create","item_id":"01M9C613FJ5D8WWZ60NB00RGDC","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 0e8a16\n+tag_name: invocation\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 0e8a16\n-tag_name: invocation\n","transaction_id":null}

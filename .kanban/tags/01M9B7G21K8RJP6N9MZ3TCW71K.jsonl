@@ -1,0 +1,1 @@
+{"id":"01M9B7G21K2NB5YA1GV2Z0AM51","timestamp":"2026-12-08T16:23:56.723584Z","op":"create","item_id":"01M9B7G21K8RJP6N9MZ3TCW71K","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: '008672'\n+tag_name: needs-input\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: '008672'\n-tag_name: needs-input\n","transaction_id":null}

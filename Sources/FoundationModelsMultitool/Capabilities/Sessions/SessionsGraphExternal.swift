@@ -49,7 +49,7 @@ struct SessionsGraphExternalSessionsArguments: Codable, Sendable {
     /// True to include the automated sessions, or `nil` for the default.
     let automated: Bool?
 
-    /// The most sessions of the page, or `nil` for the default.
+    /// The most sessions of the page, or `nil` for the size of `ListPaging`.
     let first: Int?
 
     /// The `nextCursor` of the page before, or `nil` for the first page.
@@ -62,7 +62,8 @@ struct SessionsGraphExternalSessionsArguments: Codable, Sendable {
     /// - Returns: The arguments.
     func listArguments(callerFolder: URL?) -> ExternalSessionListArguments {
         ExternalSessionListArguments(
-            source: source, folder: folder, automated: automated, limit: first, callerFolder: callerFolder,
+            source: source, folder: folder, automated: automated, limit: first ?? ListPaging.defaultSize,
+            callerFolder: callerFolder,
             cursor: after)
     }
 }
@@ -615,10 +616,9 @@ extension SessionsGraphAPI {
             Argument("automated", at: \.automated)
                 .defaultValue(false)
                 .description("True to also give the sessions that a program started. False: only the typed sessions.")
-            Argument("first", at: \.first)
-                .description("The most sessions to give, 1 or more. None: each session.")
-            Argument("after", at: \.after)
-                .description("The nextCursor of the page before, or no cursor for the first page.")
+            Argument(GraphQLPage.firstArgument, at: \.first).defaultValue(ListPaging.defaultSize)
+                .description(ListPaging.firstText)
+            Argument(GraphQLPage.afterArgument, at: \.after).description(ListPaging.afterText)
         }
         .description(
             "The sessions of other agents, such as Claude Code or Codex, from the index of this server, the newest "

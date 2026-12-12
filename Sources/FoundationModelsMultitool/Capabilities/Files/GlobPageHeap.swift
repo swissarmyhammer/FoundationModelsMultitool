@@ -111,32 +111,46 @@ struct GlobPageHeap {
                 throw .invalidCursor
             }
         }
-        let page = kept.sorted { lhs, rhs in lhs.rank > rhs.rank }.prefix(request.size)
-        guard kept.count > request.size, let last = page.last else {
-            return GlobMatches(pattern: pattern, files: page.map(\.resultPath), total: total, nextCursor: nil)
-        }
-        let cursor = PageCursor(
-            id: Self.pageID(path: last.resultPath, copy: copy(ofLast: last, in: page)),
-            orderValue: .integer(last.modificationMilliseconds), list: list.key)
+        let page = Array(kept.sorted { lhs, rhs in lhs.rank > rhs.rank }.prefix(request.size))
+        let cursors = Self.cursors(after: page, copiesBefore: copiesBeforeCursor, list: list)
         return GlobMatches(
-            pattern: pattern, files: page.map(\.resultPath), total: total, nextCursor: cursor.text)
+            pattern: pattern, files: page.map(\.resultPath), total: total,
+            nextCursor: kept.count > request.size ? cursors.last : nil, cursors: cursors)
     }
 
-    /// The copy number of the last match of a page.
+    /// The copies of a match that the pages before the cursor gave: the copies
+    /// up to the copy of the cursor when the cursor has the time and the path
+    /// of the match, and none in each other case.
     ///
-    /// The copies of one match in the page come after the copies on the
-    /// pages before. Those are the copies up to the copy of the cursor when
-    /// the cursor has the time and the path of the match, and none in each
-    /// other case.
+    /// - Parameter match: the match.
+    /// - Returns: the number of copies.
+    private func copiesBeforeCursor(of match: GlobEngine.Match) -> Int {
+        cursorPlace.map { place in place.holds(match) ? place.copy + 1 : 0 } ?? 0
+    }
+
+    /// The cursor after each match of a page.
+    ///
+    /// The copies of one match in the page come after the copies on the pages
+    /// before, so the copy number of a match is the copies before the cursor
+    /// and the copies of the page up to it.
     ///
     /// - Parameters:
-    ///   - last: the last match of `page`.
     ///   - page: the matches of the page, in the order of the page.
-    /// - Returns: the copy number of `last`.
-    private func copy(ofLast last: GlobEngine.Match, in page: ArraySlice<GlobEngine.Match>) -> Int {
-        let copiesInPage = page.reversed().prefix { match in match.rank == last.rank }.count
-        let copiesBefore = cursorPlace.map { place in place.holds(last) ? place.copy + 1 : 0 } ?? 0
-        return copiesBefore + copiesInPage - 1
+    ///   - copiesBefore: gives the copies of a match on the pages before.
+    ///   - list: the identity of the list, which each cursor names.
+    /// - Returns: the cursors, one for each match, in the same order.
+    private static func cursors(
+        after page: [GlobEngine.Match], copiesBefore: (GlobEngine.Match) -> Int, list: PageList
+    ) -> [String] {
+        var copiesInPage = 0
+        return page.indices.map { index in
+            let match = page[index]
+            copiesInPage = index > 0 && page[index - 1].rank == match.rank ? copiesInPage + 1 : 1
+            return PageCursor(
+                id: pageID(path: match.resultPath, copy: copiesBefore(match) + copiesInPage - 1),
+                orderValue: .integer(match.modificationMilliseconds), list: list.key
+            ).text
+        }
     }
 
     // MARK: Page ids

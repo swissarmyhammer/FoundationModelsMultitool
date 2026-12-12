@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: a680
+comments:
+- actor: wballard
+  id: 01m9fvj4txkkwps7fstjdagz3b
+  text: 'DONE at 302dceb6 (with a027151e and 89ce96b2): MultiTool.Builder.withInnerCallCheck, InnerCall, the check in ToolInvoker.invokeNoting, the tests, and the hook in docs/GUIDE.md.'
+  timestamp: 2026-12-10T11:31:34.365618+00:00
+position_column: done
+position_ordinal: ffffffffffa880
 title: A host checks each call inside a runCode snippet before it runs
 ---
 ## Why

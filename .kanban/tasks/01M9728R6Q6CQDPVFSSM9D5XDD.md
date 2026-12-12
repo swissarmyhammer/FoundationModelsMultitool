@@ -142,8 +142,47 @@ comments:
     evidence: 0 new findings; 1 open box — Tests/Support/MCPTestServer/ScriptedServer.swift:738
     task: ^m9d5xdd
   timestamp: 2026-12-07T14:47:42.003042+00:00
-position_column: review
-position_ordinal: '9180'
+- actor: claude-code
+  id: 01m99865wt47a6nz0v8b05w9vp
+  text: |-
+    ### The hang of the wip test is a swift-sdk client defect (2026-12-07)
+    - Branch sdk-a8a0126 merged with main (d5669307), pin swift-sdk a8a0126; ScriptedServer.swift:738 uses `async let` (not committed).
+    - A filtered MCP run held build slot 3 for about 60 min (all threads idle: an await that never resumes); ended by pid. A guarded run with the event stream: 252 tests pass, `aFailedSecondQuestionEndsTheCall` (MCPElicitationTests.swift:2070) hangs alone.
+    - Cause in swift-sdk a8a0126 Client.swift: the receive loop awaits `handleIncomingRequest` inline (:223, :1010), so a held elicitation handler stops the read of each other message (the answer of tools/call too); and notifications/cancelled (:260) does not cancel a handler of a request of the server.
+    - Proposed fix (sent to the coordinator for a decision): each request of the server in its own Task by id, not awaited by the loop; notifications/cancelled cancels that task, and no response goes. Two deterministic tests in swift-sdk. Then the pin, and the wip test passes.
+  timestamp: 2026-12-07T21:57:32.698116+00:00
+- actor: claude-code
+  id: 01m9987fsbd5q5h1rck4khvd93
+  text: |-
+    ### The swift-sdk fix is approved (2026-12-07)
+    - The coordinator approved the design with 3 conditions: the doc says that handlers can end in any order, and nothing may depend on the old order; a close of the client cancels each live handler and waits for its end, with a test; its own review before the push to the fork's main, then the pin.
+    - Work in swift-sdk worktree client-request-tasks (one implementer agent).
+    - Multitool check of the order: the client registers only `elicitation/create` (MCPServer+Elicitation.swift:129); no code depends on the order of the answers.
+    - To check at the pin, with a test each (done on main 9803d1ea):
+      - [x] Two questions of one server can now reach the host at the same time (before, the loop made each wait for the answer of the one before). Test twoQuestionsReachTheHostAtTheSameTime.
+      - [x] A disconnect with a question that the host holds ends: answerElicitation must end on a cancel, because the client now waits for each handler at its close. Test aDisconnectEndsWhileTheHostHoldsAQuestion.
+    - The guard of my own runs (300 s with no test event, from a full run of under 40 s) is only a guard of my runs and never a test. It goes away when each MCP test has an event end.
+  timestamp: 2026-12-07T21:58:15.595953+00:00
+- actor: claude-code
+  id: 01m99werc1yntc7khqv51sywy7
+  text: |-
+    ### State (2026-12-07): swift-sdk fix on the fork's main; Multitool side in review
+    - swift-sdk main 071ef7662d4e5611ae39aa3b2455a71aa0aeb65c: each request of the server in its own task; only notifications/cancelled cancels a handler; disconnect waits for each handler of its connection. 4 rounds of review; 582 green.
+    - Multitool branch sdk-a8a0126: 1778af42 (async let), a0ba51c1 (merge main ad73f932), 8c0a988d (answerElicitation ends on a cancel; tests of the 2 checks: twoQuestionsReachTheHostAtTheSameTime, aDisconnectEndsWhileTheHostHoldsAQuestion). The wip tests of d89c87cc pass with no change. Filtered 253 green.
+    - Review by hand: do not merge: B1 a question of a bound run stays open on the run plane after the cancel (fix: ToolContext.endElicitation); B2 FirstResult copies race(endingWork:) / SingleResume / Extras Promise; 8 minor (a cancelled handler starts the answerer; URL hold stays; no log record; tests of the server cancel, the context path and URL mode; suite time limits; an always-true assertion; two docs). In work.
+  timestamp: 2026-12-08T03:51:45.281992+00:00
+- actor: claude-code
+  id: 01m99y8sg1s1895my2xmp1w3e9
+  text: |-
+    ### done (2026-12-07)
+    - swift-sdk fork main 071ef7662d4e5611ae39aa3b2455a71aa0aeb65c: MCP.Client runs each request of the server in its own task; only notifications/cancelled cancels a handler (no response goes); disconnect and the end of a loop cancel and wait for the handlers of their own connection; a duplicate live id gets invalidRequest. 4 review rounds (1 blocker, 7 minor, all corrected); 582 green.
+    - Multitool main 9803d1eaa28b9cf6c2fbada581208e20345f0985 (pins swift-sdk 071ef76): 1778af42 (ScriptedServer: the first question is an async let), 8c0a988d + 7b62e4e4 + 572fb22e + 9803d1ea (answerElicitation ends on a cancel: the race with SingleResume; a bound run's question ends through ToolContext.endElicitation; a cancelled handler starts no answerer; a held URL flow ends only its own hold; records mcpElicitationHandlerCancelled and mcpElicitationURLHoldCancelled). The wip tests of d89c87cc pass. Tests of the 2 checks: twoQuestionsReachTheHostAtTheSameTime, aDisconnectEndsWhileTheHostHoldsAQuestion; and aCancelOfTheHandlerEndsTheQuestionOfABoundRun, aCancelOfTheHandlerEndsAHeldURLFlow, aServerCancelEndsTheHandlerOfAHeldHostQuestion, aCancelledHandlerAsksNoAnswerer, aCancelledURLFlowKeepsAnEarlierFlow (each red first). Guarded full run 4186 green, 4 known issues, no hang.
+    - Reviews by hand: 3 rounds on the Multitool side (4 blockers, 11 minor, all corrected; final verdict merge). No finding is open.
+    - Left, as its own card: the narrow gap before RunPlane.awaitAnswer adds a question (Extras lane Q), then the wrapper goes: card 01M99XNA2PBHYEF6E90H80HSBY.
+    - The guard of my own runs (300 s with no test event) stays a guard of runs only; the MCP tests now each have an event end or the suite's stated one-minute limit.
+  timestamp: 2026-12-08T04:23:26.977588+00:00
+position_column: done
+position_ordinal: ffffffffd380
 title: The MCP elicitation test over HTTP can wait forever
 ---
 ## What happened
@@ -182,4 +221,4 @@ The part by hand, range b8ce857e~1..b8ce857e. The engine part is open.
 
 > Scope: the engine part, `review sha aefae278..6cfe1ca5`, run one time: 42 tasks attempted, 0 failed, 0 skipped. The engine reviewed only the lines that the range added or modified. The commits of this card in the range are b8ce857e and 7a22f438. The lines are those of 6cfe1ca5.
 
-- [ ] `Tests/Support/MCPTestServer/ScriptedServer.swift:738` `swift/concurrency` — The first question starts in an unstructured `Task`. If the second `ask` throws at line 740, the function exits without awaiting `first`. The first task then keeps waiting for a client answer and is never cancelled. The task outlives the call it belongs to. Use structured concurrency: `async let first = instance.ask(messages.first, requestedSchema: requestedSchema)`, then `await beforeSecond()`, then `_ = try await instance.ask(messages.second, requestedSchema: requestedSchema)`, then `return Self.buildElicitationResult(from: try await first)`. When the scope exits on a throw, the child task is cancelled and awaited, so nothing leaks.
+- [x] `Tests/Support/MCPTestServer/ScriptedServer.swift:738` `swift/concurrency` — The first question starts in an unstructured `Task`. If the second `ask` throws at line 740, the function exits without awaiting `first`. The first task then keeps waiting for a client answer and is never cancelled. The task outlives the call it belongs to. Use structured concurrency: `async let first = instance.ask(messages.first, requestedSchema: requestedSchema)`, then `await beforeSecond()`, then `_ = try await instance.ask(messages.second, requestedSchema: requestedSchema)`, then `return Self.buildElicitationResult(from: try await first)`. When the scope exits on a throw, the child task is cancelled and awaited, so nothing leaks.

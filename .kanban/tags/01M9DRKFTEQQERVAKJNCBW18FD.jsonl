@@ -1,0 +1,1 @@
+{"id":"01M9DRKFTE912DZBFCJ1YNRP3Z","timestamp":"2026-12-09T16:01:23.790197Z","op":"create","item_id":"01M9DRKFTEQQERVAKJNCBW18FD","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: d876e3\n+tag_name: break\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: d876e3\n-tag_name: break\n","transaction_id":null}

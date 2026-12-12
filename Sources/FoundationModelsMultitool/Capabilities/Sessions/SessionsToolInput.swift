@@ -336,12 +336,20 @@ enum SessionsToolInput {
     /// copy of the number.
     static let defaultPageSize = ListPaging.defaultSize
 
-    /// The limit of one listing. A limit has no maximum.
+    /// The size of one page of a list. A size has no maximum, and a size
+    /// below 1 is the shared refusal of the page standard
+    /// (``PageError/pageSizeBelowOne``), never a size of 1.
     ///
-    /// - Parameter requested: The limit of the call, or `nil`.
-    /// - Returns: The limit, at least 1, or `nil` for each item.
-    static func listLimit(_ requested: Int?) -> Int? {
-        requested.map { max($0, 1) }
+    /// - Parameter requested: The size of the call, or `nil`.
+    /// - Returns: The size, at least 1, or `nil` for the call that names none.
+    /// - Throws: ``SessionsRefusal`` with the code `INVALID_PAGE_SIZE` for a
+    ///   size below 1.
+    static func pageSize(_ requested: Int?) throws(SessionsRefusal) -> Int? {
+        guard let requested, requested < 1 else {
+            return requested
+        }
+        let error = PageError.pageSizeBelowOne
+        throw SessionsRefusal(.invalidPageSize, error.correction ?? error.message)
     }
 
     /// The case of `values` whose raw value is `text`, in any letter case.

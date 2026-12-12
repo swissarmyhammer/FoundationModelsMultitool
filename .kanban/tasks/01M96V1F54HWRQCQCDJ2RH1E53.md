@@ -90,8 +90,14 @@ comments:
     - Engine: `review sha b0b3384d..6c541dcc` (has d6f0431b): 0 findings; the tool rule dead-code-swift failed in its fresh build of main (Extras unknownMessage), which the pin step corrects.
     - next: the engine again after the pin step, then done.
   timestamp: 2026-12-07T17:02:03.262805+00:00
-position_column: review
-position_ordinal: 8a80
+- actor: claude-code
+  id: 01m98sxscjejkjcraer89dj7e6
+  text: |-
+    ### review — clean, done
+    - Engine: `review sha b0b3384d..6c541dcc` (has d6f0431b, the test of the release order) on the main checkout at main 8fce391e (pins of cb801b60, clean tree, built first): 0 findings, 7 attempted, 0 failed, each tool rule ran. No finding is open; the code is on main.
+  timestamp: 2026-12-07T17:48:17.682211+00:00
+position_column: done
+position_ordinal: ffffffffc780
 title: The test of the files watch does not depend on when macOS gives an event
 ---
 ## Why

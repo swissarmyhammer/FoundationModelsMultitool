@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: a180
+comments:
+- actor: wballard
+  id: 01m9fvjdytqpqnaz2knenkszvp
+  text: 'STALE: the handoff of 2026-12-07 is overtaken; its branches are merged or have their own cards, and main is now a7a795e6.'
+  timestamp: 2026-12-10T11:31:43.706322+00:00
+position_column: done
+position_ordinal: ffffffffffab80
 title: HANDOFF 2026-12-07
 ---
 MULTITOOL HANDOFF (2026-12-07, during the pause of 9:00 to 10:00). Repository /Users/wballard/github/swissarmyhammer/FoundationModelsMultitool. Everything below is on GitHub; nothing pushed to main is untested.

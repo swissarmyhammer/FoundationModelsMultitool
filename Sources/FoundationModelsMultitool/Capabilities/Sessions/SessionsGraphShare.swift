@@ -151,8 +151,9 @@ struct SessionsGraphShareArguments: Codable, Sendable {
 /// The input of `Mutation.addShare`. Each option that a call does not give
 /// has its value of ``SessionShareOptions/defaults``.
 struct SessionsGraphAddShareInput: Codable, Sendable {
-    /// The session to share: a reference, as the tool reads it.
-    let id: ToolkitID
+    /// The session to share: a reference, as the tool reads it, or `nil` for
+    /// the caller session.
+    let id: ToolkitID?
 
     /// True to put the thoughts of the agent in the share, or `nil`.
     let thoughts: Bool?
@@ -167,8 +168,9 @@ struct SessionsGraphAddShareInput: Codable, Sendable {
 /// The input of `Mutation.updateShare`. Each option that a call does not give
 /// stays.
 struct SessionsGraphUpdateShareInput: Codable, Sendable {
-    /// The shared session: a reference, as the tool reads it.
-    let id: ToolkitID
+    /// The shared session: a reference, as the tool reads it, or `nil` for the
+    /// caller session.
+    let id: ToolkitID?
 
     /// True to put the thoughts of the agent in the share, false to leave
     /// them out, or `nil`.
@@ -184,8 +186,9 @@ struct SessionsGraphUpdateShareInput: Codable, Sendable {
 
 /// The input of `Mutation.removeShare`.
 struct SessionsGraphRemoveShareInput: Codable, Sendable {
-    /// The shared session: a reference, as the tool reads it.
-    let id: ToolkitID
+    /// The shared session: a reference, as the tool reads it, or `nil` for the
+    /// caller session.
+    let id: ToolkitID?
 }
 
 /// The `RemoveSharePayload` object of `Mutation.removeShare`: the id, and the
@@ -321,21 +324,21 @@ extension SessionsGraphResolver {
     ///   - mutation: The mutation, for the corrective of a call with no
     ///     caller session.
     ///   - kind: The kind of the notice of the change.
-    ///   - id: The id argument.
+    ///   - id: The id argument, or `nil` for the caller session.
     ///   - context: The context of the call.
     ///   - change: The share step, given the session id and the sharer.
     /// - Returns: What `change` gives.
     /// - Throws: The coded error of a refusal, and each other error of the
     ///   directory.
     private static func shareChange<Value: Sendable>(
-        of mutation: SessionsGraphMutation, noted kind: PersonNotice.Kind, on id: ToolkitID,
+        of mutation: SessionsGraphMutation, noted kind: PersonNotice.Kind, on id: ToolkitID?,
         in context: SessionsGraphContext,
         _ change: (ULID, any SessionSharer) async throws -> Value
     ) async throws -> Value {
         try await coding {
             _ = try context.actor(of: mutation)
             let sharer = try SessionsToolContext.requiredSharer(context.sharer)
-            let summary = try await context.existingSummary(try await context.referencedSession(id))
+            let summary = try await context.existingSummary(try await context.targetSession(id, of: mutation))
             let value = try await change(summary.id, sharer)
             context.sessions.noteShareChange(of: summary, as: kind)
             return value
@@ -349,7 +352,7 @@ extension SessionsGraphAPI {
     /// The text of the description of the `id` of a share input.
     private static let shareIDDescription =
         "The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a "
-        + "session that you cannot see is NOT_FOUND."
+        + "session that you cannot see is NOT_FOUND. \(callerIDDescription)"
 
     /// The text of the rule of each share field with no sharer.
     private static let noSharerRule = "SHARING_UNAVAILABLE when this server cannot share a session."
@@ -402,8 +405,8 @@ extension SessionsGraphAPI {
                 .description("True when anyone with the link can open the share. False: only the invited people.")
         }
         .description(
-            "The session to share, and the options of the new share. Each option that you do not give has its "
-                + "default. A share always stays updated.")
+            "The session to share, or none for your own, and the options of the new share. Each option that you do "
+                + "not give has its default. A share always stays updated.")
     }
 
     /// The `UpdateShareInput` input object.
@@ -419,7 +422,9 @@ extension SessionsGraphAPI {
             InputField("anyoneWithLink", at: \.anyoneWithLink)
                 .description("True when anyone with the link can open the share. False: only the invited people.")
         }
-        .description("The shared session, and the options to change. An option that is absent or null stays.")
+        .description(
+            "The shared session, or none for your own, and the options to change. An option that is absent or null "
+                + "stays.")
     }
 
     /// The `RemoveShareInput` input object.
@@ -429,7 +434,7 @@ extension SessionsGraphAPI {
         Input(SessionsGraphRemoveShareInput.self, as: SessionsGraphMutation.removeShare.inputName) {
             InputField("id", at: \.id).description(shareIDDescription)
         }
-        .description("The shared session whose share to stop.")
+        .description("The shared session whose share to stop, or none for your own session.")
     }
 
     /// The `Query.share` field.
@@ -452,21 +457,25 @@ extension SessionsGraphAPI {
     static func shareMutationFields() -> [SchemaField] {
         [
             mutationField(
-                .addShare, at: SessionsGraphResolver.addShare, input: "The session and the options of the share.",
-                description: "Shares a session as a read-only link over iCloud sharing. A session that has a share "
-                    + "gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. "
+                .addShare, at: SessionsGraphResolver.addShare,
+                input: "The session, or none for your own, and the options of the share.",
+                description: "Shares a session as a read-only link over iCloud sharing. With no id, it shares your "
+                    + "own session. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: "
+                    + "the link and the state, not the content. "
                     + noSharerRule),
             mutationField(
                 .updateShare, at: SessionsGraphResolver.updateShare,
-                input: "The shared session and the options to change.",
-                description: "Changes the options of the share of a session and replaces its content with the "
-                    + "session now. An input with only the id takes a new snapshot. The link does not change. A "
-                    + "session with no share gives NOT_SHARED. Gives the share. \(noSharerRule)"),
+                input: "The shared session, or none for your own, and the options to change.",
+                description: "Changes the options of the share of a session, or of your own session with no id, and "
+                    + "replaces its content with the session now. An input with only the id takes a new snapshot. The "
+                    + "link does not change. A session with no share gives NOT_SHARED. Gives the share. "
+                    + noSharerRule),
             mutationField(
-                .removeShare, at: SessionsGraphResolver.removeShare, input: "The shared session.",
-                description: "Stops the share of a session with no undo: its link opens nothing, and a new share has "
-                    + "a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. "
-                    + "Gives the id. \(noSharerRule)"),
+                .removeShare, at: SessionsGraphResolver.removeShare,
+                input: "The shared session, or none for your own.",
+                description: "Stops the share of a session, or of your own session with no id, with no undo: its link "
+                    + "opens nothing, and a new share has a new link. Copies that people saved stay. A session with "
+                    + "no share gives NOT_SHARED. Gives the id. \(noSharerRule)"),
         ]
     }
 }

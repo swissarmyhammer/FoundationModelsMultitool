@@ -1,0 +1,1 @@
+{"id":"01M9N3H3JB066479XB5RHKQ553","timestamp":"2026-12-12T12:27:01.067291Z","op":"create","item_id":"01M9N3H3JAAC65M0D7HEYV0664","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: 7057ff\n+tag_name: security-removal\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: 7057ff\n-tag_name: security-removal\n","transaction_id":null}

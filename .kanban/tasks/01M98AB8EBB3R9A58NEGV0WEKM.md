@@ -59,8 +59,16 @@ comments:
     - addTags and removeTags in updateMCPServer and in edit mcp server (a tag in both is INVALID_MCP_SERVER).
     Then: one full run, the sha, and the lines that break in ACPAgent and TestudoApp.
   timestamp: 2026-12-07T14:28:55.287848+00:00
-position_column: review
-position_ordinal: '9980'
+- actor: claude-code
+  id: 01m993cxt94kq0terc2w0ehbjb
+  text: |-
+    ### review — clean, done (2026-12-07)
+    - The 8 findings of the review by hand are corrected on main: ea962414 (1 the texts of enabled say later sessions; 2 the letters filter goes with Extras c9bcdd0, and the real problems that it hid are corrected: first = 10, newId in updateMCPServer, list diagnostics in pages; 3 list checks limit and cursor first), 873e2658 (4 RemoveMCPServerPayload {id item}; 5 show with no id gives the first page; 6 DECODE_FAILURE through MCPServerStorage.undecodableEntries() and STDIO_UNAVAILABLE through MCPServerRegistry(canRunPrograms:); 7 tag and untag are addTags and removeTags on the loaded entry, and add, update and remove run one at a time; edit and updateMCPServer take addTags and removeTags, a tag in both lists is INVALID_MCP_SERVER; 8 forEach). d0015b95 takes Extras de87148, which finds the aliases of a root field by words: the 4 alias texts are no longer a known issue. Main 1541afca (the push of the card), full runs 4112 green.
+    - Engine, each own commit, on the main checkout at d0015b95 (clean, built): 082c4d47, 5aacbda0, ea962414, 1541afca..d0015b95: 0 findings. ba45984c: 3 findings (the letters filter: gone in ea962414; MCPServerFinding default arm and the copied limit rule: corrected by c8fa6d11). 873e2658: 1 finding (a var accumulator of the diagnostics: corrected by c8fa6d11). c8fa6d11 on main after a full run of 4112 tests. No finding is open.
+    - Open work that is not a finding of this card: ACPAgent applies `enabled` live and gives the connections port; ACPAgent and TestudoApp lines are with the coordinator.
+  timestamp: 2026-12-07T20:33:50.921621+00:00
+position_column: done
+position_ordinal: ffffffffcd80
 title: The mcpServers tool and endpoint obey the catalog contract, with the connection as enabled
 ---
 ## Why

@@ -14,14 +14,32 @@ public struct SearchToolsArguments: Sendable {
     )
     public var task: String
 
+    /// The most functions of the page, or `nil` for `ListPaging.defaultSize`.
+    @Guide(
+        description: ListPaging.limitText
+            + " The search itself has a cap that the host sets: a limit above it gives only the functions that "
+            + "the search returns, with no next page after them.")
+    public var limit: Int?
+
+    /// The `nextCursor` of the page before, or `nil` for the first page.
+    @Guide(description: ListPaging.cursorText)
+    public var cursor: String?
+
     /// Creates `searchTools`'s arguments with the given task description.
     ///
     /// Explicit because a `public` struct's synthesized memberwise initializer
     /// is `internal` only.
     ///
-    /// - Parameter task: the plain-language goal to search for.
-    public init(task: String) {
+    /// - Parameters:
+    ///   - task: the plain-language goal to search for.
+    ///   - limit: the most functions of the page, or `nil` for
+    ///     `ListPaging.defaultSize`. There is no largest size.
+    ///   - cursor: the cursor that the page before gave, or `nil` for the
+    ///     first page.
+    public init(task: String, limit: Int? = nil, cursor: String? = nil) {
         self.task = task
+        self.limit = limit
+        self.cursor = cursor
     }
 }
 
@@ -240,10 +258,31 @@ public struct SearchToolsTool: Tool {
 
     /// Runs one `searchTools(task)` call.
     ///
-    /// - Parameter arguments: the plain-language goal to search for.
+    /// The matches come in pages of `ListPaging.defaultSize` functions, or of
+    /// the `limit` of the call. The page ends with the cursor of the next page
+    /// while more functions match, and a page that does not fit the room of
+    /// the call gives the functions that fit, with the cursor of the first one
+    /// it cuts.
+    ///
+    /// The page is cut from the matches of the search, and the search has the
+    /// cap of the tool (`limit` of the initializer, the entry count of the
+    /// registry by default): a `limit` of the call above that cap gives only
+    /// the matches that the search returns, and a tool with a cap of one page
+    /// or less never gives a next page.
+    ///
+    /// The cursor names the last function of the page, and each call runs the
+    /// search again. A function that the search adds moves no function of the
+    /// next page. When the search no longer returns the function of the cursor
+    /// (it was removed, or the selection answers differently) the call gives
+    /// `INVALID_CURSOR` and starts nothing: it never skips silently.
+    ///
+    /// - Parameter arguments: the plain-language goal to search for, and the
+    ///   page: the `limit` and the `cursor`.
     /// - Returns: the text describing the matched tool-functions, led by a
     ///   validated runnable snippet when one was generated — see
-    ///   `format(task:entries:sample:)`.
+    ///   `format(task:entries:sample:nextCursor:)`. The text of the shared
+    ///   corrective, `INVALID_PAGE_SIZE` for a `limit` below 1 and
+    ///   `INVALID_CURSOR` for a cursor that the search did not give.
     /// - Throws: whatever the search of the registry throws, and
     ///   ``DiscoverySearcherMissing`` from a shared holder with no discovery
     ///   searcher. An error of the selection session comes out of the search
@@ -264,24 +303,70 @@ public struct SearchToolsTool: Tool {
     /// ``MultitoolTelemetry/SpanName``). No span carries the task text.
     public func call(arguments: SearchToolsArguments) async throws -> String {
         try await MultitoolTelemetry.traced(.searchTools, attributes: [.toolName: name]) { _ in
+            let request: PageRequest
+            do throws(PageError) {
+                request = try PageRequest(size: arguments.limit, cursor: arguments.cursor)
+            } catch {
+                return error.correctionText
+            }
             // Read one time, at the top: the catalog of a shared holder can
             // swap at the next submission boundary, and this call searches the one
             // current when it started.
             let (searcher, limit) = try resolveCatalog()
-            let entries = try await MultitoolTelemetry.traced(
+            let found = try await MultitoolTelemetry.traced(
                 .searchToolsSearch, attributes: [.searchLimit: limit]
             ) { span in
                 let found = try await searcher.entries(forPlainText: arguments.task, limit: limit)
                 span.attributes[MultitoolTelemetry.AttributeKey.matchCount.rawValue] = found.count
                 return found
             }
-            let sample = try await MultitoolTelemetry.traced(
-                .searchToolsSample, attributes: [.matchCount: entries.count]
-            ) { _ in
-                await generateSample(forTask: arguments.task, over: entries)
+            let page: Page<APISurface.Entry>
+            do throws(PageError) {
+                page = try ListPaging.page(
+                    of: found, id: \.path, order: nil, request: request, list: Self.pageList(of: arguments.task))
+            } catch {
+                return error.correctionText
             }
-            return Self.format(task: arguments.task, entries: entries, sample: sample)
+            let budget = ToolContext.current?.modelTextBudget
+            let fitted = try await page.fitted(in: budget) { shown in
+                Self.format(
+                    task: arguments.task, entries: shown, nextCursor: page.cursor(afterShowing: shown.count))
+            } readingItem: { _ in
+                Self.readingFunction
+            }
+            // The sample is written over the functions that the page shows, and over no function that it cut.
+            let shown = Array(page.items.prefix(fitted.itemCount))
+            let sample = try await MultitoolTelemetry.traced(
+                .searchToolsSample, attributes: [.matchCount: shown.count]
+            ) { _ in
+                await generateSample(forTask: arguments.task, over: shown)
+            }
+            guard sample != .absent else {
+                return fitted.text
+            }
+            return Self.format(task: arguments.task, entries: shown, sample: sample, nextCursor: fitted.nextCursor)
         }
+    }
+
+    /// The identity of the list of the functions of a search: the task, so a
+    /// cursor of the search of another task gives `INVALID_CURSOR`.
+    ///
+    /// - Parameter task: the plain-language goal of the call.
+    /// - Returns: the list.
+    private static func pageList(of task: String) -> PageList {
+        PageList("searchTools", parts: [task.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    /// The sentence that tells how to read the rest of a function that does
+    /// not fit alone in the room of the call.
+    private static let readingFunction = "The rest of this function does not fit in your context now."
+
+    /// The sentence that names the call for the next page.
+    ///
+    /// - Parameter cursor: the cursor of the next page.
+    /// - Returns: the sentence.
+    static func nextPageSentence(cursor: String) -> String {
+        "More functions match. To read them, call searchTools again with the same task and cursor \"\(cursor)\"."
     }
 
     /// What the sample step of one call gave.
@@ -435,15 +520,19 @@ public struct SearchToolsTool: Tool {
     ///   - entries: the matched entries, in the order of the search.
     ///   - sample: what the sample step gave. Defaults to
     ///     ``SampleOutcome/absent``, the signatures-only result.
+    ///   - nextCursor: the cursor of the next page, or `nil` (the default)
+    ///     when no function follows. The sentence that names it ends the
+    ///     blocks, before the footer.
     /// - Returns: the formatted text.
     static func format(
-        task: String, entries: [APISurface.Entry], sample: SampleOutcome = .absent
+        task: String, entries: [APISurface.Entry], sample: SampleOutcome = .absent, nextCursor: String? = nil
     ) -> String {
         guard !entries.isEmpty else {
             return "searchTools(\"\(task)\") found no matching functions."
         }
-        let blocks = entries
+        let blocks = (entries
             .map { entry in "\(entry.block)\nExample: \(entry.qualifiedExample)" }
+            + (nextCursor.map { [nextPageSentence(cursor: $0)] } ?? []))
             .joined(separator: "\n\n")
         let signaturesOnly = "searchTools(\"\(task)\") found:\n" + blocks + "\n\n"
         switch sample {

@@ -1,0 +1,1 @@
+{"id":"01M9HTM2YAW3HMRJCRC7A8F17M","timestamp":"2026-12-11T05:53:38.250637Z","op":"create","item_id":"01M9HTM2YAE7YZZJ58DCDJCAMV","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: d876e3\n+tag_name: critical\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: d876e3\n-tag_name: critical\n","transaction_id":null}

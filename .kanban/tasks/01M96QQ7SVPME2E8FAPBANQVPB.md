@@ -391,8 +391,14 @@ comments:
     - Engine: `review sha b0b3384d..6c541dcc`: 0 findings; the tool rule dead-code-swift failed in its fresh build of main (Extras unknownMessage), which the pin step corrects.
     - next: the engine again after the pin step, then done.
   timestamp: 2026-12-07T17:02:01.253054+00:00
-position_column: review
-position_ordinal: 8f80
+- actor: claude-code
+  id: 01m98sxr1bzachb6t0p50hwcvj
+  text: |-
+    ### review — clean, done
+    - Engine: `review sha b0b3384d..6c541dcc` on the main checkout at main 8fce391e (pins of cb801b60, clean tree, built first): 0 findings, 7 attempted, 0 failed, each tool rule ran. No finding of this package is open; the code is on main. The ACPAgent tests that read `log` are with the coordinator for the board of ACPAgent.
+  timestamp: 2026-12-07T17:48:16.299437+00:00
+position_column: done
+position_ordinal: ffffffffc680
 title: The output of a shell command is in a file, with no memory limit
 ---
 ## Why

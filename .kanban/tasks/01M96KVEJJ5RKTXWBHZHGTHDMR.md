@@ -182,11 +182,34 @@ comments:
     evidence: 0 findings of the engine on this card; 2 open items of the reviews by hand stay in the description — SessionsPayloadReader.swift:81, SessionsPayloadReader.swift:87
     task: ^hgthdmr
   timestamp: 2026-12-07T02:47:22.375112+00:00
+- actor: claude-code
+  id: 01m99mxxtcnj368r4rzmf4zq5t
+  text: |-
+    ### Lane C state (2026-12-07)
+    - Branch payload-reader-extras: 064f3347 (pins Extras ac8e6e5, registry cd15bb2; each breaking change adopted; no public Swift declaration changed; the sessions tool answer can end with an `ignored: <key>` line; one golden sentence of the registry) and 2cca0970 (the reader uses `ParameterReader.payload(of:)`; its own blank-key steps are gone). Full run 4130 green, 4 known issues.
+    - Review by hand: merge, no blocker. Both boxes are corrected. In work: 3 MINOR test findings and the header count, plus the merge of main 01a24f9d.
+    - Pre-existing, cause in Extras (sent to Extras): a blank TEXT of a key that is not op, next to the `arguments` wrapper, still hides the wrapped call (`{"id": " ", "arguments": {"op": "rename session", ...}}` gives "No operation is named"); ParameterReader.payload removes only nulls and blank ops there. Main has the same fault.
+    - The value choice when the op is named stays in the reader until card 01M96ZDBNBGWP8B8TY0CWFTYJE (Extras' matchingKey still takes the exact name first, even when it is null).
+  timestamp: 2026-12-08T01:40:13.772581+00:00
+- actor: claude-code
+  id: 01m99mysqnecc0d3p2gv0dgk59
+  text: |-
+    ### Correction of the Extras item above (2026-12-07)
+    Not a fault: a deliberate rule of Extras, with a test (`ParameterReaderPayloadTests.argumentsBesideAnotherKeyWithABlankTextIsNoWrapper`, 87203cc). Before the wrapper opens, no operation is chosen, so a blank text may be a real value (an operation may accept empty text, e.g. `title: ""`); keeping the wrapper closed fails visibly, dropping the key could lose a value silently. Only a null is never a value. Extras will make the corrective say why ("the `arguments` wrapper stays closed because <key> beside it has a text; send <key> inside it or remove it"); our tests that check that answer take the new text when it lands.
+  timestamp: 2026-12-08T01:40:42.357690+00:00
+- actor: claude-code
+  id: 01m99nexf5vre7vrgme6xk03cy
+  text: |-
+    ### done (2026-12-07)
+    - main 2ee54ad18d6cc5dcc6e70ba439b591468bbacd4a: 064f3347 (pins Extras ac8e6e5, registry cd15bb2), 2cca0970 (the reader uses ParameterReader.payload(of:)), e8ce1547 (merge of main 01a24f9d), 2ee54ad1 (the review findings). Full run 4131 green, 4 known issues.
+    - Box :81 (blank op beside a wrapper) and box :87 (blank spelling in a call with no op) are corrected with tests (20 cases of the blank op beside a wrapper; the forms with no op in the wrapper; the whole-answer compare).
+    - Review by hand: merge; 3 MINOR test findings and the header count corrected in 2ee54ad1. The Extras item was a deliberate rule, not a fault (see the correction above). No finding is open.
+  timestamp: 2026-12-08T01:49:30.469316+00:00
 depends_on:
 - 01M96KVAP4WYMHX221940S4WQ9
 - 01M96ZDBNBGWP8B8TY0CWFTYJE
-position_column: review
-position_ordinal: '8280'
+position_column: done
+position_ordinal: ffffffffd080
 title: 'Session catalog 2: add session and addSession'
 ---
 ## Context
@@ -239,5 +262,5 @@ General rules: no caller breaks (rule 3: an old name stays as an alias when its 
 
 > Scope: 52ecda78, the part by hand, on a fixed copy of 8a8e2327. The lines are those of 8a8e2327. The engine part of 52ecda78 is open. The finding `SessionsPayloadReader.swift:159` of the section 18:44 is corrected. The cause "a key with no value hides a key with a value" is gone for each key in one payload, but it is still there in the two places below. It is the same cause as in the iterations 1, 2, 3 and 4. The coordinator decided that the card 01M96ZDBNBGWP8B8TY0CWFTYJE removes the cause at its root, so this card waits for it.
 
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:81` `contract/blank-hides-value` — A blank `op` next to a wrapper hides the full call. The reader takes the payload out of the `arguments` key first (line 81), and Extras does this only when `arguments` is the one key. The blank `op` goes out after that (line 85), so the payload stays in the wrapper. Failure: `{"op": "", "arguments": {"op": "rename session", "id": "...", "title": "new"}}` gives `No operation is named`, but the same call with no outer `op` runs `rename session`. Null, a text with only space, each spelling of `op`, and a wrapper with JSON text have the same fault. A compiled copy gave this fault in 7680 of 8415 calls; in the other 735 calls the two texts are equal. No write runs that must not run: the call is refused. Main had the same fault before this commit. The test `wrapperForms(of:)` has only the forms with the `op` in the wrapper. Remove the blank `op` before the unwrap and after it, and add the form with the blank `op` next to the wrapper to the two tests.
-- [ ] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:87` `contract/blank-hides-value` — A blank spelling of a parameter hides the operations that fit, in the corrective of a call with no `op`. `opString(of:)` removes the hidden blank keys only for its own match. When the match gives no operation, line 87 gives back the payload with the blank keys, and the resolver of Extras then finds no operation that fits. Failure: `{"id": "x"}` gives `No operation is named` and `Operations whose parameters fit the given keys: show session, edit session, pin session, ...`. `{"ID": null, "id": "x"}` gives only the list of all the operations. All the 38745 such calls of the compiled copy had this fault. No wrong operation runs. Give back the payload with no hidden blank key, and add a test that compares the two correctives.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:81` `contract/blank-hides-value` — A blank `op` next to a wrapper hides the full call. The reader takes the payload out of the `arguments` key first (line 81), and Extras does this only when `arguments` is the one key. The blank `op` goes out after that (line 85), so the payload stays in the wrapper. Failure: `{"op": "", "arguments": {"op": "rename session", "id": "...", "title": "new"}}` gives `No operation is named`, but the same call with no outer `op` runs `rename session`. Null, a text with only space, each spelling of `op`, and a wrapper with JSON text have the same fault. A compiled copy gave this fault in 7680 of 8415 calls; in the other 735 calls the two texts are equal. No write runs that must not run: the call is refused. Main had the same fault before this commit. The test `wrapperForms(of:)` has only the forms with the `op` in the wrapper. Remove the blank `op` before the unwrap and after it, and add the form with the blank `op` next to the wrapper to the two tests.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsPayloadReader.swift:87` `contract/blank-hides-value` — A blank spelling of a parameter hides the operations that fit, in the corrective of a call with no `op`. `opString(of:)` removes the hidden blank keys only for its own match. When the match gives no operation, line 87 gives back the payload with the blank keys, and the resolver of Extras then finds no operation that fits. Failure: `{"id": "x"}` gives `No operation is named` and `Operations whose parameters fit the given keys: show session, edit session, pin session, ...`. `{"ID": null, "id": "x"}` gives only the list of all the operations. All the 38745 such calls of the compiled copy had this fault. No wrong operation runs. Give back the payload with no hidden blank key, and add a test that compares the two correctives.

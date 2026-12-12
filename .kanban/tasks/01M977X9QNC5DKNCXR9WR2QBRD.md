@@ -206,8 +206,19 @@ comments:
     3. The same for the git lists: git.log and the files of git.commit (replace Log.defaultLimit and Commit.defaultLimit), and new pages with a stable cursor for git.branches, the files of git.status, git.changes, and git.diff if it is a list.
     4. The guide, the descriptions, a mutation check of the gate tests, one full run, the sha.
   timestamp: 2026-12-07T14:29:05.116495+00:00
-position_column: doing
-position_ordinal: a480
+- actor: claude-code
+  id: 01m9dc920b6xj5x6rxg6egnte5
+  text: |-
+    Done on main 96d96397 (full run 4893 tests):
+    - git.log and git.commit read `ListPaging.defaultSize`, with `total` (log: null with a path);
+    - grepHistory pages with a cursor;
+    - the grep context default is 0 (the grep, ripgrep and git grep convention);
+    - show and blame give the whole text (`defaultLineCount` is gone);
+    - the tool verbs use `limit`/`cursor`, and `tools.files.glob` was renamed (a named break of a snippet name).
+    The rest of the design is on ^442p8ys (the web and misc lanes).
+  timestamp: 2026-12-09T12:25:59.051814+00:00
+position_column: done
+position_ordinal: ffffffffff8c80
 title: The git log and other verbs have counts with no source
 ---
 ## Why

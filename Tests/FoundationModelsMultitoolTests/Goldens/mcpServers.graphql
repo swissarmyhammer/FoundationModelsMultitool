@@ -314,7 +314,9 @@ input AddMCPServerInput {
   """STDIO: the arguments of the program."""
   args: [String!]
 
-  """STDIO: the plain env values. Give a secret in envSecrets."""
+  """
+  STDIO: the plain env values. Each value is an object with a name and a value (the tool takes NAME=value text). Give a secret in envSecrets.
+  """
   env: [MCPServerSettingInput!]
 
   """HTTP: the http or https url."""
@@ -358,7 +360,9 @@ input UpdateMCPServerInput {
   """The new arguments."""
   args: [String!]
 
-  """The new plain env values: they replace the whole env."""
+  """
+  The new plain env values: they replace the whole env. Each value is an object with a name and a value (the tool takes NAME=value text).
+  """
   env: [MCPServerSettingInput!]
 
   """The new url. On a STDIO server, it changes the server to HTTP."""

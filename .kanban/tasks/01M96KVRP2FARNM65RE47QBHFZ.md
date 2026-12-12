@@ -261,10 +261,24 @@ comments:
     - rules: no limit, no time, no forEach. The new enum `SessionSharerStep`, its cases, `FailedStepCase` and the new fixture properties have doc comments. The `@Test` functions have no doc comment, as each `@Test` of the file.
     - new findings: none.
   timestamp: 2026-12-07T16:46:24.463409+00:00
+- actor: claude-code
+  id: 01m98v4fkqx5n27fz92tknqxdq
+  text: |-
+    ### review — clean, done
+    - The finding SessionsToolText+Share.swift:67 is corrected by 9cc9d005 (review by hand of 2026-12-07: each step of the sharer has its own corrective; only a failed new share warns of a second link; the test onlyANewShareWarnsOfASecondLink fails with no fix). The box is ticked.
+    - Engine: clean for each of the six commits of the card (earlier comment). No box is open; the code is on main.
+  timestamp: 2026-12-07T18:09:25.623360+00:00
+- actor: claude-code
+  id: 01m98w830maq489sjn4vh96z6b
+  text: |-
+    ### review — a late engine finding, corrected
+    - The engine run on the merge 50b25952 (card ^3szpszn) reviewed e7489900 of this card again and found: SessionsToolText+Messages.swift:130 `reuse/reuse`, notAShortID was a near-copy of notAnAddress. My earlier comment said that the engine was clean for each commit of this card; that was not complete for e7489900.
+    - Corrected by 37344af1 (branch review-fixes-2, not on main yet): notAnAddress takes an optional reason; the text does not change; the session suites (700 tests) pass. It goes to main with the next push after a full run; the card stays done because the defect is corrected and is only a reuse.
+  timestamp: 2026-12-07T18:28:52.372693+00:00
 depends_on:
 - 01M96KVP579J2NJJHF8KADH1G6
-position_column: review
-position_ordinal: '9280'
+position_column: done
+position_ordinal: ffffffffc980
 title: 'Session catalog 6: the conformance check of the sessions tool and endpoint'
 ---
 ## Context

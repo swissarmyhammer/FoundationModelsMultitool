@@ -40,19 +40,19 @@ struct TranscriptPageRequest: Sendable, Equatable {
     ///     ``defaultOffset``.
     ///   - entry: The entry id of the first message. `nil` and a text with
     ///     only space are no entry.
-    ///   - limit: The most messages, or `nil` for each message. A limit under
-    ///     1 is 1.
+    ///   - limit: The most messages, or `nil` for each message.
     ///   - thoughts: True to include the thoughts of the agent, or `nil` for
     ///     false.
     /// - Throws: ``SessionsRefusal`` with the code `INVALID_SESSION` for an
-    ///   offset less than ``defaultOffset``.
+    ///   offset less than ``defaultOffset``, and with the code
+    ///   `INVALID_PAGE_SIZE` for a limit under 1.
     init(offset: Int?, entry: String?, limit: Int?, thoughts: Bool?) throws(SessionsRefusal) {
         if let offset, offset < Self.defaultOffset {
             throw SessionsRefusal(.invalidSession, SessionsToolText.invalidOffset(offset))
         }
         self.offset = offset
         self.entry = Self.entry(entry)
-        self.limit = SessionsToolInput.listLimit(limit)
+        self.limit = try SessionsToolInput.pageSize(limit)
         includesThoughts = thoughts ?? false
     }
 

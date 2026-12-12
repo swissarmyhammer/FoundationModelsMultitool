@@ -348,8 +348,22 @@ comments:
     - rules: no limit, no time, no forEach. The changed test has a doc comment.
     - new findings: none.
   timestamp: 2026-12-07T16:46:39.608023+00:00
-position_column: review
-position_ordinal: '9080'
+- actor: claude-code
+  id: 01m98xc7f35w7v2f525jgv325q
+  text: |-
+    ### review — engine of each own commit (2026-12-07, main checkout at main a027151e, clean, built)
+    - Clean: 614b5045, a0194e29, 6434bf7a (and 57a5f088, 0f02d2be before).
+    - Findings, each checked against main of today:
+      - [x] 955e10c4 SessionsGraphExternalChanges.swift:92 (an `async throws` init of SessionsGraphExternalChangeFilter reads the host): the type and the file are gone from main; nothing to correct.
+      - [x] 2d66d4b4 SessionsGraphExternalTests.swift:155 (firstChange repeats firstReply): corrected by 36824a43 (firstReply takes `skipping:`).
+      - [x] 301b2d6d / 186c705a SnapshotsGraphChanges.swift:128/:130 (the doc key `sessions` names the label of the parameter `visibility`): corrected by 36824a43; the other two docs of the file name a parameter that is really `sessions`.
+      - [x] 2bc68131 SessionsGraphHiddenSessionTests.swift:527 (the local `beforeStream`): the local is gone from main.
+      - [x] 876c3240 SessionsGraphHiddenSessionTests.swift:320 (the test repeats externalEvents(of:owned:)): that helper is gone from main; the test is the one place of this sequence now.
+    - 36824a43 is on branch review-fixes-3 (filtered run 133 green); it goes to main with the next full run.
+    - The review part of this card is done. The card is NOT done: item 1 (the cursor on the keyed change log of Extras) and the move of sessions and snapshots to it are the work of branch keyed-change-log, which can start now (Extras 9b0a274 and later), after the review column; F4 waits for ACPAgent. The card goes back to To Do with that reason.
+  timestamp: 2026-12-07T18:48:36.579989+00:00
+position_column: done
+position_ordinal: ffffffffe680
 title: An external client learns nothing about a hidden session from cursors, filters and change feeds
 ---
 ## Why

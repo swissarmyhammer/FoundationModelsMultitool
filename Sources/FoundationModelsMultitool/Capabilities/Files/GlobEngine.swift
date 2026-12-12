@@ -41,6 +41,16 @@ struct GlobMatches: Encodable, Sendable {
 
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
+
+    /// The cursor after each file of ``files``, in the same order, so a page
+    /// that does not fit the room of the call can be cut to its first files
+    /// and still give the cursor of the next call. Not a part of the answer.
+    var cursors: [String] = []
+
+    /// The keys of the answer: the cursors of the files are not one of them.
+    private enum CodingKeys: String, CodingKey {
+        case pattern, files, total, nextCursor
+    }
 }
 
 /// The outcome of one glob: either the matches or a corrective message.

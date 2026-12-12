@@ -169,11 +169,17 @@ comments:
     - Engine: `review sha b0b3384d..6c541dcc` (has af33527d): 0 findings; the tool rule dead-code-swift failed in its fresh build of main (Extras unknownMessage), which the pin step corrects.
     - next: the engine again after the pin step, then done.
   timestamp: 2026-12-07T17:02:06.318178+00:00
+- actor: claude-code
+  id: 01m98sxv6xxz7vd4s3r48m97zn
+  text: |-
+    ### review — clean, done
+    - Engine: `review sha b0b3384d..6c541dcc` (has af33527d) on the main checkout at main 8fce391e (pins of cb801b60, clean tree, built first): 0 findings, 7 attempted, 0 failed, each tool rule ran. No finding is open; the code is on main. The grep comments of 70bcccf9 go with card 01M96RS7X5DPXZJSSFCP0JMSGX.
+  timestamp: 2026-12-07T17:48:19.549732+00:00
 depends_on:
 - 01M95X0Z42H40G2Z9ZXDJMZV41
 - 01M95X10B89E0APB4TX7CWG7PE
-position_column: review
-position_ordinal: '8480'
+position_column: done
+position_ordinal: ffffffffc880
 title: Conformance of the files, sessions and mcpServers tools and endpoints
 ---
 - [x] Do this task after FoundationModelsExtras has the conformance checks.
