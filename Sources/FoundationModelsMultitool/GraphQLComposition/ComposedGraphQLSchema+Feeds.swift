@@ -30,8 +30,8 @@ extension ComposedGraphQLSchema {
     /// Before the package feed starts, the scope check checks the scope of the group of the feed. A refusal gives a
     /// stream of one response with the error, and no package feed starts.
     ///
-    /// A document that the parser or the engine cannot read without a crash (``GraphQLCrashGuard``) gives a stream of
-    /// one response with the refusal, before any parse.
+    /// A document that the engine cannot read without a crash gives a stream of one response with the coded refusal
+    /// of ``GraphQLDocumentDoor``, before the engine reads it.
     ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
@@ -56,22 +56,18 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
-        if let limit = GraphQLCrashGuard.refusal(query: query, variables: variables, schema: { schema }) {
-            return .single(try limit.responseJSON())
+        let document: Document
+        switch try admitted(query, variables: variables, operationName: operationName) {
+        case .success(let admitted):
+            document = admitted
+        case .failure(let error):
+            return .single(try GraphQLResponse(result: GraphQLResult(errors: [error])).json(formattedWith: formatting))
         }
         let groups: [GraphQLCatalogGroup]
         do {
             groups = try owner.openGroups()
         } catch {
             return .single(try Self.closedResponse(of: error, formattedWith: formatting))
-        }
-        let document: Document
-        do {
-            document = try GraphQLCrashGuard.parse(query)
-        } catch let error as GraphQLError {
-            return .single(
-                try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
-                    .json(formattedWith: formatting))
         }
         let errorResponse: @Sendable ([GraphQLError]) throws -> String = { [self] errors in
             try GraphQLResponse(result: coded(GraphQLResult(errors: errors), groups: groups))

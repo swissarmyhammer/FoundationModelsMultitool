@@ -196,7 +196,7 @@ struct GroupSelectionPlan: Sendable {
     let document: PackageDocument?
 
     /// The path of each root field of the package document in the one namespace, by its response key, for example
-    /// `mutation.notes.trash`. The gate gives it to each check as `GraphQLFieldWork.groupPath`.
+    /// `mutation.notes.trash`.
     let fieldPaths: [String: String]
 
     /// The path of the notices for the person of the selection (D78 (c)): the path of its field, for example

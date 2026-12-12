@@ -50,7 +50,7 @@ struct SessionExportOptions: Sendable {
         Write the transcript of a session to a Markdown file in the session folder, over an existing file only with \
         replace true. Gives the path of the file, the number of lines and the title, not the text: to see the text, \
         read the file.
-        """, isInferable: false, facts: [.read, .change], exposure: .tool)
+        """, isInferable: false, exposure: .tool)
 struct ExportSession {
     /// The session to export: its id, its short id or its slug.
     @Guide(description: SessionsToolText.optionalSessionReference)

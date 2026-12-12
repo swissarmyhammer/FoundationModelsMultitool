@@ -74,7 +74,7 @@ extension SchemaOnlyGroupSource {
     static func describedGroup() -> GraphQLCatalogGroup {
         let endpoint = SchemaOnlyGraphQLEndpoint(
             name: endpointName, version: schemaVersion, scope: endpointScope, schema: schemaText,
-            executableSchema: nil, fieldMarks: .none, nameHints: [:])
+            nameHints: [:])
         return group(endpoint: { _ in endpoint })
     }
 
@@ -102,8 +102,7 @@ extension GraphQLCatalogGroup {
     /// - Returns: The group, with each other value the same.
     func schemaOnly(version: String, endpointNameHints: [String: String]) -> GraphQLCatalogGroup {
         let endpoint = SchemaOnlyGraphQLEndpoint(
-            name: name, version: version, scope: scope, schema: sdl, executableSchema: nil, fieldMarks: .none,
-            nameHints: endpointNameHints)
+            name: name, version: version, scope: scope, schema: sdl, nameHints: endpointNameHints)
         return with(endpoint: { _ in endpoint })
     }
 }

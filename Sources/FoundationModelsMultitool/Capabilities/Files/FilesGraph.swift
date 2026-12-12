@@ -134,8 +134,8 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
-    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -150,11 +150,9 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await guardedRun(query: query, variables: variables) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context)
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
@@ -163,8 +161,8 @@ public struct FilesGraph: GraphQLEndpoint {
     /// cursor. The log keeps the newest change of each path, and no count
     /// (``IDChangeLog``).
     ///
-    /// A document that the engine cannot read without a crash gives one response with the refusal
-    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -178,11 +176,9 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await guardedFeed(query: query, variables: variables) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context)
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context)
     }
 
     /// The context of one call: the change feed of this endpoint.

@@ -366,22 +366,16 @@ struct ShellToolTests {
         #expect(try makeTool().runKind == .process)
     }
 
-    /// `run shell` has each fact of a shell command.
-    @Test func runShellHasTheShellFacts() throws {
-        let descriptor = try #require(try makeTool().operationDescriptors.first { $0.opString == RunShell.opString })
-        #expect(descriptor.facts == InnerCallFacts.shellFacts)
-    }
-
     /// `read shell` only reads.
     @Test func readShellOnlyReads() throws {
         let descriptor = try #require(try makeTool().operationDescriptors.first { $0.opString == ReadShell.opString })
-        #expect(descriptor.facts == [.read])
+        #expect(descriptor.isReadOnly)
     }
 
     /// `search shell` only reads.
     @Test func searchShellOnlyReads() throws {
         let descriptor = try #require(
             try makeTool().operationDescriptors.first { $0.opString == SearchShell.opString })
-        #expect(descriptor.facts == [.read])
+        #expect(descriptor.isReadOnly)
     }
 }

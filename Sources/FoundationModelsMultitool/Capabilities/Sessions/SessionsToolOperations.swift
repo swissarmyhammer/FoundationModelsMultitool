@@ -7,10 +7,6 @@
 // error and gives ``SessionsToolText/corrective(for:)``. The change
 // operations are in `SessionsToolChangeOperations.swift`, and the message
 // operations in `SessionsToolMessageOperations.swift`.
-//
-// TODO(MT-7): declare the risk facts of session.md section 8.3 on each
-// operation (`list sessions`, `show session` and `read inbox` each read),
-// when MT-1 and MT-7 land.
 
 import Foundation
 import FoundationModels
@@ -150,7 +146,7 @@ extension ShowSession {
 @Operation(
     verb: "read", noun: "inbox",
     description: "Read the unread messages to your session and mark them read, after which they never start a turn.",
-    facts: [.read, .change], exposure: .both)
+    exposure: .both)
 struct ReadInbox {}
 
 extension ReadInbox {

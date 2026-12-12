@@ -51,12 +51,6 @@ struct SessionsRefusal: CodedError {
         /// The server has no launcher, so it starts no session.
         case missingLauncher = "MISSING_LAUNCHER"
 
-        /// A message is too deep in its chain of messages.
-        case deepChain = "DEEP_CHAIN"
-
-        /// A message is longer than the limit.
-        case longMessage = "LONG_MESSAGE"
-
         /// The session is in the Trash: a trash of it, or another call that
         /// needs a session that is not in the Trash.
         case trashedSession = "TRASHED_SESSION"

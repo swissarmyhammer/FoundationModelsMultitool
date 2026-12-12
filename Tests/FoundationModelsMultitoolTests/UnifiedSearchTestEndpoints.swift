@@ -211,7 +211,7 @@ enum UnifiedSearchGroups {
             sdl: endpoint.schema,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: [GraphQLCatalogGroup.Standard.search: UnifiedSearchThingAPI.searchField]),
-            feeds: [:], fieldMarks: .none,
+            feeds: [:],
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name), endpoint: { _ in endpoint })
     }
 
@@ -240,7 +240,7 @@ enum UnifiedSearchGroups {
             name: name, noun: NounAliasTable(singular: noun, plural: name), scope: .server, sdl: sdl,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: [GraphQLCatalogGroup.Standard.search: UnifiedSearchThingAPI.searchField]),
-            feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
+            feeds: [:], descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { _ in endpoint })
     }
 }

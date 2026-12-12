@@ -43,7 +43,6 @@ extension GraphQLCatalogGroup {
             standardFields: Fields(),
             extraFields: Fields(query: Dictionary(uniqueKeysWithValues: queryFields.map { field in (field, field) })),
             feeds: [:],
-            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

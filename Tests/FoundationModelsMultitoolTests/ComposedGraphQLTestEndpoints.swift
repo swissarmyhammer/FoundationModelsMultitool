@@ -636,7 +636,7 @@ enum CompositionGroups {
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name, scope: .server, sdl: endpoint.schema, standardFields: fields, extraFields: extraFields,
-            declaredExtraFields: declaredExtraFields, nameHints: nameHints, feeds: feeds, fieldMarks: .none,
+            declaredExtraFields: declaredExtraFields, nameHints: nameHints, feeds: feeds,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { session in
                 probe.record { records in records.sessions.append(session) }

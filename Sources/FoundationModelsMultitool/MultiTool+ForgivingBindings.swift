@@ -118,10 +118,7 @@
 //    shell word in another group, a made-up group, a group under a group, a
 //    verb under a verb. It runs the verb only when the verb reads (its
 //    operation declares that it is read-only). Else it is a function that
-//    throws a correction that names the near verb, and nothing runs. A
-//    declared name of a verb that moves to the Trash (`delete`, `rm`) calls
-//    the binding of the verb that has the fact `delete` (see
-//    `DeleteAliases.swift`).
+//    throws a correction that names the near verb, and nothing runs.
 //
 // The line is one line on purpose: each preamble line moves the line numbers
 // of the snippet that the model reads (see `makePreamble`).
@@ -289,16 +286,6 @@ extension MultiTool {
         return (Array(operations.keys) + search).sorted()
     }
 
-    /// The JS object, as source, that maps the path of each verb with a
-    /// binding for its names that say delete (``LiveTool/servesDeleteNames``)
-    /// to the host function of that binding.
-    ///
-    /// - Parameter deleteBindings: The bindings.
-    /// - Returns: The source.
-    private static func deleteBindingsSource(_ deleteBindings: [LiveTool]) -> String {
-        "{" + deleteBindings.map { "\"\($0.path)\": \($0.hostFunctionName)" }.joined(separator: ", ") + "}"
-    }
-
     /// The JS array, as source, of the names of the command table of the shell
     /// for the verb that runs a command, in the form that the JS compares:
     /// declared names, which run the command in `tools.shell` and with no
@@ -316,11 +303,8 @@ extension MultiTool {
     /// - Parameter registry: The registry of the verbs of the run.
     /// - Returns: The line.
     static func forgivingBindingsLine(for registry: Registry) -> String {
-        let deleteBindings = makeLiveTools(for: registry).filter(\.servesDeleteNames)
-        let forgetDeleteHosts = deleteBindings.map { "delete globalThis.\($0.hostFunctionName);" }.joined(separator: " ")
         return """
             (function () { \
-            const deleting = \(deleteBindingsSource(deleteBindings)); \(forgetDeleteHosts) \
             const reading = new Set(\(jsonSource(of: readPaths(in: registry), fallback: "[]"))); \
             const commandNames = \(commandNamesSource); \
             const synonyms = \(synonymTableSource(of: \.verbs)); \
@@ -460,7 +444,6 @@ extension MultiTool {
             for (const name of Object.keys(tools)) { if (typeof tools[name] === "function") { bound(tools[name], name); } } \
             for (const g of groups) { for (const verb of Object.getOwnPropertyNames(tools[g])) { if (typeof tools[g][verb] === "function") { bound(tools[g][verb], g + "." + verb); } } } \
             if (tools.files && typeof tools.files.search === "function") { for (const name of ["glob", "grep"]) { bound(tools.files[name], "files.search"); } } \
-            for (const path of Object.keys(deleting)) { pathOfFn.set(deleting[path], path); } \
             if (typeof globalThis.docs === "function") { marked(globalThis.docs); } \
             const refused = (name, near) => { const f = () => { throw new TypeError(`tools.${name} is not a verb. A made-up name runs only a verb that reads, thus nothing ran. Near verbs: ${near.map((p) => "tools." + p).join(", ")}. Call one of them by its name.`); }; refusals.add(f); return f; }; \
             const onlyReading = (name, f) => (readFns.has(f) || refusals.has(f) ? f : refused(name, [pathOfFn.get(f)])); \
@@ -485,7 +468,7 @@ extension MultiTool {
             if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
             const n = norm(k); const same = Object.keys(target).find((verb) => norm(verb) === n); if (same) { return target[same]; } \
             const inGroup = (paths) => (paths || []).filter((p) => p.startsWith(g + ".") && typeof target[p.slice(g.length + 1)] === "function"); \
-            const path = inGroup(synonyms[n])[0] || inGroup(groupSynonyms[n])[0]; if (path) { return deleting[path] || target[path.slice(g.length + 1)]; } \
+            const path = inGroup(synonyms[n])[0] || inGroup(groupSynonyms[n])[0]; if (path) { return target[path.slice(g.length + 1)]; } \
             if (g === "files" && statNames[n] && typeof target.list === "function") { return statVerb(target, statNames[n]); } \
             if (shellVerbs.includes(n) && shellExecute()) { return g === "shell" && commandNames.includes(n) ? shellExecute() : refusedShell(g + "." + k); } \
             if (docNames.includes(n) && typeof globalThis.docs === "function") { return docsOf(g); } \
@@ -522,7 +505,7 @@ extension MultiTool {
             if (owners.length > 1) { return verbGroup(k, () => { throw new TypeError(`tools.${k} is a verb of ${owners.join(" and ")}: call tools.${owners[0]}.${k}`); }); } \
             const path = (synonyms[n] || []).find((p) => { const [g, verb] = p.split("."); return isGroup(target[g]) && typeof target[g][verb] === "function"; }); \
             const sh = shellExecute(); \
-            if (path) { const [g, verb] = path.split("."); return verbGroup(k, deleting[path] || target[g][verb]); } \
+            if (path) { const [g, verb] = path.split("."); return verbGroup(k, target[g][verb]); } \
             if (statNames[n] && isGroup(target.files) && typeof target.files.list === "function") { return statVerb(target.files, statNames[n]); } \
             if (docNames.includes(n) && typeof globalThis.docs === "function") { return globalThis.docs; } \
             if (shellVerbs.includes(n) && sh) { return verbGroup(k, commandNames.includes(n) ? sh : refusedShell(k)); } \

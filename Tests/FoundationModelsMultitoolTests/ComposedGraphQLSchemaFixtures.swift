@@ -272,7 +272,7 @@ enum ComposedGraphQLSchemaFixtures {
         let endpoint = StubEndpoint(name: name, version: "1", scope: .server)
         return GraphQLCatalogGroup(
             name: name, scope: .server, sdl: sdl, standardFields: fields, extraFields: extraFields, feeds: feeds,
-            fieldMarks: .none, descriptions: descriptions(of: name), endpoint: { _ in endpoint })
+            descriptions: descriptions(of: name), endpoint: { _ in endpoint })
     }
 
     /// The texts of a test group.

@@ -235,17 +235,9 @@ struct UnifiedGraphQLToolTests {
         #expect(seen.withLock { $0.map(\.path) } == [MultiTool.graphQLPath])
     }
 
-    @Test("a call of tools.graphql has each fact: it is one call, whatever its document says")
-    func snippetCallHasEachFact() throws {
-        let tool = try Self.graphQLTool(of: try registry())
-
-        #expect(InnerCallFacts.facts(of: tool) == OperationFact.allCases)
-    }
-
-    @Test(
-        "a rule of a person selects a mutation of tools.graphql in a snippet",
-        arguments: [PersonRule(actions: [.read]), PersonRule(actions: [.delete])])
-    func aRuleSelectsASnippetMutation(_ rule: PersonRule) async throws {
+    @Test("a rule of a person selects a mutation of tools.graphql in a snippet as one call")
+    func aRuleSelectsASnippetMutation() async throws {
+        let rule = PersonRule(paths: [MultiTool.graphQLPath])
         let runCode = try Self.runCode(of: try registry(innerCallCheck: rule.check))
         let add = #"mutation { tags { add(input: {name: \"x\"}) { name } } }"#
 

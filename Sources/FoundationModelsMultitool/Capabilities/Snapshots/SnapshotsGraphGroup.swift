@@ -86,7 +86,6 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
             extraFields: GraphQLCatalogGroup.Fields(
                 mutation: [takeField: takeField, rollbackSnapshotField: rollbackSnapshotField]),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
-            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

@@ -98,7 +98,6 @@ extension FilesGraph: SchemaOnlyGroupSource {
             extraFields: GraphQLCatalogGroup.Fields(
                 query: sameName(extraQueryFields), mutation: sameName(extraMutationFields)),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
-            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

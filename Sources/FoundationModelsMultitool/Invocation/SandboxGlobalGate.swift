@@ -33,19 +33,6 @@ enum SandboxGlobal: String, Sendable {
 
     /// `fullText()`: shows the full text of an earlier result.
     case fullText
-
-    /// What a call of the global does, for the deny rules.
-    ///
-    /// A run that `cancel()` stops can be a program, a call of an MCP server
-    /// over the network, or the work of another agent. Thus `cancel` can use
-    /// the network and can tell another agent.
-    var facts: [OperationFact] {
-        switch self {
-        case .status, .fullText: [.read]
-        case .cancel: [.read, .change, .network, .delegate]
-        case .notify, .progress: [.send]
-        }
-    }
 }
 
 /// The check of the host for the calls of the sandbox globals of one
@@ -75,7 +62,7 @@ struct SandboxGlobalGate: Sendable {
             check: check, callName: InnerCallName(path: name, tool: name, op: name, identifierField: nil),
             logger: logger
         )
-        .pass(facts: global.facts, operation: nil, argumentsJSON: argumentsJSON)
+        .pass(operation: nil, argumentsJSON: argumentsJSON)
     }
 
     /// Asks the check about one call of a global with no argument, and gives

@@ -238,8 +238,6 @@ public enum ToolInvoker {
             arguments = try decodedArguments(of: tool, from: validated(content, for: tool).normalized)
         } catch let failure as ToolInvokerError {
             return ToolInvokerRefusal(failure).toolAnswer
-        } catch let limit as GraphQLCrashRefusal {
-            return limit.toolAnswer
         }
         return try await callNatively(tool, arguments: arguments)
     }
@@ -317,10 +315,7 @@ public enum ToolInvoker {
     ///   value that was read as another value.
     /// - Throws: `ToolInvokerError` when the schema does not decode, when two
     ///   names of the call give one parameter different values, or when layer
-    ///   1 refuses the arguments. `GraphQLCrashRefusal` when a tool that
-    ///   takes a GraphQL document gets one that the parser or the engine cannot
-    ///   read without a crash: before the check of the host, the decode and
-    ///   the tool read it.
+    ///   1 refuses the arguments.
     private static func validated<T: Tool>(
         _ content: GeneratedContent, for tool: T
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
@@ -331,9 +326,6 @@ public enum ToolInvoker {
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema, except: resolved)
         try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
-        if let limit = GraphQLCrashGuard.refusal(ofCall: tool, arguments: normalized) {
-            throw limit
-        }
         return (normalized, notes)
     }
 
@@ -712,7 +704,7 @@ public enum ToolInvoker {
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
     ) throws -> GeneratedContent {
         guard let properties = schema.properties else { return content }
-        let content = try spelledAsDeclared(content, for: tool)
+        let content = spelledAsDeclared(content, for: tool)
         guard case .structure(let fields, let orderedKeys) = content.kind,
             !Set(fields.keys).isSubset(of: properties.keys)
         else { return content }
@@ -765,16 +757,8 @@ public enum ToolInvoker {
     /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
     ///   they are: each parameter name of a tool of Swift that has a
     ///   look-alike is ASCII, and its look-alike is not.
-    /// - Throws: ``GraphQLCrashRefusal`` for arguments that have such a
-    ///   key and are deeper than ``GraphQLCrashGuard/mostJSONDepth``: the
-    ///   walk that writes the keys calls itself for each level.
-    private static func spelledAsDeclared(
-        _ content: GeneratedContent, for tool: any Tool
-    ) throws -> GeneratedContent {
+    private static func spelledAsDeclared(_ content: GeneratedContent, for tool: any Tool) -> GeneratedContent {
         guard holdsKeyThatIsNotASCII(content) else { return content }
-        guard GraphQLCrashGuard.isWithin(content, levels: GraphQLCrashGuard.mostJSONDepth) else {
-            throw GraphQLCrashRefusal(limit: .jsonDepth)
-        }
         return spelling(parameterNames(of: tool.parameters), in: content)
     }
 
@@ -819,26 +803,58 @@ public enum ToolInvoker {
         return names
     }
 
+    /// One step of the walk of ``spelling(_:in:)``.
+    private enum SpellingStep {
+        /// Read a value: a container puts the steps of its children and its own gather before the next step.
+        case visit(GeneratedContent)
+
+        /// Make an object from the spelled children that the walk has made: the keys, in the order of the children,
+        /// and the ordered keys.
+        case gatherStructure(keys: [String], orderedKeys: [String])
+
+        /// Make an array from the spelled children that the walk has made.
+        case gatherArray(count: Int)
+    }
+
     /// `content` with each key that Swift calls equal to one of `names`
-    /// written with the bytes of that name.
+    /// written with the bytes of that name, at each depth. The walk keeps its
+    /// own stack, so the depth of `content` does not use the stack of the
+    /// thread.
     ///
     /// - Parameters:
     ///   - names: The names.
     ///   - content: The value.
     /// - Returns: The value.
     private static func spelling(_ names: Set<String>, in content: GeneratedContent) -> GeneratedContent {
-        switch content.kind {
-        case .structure(let properties, let keys):
-            let spelled = { (key: String) in names.firstIndex(of: key).map { index in names[index] } ?? key }
-            let respelled = Dictionary(
-                properties.map { key, value in (spelled(key), spelling(names, in: value)) }
-            ) { first, _ in first }
-            return GeneratedContent(kind: .structure(properties: respelled, orderedKeys: keys.map(spelled)))
-        case .array(let items):
-            return GeneratedContent(kind: .array(items.map { item in spelling(names, in: item) }))
-        default:
-            return content
+        let spelled = { (key: String) in names.firstIndex(of: key).map { index in names[index] } ?? key }
+        var steps: [SpellingStep] = [.visit(content)]
+        var made: [GeneratedContent] = []
+        while let step = steps.popLast() {
+            switch step {
+            case .visit(let value):
+                switch value.kind {
+                case .structure(let properties, let orderedKeys):
+                    let entries = Array(properties)
+                    steps.append(
+                        .gatherStructure(keys: entries.map { entry in spelled(entry.key) }, orderedKeys: orderedKeys.map(spelled)))
+                    steps += entries.reversed().map { entry in .visit(entry.value) }
+                case .array(let items):
+                    steps.append(.gatherArray(count: items.count))
+                    steps += items.reversed().map { item in .visit(item) }
+                default:
+                    made.append(value)
+                }
+            case .gatherStructure(let keys, let orderedKeys):
+                let respelled = Dictionary(zip(keys, made.suffix(keys.count))) { first, _ in first }
+                made.removeLast(keys.count)
+                made.append(GeneratedContent(kind: .structure(properties: respelled, orderedKeys: orderedKeys)))
+            case .gatherArray(let count):
+                let items = Array(made.suffix(count))
+                made.removeLast(count)
+                made.append(GeneratedContent(kind: .array(items)))
+            }
         }
+        return made[0]
     }
 
     /// The key of a JSON Schema that holds the properties of an object.

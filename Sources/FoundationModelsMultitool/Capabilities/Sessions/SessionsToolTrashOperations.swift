@@ -27,7 +27,7 @@ import ULID
         deletes nothing: the transcript and the inbox stay. `restore session` puts it back, and only `empty trash` \
         deletes it.
         """,
-    facts: [.read, .change], exposure: .graphQL)
+    exposure: .graphQL)
 struct TrashSession {
     /// The session to move to the Trash: its id, its short id or its slug.
     @Guide(description: SessionsToolText.trashedSessionReference)
@@ -55,7 +55,7 @@ extension TrashSession {
         start again, and the messages that wait in its inbox can start a turn. A session that is not live stays a \
         recorded session until a client or a fork opens it.
         """,
-    facts: [.read, .change], exposure: .graphQL)
+    exposure: .graphQL)
 struct RestoreSession {
     /// The session to restore: its id, its short id or its slug.
     @Guide(description: SessionsToolText.restoredSessionReference)
@@ -83,7 +83,7 @@ extension RestoreSession {
         Delete sessions in the Trash for good, with their subagent sessions. This is the one delete of a session. \
         With no ids, it deletes each session in the Trash.
         """,
-    facts: [.read, .change, .delete], exposure: .graphQL)
+    exposure: .graphQL)
 struct EmptyTrash {
     /// The sessions in the Trash to delete, or `nil` for each one.
     @Guide(description: SessionsToolText.trashedSessionReferences)

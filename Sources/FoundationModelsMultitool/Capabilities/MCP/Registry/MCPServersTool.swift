@@ -155,14 +155,10 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// `arguments`: the answer of the operation tool, which reads the short
     /// form, the verb synonyms and the verb families.
     ///
-    /// An op that names `trash mcp server` by a word that says delete, for
-    /// example `delete mcp server`, has the fact `delete` too, so a rule
-    /// about a delete sees the call.
-    ///
     /// - Parameter arguments: The payload of the model call.
     /// - Returns: The descriptor, or `nil` when the call runs no operation.
     public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
-        operationTool.operationDescriptorByItsOp(for: arguments)
+        operationTool.operationDescriptor(for: arguments)
     }
 
     /// Resolves `arguments` to one operation and dispatches it.

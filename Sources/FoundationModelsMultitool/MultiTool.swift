@@ -886,11 +886,6 @@ public struct MultiTool: Tool {
         /// names.
         let path: String
 
-        /// `true` for the second binding of an entry, which the names of the
-        /// verb that say delete call. Its ``tool`` has the fact `delete`
-        /// (``OperationVerbTool/calledByADeleteName``).
-        var servesDeleteNames = false
-
         /// The name of this binding, as a notice of ``PendingInnerCalls``
         /// states it. A tool registered under no noun journals its own name
         /// as its `op`. Only a run of a shell command (the verb `shell.run`)
@@ -911,17 +906,11 @@ public struct MultiTool: Tool {
         "__tool\(index)"
     }
 
-    /// The end of the host-function name of the binding that the names of a
-    /// verb that say delete call.
-    private static let deleteNamesHostSuffix = "Delete"
-
     /// Pairs every registry entry that has a live tool with the flat
     /// host-function name it installs under.
     ///
     /// One pairing per entry with a matching `registry.tools[path]`, in the
-    /// same order as `registry.surface.entries`. A verb that moves to the
-    /// Trash has a second pairing, for its names that say delete
-    /// (``LiveTool/servesDeleteNames``).
+    /// same order as `registry.surface.entries`.
     ///
     /// Internal, not `private`: `RegistryBundle.init` builds the list.
     static func makeLiveTools(for registry: Registry) -> [LiveTool] {
@@ -935,17 +924,6 @@ public struct MultiTool: Tool {
                 path: entry.path
             )
             liveTools.append(liveTool)
-            if let marked = (tool as? OperationVerbTool)?.calledByADeleteName {
-                liveTools.append(
-                    LiveTool(
-                        hostFunctionName: liveTool.hostFunctionName + deleteNamesHostSuffix,
-                        tool: marked,
-                        journalOp: entry.journalOp,
-                        path: entry.path,
-                        servesDeleteNames: true
-                    )
-                )
-            }
         }
         return liveTools
     }

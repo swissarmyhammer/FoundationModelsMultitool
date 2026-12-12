@@ -145,7 +145,6 @@ struct InnerCallCheckTests {
         #expect(output.contains("A retry of the same call gives the same result"), "output: \(output)")
         let call = try #require(recorder.seen.first { $0.path == "shell.run" })
         #expect(call.argumentsJSON.contains("touch \(Self.markerName)"), "arguments: \(call.argumentsJSON)")
-        #expect(!call.isReadOnly)
     }
 
     @Test("an allowed shell command runs")
@@ -168,107 +167,7 @@ struct InnerCallCheckTests {
         #expect(FileManager.default.fileExists(atPath: setup.marker.path))
     }
 
-    // MARK: - The facts
-
-    /// One verb and the facts that the check must see for it.
-    struct FactCase: Sendable, CustomTestStringConvertible {
-        /// The call in the snippet.
-        let call: String
-
-        /// The path of the call.
-        let path: String
-
-        /// The facts that the check must see.
-        let facts: [OperationFact]
-
-        /// `true` when the call is read-only.
-        let isReadOnly: Bool
-
-        /// The name of the case.
-        var testDescription: String { path }
-    }
-
-    /// A read, a write, a removal, a network call and an operation verb.
-    static let factCases = [
-        FactCase(call: #"tools.files.read({ path: "a.txt" })"#, path: "files.read", facts: [.read], isReadOnly: true),
-        FactCase(
-            call: #"tools.files.write({ path: "a.txt", content: "x" })"#, path: "files.write",
-            facts: [.read, .change], isReadOnly: false),
-        FactCase(
-            call: #"tools.files.trash({ path: "a.txt" })"#, path: "files.trash", facts: [.read, .change],
-            isReadOnly: false),
-        FactCase(
-            call: #"tools.web.read({ url: "https://example.com/" })"#, path: "web.read",
-            facts: [.read, .network, .send], isReadOnly: false),
-        FactCase(
-            call: #"tools.sessions.search({ query: "x" })"#, path: "sessions.search", facts: [.read],
-            isReadOnly: true),
-        FactCase(
-            call: #"tools.sessions.sendMessage({ to: "@x", message: "hi" })"#, path: "sessions.sendMessage",
-            facts: [.read, .change, .send, .delegate], isReadOnly: false),
-        FactCase(
-            call: #"tools.sessions.readInbox({})"#, path: "sessions.readInbox", facts: [.read, .change],
-            isReadOnly: false),
-    ]
-
-    @Test("the check sees the facts of each call", arguments: factCases)
-    func theCheckSeesTheFacts(_ factCase: FactCase) async throws {
-        let recorder = Recorder(denying: nil)
-        let setup = try await Setup(recorder: recorder)
-
-        _ = try await setup.run("try { await \(factCase.call); } catch (error) {} return 1;")
-
-        let call = try #require(recorder.seen.first { $0.path == factCase.path }, "seen: \(recorder.seen.map(\.path))")
-        #expect(call.facts == factCase.facts)
-        #expect(call.isReadOnly == factCase.isReadOnly)
-    }
-
-    /// The operations whose facts a deny rule on `delete`, `send`, `delegate`
-    /// or `network` must see, with their facts.
-    static let declaredFacts: [(op: String, facts: [OperationFact], declared: [OperationFact])] = [
-        ("edit mcp server", OperationFact.allCases, EditMCPServer.facts),
-        ("add mcp server", OperationFact.allCases, AddMCPServer.facts),
-        ("enable mcp server", OperationFact.allCases, EnableMCPServer.facts),
-        ("restore mcp server", OperationFact.allCases, RestoreMCPServer.facts),
-        ("send message", [.read, .change, .send, .delegate], SendMessage.facts),
-        ("continue external session", [.read, .change, .delegate], ContinueExternalSession.facts),
-        ("empty trash", [.read, .change, .delete], EmptyMCPServersTrash.facts),
-        ("empty trash", [.read, .change, .delete], EmptyTrash.facts),
-        ("add session", [.read, .change, .delegate], AddSession.facts),
-        ("fork session", [.read, .change, .delegate], ForkSession.facts),
-        ("reply message", [.read, .change, .send, .delegate], ReplyMessage.facts),
-        ("add share", [.read, .change, .send, .network], AddShare.facts),
-        ("edit share", [.read, .change, .send, .network], EditShare.facts),
-        ("rebuild external session index", [.change, .delete], RebuildExternalSessionIndex.facts),
-    ]
-
-    @Test("each operation that deletes, sends, delegates or uses the network declares it")
-    func eachOperationDeclaresItsFacts() {
-        for entry in Self.declaredFacts {
-            #expect(entry.declared == entry.facts, "\(entry.op)")
-        }
-    }
-
-    @Test("each verb of a full registry declares its facts")
-    func eachBuiltInVerbHasItsFacts() throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "InnerCallCheckTests")
-        let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
-        let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, folderWatch: .none)
-            .withGit(root: root)
-            .withEnvironment(context: InjectedEnvironment.context())
-            .withCapability(try ShellCapability(runner: ShellRunner(state: state, registry: ProcessRegistry())))
-            .withCapability(
-                try SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))
-            .withWeb(configuration: WebConfiguration(providers: []))
-            .buildRegistry()
-
-        let missing = registry.tools.filter { _, tool in
-            InnerCallFacts.builtInFacts(of: tool) == nil && !(tool is any SingleOperationTool)
-        }.keys.sorted()
-
-        #expect(missing == [], "verbs with no declared facts: \(missing)")
-    }
+    // MARK: - The operation
 
     @Test(
         "the check sees the declared operation of a tools.<noun>.<verb> call of a snippet",
@@ -307,8 +206,8 @@ struct InnerCallCheckTests {
         #expect(recorder.seen.map(\.path) == [])
     }
 
-    @Test("a tool of one operation that a host adds has the facts and the operation of that operation")
-    func aSingleOperationToolOfTheHostHasItsFacts() async throws {
+    @Test("a tool of one operation that a host adds has the operation of that operation")
+    func aSingleOperationToolOfTheHostHasItsOperation() async throws {
         let recorder = Recorder(denying: nil)
         let registry = try MultiTool.Builder(mode: .open)
             .addGroup(named: ProbeOperationTool.group, [ProbeOperationTool()])
@@ -322,12 +221,6 @@ struct InnerCallCheckTests {
 
         let seen = try #require(recorder.seen.first, "the check saw no call")
         #expect(seen.operation == ProbeOperationTool.descriptor)
-        #expect(seen.facts == ProbeOperationTool.descriptor.facts)
-    }
-
-    @Test("a call with no facts is not read-only")
-    func noFactsIsNotReadOnly() {
-        #expect(!InnerCall(path: "x", op: "x", argumentsJSON: "{}", facts: []).isReadOnly)
     }
 
     /// One form of a shell call in a snippet: positional, with an other name of
@@ -350,25 +243,6 @@ struct InnerCallCheckTests {
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["command"] as? String == "touch \(Self.markerName)", "arguments: \(call.argumentsJSON)")
         #expect(!FileManager.default.fileExists(atPath: setup.marker.path))
-    }
-
-    @Test("a shell command has each fact")
-    func aShellCommandHasEachFact() async throws {
-        let recorder = Recorder(denying: nil)
-        let setup = try await Setup(recorder: recorder)
-
-        _ = try await setup.run(Self.touchSnippet)
-
-        let call = try #require(recorder.seen.first { $0.path == "shell.run" })
-        #expect(Set(call.facts) == Set(OperationFact.allCases))
-    }
-
-    @Test("a GraphQL tool has each fact: the call is one call, whatever its document says")
-    func aGraphQLToolHasEachFact() {
-        let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
-        let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
-
-        #expect(InnerCallFacts.facts(of: tool) == OperationFact.allCases)
     }
 
     // MARK: - Each path
@@ -427,8 +301,7 @@ struct InnerCallCheckTests {
 }
 
 /// A tool of a host that is one operation, which reads: a `SingleOperationTool`
-/// that is not a verb of this package. Its operation has facts that differ
-/// from the facts of a call whose facts are not known.
+/// that is not a verb of this package.
 struct ProbeOperationTool: SingleOperationTool {
     /// The group that the host adds the tool under.
     static let group = "probe"
@@ -439,7 +312,7 @@ struct ProbeOperationTool: SingleOperationTool {
     /// The one operation of the tool.
     static let descriptor = OperationDescriptor(
         verb: toolName, noun: group, opString: "\(toolName) \(group)", description: "Looks at the probe.",
-        parameters: [], isReadOnly: true, facts: [.read])
+        parameters: [], isReadOnly: true)
 
     /// The arguments of the tool: none.
     @Generable

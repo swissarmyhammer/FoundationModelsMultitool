@@ -18,7 +18,7 @@ struct IDChangeLogTests {
     /// - Returns: The events.
     /// - Throws: The error of the stream.
     private static func events(of log: IDChangeLog, after cursor: String, count: Int) async throws -> [ChangedIDs] {
-        var iterator = await log.changes(after: cursor, for: .trusted).makeAsyncIterator()
+        var iterator = await log.changes(after: cursor).makeAsyncIterator()
         var events: [ChangedIDs] = []
         for _ in 0..<count {
             events.append(try #require(try await iterator.next()).event)
@@ -29,7 +29,7 @@ struct IDChangeLogTests {
     @Test("a change stays while it is the newest change of one of its ids")
     func aChangeStaysForItsNewestID() async throws {
         let log = IDChangeLog()
-        let cursor = try await log.cursor(for: .trusted)
+        let cursor = await log.cursor
         let both = ChangedIDs(added: ["a", "b"])
         let onlyA = ChangedIDs(changed: ["a"])
         await log.append(both)
@@ -41,7 +41,7 @@ struct IDChangeLogTests {
     @Test("a change goes away when each of its ids has a newer change")
     func aChangeGoesWithItsLastID() async throws {
         let log = IDChangeLog()
-        let cursor = try await log.cursor(for: .trusted)
+        let cursor = await log.cursor
         let onlyA = ChangedIDs(changed: ["a"])
         let onlyB = ChangedIDs(changed: ["b"])
         await log.append(ChangedIDs(added: ["a", "b"]))
@@ -54,17 +54,17 @@ struct IDChangeLogTests {
     @Test("a change with no id stores nothing: the cursor stays")
     func aChangeWithNoIDStoresNothing() async throws {
         let log = IDChangeLog()
-        let cursor = try await log.cursor(for: .trusted)
+        let cursor = await log.cursor
 
         await log.append(ChangedIDs())
 
-        #expect(try await log.cursor(for: .trusted) == cursor)
+        #expect(await log.cursor == cursor)
     }
 
     @Test("an id that a change adds and removes counts one time")
     func anIDTwiceInOneChangeCountsOneTime() async throws {
         let log = IDChangeLog()
-        let cursor = try await log.cursor(for: .trusted)
+        let cursor = await log.cursor
         let addedAndRemoved = ChangedIDs(added: ["a"], removed: ["a"])
         let later = ChangedIDs(changed: ["a"])
         await log.append(addedAndRemoved)

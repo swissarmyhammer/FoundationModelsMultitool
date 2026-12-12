@@ -404,8 +404,8 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
-    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -419,19 +419,17 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await guardedRun(query: query, variables: variables) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
     /// one response for each change, and ends with one `RESYNC_REQUIRED`
     /// response when a change after the cursor is lost.
     ///
-    /// A document that the engine cannot read without a crash gives one response with the refusal
-    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -445,11 +443,9 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await guardedFeed(query: query, variables: variables) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// The context of one call: the directory with the viewer, the change

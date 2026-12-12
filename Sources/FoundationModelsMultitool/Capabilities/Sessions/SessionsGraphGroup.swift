@@ -134,7 +134,6 @@ extension SessionsGraph: SchemaOnlyGroupSource {
             standardFields: GraphQLCatalogGroup.standardFields(of: SessionNames.session, columns: catalogColumns),
             declaredExtraFields: declaredExtraFields,
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName, extraFeeds: extraFeeds),
-            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

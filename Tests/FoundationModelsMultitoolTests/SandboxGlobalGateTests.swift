@@ -1,11 +1,10 @@
 // `SandboxGlobalGateTests` — the sandbox globals pass the check of the host
 // before each call, as each `tools.*` call does (card ^cw9cwjp).
 //
-// - `status()` shows the runs of the session: `read`.
-// - `cancel()` shows a run and stops it. A run can be a program, a call of an
-//   MCP server or another agent: `read`, `change`, `network`, `delegate`.
-// - `notify()` and `progress()` reach the person: `send`.
-// - `fullText()` shows the text of an earlier result: `read`.
+// - `status()` shows the runs of the session.
+// - `cancel()` shows a run and stops it.
+// - `notify()` and `progress()` reach the person.
+// - `fullText()` shows the text of an earlier result.
 //
 // Each case runs a snippet with the check of a recorder or of a deny rule of a
 // person (`PersonRule`). No case waits for a time.
@@ -74,26 +73,27 @@ struct SandboxGlobalGateTests {
 
     // MARK: - status() and cancel()
 
-    /// One call of a run global and the fact of a rule that must select it.
+    /// One call of a run global and the path of a rule that must select it.
     struct RunCase: Sendable, CustomTestStringConvertible {
         /// The call in the snippet.
         let call: String
 
-        /// The fact of the rule.
-        let fact: OperationFact
+        /// The path of the rule.
+        let path: String
 
         /// The name of the case.
-        var testDescription: String { "\(call), actions [\(fact.rawValue)]" }
+        var testDescription: String { "\(call), path \(path)" }
     }
 
-    /// Each call of `status` and `cancel`, under each rule that must select it.
-    static let runCases =
-        ["status()", #"status("x")"#].map { RunCase(call: $0, fact: .read) }
-        + [OperationFact.read, .change, .network, .delegate].map { RunCase(call: #"cancel("x")"#, fact: $0) }
+    /// Each call of `status` and `cancel`, under the rule of its path.
+    static let runCases = [
+        RunCase(call: "status()", path: "status"), RunCase(call: #"status("x")"#, path: "status"),
+        RunCase(call: #"cancel("x")"#, path: "cancel"),
+    ]
 
     @Test("a rule stops status() and cancel()", arguments: runCases)
     func aRuleStopsARunGlobal(_ runCase: RunCase) async throws {
-        let runCode = try Self.runCode(checking: PersonRule(actions: [runCase.fact]).check)
+        let runCode = try Self.runCode(checking: PersonRule(paths: [runCase.path]).check)
 
         let output = try await Self.run(
             "try { await \(runCase.call); return \"ran\"; } catch (error) { return String(error); }", on: runCode,
@@ -102,7 +102,7 @@ struct SandboxGlobalGateTests {
         #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
     }
 
-    @Test("the check sees the path, the arguments and the facts of each run global")
+    @Test("the check sees the path and the arguments of each run global")
     func theCheckSeesTheRunGlobals() async throws {
         let recorder = Recorder()
 
@@ -111,7 +111,6 @@ struct SandboxGlobalGateTests {
             in: LeasedSession(workingDirectory: nil))
 
         #expect(recorder.seen.map(\.path) == ["status", "cancel"])
-        #expect(recorder.seen.map(\.facts) == [[.read], [.read, .change, .network, .delegate]])
         #expect(recorder.seen.last?.argumentsJSON == #"{"completionToken":"x"}"#)
     }
 
@@ -122,7 +121,7 @@ struct SandboxGlobalGateTests {
         arguments: ["notify", "progress"])
     func aRuleStopsANotice(_ global: String) async throws {
         let session = LeasedSession(workingDirectory: nil)
-        let runCode = try Self.runCode(checking: PersonRule(actions: [.send]).check)
+        let runCode = try Self.runCode(checking: PersonRule(paths: [global]).check)
 
         let output = try await Self.run("\(global)(\"\(Self.notice)\"); return 1;", on: runCode, in: session)
 
@@ -142,7 +141,6 @@ struct SandboxGlobalGateTests {
         let details = await session.sink.recording.events.map(\.detail)
         #expect(details.contains(Self.notice), "events: \(details)")
         #expect(recorder.seen.map(\.path) == [global])
-        #expect(recorder.seen.map(\.facts) == [[.send]])
         #expect(recorder.seen.first?.argumentsJSON == #"{"detail":"\#(Self.notice)"}"#)
     }
 
@@ -170,9 +168,9 @@ struct SandboxGlobalGateTests {
         "try { return String((await fullText(\(id))).length); } catch (error) { return String(error); }"
     }
 
-    @Test("a rule about a read stops fullText()")
+    @Test("a rule about its path stops fullText()")
     func aRuleStopsFullText() async throws {
-        let runCode = try Self.runCode(checking: PersonRule(actions: [.read]).check)
+        let runCode = try Self.runCode(checking: PersonRule(paths: [MultiTool.fullTextGlobalName]).check)
         let id = try await Self.cutTextID(on: runCode)
 
         let output = try await Self.run(
@@ -192,7 +190,6 @@ struct SandboxGlobalGateTests {
 
         #expect(output.contains(String(Self.longLength)), "output: \(output)")
         #expect(recorder.seen.map(\.path) == [MultiTool.fullTextGlobalName])
-        #expect(recorder.seen.map(\.facts) == [[.read]])
         #expect(recorder.seen.first?.argumentsJSON == #"{"id":"\#(id)"}"#)
     }
 
@@ -213,9 +210,9 @@ struct SandboxGlobalGateTests {
         #expect(recorder.seen.first?.argumentsJSON == #"{"id":"\#(id)"}"#)
     }
 
-    @Test("a rule about a read stops fullText() of an id that the snippet builds at run time")
+    @Test("a rule about its path stops fullText() of an id that the snippet builds at run time")
     func aRuleStopsABuiltID() async throws {
-        let runCode = try Self.runCode(checking: PersonRule(actions: [.read]).check)
+        let runCode = try Self.runCode(checking: PersonRule(paths: [MultiTool.fullTextGlobalName]).check)
         let id = try await Self.cutTextID(on: runCode)
         let split = id.index(after: id.startIndex)
 
@@ -236,7 +233,7 @@ struct SandboxGlobalGateTests {
         let clock = ManualRunClock()
         try await withStubRun(workingDirectory: nil, runClock: clock) { stub in
             try await withScriptedRun(on: stub.context, clock: clock) { running in
-                let runCode = try Self.runCode(checking: PersonRule(actions: [.read]).check)
+                let runCode = try Self.runCode(checking: PersonRule(paths: ["status"]).check)
 
                 let output = try await ToolContext.$current.withValue(stub.context) {
                     try await runCode.call(arguments: RunCodeArguments(code: "return 1;"))

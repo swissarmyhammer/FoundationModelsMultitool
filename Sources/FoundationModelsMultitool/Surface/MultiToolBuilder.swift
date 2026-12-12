@@ -395,7 +395,7 @@ extension MultiTool {
         /// verb of an operation tool, each tool of an MCP server, and
         /// `searchTools`. A call of `tools.runCode` runs nothing, so the check
         /// does not see it. The check gets the path,
-        /// the op, the arguments as JSON and the facts of the call. A denied
+        /// the op, the arguments as JSON and the operation of the call (no declared facts). A denied
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.
         ///

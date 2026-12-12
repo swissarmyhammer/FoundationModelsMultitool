@@ -145,8 +145,8 @@ public final class MCPServersGraph: GraphQLEndpoint {
 
     /// Runs a query or a mutation.
     ///
-    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
-    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -160,17 +160,15 @@ public final class MCPServersGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await guardedRun(query: query, variables: variables) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Runs a subscription.
     ///
-    /// A document that the engine cannot read without a crash gives one response with the refusal
-    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -183,11 +181,9 @@ public final class MCPServersGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await guardedFeed(query: query, variables: variables) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// The context of one call.
@@ -346,9 +342,8 @@ struct MCPServersGraphResolver: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
-    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.log.cursor(for: .trusted)
+    func cursor(context: MCPServersGraphContext, arguments _: NoArguments) async -> String {
+        await context.log.cursor
     }
 
     /// Resolves `Mutation.addMCPServer`.
@@ -463,7 +458,7 @@ struct MCPServersGraphResolver: Sendable {
     func changes(
         context: MCPServersGraphContext, arguments: MCPServersGraphChangesArguments
     ) async -> IDChangeLog.Changes {
-        await context.log.changes(after: arguments.after, for: .trusted)
+        await context.log.changes(after: arguments.after)
     }
 }
 

@@ -733,7 +733,7 @@ struct SessionsGraphChangesTests {
                         message: "Open the page.", elicitationId: elicitationID,
                         url: URL(filePath: "/elicitation"))),
                 sessionId: elicitationSessionID, agentPath: [], source: .model,
-                openedAt: Date(timeIntervalSinceReferenceDate: 0), sensitive: false, state: .open)),
+                openedAt: Date(timeIntervalSinceReferenceDate: 0), state: .open)),
         .elicitationStateChanged(id: elicitationID, sessionId: elicitationSessionID, state: .waitsForCompletion),
         .elicitationClosed(
             id: elicitationID, sessionId: elicitationSessionID, state: .answered, reason: .answered),

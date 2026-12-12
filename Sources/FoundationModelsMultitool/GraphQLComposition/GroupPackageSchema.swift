@@ -27,8 +27,8 @@ struct GroupPackageSchema {
     init(group: GraphQLCatalogGroup) throws(GraphQLCompositionError) {
         self.group = group
         do {
-            schema = try buildASTSchema(documentAST: try GraphQLCrashGuard.parse(trusted: group.sdl))
-            document = try GraphQLCrashGuard.parse(trusted: printSchema(schema: schema))
+            schema = try buildASTSchema(documentAST: try GraphQL.parse(source: group.sdl))
+            document = try GraphQL.parse(source: printSchema(schema: schema))
         } catch {
             throw .invalidGroupSchema(group: group.name, reason: GraphQLCompositionError.reason(of: error))
         }

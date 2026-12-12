@@ -240,10 +240,6 @@ extension MCPServer {
             let request = ElicitationRequest(
                 message: form.message, elicitationId: ULID(), requestedSchema: requestedSchema, source: name,
                 typedSource: .mcpServer(name))
-            // A form question of an MCP server is never sensitive, thus the
-            // request keeps `sensitive: false`: the MCP specification does
-            // not let a server ask for a secret in form mode. A server asks
-            // for a secret in URL mode, whose answer has no content here.
             return Self.wireResult(
                 of: await resolve(request, urlElicitationId: nil, linkedBy: form._meta, generation: generation))
         case .url(let url):

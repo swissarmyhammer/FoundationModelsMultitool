@@ -22,7 +22,7 @@ import Operations
         Ask the user a question whose answer is a text, and wait for it (elicit a text). On an accept, content is \
         the text.
         """,
-    isReadOnly: true, facts: AskTool.questionFacts, exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct TextAsk {
     /// The question.
     @Guide(description: AskToolText.messageGuide)
@@ -61,7 +61,7 @@ extension TextAsk {
         Ask the user a question whose answer is a number, and wait for it (elicit a number). On an accept, content \
         is the number.
         """,
-    isReadOnly: true, facts: AskTool.questionFacts, exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct NumberAsk {
     /// The question.
     @Guide(description: AskToolText.messageGuide)
@@ -104,7 +104,7 @@ extension NumberAsk {
         Ask the user to confirm: a yes-or-no question, and wait for the answer (elicit a confirmation). On an \
         accept, content is true or false.
         """,
-    isReadOnly: true, facts: AskTool.questionFacts, exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct ConfirmAsk {
     /// The question.
     @Guide(description: AskToolText.messageGuide)
@@ -132,7 +132,7 @@ extension ConfirmAsk {
         Ask the user to choose one option, and wait for the choice (elicit a choice). On an accept, content is the \
         chosen string.
         """,
-    isReadOnly: true, facts: AskTool.questionFacts, exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct ChooseAsk {
     /// The question.
     @Guide(description: AskToolText.messageGuide)
@@ -166,7 +166,7 @@ extension ChooseAsk {
         Ask the user to choose some options, and wait for the choice (elicit choices). On an accept, content is the \
         array of the chosen strings.
         """,
-    isReadOnly: true, facts: AskTool.questionFacts, exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct ChooseManyAsk {
     /// The question.
     @Guide(description: AskToolText.messageGuide)

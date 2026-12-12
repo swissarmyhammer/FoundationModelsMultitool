@@ -23,8 +23,16 @@ extension MultiTool {
         /// no group or its groups do not compose one schema.
         let endpoint: Result<ComposedGraphQLEndpoint, UnifiedGraphQLRefusal>
 
+        /// The door of the tool `graphql`: it admits each document against the SDL of ``endpoint``, and builds the
+        /// schema one time for the registry.
+        let door: GraphQLToolDoor
+
         /// The groups that the session has: the groups of the registry.
         let sessionGroups: Set<String>
+
+        /// The SDL that the door reads when ``endpoint`` is a refusal: a registry with no schema. The door admits the
+        /// document against it, and the refusal of ``endpoint`` is the answer.
+        private static let noSchemaSource = "type Query { noGroup: Boolean }"
 
         /// Makes the surface of a registry: it composes the groups and generates the description.
         ///
@@ -33,6 +41,7 @@ extension MultiTool {
             let groups = registry.graphQLGroups
             description = UnifiedGraphQLTool.description(of: groups)
             endpoint = Self.endpoint(of: groups)
+            door = GraphQLToolDoor(schemaSource: (try? endpoint.get().schema) ?? Self.noSchemaSource)
             sessionGroups = Set(groups.map(\.name))
         }
 

@@ -389,11 +389,6 @@ struct ClosingEndpoint: GraphQLEndpoint {
         base.schema
     }
 
-    /// The marks of the base endpoint, so that the gate sees the operation of each mutation of the base.
-    var fieldMarks: GraphQLFieldMarks {
-        base.fieldMarks
-    }
-
     /// The count of the stored responses of a subscription of the base endpoint.
     ///
     /// - Parameters:

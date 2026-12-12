@@ -629,8 +629,8 @@ extension SessionsGraphResolver {
             return GraphQLToolkitError.notFound(kind: sessionKind, id: id.ulidString)
         case .unknownMessage(let id):
             return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
-        case .unknownAgent, .notADirectory, .invalidTag, .chainTooDeep, .messageTooLong, .noLauncher, .trashedSession,
-            .notInTrash, .liveSession, .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
+        case .unknownAgent, .notADirectory, .invalidTag, .noLauncher, .trashedSession, .notInTrash, .liveSession,
+            .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
             return SessionsRefusal(refusalKind(of: error) ?? .invalidSession, SessionsToolText.corrective(for: error))
         }
     }
@@ -648,10 +648,6 @@ extension SessionsGraphResolver {
             .unknownAgent
         case .notADirectory, .invalidTag, .liveSession:
             .invalidSession
-        case .chainTooDeep:
-            .deepChain
-        case .messageTooLong:
-            .longMessage
         case .noLauncher:
             .missingLauncher
         case .trashedSession:

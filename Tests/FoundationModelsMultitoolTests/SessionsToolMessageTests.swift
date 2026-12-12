@@ -20,9 +20,6 @@ struct SessionsToolMessageTests {
     /// The shared fixtures of the `sessions` tool tests.
     private typealias Fixtures = SessionsToolFixtures
 
-    /// The reason of a refusal of the test double.
-    private typealias Refusal = InMemorySessionDirectory.Refusal
-
     /// A folder other than ``SessionsToolFixtures/workingFolder``.
     private static let otherFolder = URL(fileURLWithPath: "/work/other")
 
@@ -54,9 +51,6 @@ struct SessionsToolMessageTests {
 
     /// The client id of a message from the user.
     private static let userClientID = "test-client"
-
-    /// A sends-per-turn limit that refuses each send of a session.
-    private static let noSendsPerTurn = 0
 
     /// The outcome word of a delivered message in the answer.
     private static let deliveredWord = "Delivered"
@@ -494,23 +488,6 @@ struct SessionsToolMessageTests {
         }
 
         #expect(output.contains(Self.trashedNoteWords), "output was: \(output)")
-    }
-
-    @Test("send message that a loop guard refuses gives a corrective that names the reason")
-    func sendMessageThatALoopGuardRefusesNamesTheReason() async throws {
-        let directory = InMemorySessionDirectory(
-            loopGuards: InMemorySessionDirectory.LoopGuards(sendsPerTurnLimit: Self.noSendsPerTurn))
-        let target = Fixtures.summary()
-        directory.register(target)
-        let tool = try SessionsTool(directory: directory)
-
-        let output = try await Fixtures.asCaller(in: directory) { _ in
-            try await Self.sendMessage(to: target.id.ulidString, with: tool)
-        }
-
-        #expect(try await Self.unread(to: target.id, in: directory).isEmpty)
-        #expect(output.contains(Self.notSentSentence), "output was: \(output)")
-        #expect(output.contains(Refusal.tooManySends.rawValue), "output was: \(output)")
     }
 
     @Test("send message to a text that names no address form gives a corrective that lists the forms")

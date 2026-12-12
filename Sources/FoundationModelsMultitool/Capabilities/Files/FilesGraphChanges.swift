@@ -95,7 +95,7 @@ final class FilesGraphChangeFeed: Sendable {
         if let failure = await tree.watchFailure {
             return AsyncThrowingStream { continuation in continuation.finish(throwing: failure) }
         }
-        return await log.changes(after: cursor, for: .trusted)
+        return await log.changes(after: cursor)
     }
 
     /// The number of the reads that the batches of the watch started. A test
@@ -437,9 +437,8 @@ extension FilesGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
-    func cursor(context: FilesGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.changes.readyLog.cursor(for: .trusted)
+    func cursor(context: FilesGraphContext, arguments _: NoArguments) async -> String {
+        await context.changes.readyLog.cursor
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes

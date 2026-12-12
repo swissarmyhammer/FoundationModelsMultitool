@@ -312,9 +312,8 @@ extension SnapshotsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
-    func cursor(context: SnapshotsGraphContext, arguments _: NoArguments) async throws -> String {
-        return try await context.changes.readyLog.cursor(for: .trusted)
+    func cursor(context: SnapshotsGraphContext, arguments _: NoArguments) async -> String {
+        return await context.changes.readyLog.cursor
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
@@ -342,7 +341,7 @@ extension SnapshotsGraphResolver {
             { @Sendable (checkpoint: SnapshotsGraphCheckpoint) in checkpoint.sessionId == named.text }
         }
         let subscriber = context.subscribedSession(of: arguments)
-        let changes = await context.changes.readyLog.changes(after: arguments.after, for: .trusted, limitedTo: limit)
+        let changes = await context.changes.readyLog.changes(after: arguments.after, limitedTo: limit)
         // A change of the session of the subscription stays: the check at each
         // change refuses it with its cause.
         return changes.filter { entry in

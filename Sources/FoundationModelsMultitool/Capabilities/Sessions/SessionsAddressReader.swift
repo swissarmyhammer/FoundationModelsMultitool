@@ -235,7 +235,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return summary.id
         case .ambiguous(let matches):
-            throw await ambiguity(of: text, among: matches, outcome: outcome)
+            throw ambiguity(of: text, among: matches, outcome: outcome)
         case .none:
             throw SessionsRefusal(.notFound, scope.noMatch(text))
         }
@@ -300,7 +300,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return summary
         case .ambiguous(let matches):
-            throw await Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             return nil
         }
@@ -387,7 +387,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return .session(summary.id)
         case .ambiguous(let matches):
-            throw await Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             throw SessionsRefusal(.invalidAddress, SessionsToolText.notAShortID(written))
         }

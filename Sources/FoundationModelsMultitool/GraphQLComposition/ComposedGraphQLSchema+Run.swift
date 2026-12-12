@@ -65,8 +65,8 @@ extension ComposedGraphQLSchema {
     /// same time, each as one call on this schema with the viewer, the session and the gate of this call
     /// (``searchOutcomes(of:in:)``).
     ///
-    /// A document that the parser or the engine cannot read without a crash (``GraphQLCrashGuard``) gets a refusal
-    /// before any parse, and no group runs.
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor``
+    /// before the engine reads it, and no group runs.
     ///
     /// All or nothing: before any group runs, the scope check checks the scope of each group selection. The first
     /// refusal is the response, with no `data`, and no group runs. An error of the planning run, for example a package document that the composer cannot write,
@@ -89,8 +89,15 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
-        if let limit = GraphQLCrashGuard.refusal(query: query, variables: variables, schema: { schema }) {
-            return try limit.responseJSON()
+        let refusal = { (errors: [GraphQLError]) in
+            try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
+        }
+        let document: Document
+        switch try admitted(query, variables: variables, operationName: operationName) {
+        case .success(let admitted):
+            document = admitted
+        case .failure(let error):
+            return try refusal([error])
         }
         let groups: [GraphQLCatalogGroup]
         do {
@@ -98,16 +105,11 @@ extension ComposedGraphQLSchema {
         } catch {
             return try Self.closedResponse(of: error, formattedWith: formatting)
         }
-        let refusal = { (errors: [GraphQLError]) in
-            try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
-        }
         let request = GraphQLRequest(query: query, operationName: operationName, variables: variables)
-        let document: Document
         let typenameAlias: String
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            document = try GraphQLCrashGuard.parse(query)
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
@@ -183,6 +185,31 @@ extension ComposedGraphQLSchema {
         }
         return packageErrors.contains { packageError in
             packageError.path.elements.first == .key(missing.responseKey)
+        }
+    }
+
+    /// Admits the document of a caller through ``GraphQLDocumentDoor`` against the composed schema, before the
+    /// engine parses or validates it.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    /// - Returns: The admitted document, or the coded error of the response: the refusal of the door, or the
+    ///   coded parse failure for a document that does not parse.
+    /// - Throws: The error of a type that cannot give its fields.
+    func admitted(
+        _ query: String, variables: [String: Map], operationName: String?
+    ) throws -> Result<Document, GraphQLError> {
+        do {
+            return .success(
+                try GraphQLDocumentDoor.admit(
+                    query, variables: variables, operationName: operationName, schema: schema
+                ).document)
+        } catch let refusal as GraphQLDocumentRefusal {
+            return .failure(refusal.graphQLError)
+        } catch let error as GraphQLError {
+            return .failure(error.codedAsParseFailure())
         }
     }
 }

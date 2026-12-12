@@ -59,18 +59,15 @@ public struct UnifiedGraphQLTool: Tool {
 
     /// Runs the document of the arguments on the composed endpoint of the session.
     ///
-    /// A document that the parser or the engine cannot read without a crash gives a refusal before any parse
-    /// (``GraphQLCrashGuard``): the check of a subscription below parses the document.
+    /// A document that the engine cannot read without a crash gives the coded refusal of ``GraphQLDocumentDoor``
+    /// (``GraphQLTool/answer(_:admittingAgainst:subscriptionHint:run:)``), made against the schema of the registry.
     ///
     /// - Parameter arguments: The decoded arguments of the call.
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example an error from the JSON encoder.
     public func call(arguments: GraphQLArguments) async throws -> String {
-        if let limit = GraphQLCrashGuard.refusal(query: arguments.query, variables: arguments.variables) {
-            return try limit.responseJSON()
-        }
         let surface = holder.current.graphQL
-        return try await GraphQLTool.answer(arguments) { query, variables, operationName in
+        return try await GraphQLTool.answer(arguments, admittingAgainst: surface.door) { query, variables, operationName in
             try await surface.execute(query: query, variables: variables, operationName: operationName)
         }
     }

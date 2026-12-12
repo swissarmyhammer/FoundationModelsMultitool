@@ -150,8 +150,8 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// Runs one GraphQL document.
     ///
-    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
-    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -165,18 +165,16 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await guardedRun(query: query, variables: variables) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: GitGraphContext())
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
     /// Starts one GraphQL subscription. The schema has no subscription, thus
     /// the stream gives one response with the error, and ends.
     ///
-    /// A document that the engine cannot read without a crash gives one response with the refusal
-    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
@@ -190,11 +188,9 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await guardedFeed(query: query, variables: variables) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: GitGraphContext())
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: GitGraphContext())
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

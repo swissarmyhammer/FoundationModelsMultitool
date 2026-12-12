@@ -770,9 +770,6 @@ snippet are of one run. Calls in flight from two or more runs are not linked to
 one of them. A question that no run can answer ends with `cancel`: for example
 a call on a bare `LanguageModelSession`, which has no `ToolContext`.
 
-A form question of a server is never sensitive: the MCP specification does not
-let a server ask for a secret in form mode.
-
 The question tells the host that the server asks: its `typedSource` is
 `.mcpServer(<name of the server>)`, and its `source` text is that name.
 
@@ -932,8 +929,7 @@ These are the operations that only a session has:
   the entry of a search hit.
 - `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
   marks nothing. It runs `read inbox` as a read: the same name, so a rule on
-  `read inbox` stops it, with the fact `read` only, so no rule reads the query
-  as a change. `Query.messages` runs it too, with `read session` and `read message`.
+  `read inbox` stops it. `Query.messages` runs it too, with `read session` and `read message`.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1064,8 +1060,6 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |
 | `MISSING_LAUNCHER` | The host cannot start a session. | A retry does not help: use a session that exists. |
-| `LONG_MESSAGE` | The message is longer than the limit. | The request is wrong: send a shorter message. |
-| `DEEP_CHAIN` | The message is too deep in a chain of messages. | A retry does not help: answer in the turn, and send no message. |
 | `USER_MESSAGE` | A reply cannot answer a message of the user. | The request is wrong: answer in the turn, or send a message to a session. |
 | `MISSING_MESSAGE_SOURCE` | The host cannot give the transcript as messages. | A retry does not help: use the other read that the message names. |
 | `READ_FAILED` | The host failed to read the transcript. | A retry can help. |
@@ -1109,10 +1103,8 @@ whole snippet. With no check, each call runs as before.
   capability cannot go round it. A snippet cannot call `tools.runCode`: that
   call gives a corrective, runs nothing, and no check sees it.
 - The sandbox globals that read or change something pass the check too, with
-  the name of the global as the `path` and the `op`: `status` has `read`;
-  `cancel` has `read`, `change`, `network` and `delegate`, because the run
-  that it stops can be a program, a call of an MCP server or another agent;
-  `notify` and `progress` have `send`; `fullText` has `read`. The arguments
+  the name of the global as the `path` and the `op`: `status`, `cancel`,
+  `notify`, `progress` and `fullText`. The arguments
   are `completionToken`, `detail` or `id`. `help()`, `docs()` and `console`
   do not pass the check.
 - A denied `status`, `cancel` or `fullText` rejects its promise. A denied
@@ -1122,8 +1114,7 @@ whole snippet. With no check, each call runs as before.
 - A snippet that only stands by gets the list of the open runs only when the
   check allows `status`.
 - The check gets an `InnerCall`: the `path` (for example `shell.run`), the
-  `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, and `operation`
+  `op`, the arguments as JSON (`argumentsJSON`), and `operation`
   (`OperationDescriptor` of Extras). The arguments are the whole call as the
   tool runs with it, one time: a `graphql` call has its document text in them.
   `operation` is the operation that the call runs: `edit file` for
@@ -1134,41 +1125,10 @@ whole snippet. With no check, each call runs as before.
   object that the tool runs with: after the merge of positional values, the
   renames (`cmd` is `command`) and the joins, and after the validation. A call
   with arguments that are not valid stops before the check and does not run.
-- A call by a name that says delete has the fact `delete`, also when it moves
-  an item to the Trash: `tools.files.rm`, `tools.delete` and a `files` call
-  with `op: "delete file"` have `read`, `change` and `delete`, and so does an
-  `mcpServers` call with `op: "delete mcp server"`. `tools.files.trash` has
-  `read` and `change`.
-- The facts: `searchTools` reads; an operation verb has the facts of its
-  `@Operation` (`trash file` has `read` and `change`, `read web` has `read`,
-  `network` and `send`, `run shell` has each fact, `send message` has `change`,
-  `send` and `delegate`, `add session` and `fork session` have `delegate`,
-  `remove share` has `delete`, `add share` has `send`, `empty trash` has
-  `change` and `delete`, each question of `ask` has `read` and `send`); an
-  operation that changes something and declares no facts has each fact; each
-  other call has each fact, a `graphql` call too: it is one call, whatever its
-  document says. `isReadOnly` is true only for facts that are `read` or
-  `network`; a host that must stop each network call reads `facts`.
-- `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
-  and at the GraphQL field, because each one can start a program that the model
-  names.
-- A call that changes something and shows data in its answer has `read` too:
-  `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
-  `rollback` of `snapshots`, the file operations, the snapshot operations, and
-  each change operation of `sessions` and `mcpServers` but
-  `rebuild external session index`.
-- `edit file` has `delete`, because a patch can delete a file. The four share
-  operations of `sessions` have `network`, because the share is in iCloud.
-- A web call (`web.search`, `web.fetch`, and `search web` and `read web` of
-  `WebTool`) has `read`, `network` and `send`: the text of the model goes out
-  with it, as the query of a search and as the url of a read.
-- Each tool of an MCP server has each fact, with or without hints. A hint is
-  the claim of the server that the rules check, so it removes no fact. Thus a
-  host that asks a judge asks it for each MCP call that a rule can select.
-- A call has each fact of `OperationFact` when its tool declares none: a tool
-  of an MCP server, a tool of no known kind (also a tool inside a wrapper), an
-  operation that changes something and declares no facts, a `graphql` call, and
-  a shell command.
+- The hand-off has no facts: no tool or operation declares what it does for
+  the rules. The host gets the whole call, with its tool name (the `path`) and
+  its arguments, and a rule selects by those. A `graphql` call is one call,
+  whatever its document says.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
@@ -1268,7 +1228,7 @@ camelCase of the verb:
 | `confirm` | `await tools.ask.confirm({ message })` | `true` or `false` |
 | `choose` | `await tools.ask.choose({ message, options })` | the chosen string |
 | `choose many` | `await tools.ask.chooseMany({ message, options, min, max })` | the array of the chosen strings |
-| `form` | `await tools.ask.form({ message, requestedSchema, sensitive })` | the object of the fields |
+| `form` | `await tools.ask.form({ message, requestedSchema })` | the object of the fields |
 
 Each operation goes to `ToolContext.elicit`, and each question has the
 `typedSource` `.model` and the `source` text `model`. Each answer is

@@ -79,8 +79,6 @@ Each request is a form of the restricted MCP subset, decoded by the
 `ElicitationRequestedSchema` of FoundationModelsExtras, so a model cannot widen
 it. The tool has no URL mode. `ToolContext.elicit` checks each accepted answer
 against its form, and changes an answer that is not valid to a decline.
-`sensitive: true` of `form ask` tells the host to record no content of the
-answer.
 
 Every `tools.*` call is validated (`ArgumentMarshaler`, `ToolInvoker`) before
 it ever reaches the wrapped tool: a malformed call fails with a repairable
@@ -103,9 +101,8 @@ person is an item of the Needs Input list:
 - **The restricted schema.** The `ElicitationRequestedSchema` of
   FoundationModelsExtras decodes the wire form schema. A schema outside the
   subset gets `decline`, and a URL that is not valid gets `decline`.
-- **No secret in a form.** The MCP specification does not let a server ask for
-  a secret in form mode, thus a form question of a server is not sensitive.
-  `MCPServer` writes no content of an answer to a log record.
+- **No content in a log record.** `MCPServer` writes no content of an answer to
+  a log record.
 - **A headless session.** When no person can answer (`userPresence` is
   `.headless`), the client does not declare the elicitation capability, and
   each question ends at once with `cancel`. No run gets it.
@@ -330,9 +327,8 @@ such event.
   the rule.
 - **The hand-off of a snippet.** `MultiTool.Builder.withInnerCallCheck(_:)` gives
   the host each call of a snippet before it runs: the path, the op, the
-  arguments as JSON, and the facts that the tool declares (`InnerCall`). A tool
-  of an MCP server, a shell command, a `graphql` call and a tool of no known
-  kind have each fact, because what they do is not known. The sandbox globals
+  arguments as JSON, and the operation that it runs (`InnerCall`). It has no
+  declared facts: a rule selects by the tool and its arguments. The sandbox globals
   `status()`, `cancel()`, `notify()`, `progress()` and `fullText()` go to the same
   check. `fullText()` goes to it at its call, one time, with its id.
 - **Secrets stay in the Keychain.** A config file of an MCP server names a
@@ -343,8 +339,11 @@ such event.
 - **The GraphQL parser.** Some documents end the process, not only the call: a
   deep nesting overflows the stack, a string that ends inside an escape traps
   the lexer, and two definitions of one name trap the validation. Each door of
-  this package checks the text before it parses it (`GraphQLCrashGuard`). It
-  states no limit of policy.
+  this package admits the document through `GraphQLDocumentDoor` of
+  FoundationModelsExtras before the engine reads it: the six package endpoints
+  through `respond` and `subscribe`, the composed endpoint and the `graphql`
+  tool through `GraphQLDocumentDoor.admit` and `GraphQLToolDoor`. This package
+  has no check of its own. A document that the door refuses gets a coded error.
 
 ## What is NOT guaranteed
 

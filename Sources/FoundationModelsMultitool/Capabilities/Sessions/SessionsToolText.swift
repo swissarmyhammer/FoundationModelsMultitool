@@ -369,11 +369,6 @@ enum SessionsToolText {
                 The folder \(url.path) does not exist, or it is not a folder. Give the absolute path of an existing \
                 folder.
                 """)
-        case .chainTooDeep(let limit):
-            return
-                "This message is too deep in its chain of messages: the limit is \(limit). Answer in your turn instead."
-        case .messageTooLong(let limit):
-            return "The message is longer than the limit of \(limit). Send a shorter message."
         case .invalidTag(let tag):
             return invalidTag(tag, parameter: tagsParameter)
         case .noLauncher:

@@ -1,14 +1,14 @@
-// `GraphQLCrashGuardDoorTests` — the limits of a GraphQL document of a
-// model or of a client, at each door of this package (card ^pv9dcj6).
+// `GraphQLDocumentDoorTests` — the document of a model or of a client is admitted at each door of this package by
+// `GraphQLDocumentDoor` of Extras (cards ^pv9dcj6, ^6f2mhfh and ^9e92ave).
 //
-// The parser of GraphQL 4.4.0 calls itself for each level of a document, so a
-// deep document overflows the stack and ends the process. Thus each door
-// checks the text BEFORE any parse, and refuses with the code
-// `GRAPHQL_VALIDATION_FAILED`. The guards are: at most 15,000 tokens with the
-// comments, selection sets at most 30 deep (also through fragment spreads),
-// and values at most 10 deep.
+// The parser, the validation and the engine of GraphQL 4.4.0 end the process on some documents: two operations or two
+// fragments of one name, a fragment cycle, a selection set deeper than 30 levels or a value deeper than 10, a text
+// that ends inside an escape, a definition of the type system, a `@oneOf` input with no key, and an empty text for an
+// enum. Extras refuses each of them with a coded error, and this package has no check of its own: the six package
+// endpoints run through `respond` and `subscribe` of Extras, the composed endpoint, the `graphql` tool and a
+// `GraphQLTool` of the host call `GraphQLDocumentDoor.admit` or the door of `GraphQLTool.answer`.
 //
-// A door that does not check does not fail a case: it ends the test process.
+// A door that does not admit does not fail a case: it ends the test process.
 
 import Foundation
 import FoundationModels
@@ -19,16 +19,25 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// Behavioral tests for the limits of a GraphQL document at each door.
-@Suite("GraphQLCrashGuardDoorTests", .ownsTemporaryDirectories)
-struct GraphQLCrashGuardDoorTests {
+@Suite("GraphQLDocumentDoorTests", .ownsTemporaryDirectories)
+struct GraphQLDocumentDoorTests {
 
     // MARK: - The limits
 
-    /// The code of the refusal.
-    static let code = "The document did not run:"
+    /// The code of a document or a value that nests too deep.
+    static let tooLargeCode = GraphQLDocumentRefusal.tooLargeCode
 
-    /// The most tokens of one document.
-    static let mostTokens = 15_000
+    /// The code of a document that the engine cannot validate or run.
+    static let validationCode = GraphQLToolkitError.graphQLValidationFailed(detail: "").code
+
+    /// The part of the correction that tells that a text ends inside an escape.
+    static let cutOffEscapeText = "ends inside an escape"
+
+    /// The part of the correction that tells that a variable gives an empty text to an enum.
+    static let emptyEnumText = "empty text to the enum"
+
+    /// The code of a variable value that the engine cannot read.
+    static let invalidVariablesCode = GraphQLToolkitError.invalidVariables(received: "").code
 
     /// The deepest nesting of the selection sets of one document.
     static let mostSelectionDepth = 30
@@ -56,18 +65,6 @@ struct GraphQLCrashGuardDoorTests {
         String(repeating: "{b:", count: depth) + "1" + String(repeating: "}", count: depth)
     }
 
-    /// A document of `count` tokens, most of them comments.
-    static func comments(tokens count: Int) -> String {
-        String(repeating: "#\n", count: count - 3) + "{a}"
-    }
-
-    /// A document of `count` tokens with no comment: a flat selection of a field that each schema has. A field that a
-    /// schema does not have gives one error each, and Extras compares each error with each other one, which takes
-    /// minutes for this many.
-    static func fields(tokens count: Int) -> String {
-        "{" + String(repeating: "__typename ", count: count - 2) + "}"
-    }
-
     /// A document whose selection sets are `depth` deep only through a chain of fragment spreads.
     static func fragmentChain(_ depth: Int) -> String {
         let fragments = (1..<depth).map { index in
@@ -78,8 +75,6 @@ struct GraphQLCrashGuardDoorTests {
 
     /// One shape of a document, with its limit.
     enum Shape: String, CaseIterable, Sendable, CustomTestStringConvertible {
-        case commentTokens
-        case fieldTokens
         case selectionSets
         case fragmentChain
         case listArgument
@@ -93,19 +88,16 @@ struct GraphQLCrashGuardDoorTests {
         /// The limit that the shape reaches.
         var limit: Int {
             switch self {
-            case .commentTokens, .fieldTokens: GraphQLCrashGuardDoorTests.mostTokens
-            case .selectionSets, .fragmentChain: GraphQLCrashGuardDoorTests.mostSelectionDepth
+            case .selectionSets, .fragmentChain: GraphQLDocumentDoorTests.mostSelectionDepth
             case .listArgument, .objectArgument, .directiveArgument, .variableDefault, .variableType:
-                GraphQLCrashGuardDoorTests.mostValueDepth
+                GraphQLDocumentDoorTests.mostValueDepth
             }
         }
 
         /// The document of the shape with this size.
         func document(_ size: Int) -> String {
-            typealias Tests = GraphQLCrashGuardDoorTests
+            typealias Tests = GraphQLDocumentDoorTests
             return switch self {
-            case .commentTokens: Tests.comments(tokens: size)
-            case .fieldTokens: Tests.fields(tokens: size)
             case .selectionSets: Tests.selections(size)
             case .fragmentChain: Tests.fragmentChain(size)
             case .listArgument: "{a(b:\(Tests.list(size)))}"
@@ -136,7 +128,7 @@ struct GraphQLCrashGuardDoorTests {
         var testDescription: String { rawValue }
     }
 
-    /// A check of the host that allows each call, so that each snippet call computes its facts.
+    /// A check of the host that allows each call.
     private static let allowEach: InnerCallCheck = { _ in .allow }
 
     /// The composed endpoint of the test groups.
@@ -158,8 +150,7 @@ struct GraphQLCrashGuardDoorTests {
 
     /// An Extras `GraphQLTool` over the composed endpoint.
     private static func extrasTool() throws -> GraphQLTool {
-        GraphQLTool(
-            name: extrasToolName, description: "The notes.", endpoint: try composed(), checks: [], nameHints: [:])
+        GraphQLTool(name: extrasToolName, description: "The notes.", endpoint: try composed())
     }
 
     /// A value as JSON text.
@@ -231,12 +222,12 @@ struct GraphQLCrashGuardDoorTests {
 
     // MARK: - The crashes of the card
 
-    @Test("a snippet that sends a document 1,000 levels deep gets GRAPHQL_VALIDATION_FAILED, and the process lives")
+    @Test("a snippet that sends a document 1,000 levels deep gets DOCUMENT_TOO_LARGE, and the process lives")
     func theDeepDocumentOfASnippetIsRefused() async throws {
         let answer = try await Self.run(
             #"tools.graphql("{a".repeat(1000) + "}".repeat(1000))"#, in: try Self.registry())
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     @Test("a short document with a value 22 levels deep, which the engine reads in 32 s, is refused")
@@ -245,21 +236,14 @@ struct GraphQLCrashGuardDoorTests {
 
         let answer = try await Self.answer(of: .composedExecute, to: document)
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     @Test("a list 125 levels deep, which overflows the stack, is refused", arguments: Door.allCases)
     func aDeepListIsRefused(_ door: Door) async throws {
         let answer = try await Self.answer(of: door, to: "{ a(b: \(Self.list(125))) }")
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
-    }
-
-    @Test("a document of 100,000 comments, whose release overflows the stack, is refused", arguments: Door.allCases)
-    func aCommentFloodIsRefused(_ door: Door) async throws {
-        let answer = try await Self.answer(of: door, to: Self.comments(tokens: 100_000))
-
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     // MARK: - Each limit at its edge, at each door
@@ -268,14 +252,14 @@ struct GraphQLCrashGuardDoorTests {
     func overTheLimitIsRefused(_ door: Door, _ shape: Shape) async throws {
         let answer = try await Self.answer(of: door, to: shape.document(shape.limit + 1))
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     @Test("a document at a limit is not refused for it", arguments: Door.allCases, Shape.allCases)
     func atTheLimitPasses(_ door: Door, _ shape: Shape) async throws {
         let answer = try await Self.answer(of: door, to: shape.document(shape.limit))
 
-        #expect(!answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(!answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     /// A variable value that is `depth` deep.
@@ -290,7 +274,10 @@ struct GraphQLCrashGuardDoorTests {
         let answer = try await Self.answer(
             of: door, to: "query($v: Int) { a(b: $v) }", variables: ["v": Self.value(Self.mostValueDepth + 1)])
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        // A tool door reads the variables before the document, and gives INVALID_VARIABLES.
+        #expect(
+            answer.contains(Self.tooLargeCode) || answer.contains(Self.invalidVariablesCode),
+            "answer: \(answer.prefix(500))")
     }
 
     @Test("a variable value at the limit is not refused for it", arguments: Door.allCases)
@@ -298,7 +285,7 @@ struct GraphQLCrashGuardDoorTests {
         let answer = try await Self.answer(
             of: door, to: "query($v: Int) { a(b: $v) }", variables: ["v": Self.value(Self.mostValueDepth)])
 
-        #expect(!answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(!answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     /// The arguments of a call whose `variables` is a JSON text with the value of `$v` this deep.
@@ -318,8 +305,8 @@ struct GraphQLCrashGuardDoorTests {
         let atLimit = try await ToolInvoker.answer(
             tool, content: try Self.textVariables(Self.mostValueDepth, fenced: fenced))
 
-        #expect("\(over)".contains(Self.code), "answer: \(over)")
-        #expect(!"\(atLimit)".contains(Self.code), "answer: \(atLimit)")
+        #expect("\(over)".contains(Self.invalidVariablesCode), "answer: \(over)")
+        #expect(!"\(atLimit)".contains(Self.invalidVariablesCode), "answer: \(atLimit)")
     }
 
     @Test("a variables JSON text 100,000 levels deep in a snippet is refused, and the process lives")
@@ -328,7 +315,7 @@ struct GraphQLCrashGuardDoorTests {
             #"tools.graphql({query: "{ a }", variables: "{\"v\":" + "[".repeat(100000) + "]".repeat(100000) + "}"})"#,
             in: try Self.registry())
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.invalidVariablesCode), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -343,7 +330,7 @@ struct GraphQLCrashGuardDoorTests {
         let answer = try await tool.call(arguments: arguments)
 
         #expect(
-            answer.contains(Self.code) || answer.contains(GraphQLToolkitError.invalidVariables(received: "").code),
+            answer.contains(Self.tooLargeCode) || answer.contains(Self.invalidVariablesCode),
             "answer: \(answer.prefix(500))")
     }
 
@@ -359,12 +346,11 @@ struct GraphQLCrashGuardDoorTests {
             "{ a(b: \"\\\" \(brackets)\") }",
             "{ a(b: \"\"\"\n\" \\\"\"\" \(brackets)\n\"\"\") }",
             "# \(brackets)\n{ a }",
-            "{ a(b: \"a raw\nline break \(brackets)\") }",
         ])
     func aBracketInATextDoesNotCount(_ document: String) async throws {
         let answer = try await Self.answer(of: .composedExecute, to: document)
 
-        #expect(!answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(!answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -375,13 +361,12 @@ struct GraphQLCrashGuardDoorTests {
             "# \"\n{ a(c: \(list(11))) }",
             "# \"\r{ a(c: \(list(11))) }",
             "{ a(b: \"#\", c: \(list(11))) }",
-            "{ a(b: \"a raw\nline break\", c: \(list(11))) }",
             "query Q($x: Int = 1) @d(a: \"}\") { a(c: \(list(11))) }",
         ])
     func aTextDoesNotHideNesting(_ document: String) async throws {
         let answer = try await Self.answer(of: .composedExecute, to: document)
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -394,7 +379,7 @@ struct GraphQLCrashGuardDoorTests {
     func aFragmentCycleIsRefused(_ document: String) async throws {
         let answer = try await Self.answer(of: .composedExecute, to: document)
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.validationCode), "answer: \(answer.prefix(500))")
     }
 
     /// Twenty-four fragments, each of which spreads the next one three times: in the limits, and 3 to the power of 23
@@ -407,21 +392,6 @@ struct GraphQLCrashGuardDoorTests {
         return (fragments + ["fragment f\(last) on \(type) { \(ending) }"]).joined(separator: " ")
     }
 
-    /// The leaf of a fan of fragments and the part of the answer that it gets.
-    /// The gate of Extras counts each field of a document with its fragments
-    /// written out, and refuses a document with more than 100,000 of them. It
-    /// does not count `__typename`.
-    struct FanOut: Sendable, CustomTestStringConvertible {
-        /// The selection of the last fragment.
-        let ending: String
-
-        /// A part of the answer.
-        let answer: String
-
-        /// The name of the case in the test report.
-        var testDescription: String { ending }
-    }
-
     @Test("a feed whose fragments spread each other many times gets its answer")
     func theFeedWalkReadsEachFragmentOneTime() async throws {
         let document =
@@ -429,20 +399,17 @@ struct GraphQLCrashGuardDoorTests {
 
         let answer = try await Self.answer(of: .composedSubscribe, to: document)
 
-        #expect(!answer.isEmpty && !answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(!answer.isEmpty && !answer.contains(Self.tooLargeCode), "answer: \(answer.prefix(500))")
     }
 
-    @Test(
-        "a group whose fragments spread each other many times gets its answer",
-        arguments: [FanOut(ending: "__typename", answer: "\"data\""),
-            FanOut(ending: "cursor", answer: "DOCUMENT_TOO_LARGE")])
-    func theGroupWalksReadEachFragmentOneTime(_ fanOut: FanOut) async throws {
-        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: fanOut.ending)
+    @Test("a group whose fragments spread each other many times gets its answer")
+    func theGroupWalksReadEachFragmentOneTime() async throws {
+        let document = "{ notes { ...f1 } } " + Self.fanOut(on: "NotesQuery", ending: "__typename")
         let endpoint = try Self.composed().with(session: nil, gate: .rootRunWithNoHostRule)
 
         let answer = try await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil)
 
-        #expect(answer.contains(fanOut.answer), "answer: \(answer.prefix(500))")
+        #expect(answer.contains("\"data\""), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -452,7 +419,7 @@ struct GraphQLCrashGuardDoorTests {
     func aCutOffEscapeIsRefused(_ door: Door, _ document: String) async throws {
         let answer = try await Self.answer(of: door, to: document)
 
-        #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.cutOffEscapeText), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -461,7 +428,7 @@ struct GraphQLCrashGuardDoorTests {
     func aWholeEscapePasses(_ document: String) async throws {
         let answer = try await Self.answer(of: .composedExecute, to: document)
 
-        #expect(!answer.contains(Self.code), "answer: \(answer.prefix(500))")
+        #expect(!answer.contains(Self.cutOffEscapeText), "answer: \(answer.prefix(500))")
     }
 
     @Test(
@@ -471,11 +438,8 @@ struct GraphQLCrashGuardDoorTests {
         let answer = try await Self.answer(
             of: door, to: "query($v: __TypeKind) { __typename @include(if: $v) }", variables: ["v": ""])
 
-        #expect(answer.contains(Self.invalidVariables), "answer: \(answer.prefix(500))")
+        #expect(answer.contains(Self.emptyEnumText), "answer: \(answer.prefix(500))")
     }
-
-    /// The code of a variable value that the engine cannot read.
-    private static let invalidVariables = GraphQLToolkitError.invalidVariables(received: "").code
 
     /// A schema with an enum in each kind of input position.
     private static let colorSchema = """
@@ -483,54 +447,6 @@ struct GraphQLCrashGuardDoorTests {
         input Filter { color: Color colors: [Color!] inner: Filter name: String }
         type Query { find(color: Color, colors: [Color!], filter: Filter, name: String): String }
         """
-
-    /// A call of ``colorSchema`` that gives a variable of one type.
-    struct ColorCall: Sendable, CustomTestStringConvertible {
-        /// The type of the variable `$v`.
-        let type: String
-
-        /// The argument that reads it.
-        let argument: String
-
-        /// The value of the variable.
-        let value: Map
-
-        var testDescription: String { "\(argument): \(type) = \(value)" }
-
-        var query: String { "query($v: \(type)) { find(\(argument): $v) }" }
-    }
-
-    private static func isRefused(_ call: ColorCall) throws -> Bool {
-        let schema = try buildSchema(source: colorSchema)
-        return GraphQLCrashGuard.refusal(
-            query: call.query, variables: ["v": call.value], schema: { schema })?.limit == .emptyEnumValue
-    }
-
-    @Test(
-        "\"\" for an enum is refused at any depth of the variables",
-        arguments: [
-            ColorCall(type: "Color", argument: "color", value: ""),
-            ColorCall(type: "Color!", argument: "color", value: ""),
-            ColorCall(type: "[Color!]", argument: "colors", value: ["RED", ""]),
-            ColorCall(type: "[Color!]", argument: "colors", value: ""),
-            ColorCall(type: "Filter", argument: "filter", value: ["color": ""]),
-            ColorCall(type: "Filter", argument: "filter", value: ["inner": ["inner": ["colors": [""]]]]),
-        ])
-    func anEmptyEnumAtAnyDepthIsRefused(_ call: ColorCall) throws {
-        #expect(try Self.isRefused(call))
-    }
-
-    @Test(
-        "an empty string that is not for an enum, and a value of the enum, pass",
-        arguments: [
-            ColorCall(type: "String", argument: "name", value: ""),
-            ColorCall(type: "Filter", argument: "filter", value: ["name": "", "color": "RED"]),
-            ColorCall(type: "Color", argument: "color", value: "RED"),
-            ColorCall(type: "Color", argument: "color", value: .null),
-        ])
-    func anEmptyTextThatIsNoEnumPasses(_ call: ColorCall) throws {
-        #expect(try !Self.isRefused(call))
-    }
 
     @Test(
         "\"\" for an enum as a literal or as a default gives an error of the engine, and the process lives",
@@ -544,11 +460,11 @@ struct GraphQLCrashGuardDoorTests {
         #expect(!result.errors.isEmpty)
     }
 
-    @Test("the refusal says which limit, and holds no part of the document")
-    func theRefusalNamesTheLimit() async throws {
+    @Test("the refusal holds no part of the document")
+    func theRefusalHoldsNoPartOfTheDocument() async throws {
         let answer = try await Self.answer(of: .composedExecute, to: "{ secretField(b: \(Self.list(11))) }")
 
-        #expect(answer.contains("\(Self.mostValueDepth) levels"), "answer: \(answer)")
+        #expect(answer.contains(Self.tooLargeCode), "answer: \(answer)")
         #expect(!answer.contains("secretField"), "answer: \(answer)")
     }
 
@@ -642,7 +558,7 @@ struct GraphQLCrashGuardDoorTests {
 
     /// The depth of the selection sets of a document that has no cycle, also through its fragments.
     private static func selectionDepth(of text: String) throws -> Int {
-        let document = try GraphQLCrashGuard.parse(text)
+        let document = try GraphQL.parse(source: text)
         let fragments = Dictionary(
             uniqueKeysWithValues: document.definitions.compactMap { $0 as? FragmentDefinition }
                 .map { ($0.name.value, $0.selectionSet) })
@@ -697,20 +613,10 @@ struct GraphQLCrashGuardDoorTests {
         #expect(deepest * 2 <= Self.mostSelectionDepth, "deepest: \(deepest)")
     }
 
-    // MARK: - The one parse
+    // MARK: - The decoder of Map
 
-    /// The one file that parses a document.
-    private static let limitsFile = "GraphQLCrashGuard.swift"
-
-    /// A call that the sources may hold, with the only files that may hold it.
-    private static let guardedCalls: [(String, [String])] = [
-        ("parse(source:", [limitsFile]),
-        // The decoder of GraphQL takes 2 to the power of the depth (`Map.decodingJSON`).
-        ("decode(Map.self", []),
-    ]
-
-    @Test("only one file calls the parser, and no code decodes a Map with the decoder of GraphQL", arguments: guardedCalls)
-    func onlyTheLimitsFileParses(_ call: String, _ allowed: [String]) throws {
+    @Test("no code decodes a Map with the decoder of GraphQL, which takes 2 to the power of the depth")
+    func noCodeDecodesAMapWithTheDecoderOfGraphQL() throws {
         let sources = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Sources")
         let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
@@ -720,10 +626,10 @@ struct GraphQLCrashGuardDoorTests {
         let callers = try files.filter { file in
             try String(contentsOf: file, encoding: .utf8).split(separator: "\n").contains { line in
                 let code = line.drop(while: \.isWhitespace)
-                return !code.hasPrefix("//") && code.contains(call)
+                return !code.hasPrefix("//") && code.contains("decode(Map.self")
             }
         }.map(\.lastPathComponent)
 
-        #expect(callers == allowed)
+        #expect(callers == [])
     }
 }

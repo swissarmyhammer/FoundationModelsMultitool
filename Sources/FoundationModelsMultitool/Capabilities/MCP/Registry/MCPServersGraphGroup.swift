@@ -94,7 +94,6 @@ extension MCPServersGraph: SchemaOnlyGroupSource {
             standardFields: GraphQLCatalogGroup.standardFields(
                 of: MCPServerNames.server, columns: catalogColumns, endpointFields: catalogEndpointFields),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
-            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

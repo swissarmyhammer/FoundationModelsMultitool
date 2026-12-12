@@ -106,7 +106,7 @@ public enum ComposedUnifiedSearch {
     /// - Throws: ``GraphQLCompositionError/invalidComposedSchema(reason:)`` when the SDL of Extras does not parse.
     static func typeDefinitions() throws(GraphQLCompositionError) -> [any TypeDefinition] {
         do {
-            return try GraphQLCrashGuard.parse(trusted: GraphQLUnifiedSearch.typeDefinitions()).definitions
+            return try GraphQL.parse(source: GraphQLUnifiedSearch.typeDefinitions()).definitions
                 .compactMap { definition in definition as? any TypeDefinition }
         } catch {
             throw .invalidComposedSchema(reason: GraphQLCompositionError.reason(of: error))
@@ -261,7 +261,7 @@ struct UnifiedSearchCatalog: Sendable {
         ]
         let page: ObjectTypeDefinition?
         do {
-            page = try GraphQLCrashGuard.parse(trusted: GraphQLPage.searchTypeDefinition(itemType: referenceItemType))
+            page = try GraphQL.parse(source: GraphQLPage.searchTypeDefinition(itemType: referenceItemType))
                 .definitions
                 .compactMap { definition in definition as? ObjectTypeDefinition }.first
         } catch {

@@ -224,16 +224,19 @@ struct LookalikeTextTests {
         #expect(Set(paths) == Set(expected), "paths: \(paths)")
     }
 
-    @Test("arguments that are too deep and have a key that is not ASCII are refused, with no deep walk")
-    func tooDeepArgumentsWithSuchAKeyAreRefused() throws {
-        let depth = GraphQLCrashGuard.mostJSONDepth + 1
+    /// The levels of the deep arguments of the test: far past the nesting that a call of a model has.
+    private static let deepLevels = 60
+
+    @Test("a look-alike key at the bottom of deep arguments gets the bytes of the parameter")
+    func aLookalikeKeyAtTheBottomOfDeepArgumentsGetsTheNameOfTheParameter() throws {
+        let depth = Self.deepLevels
         let json = "{\"options\":" + String(repeating: "[", count: depth) + "{\"api\u{212A}ey\":1}"
             + String(repeating: "]", count: depth) + "}"
         let content = try GeneratedContent(json: json)
 
-        #expect(throws: GraphQLCrashRefusal(limit: .jsonDepth)) {
-            try ToolInvoker.renamingArguments(content, for: NestedKeyedTool())
-        }
+        let renamed = try ToolInvoker.renamingArguments(content, for: NestedKeyedTool())
+
+        #expect(renamed.jsonString.utf8.contains("\"apiKey\"".utf8), "renamed: \(renamed.jsonString)")
     }
 
     @Test("a branch whose name looks like the branch is another branch", arguments: pairs)

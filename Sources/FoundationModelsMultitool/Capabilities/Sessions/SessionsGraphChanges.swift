@@ -239,9 +239,8 @@ extension SessionsGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
-    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.changes.log.cursor(for: .trusted)
+    func cursor(context: SessionsGraphContext, arguments _: NoArguments) async -> String {
+        await context.changes.log.cursor
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes
@@ -255,7 +254,7 @@ extension SessionsGraphResolver {
     func changes(
         context: SessionsGraphContext, arguments: SessionsGraphChangesArguments
     ) async -> KeyedChangeLog<SessionsGraphChangeEvent, ULID>.Changes {
-        await context.changes.log.changes(after: arguments.after, for: .trusted)
+        await context.changes.log.changes(after: arguments.after)
     }
 }
 

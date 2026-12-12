@@ -1,10 +1,8 @@
 // The `read message` operation of the `sessions` tool: a GraphQL-only,
 // read-only operation (`exposure: .graphQL`). A model does not see it in the
 // tool. It is the identity of the text of a message to a session in the
-// `sessions` endpoint (`Message.text`), so that a check of the gate gets a
-// read of that text with the facts of one declaration. A read marks no
-// message read, so the operation has no `change` fact, and it is not `read
-// inbox`, which marks the messages read.
+// `sessions` endpoint (`Message.text`). A read marks no message read, and it
+// is not `read inbox`, which marks the messages read.
 //
 // The operation reads the message with `SessionDirectory.message(_:to:)`, as
 // the `message` query of the endpoint does, and gives the text of the inbox

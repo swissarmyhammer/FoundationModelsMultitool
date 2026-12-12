@@ -14,10 +14,6 @@
 // ``SessionsToolContext`` at the end of this file, which the `sendMessage`,
 // `replyMessage` and `updateMessage` mutations of the `sessions` endpoint call
 // too (MT-10).
-//
-// TODO(MT-7): declare the risk facts of session.md section 8.3 on each
-// operation (`send message` and `reply message` each send to another agent),
-// when MT-1 and MT-7 land.
 
 import Foundation
 import FoundationModels
@@ -36,7 +32,7 @@ import ULID
         An agent is a session: @<agent name> reaches the session with that slug, and starts a new session of the \
         agent when no session has it. #tag reaches each live session with the tag. Gives what happened at each \
         target.
-        """, facts: [.read, .change, .send, .delegate], exposure: .both)
+        """, exposure: .both)
 struct SendMessage {
     /// The address of the message.
     @Guide(
@@ -75,7 +71,7 @@ extension SendMessage {
     description: """
         Reply to the session that sent you a message, with a message that cannot be taken back and can start a turn \
         there. Gives what happened at the target.
-        """, facts: [.read, .change, .send, .delegate], exposure: .both)
+        """, exposure: .both)
 struct ReplyMessage {
     /// The id of the message to answer.
     @Guide(description: "The id of a message that you got, from readInbox.")

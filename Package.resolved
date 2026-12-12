@@ -34,7 +34,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsCodeContext.git",
       "state" : {
         "branch" : "main",
-        "revision" : "e40dea65d0d529e5ee46bc12d3a44edf54b9aaf9"
+        "revision" : "a7b58c9c1c7c4aba6a0cf166c6b78f609c9649df"
       }
     },
     {
@@ -52,7 +52,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "c2d9f075c203922c78cb608a37266e8e04229e5a"
+        "revision" : "fb7a86656ede66cabf30770fed8e047167880ca3"
       }
     },
     {
@@ -97,7 +97,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRouter.git",
       "state" : {
         "branch" : "main",
-        "revision" : "83e114ac7004700e40ab1b9a30a46a143379526d"
+        "revision" : "042b38a0cee14c7ba1910bc9cd8ad221de6d3960"
       }
     },
     {

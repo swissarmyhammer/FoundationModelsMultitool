@@ -77,7 +77,7 @@ struct ShellVerbs: Sendable {
         and an environment value with a null byte each come back as a \
         correction: read it, correct the call, and ask again.
         """,
-    mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts, exposure: .tool)
+    mount: Execute.backgroundMount, exposure: .tool)
 struct RunShell {
     /// The command line that goes to `sh -c`.
     @Guide(description: ShellParameterText.command)

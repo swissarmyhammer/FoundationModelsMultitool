@@ -63,7 +63,7 @@ struct WebReadPage {
         a page that does not fit in your context is cut, and the cursor reads on. A page with a status that is not \
         2xx is still a result: read status and content.
         """,
-    isReadOnly: true, facts: [.read, .network, .send], exposure: .tool)
+    isReadOnly: true, exposure: .tool)
 struct ReadWeb {
     /// The URL of the page.
     @Guide(description: "The absolute http or https url of the page, for example a url from search web.")
