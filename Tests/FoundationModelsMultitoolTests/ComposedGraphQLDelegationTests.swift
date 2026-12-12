@@ -593,9 +593,8 @@ struct ComposedGraphQLDelegationTests {
     func endpointResolverGetsTheSession() async throws {
         _ = try await run("{ notes { cursor } }", session: "s1")
 
-        // The composition asks each of the two groups one time with no session, for its version; the call asks the
-        // group that it selects with its session.
-        #expect(probe.current.sessions == [nil, nil, "s1"])
+        // The composition asks no group for its endpoint; the call asks the group that it selects with its session.
+        #expect(probe.current.sessions == ["s1"])
     }
 
     @Test("the tool context of the call reaches the package resolver")
