@@ -93,8 +93,7 @@ struct InnerCallLeaseTests {
         let session = LeasedSession(workingDirectory: nil)
         let delayed = DelayedTool()
         let multiTool = MultiTool(
-            registry: try MultiTool.Builder(mode: .open).addTool(delayed).buildRegistry(),
-            configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+            registry: try MultiTool.Builder(mode: .open).addTool(delayed).buildRegistry())
         let engine = SessionMount.synchronous(multiTool, on: session.context)
         let typed = try #require(engine as? any FoundationModels.Tool<RunCodeArguments, String>)
 

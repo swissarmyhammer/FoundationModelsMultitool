@@ -468,14 +468,10 @@ struct MultiToolExecutionTests {
     /// A `runCode` over one ``GatedCodeTool``.
     ///
     /// - Parameters:
-    ///   - gate: The gate the tool waits on.
-    ///   - inlineSettleGrace: How long a mounted call waits for its snippet.
+    /// - Parameter gate: The gate the tool waits on.
     /// - Returns: The tool.
-    private static func gatedRunCode(gate: ReleaseGate, inlineSettleGrace: TimeInterval) throws -> MultiTool {
-        MultiTool(
-            registry: try MultiTool.Builder(mode: .open).addTool(GatedCodeTool(gate: gate)).buildRegistry(),
-            configuration: MultiToolConfiguration(inlineSettleGrace: inlineSettleGrace)
-        )
+    private static func gatedRunCode(gate: ReleaseGate) throws -> MultiTool {
+        MultiTool(registry: try MultiTool.Builder(mode: .open).addTool(GatedCodeTool(gate: gate)).buildRegistry())
     }
 
     /// The prompts after the first one that carry the gated tool's result.
@@ -494,7 +490,8 @@ struct MultiToolExecutionTests {
         // No folder: the runCode of this test has no root folder.
         let session = try await makeMailProbeSession(
             workingDirectory: nil,
-            mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
+            mounting: try Self.gatedRunCode(gate: gate),
+            inlineSettleGrace: 0,
             prompts: prompts
         ) { index, runCode in
             // The first submission starts the snippet and then does nothing
@@ -559,13 +556,14 @@ struct MultiToolExecutionTests {
         // No folder: the runCode of this test has no root folder.
         try await withStubRun(workingDirectory: nil, runClock: ManualRunClock()) { collectorRun in
             let collectorMount = try #require(
-                collectorRun.context.mount(
-                    Self.gatedRunCode(gate: gate, inlineSettleGrace: Self.collectorGrace), as: .synchronous)
+                collectorRun.context.settling(within: Self.collectorGrace).mount(
+                    Self.gatedRunCode(gate: gate), as: .synchronous)
                     as? any Tool<RunCodeArguments, String>)
             // No folder: the runCode of this test has no root folder.
             let session = try await makeMailProbeSession(
                 workingDirectory: nil,
-                mounting: try Self.gatedRunCode(gate: gate, inlineSettleGrace: 0),
+                mounting: try Self.gatedRunCode(gate: gate),
+                inlineSettleGrace: 0,
                 prompts: prompts
             ) { index, runCode in
                 guard index == 0 else { return "answered" }

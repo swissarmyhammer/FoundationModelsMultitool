@@ -606,9 +606,8 @@ public func integrationDelayedEchoNonce() -> String {
 /// caller a handle at once, and settles with that value only after its
 /// `release` gate opens.
 ///
-/// **The value must settle after `runCode`'s inline settle grace**
-/// (`MultiToolConfiguration.defaultInlineSettleGrace`, the former
-/// `ToolMount.defaultInlineSettleGrace`). A run that settles inside the grace
+/// **The value must settle after the settle period of the session**
+/// (`inlineSettleGrace` that the host states on its `MountSite`). A run that settles inside the grace
 /// gives its result inline, and the deferred path goes untested (task
 /// `^nhxj8hx`). A live run on 2026-09-26 (task `^r77er9z`) showed that fault
 /// with a sleep of four seconds. The tool now waits on a gate, and no sleep:

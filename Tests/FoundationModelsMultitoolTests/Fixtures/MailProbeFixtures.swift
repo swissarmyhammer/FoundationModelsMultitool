@@ -247,17 +247,22 @@ struct MailProbeContainer: LoadedLLMContainer {
 ///   - workingDirectory: The working directory of the session: the root
 ///     folder of its tools, or `nil` when the tools have no folder.
 ///   - runCode: The `runCode` the session mounts.
+///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it.
 ///   - prompts: Where the backend records each prompt.
 ///   - step: What each submission does.
 /// - Returns: The session.
 /// - Throws: What resolving the stub profile throws.
 func makeMailProbeSession(
-    workingDirectory: URL?, mounting runCode: MultiTool, prompts: MailProbePrompts, step: @escaping MailProbeStep
+    workingDirectory: URL?, mounting runCode: MultiTool,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
+    prompts: MailProbePrompts, step: @escaping MailProbeStep
 ) async throws -> any RoutedSession {
     let loader = StubModelLoader(container: MailProbeContainer(prompts: prompts, step: runCodeStep(step)))
     return try await makeStubSession(
         workingDirectory: workingDirectory, mounting: [runCode], loader: loader,
-        standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())")
+        standardModel: ModelRef(stringLiteral: "stub/mailprobe-\(ULID.generate())"),
+        inlineSettleGrace: inlineSettleGrace
     ).session
 }
 

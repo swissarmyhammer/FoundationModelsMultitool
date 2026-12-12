@@ -1307,10 +1307,10 @@ says what each one guarantees.
 
 On a `RoutedSession`, a background call goes to the background only when it
 takes longer than its settle period. A `runCode` call first waits for its
-snippet for `MultiToolConfiguration.inlineSettleGrace` (default
-`ToolMount.defaultInlineSettleGrace` of FoundationModelsExtras, 6 seconds).
-Each other background tool of the session, for example `run shell` of the
-`shell` noun tool, waits for the period of `SessionConfiguration`. An inner
+snippet for the settle period that the host states for its session
+(`inlineSettleGrace` on the `MountSite`, with no default; this package states
+no number of its own). Each other background tool of the session, for example
+`run shell` of the `shell` noun tool, waits for the same period. An inner
 `tools.*` call of a snippet does not wait for a period: it always runs to
 completion, so an `await` in a snippet always gives the real result. In a
 snippet, `tools.shell.run` gives an object, so `r.exitCode`, `r.output` and

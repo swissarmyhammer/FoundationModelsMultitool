@@ -279,14 +279,14 @@ struct MCPSessionSweepTests {
             // `ensuring` releases the held call on each path.
             try await ensuring({ await ground.held.release() }) {
                 // No folder: an MCP call has no root folder.
-                try await withStubRun(workingDirectory: nil) { run in
+                // No inline wait (a settle period of 0 on the session), so the call answers with the
+                // pending envelope at once and the run parks. A settle period above 0 would hold
+                // the call for its whole length before the sweep can run.
+                try await withStubRun(workingDirectory: nil, inlineSettleGrace: 0) { run in
                     let context = run.context
-                    // No inline wait, so the call answers with the pending envelope at
-                    // once and the run parks. The stock `inlineSettleGrace` would hold
-                    // the call for its whole length before the sweep can run.
                     let mounted = try #require(
                         SessionMount.synchronous(
-                            MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0)),
+                            MultiTool(registry: registry),
                             on: context)
                             as? any FoundationModels.Tool<RunCodeArguments, String>)
                     let rendered = try await mounted.call(arguments: RunCodeArguments(code: Self.parkedSnippet))
