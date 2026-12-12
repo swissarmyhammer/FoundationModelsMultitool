@@ -97,8 +97,7 @@ extension GitContext {
 
     /// Changes the URL that the path guard gave into a repository path.
     ///
-    /// The `git` endpoint calls it after its own guard pass, which keeps the
-    /// kind of a refusal (`PATH_DENIED`).
+    /// The `git` endpoint calls it after its own guard pass.
     ///
     /// - Parameters:
     ///   - url: The URL that the guard gave.

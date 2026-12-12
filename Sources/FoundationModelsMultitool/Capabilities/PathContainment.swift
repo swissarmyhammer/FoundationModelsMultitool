@@ -51,29 +51,4 @@ enum PathContainment {
             component.hasSameBytes(as: rootComponent)
         }
     }
-
-    /// Whether `path` is `root` itself, or sits below it, by the rule of a
-    /// volume with no letter case.
-    ///
-    /// Two components are the same when their canonical caseless forms are the
-    /// same (``CanonicalCaseless``): such a volume opens each spelling of a
-    /// name as one file. The denied paths of the files capability use this
-    /// check, so no spelling of a denied path gets to it. On a volume with
-    /// case-sensitive names the check finds more paths contained, never
-    /// fewer: the safe side for a refusal.
-    ///
-    /// - Parameters:
-    ///   - path: the path to test for containment.
-    ///   - root: the directory `path` must sit inside.
-    /// - Returns: `true` when the caseless components of `path` start with
-    ///   the caseless components of `root`.
-    static func path(_ path: String, isCaselesslyContainedBy root: String) -> Bool {
-        let pathComponents = components(of: path)
-        let rootComponents = components(of: root)
-        guard pathComponents.count >= rootComponents.count else { return false }
-        return zip(pathComponents, rootComponents).allSatisfy { pathComponent, rootComponent in
-            pathComponent == rootComponent
-                || CanonicalCaseless.form(of: pathComponent) == CanonicalCaseless.form(of: rootComponent)
-        }
-    }
 }

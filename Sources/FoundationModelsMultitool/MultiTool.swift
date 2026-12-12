@@ -1645,13 +1645,10 @@ public struct MultiTool: Tool {
                 tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
             return (try await SnippetOutput.value(of: output, from: tool), notes)
         }
-        // With a check of the host, the result leaves the call only when the check also allows the files that the
-        // call reached (`ReadReach`), and the answer shows what another read gives only as the check allows (`ReadAccess`).
+        // With a check of the host, the answer shows what another read gives only as the check allows (`ReadAccess`).
         let (value, notes) =
             if let gate {
-                try await ReadAccess.asking(gate.check) {
-                    try await ReadReach.asking(ReadQuestions(), during: invoke)
-                }
+                try await ReadAccess.asking(gate.check, during: invoke)
             } else {
                 try await invoke()
             }

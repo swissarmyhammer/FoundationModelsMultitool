@@ -8,10 +8,6 @@
 // call asks each check of the host about that read, and shows the content only
 // when each check allows it. A denial does not stop the call.
 //
-// This is not `ReadReach`: a denial of its second question stops the result.
-// Use it for a read, and use this type for the part of an answer that a call
-// can leave out.
-//
 // Each door of a call binds the questions of its checks around the work of the
 // call: a direct call of the `sessions` tool or of the `files` tool with a
 // check, a call inside a snippet, and a run of the composed GraphQL schema,
@@ -55,6 +51,12 @@ enum ReadAccess {
 
     /// The questions of the checks that see the running call.
     @TaskLocal private static var questions: [Question] = []
+
+    /// Tells if a check of the host already sees the running call: a call of a snippet has the question of its
+    /// binding.
+    static var isAsking: Bool {
+        !questions.isEmpty
+    }
 
     /// Tells if the answer of the running call can show what a read gives.
     ///

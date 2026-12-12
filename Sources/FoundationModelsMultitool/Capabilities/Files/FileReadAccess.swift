@@ -4,12 +4,8 @@
 // An edit by content is a change whose answer depends on the text of the file:
 // a find applies, or it does not, or it has two matches. Each answer is one
 // fact about the text, so many answers are the text. So `edit` and `patch` ask
-// each check of the host about `read file` of the file (`ReadAccess`), with the
-// path as the arguments and as the reached files (`ReadReach.pathsKey`), as a
-// read gives them. A rule about a folder thus selects it. The question gives
-// each path as the caller wrote it, made absolute, and the path that it
-// reaches (`ReadReach.pathsOfQuestion(_:)`), also when nothing is there,
-// because a rule can name a symbolic link or its target.
+// each check of the host about the operation `read file` (`ReadAccess`), with
+// the `path` of the file as its argument, as a read gives it.
 //
 // On a denial the verb gives one refusal (``FileReadAccess/editRefusal``)
 // before it looks at the file: before it knows if the file is there, if it is
@@ -21,7 +17,7 @@
 
 import FoundationModelsExtras
 
-/// The question about `read file` of the files of a call.
+/// The question about `read file` of a file of a call.
 enum FileReadAccess {
     /// The code of the refusal of an edit by content.
     static let editRefusalCode = FilesGraphError.Code.editNeedsRead.rawValue
@@ -44,28 +40,21 @@ enum FileReadAccess {
     ///     the path, so the question does not depend on the disk.
     /// - Returns: `true` when each check allows the read of it.
     static func canRead(_ path: String, using pathGuard: PathGuard) async -> Bool {
-        await canRead([pathGuard.absolutePath(of: path)])
+        await canRead(pathGuard.absolutePath(of: path))
     }
 
-    /// Tells if the running call can show the content of some files, as
+    /// Tells if the running call can show the content of a file, as
     /// `read file` does.
     ///
-    /// - Parameter paths: The files of one answer, each as an absolute path.
-    ///   The first one is the `path` of the question. The question also names
-    ///   the path that each one reaches.
-    /// - Returns: `true` when each check allows the read of them, also when no
+    /// - Parameter path: The file: the `path` of the question.
+    /// - Returns: `true` when each check allows the read of it, also when no
     ///   check sees the call.
-    static func canRead(_ paths: [String]) async -> Bool {
-        guard let first = paths.first else {
-            return true
-        }
-        return await ReadAccess.allows(
+    static func canRead(_ path: String) async -> Bool {
+        await ReadAccess.allows(
             ReadAccess.Request(
                 path: readPath, toolName: FilesTool.toolName, operation: readDescriptor,
                 endpoint: FilesGraph.endpointName, field: readField, groupPath: readGroupPath,
-                argumentsJSON: ArgumentsObject.json([
-                    pathArgument: first, ReadReach.pathsKey: ReadReach.pathsOfQuestion(paths),
-                ])))
+                argumentsJSON: ArgumentsObject.json([pathArgument: path])))
     }
 
     /// The path of the verb that reads a file in a snippet.

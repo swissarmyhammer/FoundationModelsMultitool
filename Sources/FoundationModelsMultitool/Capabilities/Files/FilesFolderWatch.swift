@@ -21,7 +21,7 @@ import FolderWatch
 ///
 /// let folderWatcher = FolderWatcher()  // the one watcher of the app process
 /// let builder = MultiTool.Builder(mode: .open)
-///     .withFiles(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher))
+///     .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
 /// ```
 public enum FilesFolderWatch: Sendable {
 

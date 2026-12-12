@@ -249,15 +249,10 @@ enum ComposedGraphQLResolvers {
                 detail: "The gate pre-pass did not check the selection \(key) of the group \(group.name).")
         case .empty?:
             return Map.dictionary([:])
-        case .package(let document, let endpoint, let noticePath, let reads)?:
+        case .package(let document, let endpoint, let noticePath)?:
             let viewer = run.viewer
-            let send: @Sendable () async throws -> String = {
-                try await endpoint.execute(
-                    query: document.text, variables: document.variables, operationName: nil, viewer: viewer)
-            }
-            // The response leaves the group only when each field check allows the files that it reaches.
-            let json =
-                if let reads { try await ReadReach.asking(reads, during: send) } else { try await send() }
+            let json = try await endpoint.execute(
+                query: document.text, variables: document.variables, operationName: nil, viewer: viewer)
             let response = try PackageResponse(json: json)
             run.collect(response, underGroupKey: key, ofGroup: group.name, noticePath: noticePath)
             guard let data = response.data else {

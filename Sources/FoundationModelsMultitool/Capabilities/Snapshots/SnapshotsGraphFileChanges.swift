@@ -32,6 +32,26 @@ struct SnapshotsGraphFileChange: Codable, Sendable {
     static let hiddenDiff = "The diff is not shown: you cannot read this file."
 }
 
+extension SnapshotsGraphFileChange {
+
+    /// The changes of a snapshot with no diff when the running call cannot read: a diff holds the content of its
+    /// file, so it meets `read file` (``FileReadAccess``), also in the answer of a take or a rollback.
+    ///
+    /// - Parameter changes: The changes, with the paths relative to the work tree.
+    /// - Returns: The changes, in the same order, each with the diff or with ``hiddenDiff``.
+    static func hidingUnreadableDiffs(of changes: [SnapshotsGraphFileChange]) async -> [SnapshotsGraphFileChange] {
+        var shown: [SnapshotsGraphFileChange] = []
+        for change in changes {
+            if await FileReadAccess.canRead(change.path) {
+                shown.append(change)
+            } else {
+                shown.append(SnapshotsGraphFileChange(path: change.path, diff: hiddenDiff))
+            }
+        }
+        return shown
+    }
+}
+
 extension SnapshotsGraphSnapshot {
     /// One change of ``changes(context:arguments:)``, with the offset of its
     /// file in ``files``.
@@ -65,7 +85,6 @@ extension SnapshotsGraphSnapshot {
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
         -> [SnapshotsGraphFileChange]?
     {
-        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         let changes = try await readChanges(context: context)
         try await context.requireCaller()
         try await context.resolver.requireAvailable(sessionId, key: sessionKey)
@@ -73,23 +92,18 @@ extension SnapshotsGraphSnapshot {
         guard let changes else {
             return nil
         }
-        return await context.resolver.store.hidingUnreadableDiffs(of: changes, sessionKey: sessionKey)
+        return await SnapshotsGraphFileChange.hidingUnreadableDiffs(of: changes)
     }
 
-    /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
-    /// whether it changed (`ReadReach`).
+    /// Resolves `Snapshot.files`: the files that the snapshot changed.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which holds the store.
     ///   - arguments: No argument.
     /// - Returns: The files, relative to the work tree, or `nil` for the
     ///   baseline, which is no change.
-    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String]? {
-        guard let files else {
-            return nil
-        }
-        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
-        return files
+    func changedFiles(context _: SnapshotsGraphContext, arguments _: NoArguments) -> [String]? {
+        files
     }
 
     /// Reads the diff of each file of ``files``, in the same order, with no

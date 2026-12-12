@@ -184,9 +184,7 @@ extension Write {
                                 shownPath: context.pathGuard.shownPath(of:))))
                 }
                 if let change {
-                    await context.changes.commit(
-                        [change], spelledPaths: [context.pathGuard.absolutePath(of: arguments.path)],
-                        through: toolContext)
+                    await context.changes.commit([change], through: toolContext)
                 }
 
                 return .success(

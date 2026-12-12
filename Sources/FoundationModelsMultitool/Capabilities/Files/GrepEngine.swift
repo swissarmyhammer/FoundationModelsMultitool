@@ -59,10 +59,6 @@ enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
     /// The file cannot be read.
     case unreadable
 
-    /// A denied path of the host holds the file (``FilesDeniedPaths``). The
-    /// search names the denied path one time, and no file in it.
-    case denied
-
     /// What the reason says about the file: the one text of each reason,
     /// which ``described`` and ``correction(path:)`` both give.
     var meaning: String {
@@ -70,7 +66,6 @@ enum GrepSkipReason: String, CaseIterable, Encodable, Sendable {
         case .binary: "it has a NUL byte"
         case .notUTF8: "it is not UTF-8 text"
         case .unreadable: "it cannot be read"
-        case .denied: "the host denies the path to the session"
         }
     }
 
@@ -407,20 +402,15 @@ struct GrepEngine: Sendable {
                     sessionRoot: sessionRoot,
                     roots: context.pathGuard.allWorkspaceRoots,
                     excludePatterns: context.excludePatterns,
-                    deniedPaths: context.pathGuard.resolvedDeniedPaths(),
                     glob: compiledGlob,
                     typeExtensions: typeExtensions
                 )
-                // Each file that the search reads, not only each file with a hit: a hit and a miss, and each
-                // count, depend on the content of each one.
-                ReadReach.note(candidates.found.map(\.absolutePath))
                 // Clamp to the match-lines-only floor so a negative `contextLines` cannot
                 // silently drop matched lines from the content while `matchCount` still
                 // counts them.
                 let effectiveContextLines = max(Self.minimumContextLines, contextLines ?? Self.defaultContextLines)
                 let matches = Self.search(
-                    candidates: candidates.found, deniedPaths: candidates.deniedPaths, regex: regex,
-                    contextLines: effectiveContextLines, mode: mode)
+                    candidates: candidates, regex: regex, contextLines: effectiveContextLines, mode: mode)
                 // A path that names one file asks for that file: when grep
                 // cannot search it, the answer is why, not an empty search.
                 if case .singleFile = target, let skip = matches.skipped.first {
@@ -434,24 +424,20 @@ struct GrepEngine: Sendable {
 
     /// Scans the candidate files and assembles the mode-shaped result.
     ///
-    /// Names each denied path that the walk skipped in ``GrepMatches/skipped``
-    /// first, then reads and matches each candidate (skipping binary, not
-    /// UTF-8 and unreadable files, and naming each one there too),
+    /// Reads and matches each candidate (skipping binary, not UTF-8 and
+    /// unreadable files, and naming each one in ``GrepMatches/skipped``),
     /// records the matched lines and files, assembles the context hunks for the
     /// `content` mode, and stamps the wall-clock duration. Only matched lines
     /// count toward ``GrepMatches/matchCount``; context lines never do.
     ///
     /// - Parameters:
     ///   - candidates: the files to scan, each with its path in the result.
-    ///   - deniedPaths: the denied paths that the walk skipped, each in the
-    ///     form of a path in the result.
     ///   - regex: the compiled pattern.
     ///   - contextLines: the number of context lines on each side of a match.
     ///   - mode: the resolved output mode selecting the result shape.
     /// - Returns: the mode-shaped ``GrepMatches``.
     private static func search(
         candidates: [Candidate],
-        deniedPaths: [String],
         regex: Regex<AnyRegexOutput>,
         contextLines: Int,
         mode: OutputMode
@@ -459,7 +445,7 @@ struct GrepEngine: Sendable {
         let start = Date()
         var allMatches: [GrepMatch] = []
         var matchedFiles: [String] = []
-        var skipped = deniedPaths.map { GrepSkip(file: $0, reason: .denied) }
+        var skipped: [GrepSkip] = []
         var matchCount = 0
 
         for candidate in candidates {
@@ -711,33 +697,29 @@ struct GrepEngine: Sendable {
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``).
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns, which apply to a
     ///     directory walk only.
-    ///   - deniedPaths: the denied paths of the session, which a directory
-    ///     walk skips. The guard already refused a single file in one.
     ///   - glob: the optional compiled filename filter.
     ///   - typeExtensions: the optional set of extensions the file-type filter selects.
-    /// - Returns: the candidate files to scan, and the denied paths that the
-    ///   walk skipped.
+    /// - Returns: the candidate files to scan.
     private static func candidateFiles(
         target: SearchTarget,
         sessionRoot: URL,
         roots: [URL],
         excludePatterns: ExcludePatterns,
-        deniedPaths: FilesDeniedPaths.Resolved,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
-    ) async -> FileWalker.Walked<Candidate> {
+    ) async -> [Candidate] {
         switch target {
         case .singleFile(let file):
             let resultPath =
                 FileWalker.relativePath(ofAbsolute: file.path, under: sessionRoot.path) ?? file.path
-            return FileWalker.Walked(found: [Candidate(absolutePath: file.path, resultPath: resultPath)], deniedPaths: [])
+            return [Candidate(absolutePath: file.path, resultPath: resultPath)]
         case .directory(let walkRoot):
             return await directoryCandidates(
                 walkRoot: walkRoot, sessionRoot: sessionRoot, roots: roots, excludePatterns: excludePatterns,
-                deniedPaths: deniedPaths, glob: glob, typeExtensions: typeExtensions)
+                glob: glob, typeExtensions: typeExtensions)
         }
     }
 
@@ -749,31 +731,27 @@ struct GrepEngine: Sendable {
     ///     relative to it, and the path of each other file is absolute (see
     ///     ``GrepMatch/file``).
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:build:)``).
+    ///     ``FileWalker/walkAndFilter(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:build:)``).
     ///   - excludePatterns: the host exclude patterns; a file they match is
     ///     not a candidate.
-    ///   - deniedPaths: the denied paths of the session; a file in one is not
-    ///     a candidate.
     ///   - glob: the optional compiled filename filter, matched against the walk-relative path.
     ///   - typeExtensions: the optional set of extensions the file-type filter selects.
     /// - Returns: the filtered candidate files, sorted by their path in the
-    ///   result, and the denied paths that the walk skipped, sorted.
+    ///   result.
     private static func directoryCandidates(
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL],
         excludePatterns: ExcludePatterns,
-        deniedPaths: FilesDeniedPaths.Resolved,
         glob: GlobPattern?,
         typeExtensions: Set<String>?
-    ) async -> FileWalker.Walked<Candidate> {
+    ) async -> [Candidate] {
         let walked = await FileWalker.walkAndFilter(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
             roots: roots,
             respectGitIgnore: true,
             excludePatterns: excludePatterns,
-            deniedPaths: deniedPaths,
             accept: { absolute, relativeToWalk in
                 if let glob, !glob.matches(relativePath: relativeToWalk, caseSensitive: false) { return false }
                 if let typeExtensions, !typeExtensions.contains(fileExtension(path: absolute)) { return false }
@@ -783,8 +761,7 @@ struct GrepEngine: Sendable {
                 Candidate(absolutePath: absolute, resultPath: shownPath)
             }
         )
-        return FileWalker.Walked(
-            found: walked.found.sorted { $0.resultPath < $1.resultPath }, deniedPaths: walked.deniedPaths.sorted())
+        return walked.sorted { $0.resultPath < $1.resultPath }
     }
 
     /// The lowercased filename extension of a path, or the empty string when there is none.

@@ -341,9 +341,7 @@ extension Edit {
                 case .applied(let content, let edits):
                     result = await Self.commit(
                         content: content, edits: edits, to: url, decoded: decoded,
-                        lineEnding: lineEnding, path: shownPath,
-                        spelledPath: context.pathGuard.absolutePath(of: arguments.path), context: context,
-                        through: toolContext)
+                        lineEnding: lineEnding, path: shownPath, context: context, through: toolContext)
                 case .failed(_, let pair, let resolution):
                     result = Self.unresolvedResult(path: url.path, pair: pair, resolution: resolution)
                 }
@@ -416,8 +414,6 @@ extension Edit {
     ///   - lineEnding: the detected line-ending convention to report, or `nil`.
     ///   - path: the requested path in the form that the reader sees, for a
     ///     corrective message.
-    ///   - spelledPath: the requested path made absolute, for the question of
-    ///     the journal about the read of the file.
     ///   - context: the session context whose journal commits the change.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
@@ -430,7 +426,6 @@ extension Edit {
         decoded: AtomicWriter.DecodedText,
         lineEnding: AtomicWriter.LineEnding?,
         path: String,
-        spelledPath: String,
         context: FileContext,
         through toolContext: ToolContext?
     ) async -> EditResult {
@@ -445,7 +440,6 @@ extension Edit {
         }
         await context.changes.commit(
             [FileChange(kind: .modify, path: url.path, oldContent: decoded.text, newContent: content)],
-            spelledPaths: [spelledPath],
             through: toolContext
         )
         return EditResult(

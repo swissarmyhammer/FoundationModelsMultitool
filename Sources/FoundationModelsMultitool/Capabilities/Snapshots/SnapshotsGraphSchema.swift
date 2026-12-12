@@ -315,8 +315,6 @@ struct SnapshotsGraphResolver: Sendable {
             throw GraphQLToolkitError.notFound(kind: Self.sessionKind, id: sessionId)
         }
         let owner = await liveOwner(of: sessionId)
-        // Before the change, so that a denied change does not occur.
-        try await store.requireReadsOfTimeline(sessionKey: key)
         try await requireAvailable(sessionId)
         // The last check: the state of a caller can change during each check before it.
         try await context.requireCaller()

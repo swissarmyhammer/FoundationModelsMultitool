@@ -118,7 +118,7 @@ extension ComposedGraphQLSchema {
         } catch let denial as any CodedError {
             return try refusal([GroupPrePass.responseError(of: denial)])
         }
-        guard case .package(let checkedDocument, let endpoint, _, _)? = delegation else {
+        guard case .package(let checkedDocument, let endpoint, _)? = delegation else {
             throw GraphQLToolkitError.internalFailure(
                 detail: "The gate pre-pass did not check the feed \(feed.responseKey).")
         }

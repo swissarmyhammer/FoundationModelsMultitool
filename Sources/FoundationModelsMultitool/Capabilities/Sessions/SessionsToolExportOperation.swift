@@ -117,9 +117,8 @@ extension SessionsToolContext {
     func export(session target: ULID, with options: SessionExportOptions) async throws -> String {
         let exporter = try Self.requiredExporter(self.exporter)
         let summary = try await existingSummary(of: target)
-        let named = try SessionsToolInput.exportFile(
+        let file = try SessionsToolInput.exportFile(
             options.path, in: summary.workingDirectory, defaultName: SessionsToolText.defaultExportName(of: summary))
-        let file = try await Self.reachedExportFile(named, in: summary.workingDirectory)
         guard options.replace || !FileManager.default.fileExists(atPath: file.path) else {
             throw SessionsRefusal(.fileExists, SessionsToolText.exportFileExists(file))
         }
@@ -130,30 +129,7 @@ extension SessionsToolContext {
         } catch {
             throw SessionsRefusal(.writeFailed, SessionsToolText.exportWriteFailed(file, error: error))
         }
-        return SessionsToolText.exported(summary, to: named, text: text)
-    }
-
-    /// The place that an export writes: the file with each symbolic link
-    /// followed, which must be in the session folder, and which each check of
-    /// the host gets before the write (``ReadReach/pathsKey``). The folder of
-    /// an export is the folder of a session, which the first check of a call
-    /// does not know, so the question comes here.
-    ///
-    /// - Parameters:
-    ///   - named: The file as the path of the call names it.
-    ///   - folder: The session folder.
-    /// - Returns: The file to write.
-    /// - Throws: ``SessionsRefusal`` for a link that goes out of the folder,
-    ///   and the denial of a check.
-    private static func reachedExportFile(_ named: URL, in folder: URL) async throws -> URL {
-        let written = named.path(percentEncoded: false)
-        let reached = reachedPath(written)
-        let base = reachedPath(folder.standardizedFileURL.path(percentEncoded: false))
-        guard PathContainment.path(reached, isContainedBy: base) else {
-            throw SessionsRefusal(.invalidPath, SessionsToolText.pathOutOfFolder(written, folder: folder))
-        }
-        try await ReadReach.require([written, reached])
-        return URL(fileURLWithPath: reached)
+        return SessionsToolText.exported(summary, to: file, text: text)
     }
 
     /// The exporter of the host, for an export.

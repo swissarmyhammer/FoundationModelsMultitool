@@ -333,10 +333,6 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
     /// The proof of the package document of the call.
     let proof: NestedFieldProof
 
-    /// Gets, for each work that the host check allows, the second question about the files that the package
-    /// document reaches (`ReadReach`).
-    let reads: ReadQuestions
-
     /// Gives the host check the proven work, with the arguments in the names of its operations
     /// (``GraphQLFieldWork/worksByParameterNames``) and with each session proved
     /// (``GraphQLFieldWork/withProvedSessions``).
@@ -347,11 +343,6 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
         for named in proof.provenWork(of: work).worksByParameterNames.map(\.withProvedSessions) {
             if let denial = await hostCheck.check(named) {
                 return denial
-            }
-            reads.add { [hostCheck] paths in
-                if let denial = await hostCheck.check(named.reading(paths)) {
-                    throw denial
-                }
             }
         }
         return nil
@@ -367,17 +358,6 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
 }
 
 extension GraphQLFieldWork {
-    /// This work with the files that its call reaches in its arguments, under ``ReadReach/pathsKey``. Each other
-    /// value is the same.
-    ///
-    /// - Parameter paths: The files, each as an absolute path.
-    /// - Returns: The work.
-    func reading(_ paths: [String]) -> GraphQLFieldWork {
-        mappingArguments(
-            { ArgumentsObject.json($0, reading: paths) }, operation: operation,
-            otherOperations: Array(operations.dropFirst()))
-    }
-
     /// The works that a check gets for this work, each with the arguments in the names of its operations.
     ///
     /// The gate writes the arguments of a work in the names of its first operation. The first operation of a read of a
@@ -418,22 +398,6 @@ extension GraphQLFieldWork {
 
 /// The arguments of a work or of a call as a JSON object.
 enum ArgumentsObject {
-    /// Adds the files that a call reaches to its arguments, after the files that they already have.
-    ///
-    /// - Parameters:
-    ///   - json: The arguments, a JSON object.
-    ///   - paths: The files, each as an absolute path.
-    /// - Returns: The arguments with the files under ``ReadReach/pathsKey``.
-    static func json(_ json: String, reading paths: [String]) -> String {
-        guard !paths.isEmpty else {
-            return json
-        }
-        var arguments = object(of: json)
-        let named = arguments[ReadReach.pathsKey] as? [String] ?? []
-        arguments[ReadReach.pathsKey] = ReadReach.pathsOfQuestion(named + paths)
-        return Self.json(arguments)
-    }
-
     /// Reads the arguments.
     ///
     /// - Parameter json: The JSON text.

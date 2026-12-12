@@ -69,19 +69,6 @@ public struct InnerCall: Sendable, Equatable {
     /// a session id is under `sessionReference`, and the call then has no
     /// session id: such a rule must select the call (fail closed).
     ///
-    /// A call of a file operation has `readPaths` from the first question: a
-    /// list with the real absolute path of each file and folder that its
-    /// arguments name (a patch: each header), each symbolic link followed, and
-    /// for a removal the content of a folder (`TouchedPaths`). A rule about a
-    /// folder reads these, because the other arguments hold the paths as the
-    /// caller wrote them.
-    ///
-    /// The check gets a call that reads files a second time, after the work
-    /// and before the result leaves it: the same call, whose arguments also
-    /// have `readPaths`, a list with the absolute path of each file that the
-    /// call reached (`ReadReach`). A deny of it holds the result back. Thus a
-    /// rule about a folder sees each file, also of a call whose arguments
-    /// name none: a search, a diff, a git read.
     public let argumentsJSON: String
 
     /// `true` when ``SecretArgumentPaths`` put a mark in ``argumentsJSON``,
@@ -149,19 +136,6 @@ public struct InnerCall: Sendable, Equatable {
         self.operation = operation
         isReadOnly = !facts.isEmpty && facts.allSatisfy(InnerCallFacts.readOnlyFacts.contains)
         isUnresolved = Set(facts).isSuperset(of: InnerCallFacts.unknown)
-    }
-}
-
-extension InnerCall {
-    /// This call with the files that it reaches in its arguments, under
-    /// ``ReadReach/pathsKey``. Each other value is the same.
-    ///
-    /// - Parameter paths: The files, each as an absolute path.
-    /// - Returns: The call.
-    fileprivate func reading(_ paths: [String]) -> InnerCall {
-        InnerCall(
-            path: path, op: op, argumentsJSON: ArgumentsObject.json(argumentsJSON, reading: paths), facts: facts,
-            operation: operation, hidesText: hidesText)
     }
 }
 
@@ -234,17 +208,10 @@ struct InnerCallGate: Sendable {
             } ?? argumentsJSON
         // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
         // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
-        var redaction =
+        let redaction =
             InnerCallFacts.takesNoSecretValue(tool)
             ? SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
             : SecretArgumentPaths.redaction(ofJSONText: checked)
-        // The check gets the files that the call touches, before the call runs (``TouchedPaths``).
-        do {
-            let paths = try await InnerCallPaths.paths(of: tool, operation: operation, argumentsJSON: argumentsJSON)
-            redaction.text = ArgumentsObject.json(redaction.text, reading: paths)
-        } catch {
-            throw InnerCallDenied(code: UnreadablePaths.code, message: error.message)
-        }
         try await pass(facts: facts, operation: operation, redacted: redaction)
         if let operation {
             try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)
@@ -298,20 +265,6 @@ struct InnerCallGate: Sendable {
             path: callName.path, op: callName.op, argumentsJSON: redacted.text, facts: facts, operation: operation,
             hidesText: redacted.hidesText)
         try await ask(call)
-        // The check allowed the call with the paths of its arguments. It gets the call again with each file that
-        // the call reaches (`ReadReach`).
-        ReadReach.answer(with: question(about: call))
-    }
-
-    /// The second question about a call that the check allowed: the same
-    /// call, with the files that it reached in its arguments
-    /// (``ReadReach/pathsKey``).
-    ///
-    /// - Parameter call: The call.
-    /// - Returns: The question, which throws ``InnerCallDenied`` when the
-    ///   check denies the read.
-    func question(about call: InnerCall) -> ReadQuestions.Question {
-        { paths in try await ask(call.reading(paths)) }
     }
 
     /// Asks the check about one call.
@@ -329,52 +282,6 @@ struct InnerCallGate: Sendable {
         }
         // A cancel that comes while the host asks the user ends the call before the tool starts.
         try Task.checkCancellation()
-    }
-}
-
-/// The files that a call of a binding of a snippet touches (``TouchedPaths``): of a verb of a file tool, and of a
-/// document of the `graphql` tool over a file group.
-enum InnerCallPaths {
-    /// The files of one call.
-    ///
-    /// - Parameters:
-    ///   - tool: The tool of the call.
-    ///   - operation: The operation of the call, or `nil`.
-    ///   - argumentsJSON: The arguments of the call as JSON.
-    /// - Returns: The absolute paths, or none for a call of no file tool.
-    /// - Throws: ``UnreadablePaths`` for a patch that cannot be read, and for a document whose arguments the engine
-    ///   cannot give.
-    static func paths(
-        of tool: any Tool, operation: OperationDescriptor?, argumentsJSON: String
-    ) async throws(UnreadablePaths) -> [String] {
-        let arguments = ArgumentsObject.object(of: argumentsJSON)
-        if let verb = tool as? OperationVerbTool, let files = verb.parent as? any FileTouching {
-            return try TouchedPaths.paths(
-                ofArguments: arguments, removing: operation?.opString == TrashFile.opString,
-                using: files.touchedPathGuard)
-        }
-        // The arguments as the tool decodes them: variables that are not an object get the answer of the tool.
-        guard let unified = tool as? UnifiedGraphQLTool,
-            let content = try? GeneratedContent(json: argumentsJSON),
-            let call = try? GraphQLArguments(content), call.variablesError == nil,
-            let schema = unified.composedSchema
-        else {
-            return []
-        }
-        return try await TouchedPaths.paths(
-            ofDocument: call.query, variables: call.variables, operationName: call.operationName, schema: schema,
-            groups: guards(of: unified.groups))
-    }
-
-    /// The guard of each group that touches files, by the name of the group.
-    ///
-    /// - Parameter groups: The groups.
-    /// - Returns: The guards.
-    static func guards(of groups: [GraphQLCatalogGroup]) -> [String: PathGuard] {
-        Dictionary(
-            groups.compactMap { group in
-                (group.endpoint(nil) as? any FileTouching).map { (group.name, $0.touchedPathGuard) }
-            }, uniquingKeysWith: { first, _ in first })
     }
 }
 

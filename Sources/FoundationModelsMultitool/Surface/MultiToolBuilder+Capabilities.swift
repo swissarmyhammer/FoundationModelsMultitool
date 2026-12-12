@@ -122,12 +122,6 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
-    ///   - deniedPaths: the paths that the capability refuses, with each
-    ///     path below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). The operations, the `files` GraphQL
-    ///     endpoint (code `PATH_DENIED`) and its change feed refuse them, and
-    ///     `tools.files.search` skips them and says so. No default: a host
-    ///     that denies nothing gives `.none`.
     ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
     ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
     ///     of the host process: each watcher has its own FSEvents stream, and
@@ -146,7 +140,6 @@ extension MultiTool.Builder {
         allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        deniedPaths: FilesDeniedPaths,
         folderWatch: FilesFolderWatch
     ) throws -> Self {
         withCapability(
@@ -157,7 +150,6 @@ extension MultiTool.Builder {
                 allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
-                deniedPaths: deniedPaths,
                 folderWatch: folderWatch
             )
         )
@@ -182,15 +174,9 @@ extension MultiTool.Builder {
     ///   - root: the session working directory: the boundary every path is
     ///     confined to, and the base a relative path resolves against. It can
     ///     be a subfolder of the repository.
-    ///   - deniedPaths: the paths whose content no field gives, with each
-    ///     path below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). A path argument in one gets the code
-    ///     `PATH_DENIED`, each list leaves it out, and each patch leaves out
-    ///     its section. The group has no field that writes. No default: a
-    ///     host that denies nothing gives `.none`.
     @discardableResult
-    public func withGit(root: URL, deniedPaths: FilesDeniedPaths) -> Self {
-        withCapability(GitCapability(root: root, deniedPaths: deniedPaths))
+    public func withGit(root: URL) -> Self {
+        withCapability(GitCapability(root: root))
     }
 
     /// Queues the environment capability under the noun `environment`,
@@ -201,13 +187,13 @@ extension MultiTool.Builder {
     /// **Environment is OFF by default.** A builder that never calls this
     /// gives no `environment` group at all.
     ///
-    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The
+    /// Like `withGit(root:)`, this method does not throw. The
     /// capability gets no resource at construction: each field reads the
     /// process at the time of each call.
     ///
     /// A second call is a second claim on the noun `environment`, and
     /// `buildRegistry()` fails with `.duplicateNoun`, the same as for a
-    /// second `withGit(root:deniedPaths:)`.
+    /// second `withGit(root:)`.
     @discardableResult
     public func withEnvironment() -> Self {
         withCapability(EnvironmentCapability())
@@ -304,7 +290,7 @@ extension MultiTool.Builder {
     /// `MCPServer.waitUntilReady()` and reads its catalog.
     ///
     /// A server whose name is a noun another registration owns — a server
-    /// named `files` beside `withFiles(root:deniedPaths:folderWatch:)` — makes `buildRegistry()`
+    /// named `files` beside `withFiles(root:folderWatch:)` — makes `buildRegistry()`
     /// fail, as for any other capability. When a tool of the server has the
     /// name of a verb under that noun, the two paths collide first, and the
     /// failure is `.duplicateName`. Otherwise the failure is

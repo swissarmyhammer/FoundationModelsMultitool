@@ -90,7 +90,6 @@ extension LibGit2Repository {
     /// - Throws: ``LibGit2Error`` when the blame fails for a reason other than
     ///   an untracked file or a file that no commit holds.
     func blameLines(atPath path: String, content: Data, lineCount: Int) throws(LibGit2Error) -> [LibGit2LineBlame] {
-        noteReads(of: [path])
         guard lineCount > 0 else { return [] }
         guard isTracked(path) else { return Array(repeating: .untracked, count: lineCount) }
         guard git_repository_head_unborn(handle) != LibGit2.trueValue else {
@@ -127,7 +126,6 @@ extension LibGit2Repository {
     ///   no object, and ``LibGit2Error`` when the ref is not valid, when the
     ///   commit holds no file at `path`, or when the blame fails.
     func blameLines(atPath path: String, revision: String, lineCount: Int) throws(LibGit2Error) -> [LibGit2LineBlame] {
-        noteReads(of: [path])
         guard lineCount > 0 else { return [] }
         guard let commitID = try commitID(forRevision: revision) else {
             throw LibGit2Error(code: GIT_ENOTFOUND.rawValue, message: Self.unknownRevisionText)

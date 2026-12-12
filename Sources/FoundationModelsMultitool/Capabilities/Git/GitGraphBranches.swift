@@ -281,7 +281,7 @@ extension GitGraphAPI {
             Field("files", at: GitGraphChanges.files) { return pageArguments(of: PageArguments.self) }
                 .description(
                     "Each changed file, relative to the session folder, in path order: the committed files and each "
-                        + "uncommitted file (staged, unstaged, renamed or untracked). " + deniedFilesSentence)
+                        + "uncommitted file (staged, unstaged, renamed or untracked).")
         }
         .description("The files that changed on a branch.")
     }

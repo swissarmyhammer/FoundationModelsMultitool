@@ -58,10 +58,10 @@ struct GroupPrePass {
         try plans.forEach(checkScope(of:))
         let delegations = plans.map { plan in (plan, delegation(of: plan)) }
         for (plan, delegation) in delegations {
-            if case .package(let document, let endpoint, _, let reads) = delegation,
+            if case .package(let document, let endpoint, _) = delegation,
                 let denial = await gateDenial(
                     of: document, on: endpoint, gatedBy: try gatedEndpoint(endpoint, of: plan), in: plan,
-                    schema: try gateSchema(of: plan.group.name), reads: reads)
+                    schema: try gateSchema(of: plan.group.name))
             {
                 throw denial
             }
@@ -145,9 +145,7 @@ struct GroupPrePass {
     /// - Returns: The delegation.
     private func delegation(of plan: GroupSelectionPlan) -> GroupDelegation {
         plan.document.map { document in
-            .package(
-                document, plan.group.endpoint(session), noticePath: plan.noticePath,
-                reads: gate.checks.isEmpty ? nil : ReadQuestions())
+            .package(document, plan.group.endpoint(session), noticePath: plan.noticePath)
         } ?? .empty
     }
 
@@ -183,45 +181,39 @@ struct GroupPrePass {
     ///   - gatedBy: The endpoint whose marks the gate reads (``gatedEndpoint(_:of:)``).
     ///   - plan: The plan of the group selection.
     ///   - schema: The schema of the package of the group (``gateSchemas``).
-    ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The denial, or `nil` when the document can run.
     private func gateDenial(
         of document: PackageDocument, on endpoint: any GraphQLEndpoint, gatedBy: any GraphQLEndpoint,
-        in plan: GroupSelectionPlan, schema: GraphQLGateSchema, reads: ReadQuestions?
+        in plan: GroupSelectionPlan, schema: GraphQLGateSchema
     ) async -> GraphQLFieldDenial? {
         await GraphQLGate.check(
             query: document.text, variables: document.variables, operationName: nil, endpoint: gatedBy,
-            schema: schema, viewer: viewer, checks: checks(of: document, on: endpoint, in: plan, reads: reads),
+            schema: schema, viewer: viewer, checks: checks(of: document, on: endpoint, in: plan),
             groupPaths: plan.fieldPaths,
             isChildRun: gate.isChildRun, refusesUnknownCaller: true, nameHints: [:])
     }
 
     /// Gives the checks of the call for one package document: each check of the gate, behind the proof of the ids
-    /// of the document. A group with no package schema proves no id, and gets no second question, so a read of its
-    /// files is refused. For a group whose endpoint can take a secret value, each check gets the arguments with no
-    /// secret value (``SecretFreeArgumentsCheck``), also in the second question: a call of a device of the user can
-    /// give one.
+    /// of the document. For a group whose endpoint can take a secret value, each check gets the arguments with no
+    /// secret value (``SecretFreeArgumentsCheck``): a call of a device of the user can give one.
     ///
     /// - Parameters:
     ///   - document: The package document.
     ///   - endpoint: The endpoint of the package.
     ///   - plan: The plan of the group selection.
-    ///   - reads: Gets the second question of each check that allows a field, or `nil` when the gate has no check.
     /// - Returns: The checks.
     private func checks(
-        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan,
-        reads: ReadQuestions?
+        of document: PackageDocument, on endpoint: any GraphQLEndpoint, in plan: GroupSelectionPlan
     ) -> [any GraphQLFieldCheck] {
-        // A check of a field of a file group gets the files that the field touches, before it runs.
-        let hostChecks = endpoint.declaringTouchedPaths(
+        let hostChecks =
             ModelSecretValueCheck.takesSecretValue(endpoint)
-                ? gate.checks.map { check in SecretFreeArgumentsCheck(hostCheck: check) }
-                : gate.checks)
-        guard let reads, let packageSchema = packageSchemas[plan.group.name] else {
+            ? gate.checks.map { check in SecretFreeArgumentsCheck(hostCheck: check) }
+            : gate.checks
+        guard let packageSchema = packageSchemas[plan.group.name] else {
             return hostChecks
         }
         let proof = NestedFieldProof(document: document.text, schema: packageSchema, fieldPaths: plan.fieldPaths)
-        return hostChecks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof, reads: reads) }
+        return hostChecks.map { check in ProvenArgumentsCheck(hostCheck: check, proof: proof) }
     }
 
     /// Runs the folder hook of the host for a call that has a session, one time for each group of the call, in their

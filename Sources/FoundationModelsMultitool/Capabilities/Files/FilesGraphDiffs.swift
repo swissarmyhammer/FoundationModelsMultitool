@@ -104,8 +104,7 @@ struct FilesGraphDiffReader {
         guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return []
         }
-        // The list of the diffs tells of each file whether it changed.
-        let (status, repository) = try Self.statusAndRepository(of: location, reachingWorkTree: true)
+        let (status, repository) = try Self.statusAndRepository(of: location)
         let diffs = try status.allFiles.map { path throws(FilesGraphError) in
             try diff(of: path, renamedFrom: status.oldPathsOfRenamedFiles[exactly: path], in: location, of: repository)
         }
@@ -124,10 +123,8 @@ struct FilesGraphDiffReader {
         guard case .success(let location) = GitContext.locateRepository(containing: root) else {
             return nil
         }
-        // A file that did not change gives no diff, which depends on its content.
-        ReadReach.note([absolutePath(of: path)])
-        let (status, repository) = try Self.statusAndRepository(of: location, reachingWorkTree: false)
-        // By the bytes: the note of the read above names the path of the caller.
+        let (status, repository) = try Self.statusAndRepository(of: location)
+        // By the bytes: two paths that Swift calls equal can be two files.
         guard status.allFiles.containsBytes(of: path) else {
             return nil
         }
@@ -135,23 +132,18 @@ struct FilesGraphDiffReader {
             of: path, renamedFrom: status.oldPathsOfRenamedFiles[exactly: path], in: location, of: repository)
     }
 
-    /// Reads the status of a repository, and opens it. The caller leaves out
-    /// each diff of a denied path itself, with the path guard of the files
-    /// capability.
+    /// Reads the status of a repository, and opens it.
     ///
-    /// - Parameters:
-    ///   - location: The repository.
-    ///   - reachingWorkTree: Whether the result tells of each file of the work
-    ///     tree whether it changed (`ReadReach`).
+    /// - Parameter location: The repository.
     /// - Returns: The status and the open repository.
     /// - Throws: ``FilesGraphError/gitFailed(reason:)`` and
     ///   `CancellationError`.
     private static func statusAndRepository(
-        of location: GitRepositoryLocation, reachingWorkTree: Bool
+        of location: GitRepositoryLocation
     ) throws -> (GitStatus, LibGit2Repository) {
         try reading("the status of the repository") { () throws(LibGit2Error) in
             (
-                try GitContext.readStatus(in: location, omitting: nil, reachingWorkTree: reachingWorkTree),
+                try GitContext.readStatus(in: location),
                 try LibGit2Repository(discoveringFrom: location.workDirectory)
             )
         }
@@ -299,8 +291,6 @@ struct FilesGraphDiffReader {
     ///   the log at the `error` level.
     private func workTreeSide(of path: String) -> FilesGraphDiffSide {
         let url = root.appendingPathComponent(path, isDirectory: false)
-        // The read follows a link, so it reaches the target of the link too.
-        ReadReach.note([url.path(percentEncoded: false)])
         guard FileManager.default.fileExists(atPath: url.path) else {
             return .absent
         }

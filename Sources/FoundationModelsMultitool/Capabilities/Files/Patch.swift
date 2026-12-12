@@ -183,7 +183,7 @@ extension Patch {
     /// - Parameter arguments: The patch envelope to apply.
     /// - Returns: The patch status with its per-file results, or the correction.
     func call(arguments: PatchArguments) async throws -> PatchResult {
-        try await apply(arguments)
+        await apply(arguments)
     }
 
     /// Does the work of ``call(arguments:)``. The `files` GraphQL endpoint
@@ -193,19 +193,12 @@ extension Patch {
     ///   - arguments: The patch envelope to apply.
     ///   - steps: The file system calls of the renames.
     /// - Returns: The patch status with its per-file results, or the correction.
-    /// - Throws: The denial of a check of the host about the files of the patch.
     func apply(
         _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
-    ) async throws -> PatchResult {
+    ) async -> PatchResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let parsed = PatchParser.parse(arguments.patch)
-        // The files of a patch are in its text, which is no path for a check. Ask about them before the patch reads
-        // or writes one.
-        let paths = (try? parsed.get())?.flatMap(\.paths) ?? []
-        if !paths.isEmpty {
-            try await ReadReach.require(paths.map(location(of:)))
-        }
         if let hunks = try? parsed.get(), !(await canReadUpdatedFiles(of: hunks)) {
             return Self.corrective(FileReadAccess.editRefusal)
         }
@@ -215,7 +208,7 @@ extension Patch {
             return await answer(
                 to: PatchEngine.apply(
                     hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
-                spelledPaths: paths.map(context.pathGuard.absolutePath(of:)), through: toolContext)
+                through: toolContext)
         }
     }
 
@@ -235,18 +228,6 @@ extension Patch {
         return true
     }
 
-    /// The absolute location of a path of a patch, or the path as it is when the guard refuses it: the engine then
-    /// refuses the patch.
-    ///
-    /// - Parameter path: The path of a section of the patch.
-    /// - Returns: The location.
-    private func location(of path: String) -> String {
-        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url): url.path(percentEncoded: false)
-        case .failure: path
-        }
-    }
-
     /// Commits the files that an engine result changed to the journal, and
     /// gives the result of the verb.
     ///
@@ -260,24 +241,20 @@ extension Patch {
     ///
     /// - Parameters:
     ///   - result: the engine result.
-    ///   - spelledPaths: the paths of the patch as the caller wrote them, made
-    ///     absolute.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     /// - Returns: the result of the verb.
     func answer(
         to result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>,
-        spelledPaths: [String] = [],
         through toolContext: ToolContext?
     ) async -> PatchResult {
         switch result {
         case .success(let applied):
-            await Self.commit(applied.outcomes, spelledPaths: spelledPaths, in: context, through: toolContext)
+            await Self.commit(applied.outcomes, in: context, through: toolContext)
             return Self.appliedResult(
                 from: applied.outcomes, note: applied.note(shownPath: context.pathGuard.shownPath(of:)))
         case .failure(let failure):
-            await Self.commit(
-                failure.committedOutcomes, spelledPaths: spelledPaths, in: context, through: toolContext)
+            await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
             switch failure {
             case .corrective(let message, _):
                 return Self.corrective(message)
@@ -376,18 +353,15 @@ extension Patch {
     ///
     /// - Parameters:
     ///   - outcomes: the per-file outcomes whose mutations committed.
-    ///   - spelledPaths: the paths of the patch as the caller wrote them.
     ///   - context: the session context whose journal to commit to.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     private static func commit(
         _ outcomes: [PatchEngine.FileOutcome],
-        spelledPaths: [String],
         in context: FileContext,
         through toolContext: ToolContext?
     ) async {
-        await context.changes.commit(
-            outcomes.flatMap(changes(for:)), spelledPaths: spelledPaths, through: toolContext)
+        await context.changes.commit(outcomes.flatMap(changes(for:)), through: toolContext)
     }
 
     // MARK: Result projection

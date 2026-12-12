@@ -21,7 +21,7 @@ import GraphQL
 /// as one graph.
 ///
 /// ```swift
-/// let graph = GitGraph(root: sessionFolder, deniedPaths: .none)
+/// let graph = GitGraph(root: sessionFolder)
 /// let json = try await graph.execute(
 ///     query: "{ commit(ref: \"HEAD\") { subject parents { sha } files { items { path status } } } }",
 ///     variables: [:], operationName: nil, viewer: nil)
@@ -30,8 +30,7 @@ import GraphQL
 /// The endpoint has the session-folder scope: it reads the repository that
 /// holds the session folder, and the paths go through the path guard of the
 /// git capability, so a path outside the session folder gives
-/// `PATH_REFUSED`, and a denied path of the host gives `PATH_DENIED`. A list
-/// and a diff leave out each file in a denied path.
+/// `PATH_REFUSED`.
 ///
 /// The graph:
 ///
@@ -138,12 +137,8 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Parameters:
     ///   - root: The session folder: the boundary of each path, and the base
     ///     of a relative path. It can be a subfolder of the repository.
-    ///   - deniedPaths: The paths whose content the endpoint does not give
-    ///     (``FilesDeniedPaths``): a path argument in one gives
-    ///     `PATH_DENIED`. No default: a host that denies nothing gives
-    ///     `.none`.
-    public init(root: URL, deniedPaths: FilesDeniedPaths) {
-        self.init(context: GitContext(root: root, deniedPaths: deniedPaths))
+    public init(root: URL) {
+        self.init(context: GitContext(root: root))
     }
 
     /// Makes the endpoint over the git context of a capability, so that the
@@ -274,9 +269,6 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
         /// The code of ``GitGraphError/pathRefused(reason:)``.
         case pathRefused = "PATH_REFUSED"
 
-        /// The code of ``GitGraphError/pathDenied(reason:)``.
-        case pathDenied = "PATH_DENIED"
-
         /// The code of ``GitGraphError/gitFailed(reason:)``.
         case gitFailed = "GIT_FAILED"
 
@@ -291,12 +283,6 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     /// `PATH_REFUSED`: the path guard of the git capability refuses the
     /// path, for example a path outside the session folder.
     case pathRefused(reason: String)
-
-    /// `PATH_DENIED`: the host denies the path to the session
-    /// (``FilesDeniedPaths``), the same code as the `files` endpoint. No
-    /// correction of the call gets to the path, so the advice of
-    /// `PATH_REFUSED` ("give a path in the session folder") does not apply.
-    case pathDenied(reason: String)
 
     /// `GIT_FAILED`: the repository of the session folder cannot be read: the
     /// folder is in no repository, the repository has no work folder, or
@@ -313,7 +299,6 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     var code: String {
         switch self {
         case .pathRefused: Code.pathRefused.rawValue
-        case .pathDenied: Code.pathDenied.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .invalidRequest: Code.invalidRequest.rawValue
         }
@@ -324,19 +309,10 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
         switch self {
         case .pathRefused(let reason):
             "The path is not one that this session can read: \(reason) Give a path in the session folder."
-        case .pathDenied(let reason):
-            reason
         case .gitFailed(let reason):
             "The git repository of the session folder cannot be read: \(reason)"
         case .invalidRequest(let correction):
             correction
         }
-    }
-}
-
-extension GitGraph: FileTouching {
-    /// The guard of the files that a field of the endpoint names.
-    var touchedPathGuard: PathGuard {
-        resolver.git.pathGuard
     }
 }

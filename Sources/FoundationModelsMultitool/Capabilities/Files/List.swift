@@ -96,18 +96,15 @@ extension List {
     /// says why there are none.
     ///
     /// ``readDirectory(at:)`` finds the directory. Each entry the host exclude
-    /// patterns name is left out, as the search walks leave it out, and so is
-    /// each denied path (``FilesDeniedPaths``).
+    /// patterns name is left out, as the search walks leave it out.
     ///
     /// - Parameter arguments: The directory to list.
     /// - Returns: The entries, or the correction.
     func call(arguments: ListArguments) async throws -> ListResult {
         readDirectory(at: arguments.path).resolve(corrective: Self.corrective) { directory, names in
             let root = FileWalker.canonicalDirectory(context.root).path
-            let denied = context.pathGuard.resolvedDeniedPaths()
             let entries = names.sorted().compactMap { name -> String? in
                 let url = directory.appendingPathComponent(name)
-                if denied.denial(of: url.path) != nil { return nil }
                 let isFolder = FileWalker.isDirectory(url.path)
                 if let relative = FileWalker.relativePath(ofAbsolute: url.path, under: root) {
                     let excluded =
@@ -128,7 +125,7 @@ extension List {
 /// The contract: the entries are the names directly inside the directory,
 /// sorted, each folder with a trailing `/`, hidden entries included. The path
 /// is bounded through the session's ``PathGuard``, and an entry the host
-/// exclude patterns name, or a denied path, is left out. A path outside the root, a missing
+/// exclude patterns name is left out. A path outside the root, a missing
 /// directory, and a file at the path each come back as a `correction` rather
 /// than as an error.
 ///

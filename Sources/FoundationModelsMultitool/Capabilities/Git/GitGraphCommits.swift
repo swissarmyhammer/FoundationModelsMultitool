@@ -86,21 +86,17 @@ struct GitGraphCommit: Sendable {
     ///   - context: The context of the call.
     ///   - arguments: The path that limits the diff, or none for the session
     ///     folder.
-    /// - Returns: The diff, with the paths of the repository. It has no
-    ///   section of a file in a denied path of the host.
+    /// - Returns: The diff, with the paths of the repository.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder;
-    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path; the errors
-    ///   of ``GitGraphResolver/reading(_:)``.
+    ///   guard refuses or that is not in the work folder; the errors of
+    ///   ``GitGraphResolver/reading(_:)``.
     func diff(context _: GitGraphContext, arguments: GitGraphOptionalPathArguments) throws -> String {
         let location = try resolver.location()
         let limit = try arguments.path.map { path in try repositoryPath(of: path, in: location) }
             ?? location.repositoryPath(fromRootRelativePath: Self.sessionFolderPath)
         let repositoryLimit = limit == Self.sessionFolderPath ? nil : limit
         let patch = try resolver.reading { repository throws(LibGit2Error) in
-            try repository.commitPatch(
-                forRevision: facts.sha, limitedTo: repositoryLimit,
-                omitting: resolver.git.deniedPathCheck(below: location.workDirectory))
+            try repository.commitPatch(forRevision: facts.sha, limitedTo: repositoryLimit)
         }
         return patch ?? ""
     }
@@ -143,8 +139,7 @@ struct GitGraphCommit: Sendable {
     ///   - location: The repository of the session folder.
     /// - Returns: The path relative to the work folder.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses or that is not in the work folder;
-    ///   ``GitGraphError/pathDenied(reason:)`` for a denied path.
+    ///   guard refuses or that is not in the work folder.
     private func repositoryPath(of path: String, in location: GitRepositoryLocation) throws -> String {
         switch GitContext.repositoryPath(ofGuarded: try resolver.guardedURL(of: path), in: location, requestedPath: path) {
         case .success(let repositoryPath):
@@ -321,15 +316,14 @@ extension GitGraphAPI {
             Field("files", at: GitGraphCommit.files) { return pageArguments(of: PageArguments.self) }
                 .description(
                     "The files that the commit changed against its first parent, in path order, with the paths of "
-                        + "the session folder. A file outside the session folder is not in the list. "
-                        + deniedFilesSentence)
+                        + "the session folder. A file outside the session folder is not in the list.")
             Field("diff", at: GitGraphCommit.diff) {
                 Argument("path", at: \.path)
                     .description("\(pathDescription) None: each file of the session folder.")
             }
             .description(
                 "The unified diff of the commit against its first parent, as git show prints it, with the paths of "
-                    + "the repository. Empty for a commit that changed no file of the path. " + deniedFilesSentence)
+                    + "the repository. Empty for a commit that changed no file of the path.")
             Field("blame", at: GitGraphCommit.blame) { return linesArguments(of: GitGraphLinesArguments.self) }
                 .description("Each line of one file at this commit, with the commit that last changed it.")
         }

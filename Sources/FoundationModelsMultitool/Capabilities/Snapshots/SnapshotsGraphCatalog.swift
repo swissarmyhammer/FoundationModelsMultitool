@@ -177,12 +177,6 @@ extension SnapshotsGraphResolver {
         let sessionId = arguments.sessionId?.text ?? context.callSession
         let request = try PageRequest(size: arguments.first, cursor: arguments.after)
         let snapshots = try await context.readingForCaller { try await newestFirst(of: sessionId) }
-        // A filter can select the snapshots by the files that they changed.
-        if CatalogListFilter.text(of: arguments.filter) != nil {
-            for key in Set(snapshots.map(\.sessionKey)) {
-                await context.resolver.store.noteReadsOfTimeline(sessionKey: key)
-            }
-        }
         let page = try FoundationModelsMetadataRegistry.SearchQuery.listPage(
             of: snapshots.map(SnapshotMetadata.init),
             filter: arguments.filter, order: nil, request: request, list: Self.listField,

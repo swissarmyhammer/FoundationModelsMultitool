@@ -325,17 +325,15 @@ extension FilesGraphFile {
     ///   - context: The context of the call.
     ///   - arguments: The lines to give.
     /// - Returns: The text, empty for a range after the last line, or `nil`
-    ///   for a folder, a package, a file that is not UTF-8 text and an item
-    ///   that left its place.
+    ///   for a folder, a package and a file that is not UTF-8 text.
     /// - Throws: ``FilesGraphError/invalidFile(correction:)`` for a range that
     ///   names no line, and ``FilesGraphError/unreadableFile(path:reason:)``
     ///   when the file cannot be read.
     func text(context _: FilesGraphContext, arguments: FilesGraphTextArguments) throws -> String? {
         try FilesGraphResolver.require(no: arguments.rangeCorrection)
-        guard kind == .file, let url else {
+        guard kind == .file else {
             return nil
         }
-        ReadReach.note([url.path(percentEncoded: false)])
         let data: Data
         do {
             data = try Data(contentsOf: url)
@@ -421,8 +419,7 @@ extension FilesGraphAPI {
             Argument("path", at: \.path)
                 .description(
                     "The file or the folder to search, relative to the session folder. None: the session folder. A "
-                        + "path outside the folders of the session gives PATH_REFUSED, and a path that the host denies "
-                        + "gives PATH_DENIED.")
+                        + "path outside the folders of the session gives PATH_REFUSED.")
             Argument("first", at: \.first).defaultValue(ListPaging.defaultSize)
                 .description("The most hits of the page. The default is \(ListPaging.defaultSize).")
             Argument("after", at: \.after).description("The nextCursor of the page before. None: the first page.")
