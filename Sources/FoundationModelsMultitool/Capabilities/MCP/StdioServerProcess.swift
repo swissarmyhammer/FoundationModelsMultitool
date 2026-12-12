@@ -579,12 +579,15 @@ public struct StdioServerProcess: Sendable {
             throw error
         }
 
-        // The host ends of the two pipes close on `exec`, thus no later child
-        // of this process keeps them open. When the host crashes, the kernel
-        // closes the host end of the stdin pipe, and the server reads the end
-        // of its input only if no other process holds a copy of that end. A
-        // server that exits on the end of its input then leaves with the host.
-        setCloseOnExec([stdinWriteFd, stdoutReadFd])
+        // Each end of the two pipes closes on `exec`, thus no later child of
+        // this process keeps one open — the host ends, and also the child
+        // ends, which the host holds until the spawn returns. When the host
+        // crashes, the kernel closes the host end of the stdin pipe, and the
+        // server reads the end of its input only if no other process holds a
+        // copy of that end. A server that exits on the end of its input then
+        // leaves with the host. The stream of a server ends when it exits only
+        // if no other child holds a copy of the write end of its stdout.
+        setCloseOnExec([stdinReadFd, stdinWriteFd, stdoutReadFd, stdoutWriteFd])
 
         let pid: pid_t
         do {
@@ -733,8 +736,13 @@ public struct StdioServerProcess: Sendable {
         var attr: posix_spawnattr_t?
         try requireSpawnSuccess(posix_spawnattr_init(&attr), command: command)
         defer { posix_spawnattr_destroy(&attr) }
+        // `POSIX_SPAWN_CLOEXEC_DEFAULT`: the child keeps only the descriptors
+        // that the file actions above place, thus it inherits no pipe end of
+        // another spawn that the host holds open without `FD_CLOEXEC` at this
+        // moment, which would keep the stream of that other child open.
         try requireSpawnSuccess(
-            posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP)), command: command)
+            posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)),
+            command: command)
         try requireSpawnSuccess(posix_spawnattr_setpgroup(&attr, 0), command: command)
 
         let argv: [UnsafeMutablePointer<CChar>?] = ([command] + args).map { strdup($0) } + [nil]

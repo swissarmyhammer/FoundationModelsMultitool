@@ -746,6 +746,29 @@ struct ShellRunnerTests {
         }
     }
 
+    // MARK: - The child inherits no pipe of the host
+
+    /// A pipe that the host holds open without `FD_CLOEXEC`, as a start of
+    /// another child does between its `pipe(2)` and its `close(2)`, must not
+    /// reach the command. The command lives while the test closes the write
+    /// end of the host, and the stream must then end within one second.
+    @Test("a running command holds no pipe that the host held open when it started")
+    func aRunningCommandHoldsNoPipeOfTheHost() async throws {
+        let streamOfAnotherChild = try InheritablePipe()
+        let (runner, state, directory) = try makeRunner()
+        let token = ToolContext.makeCompletionToken()
+        let (runTask, gate) = try startGatedRun(of: runner, token: token, in: directory)
+        try await endingShellRun(runTask, closing: gate) {
+            _ = try await waitForLines(in: state, commandID: token)
+            streamOfAnotherChild.closeWriteEnd()
+
+            #expect(streamOfAnotherChild.endsWithinOneSecond())
+
+            try openGate(gate)
+            _ = try await runTask.value
+        }
+    }
+
     // MARK: - The canceler
 
     /// The canceler stops a long command and reports `.stopped`.

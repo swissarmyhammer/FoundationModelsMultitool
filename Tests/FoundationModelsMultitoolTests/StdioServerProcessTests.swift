@@ -748,6 +748,28 @@ struct StdioServerProcessTests {
         }
     }
 
+    /// Server A ends, and the stream of its stdout must end with it. It ends
+    /// only when no process holds a copy of the write end of that pipe. The
+    /// host holds a copy of that end between its `pipe(2)` and its `close(2)`,
+    /// with no `FD_CLOEXEC` mark on it, and a server B that the host starts in
+    /// that window inherits the copy and keeps the stream of A open for as
+    /// long as B lives. The test holds such an end itself, with no race, then
+    /// starts the long-lived server B, and then ends the end of the host: the
+    /// stream must end within one second, and B must not hold it.
+    @Test func aServerSpawnedWhileAnotherPipeIsOpenDoesNotKeepThatPipeOpen() async throws {
+        let streamOfA = try InheritablePipe()
+        let stdio = try makeHeldChild(named: "inherit-test")
+        try await ensuring({ await stdio.shutdown() }) {
+            _ = try await stdio.respawn()
+            streamOfA.closeWriteEnd()
+
+            #expect(streamOfA.endsWithinOneSecond())
+
+            await stdio.shutdown()
+            Self.confirmNoLeaks()
+        }
+    }
+
     // MARK: - An external kill is healed by a reconnect through a fresh spawn
 
     /// After an unscripted death of the child, `MCPServer.reconnect()` calls
