@@ -165,16 +165,16 @@ struct ShellOutputLossTests {
         #expect(!found.generatedContent.jsonString.contains(Self.lossField))
     }
 
-    /// The cut takes the end of the JSON text, where `outputNote` and `status`
-    /// are.
-    @Test("a report that the budget cuts keeps the loss")
-    func aCutReportKeepsTheLoss() async throws {
+    /// The lines that do not fit are left out, not the fields of the report:
+    /// the loss stays, and the report fits.
+    @Test("a report that the budget shortens keeps the loss")
+    func aShortenedReportKeepsTheLoss() async throws {
         let run = try await Self.run(
             "printf lost", first: Self.longLine, ofIndex: true, budget: .units(Self.cutBudget))
 
-        let shown = try #require(shownPart(of: run.report), "the report was: \(run.report)")
-        #expect(shown.contains("could not be written"), "the report was: \(run.report)")
-        #expect(!shown.contains("\"status\""), "the cut must lose the end of the report")
+        #expect(run.report.contains("could not be written"), "the report was: \(run.report)")
+        #expect(run.report.contains("\"status\""), "the report keeps its fields")
+        #expect(run.report.utf16.count <= Self.cutBudget, "the report was: \(run.report)")
     }
 
     // MARK: - A part that the store does not keep as lines

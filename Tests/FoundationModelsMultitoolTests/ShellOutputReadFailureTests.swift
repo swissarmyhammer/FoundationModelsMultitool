@@ -332,7 +332,7 @@ struct ShellOutputReadFailureTests {
         return try await TerminalDetail.settledEvent(of: token, on: runPlane)
     }
 
-    /// With the budget, the report is cut, thus it is not JSON.
+    /// With the budget, the report leaves out the lines that do not fit, thus it fits and has no mark.
     @Test("the report of a command in the background tells the loss", arguments: reportReads, [nil, 1_500])
     func theReportOfACommandTellsTheLoss(code: String, budget: Int?) async throws {
         let setup = try Setup(size: 4_000)
@@ -341,7 +341,8 @@ struct ShellOutputReadFailureTests {
         let end = try await Self.settle(
             setup.execute, ExecuteArguments(command: command), on: runPlane, workingDirectory: setup.root,
             budget: budget.map { .units($0) })
-        try #require((shownPart(of: end.detail) != nil) == (budget != nil), "the report was: \(end.detail)")
+        try #require(shownPart(of: end.detail) == nil, "the report was: \(end.detail)")
+        try #require(end.detail.utf16.count <= budget ?? .max, "the report was: \(end.detail)")
 
         let answer = try await withModelTextBudget(nil, workingDirectory: setup.root, on: runPlane) {
             try await setup.run(code, id: end.correlationID)
