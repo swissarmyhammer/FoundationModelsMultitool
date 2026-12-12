@@ -1012,4 +1012,40 @@ struct MCPServersCatalogTests {
         #expect(shown == Array(ids.prefix(shown.count)))
         #expect(Self.ids(in: next).first == ids[shown.count])
     }
+
+    // MARK: - The shape of env: a stated exception
+
+    /// The env of the programs of the two servers that ``theEnvShapesStoreTheSameEnv()`` adds.
+    private static let envNames = ["LOG": "info", "MODE": "fast"]
+
+    @Test(
+        "the tool gives env as NAME=value text and the endpoint as name and value objects, a stated exception: both store the same env")
+    func theEnvShapesStoreTheSameEnv() async throws {
+        let setup = try Setup([])
+        let text = Self.envNames.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+        let objects = Self.envNames.sorted { $0.key < $1.key }.map { #"{name: "\#($0.key)", value: "\#($0.value)"}"# }
+
+        _ = try await setup.call("add mcp server", [("name", "via-tool"), ("command", "/bin/env-tool"), ("env", text)])
+        let reply = try await GraphQLReply.run(
+            #"mutation { addMCPServer(input: {id: "via-endpoint", command: "/bin/env-tool", env: [\#(objects.joined(separator: ", "))]}) { id } }"#,
+            viewer: .testClient, on: setup.graph)
+        let stored = try await setup.storage.loadServers()
+
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(stored.compactMap { Self.env(of: $0, named: "via-tool") }.first == Self.envNames)
+        #expect(stored.compactMap { Self.env(of: $0, named: "via-endpoint") }.first == Self.envNames)
+    }
+
+    /// The env of a stdio server.
+    ///
+    /// - Parameters:
+    ///   - entry: The server.
+    ///   - name: The name that the server must have.
+    /// - Returns: The env, or `nil` for another name or a server that is not a program.
+    private static func env(of entry: MCPServerEntry, named name: String) -> [String: String]? {
+        guard entry.name == name, case .stdio(_, _, let env) = entry.transport else {
+            return nil
+        }
+        return env
+    }
 }
