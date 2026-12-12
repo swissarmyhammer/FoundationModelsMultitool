@@ -1,0 +1,29 @@
+---
+assignees:
+- claude-code
+comments:
+- actor: claude-code
+  id: 01m9n8a8s9384zbwsa7z02t28r
+  text: '2026-12-12: Router is ready: main 042b38a0cee14c7ba1910bc9cd8ad221de6d3960 pins Extras c503d03ba051492406f2de88b8c2415283e5db2f (full run 4167 passed). Router removed: PendingElicitation.sensitive, SessionDirectoryError.messageTooLong (no replacement; recorded targets still throw SessionInboxFileError.bodyTooLong), earlier RouterHookSetup.argumentsView and Router.init(redact:). Check our uses of these at the pin step. Still waiting: CodeContext''s new main (against c503d03). Extras id for the pin: c503d03ba051492406f2de88b8c2415283e5db2f (has the public document door GraphQLDocumentDoor.admit for the composed endpoint).'
+  timestamp: 2026-12-12T13:50:39.913950+00:00
+- actor: claude-code
+  id: 01m9n8wwtycw0fbdqsk0jn0j9n
+  text: '2026-12-12: use Extras main fb7a866 (newest: cancel done, removal done, GraphQLDocumentDoor.admit public). One more break: GraphQLTool.answer(_:subscriptionHint:run:) now needs `admittingAgainst door: GraphQLToolDoor` (new public GraphQLToolDoor(schemaSource:) builds the schema once; refusal(of:) gives the coded refusal): a tool that calls `answer` itself makes one door per endpoint and passes it; a plain GraphQLTool is unchanged for callers. GraphQLCallerDocument and GraphQLDocumentRefusal.graphQLError are public: our crash guards become a call of the door.'
+  timestamp: 2026-12-12T14:00:50.270546+00:00
+- actor: claude-code
+  id: 01m9ncb9sq65e9d1fmb41d1kyh
+  text: |-
+    ### implement — changed
+    - lane-9e92ave commits 9889c915, 890e4844 (not pushed). Pins: Extras fb7a866, Router 042b38a, CodeContext a7b58c9 (updated from a5f57e13 by the coordinator message). Full run on the final head: 5115 tests, 395 suites, passed, 1 known issue (read inbox, existing). IntegrationTests builds with the new pins (needed its untracked Package.resolved aligned to the root pins; not committed).
+    - Facts gone: the hook (InnerCall) hands path, op, argumentsJSON, operation. InnerCallFacts, DeleteAliases and the second delete binding removed. Crash guard files (1,100 lines) removed; doors: package endpoints via respond/subscribe, composed via GraphQLDocumentDoor.admit, graphql tool via GraphQLToolDoor passed to GraphQLTool.answer; ToolInvoker no longer checks (spelling walk is iterative).
+    - Extras group check now needs declared extra fields: snapshots takeSnapshot/rollbackSnapshot are composed fields take/rollback; sessions inbox/message declare read inbox/read message; read session and read external session are exposure .tool.
+  timestamp: 2026-12-12T15:01:08.023514+00:00
+position_column: done
+position_ordinal: ffffffffffff8f80
+title: 'Move to Extras 8a4acc7 (gate, marks, facts, trust, limits removed): fix the break, no shims'
+---
+Extras main 8a4acc7 (2026-12-12, decided by the user, recorded by the coordinator): a whole GraphQL call is ONE event for a rule; tools run in process under the App Sandbox. REMOVED public names that Multitool uses or may use: GraphQLGate, GraphQLGateSchema, GraphQLFieldCheck, GraphQLFieldWork, GraphQLUnresolvedFieldWork, GraphQLFieldDenial, GraphQLRootKind/RootField/NestedField/RootFields, GraphQLFieldMark/FieldMarks/FieldOperation/InputSelection, derivedFieldMarks, GraphQLCatalogGroup.fieldMarks, GraphQLCatalogGroupConformance.modelChanges(of:), operationFieldProblems, GraphQLOperationException; GraphQLEndpoint.executableSchema and .fieldMarks; SchemaOnlyGraphQLEndpoint.executableSchema/.fieldMarks and their init parameters; GraphQLTool.init loses checks: and nameHints:; GraphQLDocumentRefusal cases tooManyBytes/tooManyTokens/tooManyFields/variablesTooLarge/introspectionTooDeep/tooManyWrongNames/valueTooLargeToPrint/checkFailed (KEPT: tooDeep, unfinishedEscape, notExecutable, duplicateOperationName, duplicateFragmentName, anonymousOperationNotAlone, fragmentCycle, oneOfWithNoKey, emptyEnumValue, cancelled); GraphQLViewer.Trust/.trust/trust: init, requireMutationAccess(for:), GraphQLToolkitError.externalClientReadOnly, ChangeLogAudience, ChangeLogCursorSeal (KeyedChangeLog.cursor is a plain property; changes(after:limitedTo:) lost its audience), PathConfinement, TemplateEngine.Trust, QuarantinedText/SpanBuilder, InMemorySessionDirectory.LoopGuards, Refusal.tooManyTargets/chainTooDeep/tooManySends, SessionDirectoryError.chainTooDeep/messageTooLong, ElicitationRequest.sensitive/PendingElicitation.sensitive, OperationFact, OperationArgumentNames, AppParameterDeclaration, OperationDefinitionFact, OperationDefinition.facts/appParameters, AnyOperation.facts/appParameters, OperationDescriptor.declaredFacts/facts/appParameters, OperationParameterDescriptor.names, ParamMeta.names, and the macro arguments @Operation(facts:appParameters:) and @OperationParam(names:). NEW: a cancelled task ends a GraphQL call as CANCELLED. STAYS: PersonNotice, OperationLookup, OperationRuleDenial, MountSite.admitting, UserPresence, ToolContext.parentSessionID, SandboxProbe, OperationMarkCheck.
+- [ ] Pin Extras 8a4acc7 (or newer) in Package.resolved after the three 7bgcnjr lanes (A gate/secrets, C files, D web) are on main; remove every use: `facts:` on every @Operation (the facts of operations disappear: InnerCallFacts and what the hook hands to the host: state the new hand-off), `names:` on @OperationParam, appParameters, executableSchema/fieldMarks of every endpoint and group, GraphQLViewer trust, ChangeLog audience, trust parameters.
+- [ ] Our crash guards (GraphQLDefinitionNameCheck, GraphQLEmptyEnumCheck, depth bound) go if Extras' `respond`/`subscribe` door refuses duplicate/unnamed operations, repeated fragments, empty enums and depth before validate at every door we use; prove by test, otherwise keep and say why.
+- [ ] No shims, no compatibility step. State every API break for ACPAgent, Rules, TestudoApp.
+Blocked by: 7bgcnjr lanes. #break

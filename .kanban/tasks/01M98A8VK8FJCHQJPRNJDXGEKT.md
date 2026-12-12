@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: a080
+comments:
+- actor: claude-code
+  id: 01m9nf99qqy9jp45r3bxgnea6v
+  text: 'Implemented on lane-find (commit 53f8836e). SearchNames (new) holds the shared verb/find constants. files: find removed from glob, added to the search row (glob keeps its own name); shell and web tables gain find; sessions keeps find and code mode gets the bare tools.sessions.find; mcpServers gets a VerbSynonyms row so tools.mcpServers.find works. Endpoint stays strict (searchSessions only; Extras GraphQLNameRules is untouched, as the lane brief scoped tool door and code mode). RED run before the change: shell/web find at the door gave nil, and code mode find === search was false for mcpServers, sessions, shell, web. Tests: FindAliasTests (door, no-search nouns, glob, code mode).'
+  timestamp: 2026-12-12T15:52:28.151820+00:00
+position_column: done
+position_ordinal: ffffffffffff9180
 title: find is an alias of search on each noun of Multitool
 ---
 ## Why

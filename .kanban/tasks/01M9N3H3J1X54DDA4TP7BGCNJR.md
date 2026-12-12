@@ -27,8 +27,12 @@ comments:
     - [ ] SandboxGlobalGate special rule (fullText(id) gives no text for an id the snippet does not state literally): remove; the gate is only the hand-off of status/cancel/notify/progress/fullText to the hook.
     AUDIT ROW THAT IS WRONG: #12 (a literal secret in an MCP HTTP header is refused unless it is `keychain:<name>`, LITERAL_SECRET, MCPServerRegistry.swift:~930, MCPServerEntry.swift:115) is the user's ONE secret requirement ("a config file names a Keychain item and never holds the value"): KEEP. Unchanged KEEP: ExcludePatterns, MISSING_CALLER, MCP entry validation (RELATIVE_COMMAND, RESERVED_NAME, INVALID_URL), elicitation protocol handling, shell output cap (storage sizing), redirect limit 20 (the Fetch standard), `sandboxed` mode, MCPServerSecrets (Keychain port).
   timestamp: 2026-12-12T12:43:25.973546+00:00
-position_column: todo
-position_ordinal: ff8f80
+- actor: claude-code
+  id: 01m9na0qhpyfp9r2d9znwtgewq
+  text: 'Done on main (2026-12-12): part C files 036c2ce5 + 24a7e97b, part D web 8870ac49, part A gate/secrets 3e76b7c3 (diff 154 files, +1004/-19,800: sources +596/-6,443, tests +351/-13,159, docs +57/-198). What remains goes with card 9e92ave (the Extras pin): GraphQLCrashGuard (name check, empty enum, depth, escape, type-system scan) replaced by Extras'' admit door; `executableSchema: nil` / `fieldMarks: .none` in GraphQLSchemaOnlyGroup.swift (the pinned Extras initializers require them); IDChangeLog `.trusted` (Extras KeyedChangeLog requires it); `facts:` on every @Operation and InnerCallFacts.unknown fallback.'
+  timestamp: 2026-12-12T14:20:24.502831+00:00
+position_column: done
+position_ordinal: ffffffffffff8e80
 title: 'Remove the fake security: everything that defends a tool against its own caller (tools run IN PROCESS); keep only the hand-off to the host''s lifecycle rule hook'
 ---
 The user's decisions (2026-12-12): rule grain "One event per call" (a rule sees a whole `sah` call as ONE session lifecycle event; no per-field gate, field marks or argument resolution for it); refusal of a change with no known caller removed; basic cancel only (no per-loop cancel points); and: "our tools are all going to be used IN PROCESS -- we don't need to be protecting them from rogue network calls -- no such thing ... you likely have a whole bunch of 'fake security' code as a result to find and eliminate in all of our tools". Also "no redundant security, work with the OS features". Break and fix; no alias, no compatibility step.
