@@ -2,8 +2,7 @@
 // `search` and `fetch`.
 //
 // Each test makes one `WebStub` and one `WebContext` over it. The context
-// uses the stub session and a resolver that gives a public address for each
-// host, thus no request and no lookup goes to the network. Each verb call goes
+// uses the stub session, thus no request goes to the network. Each verb call goes
 // through `WebVerbCall` of `MultitoolTestSupport`, the call that the live
 // web suites of `IntegrationTests/` make too.
 
@@ -51,8 +50,8 @@ struct WebVerbFixture {
         stub = WebStub(routes: routes)
         let configuration = try WebConfiguration(providers: providers ?? [Self.searxngProvider()], fetch: policy)
         context = WebContext(
-            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
-            resolver: PublicHostResolver())
+            configuration: configuration, sessionConfiguration: stub.sessionConfiguration,
+            sessionFolder: stub.sessionFolder)
     }
 
     /// The SearXNG provider of the suite, at the base URL of
@@ -122,16 +121,10 @@ struct WebVerbFixture {
     /// - Parameters:
     ///   - url: The URL text. The default is ``pageURL``.
     ///   - format: The format name, or `nil`.
-    ///   - offset: The character offset, or `nil`.
-    ///   - maxCharacters: The window size, or `nil`.
-    ///   - page: The page handle of an earlier result, or `nil`.
+    ///   - maxCharacters: The size of the start of the text, or `nil`.
     /// - Returns: The result of the verb.
     /// - Throws: When the verb throws. The verb must not throw.
-    func fetch(
-        _ url: String = pageURL, format: String? = nil, offset: Int? = nil, maxCharacters: Int? = nil,
-        page: String? = nil
-    ) async throws -> FetchResult {
-        try await WebVerbCall.fetch(
-            url, format: format, offset: offset, maxCharacters: maxCharacters, page: page, context: context)
+    func fetch(_ url: String = pageURL, format: String? = nil, maxCharacters: Int? = nil) async throws -> FetchResult {
+        try await WebVerbCall.fetch(url, format: format, maxCharacters: maxCharacters, context: context)
     }
 }

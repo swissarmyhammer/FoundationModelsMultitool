@@ -56,7 +56,7 @@ struct GitCommitTests {
         let message = "the subject\n\nthe body of the message\n"
         let second = try repository.commit(message: message)
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.sha == second)
@@ -75,7 +75,7 @@ struct GitCommitTests {
     func aShaGivesThatCommit() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), ref: shas[1])
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), ref: shas[1])
 
         #expect(result.correction == nil)
         #expect(result.sha == shas[1])
@@ -90,7 +90,7 @@ struct GitCommitTests {
     func aTagAndHeadTildeOneGiveTheirCommits() async throws {
         let (repository, shas) = try GitTestHistory.makeThreeCommits()
         try repository.createLightweightTag(named: "v1", at: shas[0])
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
 
         let tagged = try await Self.commit(in: context, ref: "v1")
         let parent = try await Self.commit(in: context, ref: "HEAD~1")
@@ -179,7 +179,7 @@ struct GitCommitTests {
     func withNoLimitTheFilesAreAPageOfTheSizeOfListPaging() async throws {
         let repository = try Self.repositoryWithManyFiles(ListPaging.defaultSize + 1)
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory))
 
         #expect(result.correction == nil)
         #expect(result.isCapped)
@@ -193,7 +193,7 @@ struct GitCommitTests {
     func theLargestIntegerAsLimitGivesEachFile() async throws {
         let repository = try Self.repositoryWithManyFiles(ListPaging.defaultSize + 1)
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: Int.max)
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: Int.max)
 
         #expect(result.files.count == ListPaging.defaultSize + 1)
         #expect(result.nextCursor == nil)
@@ -206,7 +206,7 @@ struct GitCommitTests {
         let fileCount = 5
         let repository = try Self.repositoryWithManyFiles(fileCount)
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: 2)
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: 2)
 
         #expect(result.total == fileCount)
     }
@@ -216,7 +216,7 @@ struct GitCommitTests {
     func theLastPageOfTheFilesGivesTheTotalOfTheFiles() async throws {
         let fileCount = 5
         let repository = try Self.repositoryWithManyFiles(fileCount)
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         var page = try await Self.commit(in: context, limit: 2)
         while let cursor = page.nextCursor {
             page = try await Self.commit(in: context, limit: 2, cursor: cursor)
@@ -231,7 +231,7 @@ struct GitCommitTests {
     func thePagesOfTheFilesHoldEachFileOneTime() async throws {
         let fileCount = 5
         let repository = try Self.repositoryWithManyFiles(fileCount)
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         let whole = try await Self.commit(in: context, limit: fileCount)
 
         var page = try await Self.commit(in: context, limit: 2)
@@ -249,7 +249,7 @@ struct GitCommitTests {
     @Test("a commit between two calls does not move the pages of the files")
     func aCommitBetweenTwoCallsDoesNotMoveThePagesOfTheFiles() async throws {
         let repository = try Self.repositoryWithManyFiles(2)
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         let first = try await Self.commit(in: context, limit: 1)
         try repository.write("later\n", to: "later.txt")
         try repository.commit(message: "later")
@@ -266,7 +266,7 @@ struct GitCommitTests {
     func aPageOfFilesThatDoesNotFitGivesTheFilesThatFit() async throws {
         let fileCount = 3
         let repository = try Self.repositoryWithManyFiles(fileCount)
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         let twoFiles = try await Self.commit(in: context, limit: 2)
         let room = twoFiles.generatedContent.jsonString.utf16.count
 
@@ -287,7 +287,7 @@ struct GitCommitTests {
     func aWrongCursorIsACorrection() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), cursor: "not a cursor")
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), cursor: "not a cursor")
 
         try Self.expectCorrection(result, contains: "is not a cursor of this list")
     }
@@ -303,7 +303,7 @@ struct GitCommitTests {
 
         // The folder of the session is the git root.
         let result = try await withModelTextBudget(.units(Self.smallRoom), workingDirectory: repository.workDirectory) {
-            try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none))
+            try await Self.commit(in: GitContext(root: repository.workDirectory))
         }
 
         #expect(shownPart(of: result.message) != nil, "message was: \(result.message)")
@@ -314,7 +314,7 @@ struct GitCommitTests {
     @Test("a cursor with a ref is a correction")
     func aCursorWithARefIsACorrection() async throws {
         let repository = try Self.repositoryWithManyFiles(2)
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         let first = try await Self.commit(in: context, limit: 1)
 
         let result = try await Self.commit(in: context, ref: "HEAD", limit: 1, cursor: first.nextCursor)
@@ -327,7 +327,7 @@ struct GitCommitTests {
     func aLimitBelowOneIsACorrection() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), limit: 0)
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), limit: 0)
 
         try Self.expectCorrection(result, contains: "`limit` parameter must be a file count of 1 or more")
     }
@@ -337,7 +337,7 @@ struct GitCommitTests {
     func anUnknownRefIsACorrection() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), ref: "no-such-ref")
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), ref: "no-such-ref")
 
         try Self.expectCorrection(result, contains: "no-such-ref")
     }
@@ -348,7 +348,7 @@ struct GitCommitTests {
     func aRefThatNamesNoCommitIsACorrection() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        let result = try await Self.commit(in: GitContext(root: repository.workDirectory, deniedPaths: .none), ref: "HEAD:a.txt")
+        let result = try await Self.commit(in: GitContext(root: repository.workDirectory), ref: "HEAD:a.txt")
 
         try Self.expectCorrection(result, contains: "git commit failed")
     }
@@ -358,7 +358,7 @@ struct GitCommitTests {
     func aRootInNoRepositoryIsACorrection() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let result = try await Self.commit(in: GitContext(root: outside, deniedPaths: .none))
+        let result = try await Self.commit(in: GitContext(root: outside))
 
         try Self.expectCorrection(result, contains: "not in a git repository")
     }
@@ -398,7 +398,7 @@ struct GitCommitTests {
     /// - Parameter repository: The repository.
     /// - Returns: The context.
     private static func subfolderContext(of repository: TemporaryGitRepository) -> GitContext {
-        GitContext(root: repository.workDirectory.appendingPathComponent(rootFolder, isDirectory: true), deniedPaths: .none)
+        GitContext(root: repository.workDirectory.appendingPathComponent(rootFolder, isDirectory: true))
     }
 
     /// One line of text for each file of a result: the old path when there is

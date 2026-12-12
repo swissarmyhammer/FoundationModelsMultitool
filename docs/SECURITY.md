@@ -79,8 +79,6 @@ Each request is a form of the restricted MCP subset, decoded by the
 `ElicitationRequestedSchema` of FoundationModelsExtras, so a model cannot widen
 it. The tool has no URL mode. `ToolContext.elicit` checks each accepted answer
 against its form, and changes an answer that is not valid to a decline.
-`sensitive: true` of `form ask` tells the host to record no content of the
-answer.
 
 Every `tools.*` call is validated (`ArgumentMarshaler`, `ToolInvoker`) before
 it ever reaches the wrapped tool: a malformed call fails with a repairable
@@ -103,9 +101,8 @@ person is an item of the Needs Input list:
 - **The restricted schema.** The `ElicitationRequestedSchema` of
   FoundationModelsExtras decodes the wire form schema. A schema outside the
   subset gets `decline`, and a URL that is not valid gets `decline`.
-- **No secret in a form.** The MCP specification does not let a server ask for
-  a secret in form mode, thus a form question of a server is not sensitive.
-  `MCPServer` writes no content of an answer to a log record.
+- **No content in a log record.** `MCPServer` writes no content of an answer to
+  a log record.
 - **A headless session.** When no person can answer (`userPresence` is
   `.headless`), the client does not declare the elicitation capability, and
   each question ends at once with `cancel`. No run gets it.
@@ -129,41 +126,24 @@ as it gets file access from the files capability. The web verbs are such tools.
 - **Off by default.** The web capability is off by default. A host that does
   not call `withWeb` on the builder renders no `tools.web` namespace, thus a
   snippet has no web verb to call.
-- **The URL guard.** `WebAddressGuard` checks the URL of each request before the
-  request goes out. It refuses a scheme other than `http` and `https`, a URL
-  with user info (`user:pass@`), a blocked host name (for example `localhost`
-  or `metadata.google.internal`), and a blocked host suffix (`.local`,
-  `.localhost`, `.internal`). Then it resolves the host and checks each
-  address. One address in a blocked range (for example a loopback, private,
-  link-local, or multicast address) is sufficient for a refusal. The
-  link-local range includes the cloud metadata address `169.254.169.254`. The
-  guard also checks each redirect hop. It refuses a hop back to a URL of the
-  chain at once, as a loop (RFC 9110, section 15.4). It stops a request after
-  `WebFetchPolicy.maxRedirects` hops (default 20, the limit of the Fetch
-  standard, section 4.5 "HTTP-redirect fetch"). A value above 20 has no
-  effect: `URLSession` itself stops a chain after 20 hops (a test measures
-  this; Apple does not document it). A refusal is a `correction`
-  value that the snippet reads, not a thrown error.
-- **Known limit: DNS rebinding.** The guard resolves the host, and then
-  `URLSession` resolves it again to connect. A DNS server that gives a
-  different address the second time (DNS rebinding) can pass the guard. A host
-  that must stop this uses a network policy outside the process.
+- **A fetch goes where the model asks.** The web verbs check no address. A
+  URL on the computer itself, on the local network, or on a private address
+  is fetched like any other. A host that must restrict a fetch does it with a
+  rule at the lifecycle event of the call of the fetch tool.
+- **Redirects.** `WebFetcher` follows each redirect hop. It refuses a hop back
+  to a URL of the chain at once, as a loop (RFC 9110, section 15.4). It stops
+  a request after `WebFetchPolicy.maxRedirects` hops (default 20, the limit of
+  the Fetch standard, section 4.5 "HTTP-redirect fetch"). A value above 20 has
+  no effect: `URLSession` itself stops a chain after 20 hops (a test measures
+  this; Apple does not document it). A stop is a `correction` value that the
+  snippet reads, not a thrown error.
 - **Keys.** Keys stay in Swift. The capability uses a key only to make the
   `URLRequest` of its provider. `tools.web.*` has no key parameter, thus the
-  sandbox and the model never see a key. `WebAPIKey` shows
-  `WebAPIKey(<redacted>)` in its `description`, its `debugDescription`, and its
-  `dump` output. Before the error text of a provider goes into `notes` or
-  `correction`, the capability replaces each key value in it with
-  `<redacted>`.
+  sandbox and the model never see a key.
 - **Page content is untrusted data.** A fetched page and a search snippet are
   data from outside. Such text can contain instructions that try to control
   the model. The capability does not remove that text. The host must know that
   the model reads it.
-- **SearXNG.** The base URL of a SearXNG instance (`searxng(URL)`, or the
-  `SEARXNG_URL` variable) is host configuration. The guard does not check the
-  search request to that base URL, because a SearXNG instance on the local
-  network is a normal case. The guard still checks each redirect hop of that
-  request, and each result URL that a snippet fetches.
 
 ## Tool modes and the shell
 
@@ -197,7 +177,7 @@ The [Modes](GUIDE.md#modes) section of the guide gives an example.
 **There is no command sandbox.** In `open` mode, `tools.shell.run` runs
 each command with `/bin/sh -c`, with the rights of the user that runs the
 host process. The command can read, change and delete each file that the user
-can, and it can use the network. The path guard of the files capability does
+can, and it can use the network. The roots of the files capability do
 not apply to a shell command. Until Step 4 (D174), the shell of OpenTestudo
 has no guard. A host that mounts the shell must accept these rights, or use
 `sandboxed` mode.
@@ -272,14 +252,17 @@ has no guard. A host that mounts the shell must accept these rights, or use
     there was no such diff.
 - **Values in a snippet** — a value that a `tools.*` call gives to a snippet
   has no character limit, because it uses no tokens of the model. This is true
-  for the result of an MCP server tool and the page of `tools.web.read`.
+  for the result of an MCP server tool and the content of `tools.web.read`.
 - **Disk of the web pages** — the body of a page has no size limit (the
-  decision of the user, 2026-12-07: "No limit, to a file"). It goes to a file
-  in `WebFetchPolicy.pageDirectory`, and nothing removes the file. A body with
-  no end fills the disk until the run is cancelled: the download loop reads
-  the cancel at each byte. A body that ends is also read into memory whole,
-  for the decode and the conversion, and again for each window of its page
-  file. A host can set `WebFetchPolicy.maxBytes`.
+  decision of the user, 2026-12-12: "who cares how big it is"). The page goes
+  to a file in the temporary folder of the session
+  (`<temporary folder>/.web/<session id>/`, `WebSessionFolder`), and the
+  folder is removed with the session. A body with no end fills the disk until
+  the run is cancelled: the download loop reads the cancel at each byte. A
+  body that ends is also read into memory whole, for the decode and the
+  conversion. A host can set `WebFetchPolicy.maxBytes`. The files capability of
+  the builder reads that folder (it is one of its additional roots), and the
+  web capability writes only in it.
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process
@@ -302,11 +285,12 @@ in the budget of the host, as each result that a model reads:
   The call reads the context at its start and the free tokens at its end, thus
   the text fits in the room that the context has when the run ends.
 - **`run shell` of the `shell` noun tool that a host mounts directly.** The
-  detail is the report of the command. The report holds only the last
-  `Execute.tailLineCount` (32) lines of the output, but one line has no length
-  limit. The report keys are sorted, so `commandID` comes first, and the mark
-  of the cut names it too. The model can read the full output with `read
-  shell`.
+  detail is the report of the command. The report holds the last lines
+  of the output that fit in the budget, and its note names the range of the
+  rest. No count of lines bounds it. One line has no length limit, so a line
+  that alone does not fit is left out and read with `read shell`. The report
+  keys are sorted, so `commandID` comes first, and the mark of a cut names it
+  too. The model can read the full output with `read shell`.
 
 `RunCodeBudgetTests` and `ShellExecuteTests` prove each limit with a run that
 writes too much output.
@@ -327,175 +311,43 @@ access. The host checks the token before a call gets to an endpoint.
 - Each client sees each session, and changes each session, as the agent does.
   The `sessions` and `snapshots` endpoints apply no rule of an owner or of the
   connection that started a session.
-- One difference: when the snapshots of the session that makes a call are not
-  available, the `snapshots` endpoint refuses each field of the call. A person
-  (a viewer with the trust `userDevice`) is not such a caller, and still reads
-  and rolls back each session whose snapshots are available. This rests on the
-  `userDevice` trust, which is an open question: a stdio connection with no
-  header gets it, and `GraphQLViewer` of Extras gives it to a viewer by
-  default.
 - Each client reads and changes the servers of the `mcpServers` endpoint, and
   each client sends each mutation of the `files` endpoint.
 - The viewer of a call still identifies its client. For example, a message from
   a client comes from the user of that client, and a session that a client
   starts opens a tab only on that client.
 
-## A deny rule about a folder, and the files that a read reaches
+## What a rule sees
 
-The checks of a host (`withInnerCallCheck(_:)` and
-`withGraphQLFieldChecks(_:)`) run before a call, with the arguments of the
-call. The arguments of a search of the session folder, of a diff or of a git
-read name no file that the call reads, so a rule about a folder cannot select
-them by those arguments.
+The tools of this package run in the process of the host, for a local agent. A
+tool does not defend itself against its caller. A rule of the host is the place
+to limit a tool, and it works at the events of a session: a tool call is one
+such event.
 
-Thus each built-in read records the files that it reaches, and each check that
-allowed the call gets the call a second time before the result leaves it: the
-same arguments, and `readPaths`, the absolute path of each reached file. When a
-check denies it, the call gives no result. A patch asks before it writes.
-
-- A file is reached when the result shows its content or depends on it: a
-  text, a size, a hit or a miss of a search, a count, a total, a diff. A search
-  reaches each file that it searches, not only each file with a hit. A path
-  through a symbolic link reaches its target too.
-- A result that tells which files changed (git status, the diffs of the files,
-  a commit, the changes of a range, the files of a snapshot) reaches each file
-  that it compares, also each file that did not change. Otherwise the refusal
-  would tell that a denied file changed. Thus such a read is denied in a
-  repository that has a file in a denied folder. The diff of one file, a blame
-  and a read of one file reach only that file.
-- A patch, a take of a snapshot and a rollback ask before they change anything.
-- The call fails closed with `READ_NOT_CHECKED` when its files cannot be
-  listed, or when the host has a check and none can be asked about the call.
-- A host rule must select a call when **one** of its paths is in the folder of
-  the rule. A rule engine that selects a call only when each path is in the
-  folder lets a search of two folders through. FoundationModelsRules selects by
-  one path from its commit `23ec378`.
-
-These give no second question:
-
-- a call that gives only the names of files and reads no content: `glob`, a
-  listing with no text and no size, the count of the files of a removed
-  folder, the log of git;
-- a change feed, which only a client of the host reads (the model tool refuses
-  a subscription): it gives paths, ids and times, and no content;
-- text that an earlier call already gave: `fullText()`, the history and the
-  output of the shell, the transcripts of the sessions;
-- a tool that is not a part of this package, for example a tool of an MCP
-  server or a tool of the host.
-
-### The paths of a file operation
-
-A check of the host selects a call by the paths in its arguments. The caller
-wrote those: a relative path, a path through a link, a header inside a patch.
-So the arguments of a file operation also have **`readPaths`**: the absolute,
-resolved path of each file and folder that the operation touches, **from the
-first question**. The key is `readPaths` in `InnerCall.argumentsJSON`, and in
-`fieldArgumentsJSON` and `rootArgumentsJSON` of a field check.
-
-- Each path of the call is there made absolute, as written and as it resolves:
-  each symbolic link of its folders followed, also when nothing is at its end.
-  The operation then uses the resolved place.
-- A patch gives each header: add, update, delete and the destination of a move.
-  A patch whose headers cannot be read is refused with `PATHS_NOT_CHECKED`.
-- A removal of a folder (`trash`, `removeFolder`) also gives each file and
-  folder in it. A removal of a link gives the link and its target.
-- A side of `git diff` (`left`, `right`, as `path` or `path@ref`) gives the
-  path of its file.
-- A path of a GraphQL document is the value that its resolver gets: a literal,
-  a variable, a default of a variable or of an input object, or a field of a
-  fragment (`GraphQLRootFields.select` of FoundationModelsExtras applies them,
-  after the limits of the package and the validation of the engine). A document
-  whose arguments cannot be determined is refused with `PATHS_NOT_CHECKED`.
-- This holds for `tools.files.*` and `tools.graphql` in a snippet, for each
-  field check of the `files` and `git` groups, for the model tool `graphql`
-  with only the inner-call check, and for a direct call of the `files` tool
-  with `checkingContentReads(with:)`.
-- **A host that gates the `files` or `git` endpoint itself**, with
-  `GraphQLGate.check` for a call of its clients, must give the gate
-  `endpoint.declaringTouchedPaths(checks)` and not `checks`. The package cannot
-  add the paths to a gate that the host runs. Without it, a rule about a folder
-  does not see a path in a patch or a path through a link.
-
-What does not have it:
-
-- A search, a diff or a listing of the git state names only its folder, or no
-  path. The files that it reaches come in the second question.
-- `export session` writes in the folder of a session. Its check gets the
-  resolved file in a question before the write, not in the first question. An
-  export through a link out of the session folder is refused.
-- A take and a rollback of a snapshot name no path. They ask about each file of
-  the work tree before they change anything.
-- A host that checks a direct call of a tool itself, with no
-  `checkingContentReads(with:)`, sees only what the caller wrote.
-- A link that another process changes between the check and the operation is
-  not covered.
-
-## An edit of a file that the caller cannot read
-
-An edit by content answers a question about the text of its file: a find
-applies, or it does not, or it has two matches. Each answer is one fact about
-the text, so many answers are the text. So before such an edit, the verb asks
-each check of the host about `read file`, with the absolute path of the file, as
-the caller wrote it and as it resolves, in `readPaths`. A path with nothing at
-its end resolves too: from the deepest folder that is there, and through a
-link that goes to nothing. On a denial the call is
-refused with the code `FILE_EDIT_NEEDS_READ` before the verb looks at the file.
-The refusal is the same text for each file and each find, also for a file that
-is not there, is not text or is empty. Nothing changes. This holds for
-`tools.files.edit` in a snippet (a patch included), for `updateFile` and
-`patchFiles` of GraphQL (through the tool `graphql` and through
-`tools.graphql`), and for `edit file` of the `files` tool.
-
-| Operation | With `read file` denied |
-|---|---|
-| `edit file`, `updateFile` with `find` and `replace`, also with `replacesAll` or `occurrence` | Refused |
-| `edit file`, `updateFile` with no `content`, or with `content` and an argument of the pairs | Refused |
-| `edit file` with a `patch`, `patchFiles`: with an Update section, a move with no find included | The whole patch is refused |
-| `edit file`, `updateFile` with only `content` | Runs |
-| `write file`, `addFile` | Runs |
-| `edit file` with a `patch`, `patchFiles`: with only Add and Delete sections | Runs |
-| `trash file`, `trashFile`, `removeFile`, `removeFolder` | Runs |
-
-Each one that runs still needs its own permission to change the file. Its answer
-comes from the input of the call, and not from the old content. There is no verb
-that appends to a file.
-
-An answer of a change also gives no old content as a side answer:
-
-- `updateFile` and `addFile` return a `File`. After a write of the whole
-  content, its `text` is the content of the call.
-- `trashFile` returns a `File` with its id, path, name and kind, and a null
-  `text` and `size`. A rule on the read of the file names its place in the
-  session, and a read of the item in the Trash would not meet it. Read a file
-  before you trash it.
-- The diffs of a snapshot (`Snapshot.changes`, also in the answer of
-  `takeSnapshot` and `rollbackSnapshot`) hide the diff of each file that the
-  caller cannot read.
-- `removeFile` gives a null `file`. A patch gives its paths, counts and hashes
-  of what it wrote. A snapshot record gives the names of its files.
-
-A trash moves a file out of its folder. A rule on a folder does not cover the
-Trash. The path guard refuses the Trash unless a folder of the session holds it,
-but a shell command can read it. To stop that, deny the change.
-
-A session that records changes also gives the model a progress event with the
-old and the new text of each change: of a write, an edit, a patch, a delete and
-a removed folder. The same question holds the text back from that event. The
-display diff and the attached record go only to the host, and keep it.
-
-- A host that calls the `files` tool directly gives it the check with
-  `FilesTool.checkingContentReads(with:)`. Without it the tool asks nothing.
-  `FilesTool.perform(_:)` asks nothing, and so does the tool of
-  `FilesCapability.tools` that a host mounts itself.
-- **An answer still tells if something is at a path.** An Add and `addFile`
-  refuse a path that has a file. A write of the whole content with `edit file`
-  or `updateFile`, and each delete, refuse a path that has none. The progress event
-  of a write says if it added or changed the file. A delete of a folder gives the
-  number of its files. To stop these, deny the change.
-- The question is about `read file`. A rule on that one operation does not stop
-  another read of the same text: `search files`, the diffs of the `files`
-  endpoint, `git show` or a shell command. A rule on each read of a
-  folder stops those that name or reach a file of the folder.
+- **A call is one event.** A `graphql` call, a direct call of a tool, and a call
+  inside a `runCode` snippet go to the host as one call, with its arguments and
+  its document text, one time. No code reads the fields of a GraphQL document
+  to decide for each field, and no code resolves the arguments of a call for
+  the rule.
+- **The hand-off of a snippet.** `MultiTool.Builder.withInnerCallCheck(_:)` gives
+  the host each call of a snippet before it runs: the path, the op, the
+  arguments as JSON, and the operation that it runs (`InnerCall`). It has no
+  declared facts: a rule selects by the tool and its arguments. The sandbox globals
+  `status()`, `cancel()`, `notify()`, `progress()` and `fullText()` go to the same
+  check. `fullText()` goes to it at its call, one time, with its id.
+- **Secrets stay in the Keychain.** A config file of an MCP server names a
+  Keychain item (`keychain:<name>`), and never holds a value. A header value
+  that is not such a name is refused (`LITERAL_SECRET`). This package does not
+  hide, refuse or redact a value that a caller gives: a value is in memory in
+  the process, as any text is.
+- **The GraphQL parser.** Some documents end the process, not only the call: a
+  deep nesting overflows the stack, a string that ends inside an escape traps
+  the lexer, and two definitions of one name trap the validation. Each door of
+  this package admits the document through `GraphQLDocumentDoor` of
+  FoundationModelsExtras before the engine reads it: the six package endpoints
+  through `respond` and `subscribe`, the composed endpoint and the `graphql`
+  tool through `GraphQLDocumentDoor.admit` and `GraphQLToolDoor`. This package
+  has no check of its own. A document that the door refuses gets a coded error.
 
 ## What is NOT guaranteed
 

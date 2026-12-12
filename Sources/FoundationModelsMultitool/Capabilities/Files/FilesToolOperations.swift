@@ -116,8 +116,7 @@ extension SearchFiles {
     /// names match ``glob``, newest first. With no `glob`, each file under
     /// ``path``. The verb cuts the page from its whole sorted list, with
     /// ``limit`` and ``cursor``. A bad page is
-    /// ``FilesPage/refused(_:)``, the form of the text search. The page names
-    /// the denied paths that the verb skipped, as a text search does.
+    /// ``FilesPage/refused(_:)``, the form of the text search.
     ///
     /// - Parameter context: The session context of the tool.
     /// - Returns: One page of the paths, or the correction.
@@ -138,9 +137,7 @@ extension SearchFiles {
             return .corrected(correction)
         }
         let whole = Page(items: result.files, nextCursor: result.nextCursor, cursors: cursors)
-        var page = try await FilesPage.fit(whole, in: ToolContext.current?.modelTextBudget, item: FileSearchItem.path)
-        page.skipped = result.skipped
-        return page
+        return try await FilesPage.fit(whole, in: ToolContext.current?.modelTextBudget, item: FileSearchItem.path)
     }
 
     /// The identity of the list of the search: each argument but the page.
@@ -280,7 +277,7 @@ extension ReadFile {
         Write the whole content of one file. The write replaces a file that is there, and makes each folder of the \
         path that is not there.
         """,
-    facts: [.read, .change], exposure: .both)
+    exposure: .both)
 struct WriteFile {
     /// The path of the file.
     @Guide(description: FilesToolText.filePath)
@@ -317,9 +314,6 @@ extension WriteFile {
 
 /// Changes one file by find and replace, or applies a patch
 /// (`edit file`).
-///
-/// A patch can delete a file, and a move can replace one, thus the facts have
-/// `delete`, as the facts of the `patch` verb do.
 @Generable
 @Operation(
     verb: "edit", noun: "file",
@@ -327,7 +321,7 @@ extension WriteFile {
         Change one file: replace each find text with its replace text, or replace the whole content. Or apply a \
         patch that changes one or more files.
         """,
-    facts: [.read, .change, .delete], exposure: .both)
+    exposure: .both)
 struct EditFile {
     /// The path of the file.
     @Guide(description: FilesToolText.editPath)
@@ -432,8 +426,8 @@ extension ListFiles {
 /// macOS Trash with `FileManager.trashItem(at:resultingItemURL:)`, and the
 /// user puts it back from the Trash in Finder. So the noun `file` has no
 /// `restore` and no `empty trash`. The checks of the `delete` and
-/// `removeDirectory` verbs stay: the path guard, the read-only session, the
-/// `.git` folder, the host exclude patterns, a root of the session, and
+/// `removeDirectory` verbs stay: the path guard, the
+/// host exclude patterns, and
 /// `recursive` for a folder that is not empty.
 @Generable
 @Operation(
@@ -442,7 +436,7 @@ extension ListFiles {
         Move one file or one folder to the Trash. The user can put it back from the Trash in Finder. A folder that \
         is not empty needs recursive true.
         """,
-    facts: [.read, .change], exposure: .both)
+    exposure: .both)
 struct TrashFile {
     /// The path of the file or the folder.
     @Guide(description: FilesToolText.trashPath)

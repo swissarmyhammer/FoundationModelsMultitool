@@ -24,7 +24,7 @@ struct FileNamesTests {
             "add": ["create", "new", "write", "save", "saveFile"],
             "edit": ["update", "change"],
             "remove": ["delete", "rm", "del", "unlink", "erase"],
-            "glob": ["find", "findFiles", "listFiles"],
+            "glob": ["findFiles", "listFiles"],
             "grep": ["search", "rg", "findText", "searchText", "searchFiles"],
             "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory"],
             "removeDirectory": ["rmdir", "removeDir", "deleteDirectory", "deleteDir"],

@@ -238,8 +238,7 @@ extension Commit {
     }
 
     /// Reads the commit of a ref, and the files below the root that it
-    /// changes. A file whose path, or whose path before a rename, is in a
-    /// denied path of the host is not in the list.
+    /// changes.
     ///
     /// - Parameter ref: The ref of the commit.
     /// - Returns: The detail and the files, or the correction for a root in no
@@ -248,23 +247,10 @@ extension Commit {
         context.repository.flatMap { location in
             GitContext.read(at: ref, in: location, failedDescription: Self.failedCommitDescription) {
                 repository throws(LibGit2Error) in
-                // The result tells of each file whether the commit changed it, and counts the changed lines.
-                if let commit = try repository.commit(forRevision: ref) {
-                    defer { git_commit_free(commit) }
-                    try repository.noteReads(
-                        ofCommit: commit, limitedTo: nil,
-                        omitting: context.deniedPathCheck(below: location.workDirectory))
-                }
-                return try repository.commitDetail(forRevision: ref)
+                try repository.commitDetail(forRevision: ref)
             }
             .map { detail in
-                // The check reads the paths of the repository, before the root
-                // rule: a rename from a denied path outside the root is a new
-                // file for the root, and it holds the content of that path.
-                let openFiles = context.deniedPathCheck(below: location.workDirectory).map { isDenied in
-                    detail.files.filter { stat in ![stat.path, stat.oldPath].compactMap(\.self).contains(where: isDenied) }
-                } ?? detail.files
-                return (detail, openFiles.compactMap { stat in Self.file(of: stat, in: location) })
+                (detail, detail.files.compactMap { stat in Self.file(of: stat, in: location) })
             }
         }
     }

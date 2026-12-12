@@ -19,7 +19,7 @@
 // empty envelope fields. It is never thrown: an envelope that cannot parse
 // (surfaced with the offending line number), a path outside the root, an
 // add onto an existing file, a delete of a missing file, a binary update
-// target, a cross-file conflict, a read-only session, and a failed
+// target, a cross-file conflict, and a failed
 // stage/commit/unlink are each a mistake the model corrects inside the
 // same answer. A thrown error would end the answer instead. The structured
 // retryable outcomes (`ambiguous`, `nearMiss`, `alreadyApplied`,
@@ -96,11 +96,7 @@ struct PatchResult {
 /// commit-only fields (``bytesWritten``, ``hash``) are `nil` — and omitted
 /// from the JSON — for a `deleted` file, which commits no bytes;
 /// ``movedTo`` is the absolute destination path for a `moved` file and
-/// `nil` otherwise. There is deliberately no `taggedContent` here (unlike
-/// ``EditResult`` / ``WriteResult``): echoing every touched file's
-/// hashline-tagged content back into a small on-device context is too
-/// expensive for a multi-file patch, so a chained edit re-anchors with the
-/// `read` verb instead.
+/// `nil` otherwise.
 struct PatchFileResult: Encodable, Sendable {
     /// The absolute path acted on (the source path for a move).
     let path: String
@@ -126,10 +122,6 @@ extension Patch {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a patch on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `patch` verb cannot change files."
-
     /// A result carrying only a correction: empty status, no files, no
     /// unresolved field.
     ///
@@ -145,13 +137,9 @@ extension Patch {
     /// its per-file results, a structured retryable outcome, or the
     /// correction that says why the patch was not applied.
     ///
-    /// Rejects a read-only session, then parses the `patch` scalar via
+    /// Parses the `patch` scalar via
     /// ``PatchParser`` (a parse failure becomes a correction naming the
-    /// offending line). An Update section, a move included, needs the read of
-    /// its file: when a check of the host denies `read file` of one
-    /// (``FileReadAccess``), the answer is ``FileReadAccess/editRefusal``,
-    /// and the verb looks at no file of the patch. An Add and a Delete section
-    /// read no content. Then it applies the parsed hunks via
+    /// offending line). Then it applies the parsed hunks via
     /// ``PatchEngine/apply(_:using:capturingContent:steps:)`` against the
     /// context's ``PathGuard``. A fully resolved patch commits every hunk
     /// atomically and reports one per-file result per touched file; an
@@ -183,7 +171,7 @@ extension Patch {
     /// - Parameter arguments: The patch envelope to apply.
     /// - Returns: The patch status with its per-file results, or the correction.
     func call(arguments: PatchArguments) async throws -> PatchResult {
-        try await apply(arguments)
+        await apply(arguments)
     }
 
     /// Does the work of ``call(arguments:)``. The `files` GraphQL endpoint
@@ -193,57 +181,17 @@ extension Patch {
     ///   - arguments: The patch envelope to apply.
     ///   - steps: The file system calls of the renames.
     /// - Returns: The patch status with its per-file results, or the correction.
-    /// - Throws: The denial of a check of the host about the files of the patch.
     func apply(
         _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
-    ) async throws -> PatchResult {
+    ) async -> PatchResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let parsed = PatchParser.parse(arguments.patch)
-        // The files of a patch are in its text, which is no path for a check. Ask about them before the patch reads
-        // or writes one.
-        let paths = (try? parsed.get())?.flatMap(\.paths) ?? []
-        if !paths.isEmpty {
-            try await ReadReach.require(paths.map(location(of:)))
-        }
-        if let hunks = try? parsed.get(), !(await canReadUpdatedFiles(of: hunks)) {
-            return Self.corrective(FileReadAccess.editRefusal)
-        }
-
         return await parsed.resolveAsync(corrective: Self.corrective) { hunks in
             let capturingContent = context.changes.capturesChanges(through: toolContext)
             return await answer(
                 to: PatchEngine.apply(
                     hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
-                spelledPaths: paths.map(context.pathGuard.absolutePath(of:)), through: toolContext)
-        }
-    }
-
-    /// Tells if the running call can read each file that a patch updates: the
-    /// source of each Update section. A move reads its source too, and takes
-    /// its content to another path.
-    ///
-    /// - Parameter hunks: The sections of the patch.
-    /// - Returns: `true` when each check of the host allows `read file` of
-    ///   each of those files.
-    private func canReadUpdatedFiles(of hunks: [PatchParser.Hunk]) async -> Bool {
-        for case .updateFile(let path, _, _) in hunks {
-            guard await FileReadAccess.canRead(path, using: context.pathGuard) else {
-                return false
-            }
-        }
-        return true
-    }
-
-    /// The absolute location of a path of a patch, or the path as it is when the guard refuses it: the engine then
-    /// refuses the patch.
-    ///
-    /// - Parameter path: The path of a section of the patch.
-    /// - Returns: The location.
-    private func location(of path: String) -> String {
-        switch context.pathGuard.validatePath(path, absentFolders: .accepted) {
-        case .success(let url): url.path(percentEncoded: false)
-        case .failure: path
+                through: toolContext)
         }
     }
 
@@ -260,24 +208,20 @@ extension Patch {
     ///
     /// - Parameters:
     ///   - result: the engine result.
-    ///   - spelledPaths: the paths of the patch as the caller wrote them, made
-    ///     absolute.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     /// - Returns: the result of the verb.
     func answer(
         to result: Result<PatchEngine.AppliedPatch, PatchEngine.Failure>,
-        spelledPaths: [String] = [],
         through toolContext: ToolContext?
     ) async -> PatchResult {
         switch result {
         case .success(let applied):
-            await Self.commit(applied.outcomes, spelledPaths: spelledPaths, in: context, through: toolContext)
+            await Self.commit(applied.outcomes, in: context, through: toolContext)
             return Self.appliedResult(
                 from: applied.outcomes, note: applied.note(shownPath: context.pathGuard.shownPath(of:)))
         case .failure(let failure):
-            await Self.commit(
-                failure.committedOutcomes, spelledPaths: spelledPaths, in: context, through: toolContext)
+            await Self.commit(failure.committedOutcomes, in: context, through: toolContext)
             switch failure {
             case .corrective(let message, _):
                 return Self.corrective(message)
@@ -376,18 +320,15 @@ extension Patch {
     ///
     /// - Parameters:
     ///   - outcomes: the per-file outcomes whose mutations committed.
-    ///   - spelledPaths: the paths of the patch as the caller wrote them.
     ///   - context: the session context whose journal to commit to.
     ///   - toolContext: the ambient context the verb read at the start of
     ///     its call, or `nil` on a bare session.
     private static func commit(
         _ outcomes: [PatchEngine.FileOutcome],
-        spelledPaths: [String],
         in context: FileContext,
         through toolContext: ToolContext?
     ) async {
-        await context.changes.commit(
-            outcomes.flatMap(changes(for:)), spelledPaths: spelledPaths, through: toolContext)
+        await context.changes.commit(outcomes.flatMap(changes(for:)), through: toolContext)
     }
 
     // MARK: Result projection
@@ -486,7 +427,7 @@ extension Patch {
 /// undo failed included. Under an ambient context, the journal
 /// also posts one display diff for each changed file to the client. An envelope that cannot parse, a path outside the root, an
 /// add onto an existing file, a delete of a missing file, a binary update
-/// target, a cross-file conflict, a read-only session, and a failed
+/// target, a cross-file conflict, and a failed
 /// stage/commit/unlink each come back as a `correction` rather than as an
 /// error.
 ///
@@ -526,7 +467,7 @@ struct Patch: Tool {
         2. Update an existing file with one or more find/replace pairs:
         *** Update File: /abs/path/existing.txt
         *** Find:
-        <the exact lines to locate — either verbatim text, or lines copied from a read WITH their N:HH| hashline tags left on>
+        <the exact lines to locate, as the file holds them, without the line numbers that a read shows>
         *** Replace:
         <the replacement lines (may be empty to delete the found lines)>
         You may repeat `*** Find:` / `*** Replace:` to send several edits for the same file.

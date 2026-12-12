@@ -45,7 +45,7 @@ import Testing
     /// - Parameter root: the session working directory.
     /// - Returns: the verb, over a fresh ``FileContext``.
     private static func makeVerb(root: URL) -> Grep {
-        Grep(context: FileContext(root: root, deniedPaths: .none))
+        Grep(context: FileContext(root: root))
     }
 
     /// Write a UTF-8 text file, and create each intermediate directory.
@@ -173,9 +173,9 @@ import Testing
         try Self.write("a.txt", in: root, contents: "Hello World\n")
 
         let insensitive = await GrepEngine().run(
-            pattern: "WORLD", caseSensitive: false, contextLines: 0, in: FileContext(root: root, deniedPaths: .none))
+            pattern: "WORLD", caseSensitive: false, contextLines: 0, in: FileContext(root: root))
         let sensitive = await GrepEngine().run(
-            pattern: "WORLD", caseSensitive: true, contextLines: 0, in: FileContext(root: root, deniedPaths: .none))
+            pattern: "WORLD", caseSensitive: true, contextLines: 0, in: FileContext(root: root))
 
         #expect(try #require(insensitive.successResult).matchCount == 1)
         #expect(try #require(sensitive.successResult).matchCount == 0)
@@ -187,7 +187,7 @@ import Testing
         let root = Self.makeDirectory()
         try Self.write("a.txt", in: root, contents: "text\n")
 
-        let output = await GrepEngine().run(pattern: "(unterminated", in: FileContext(root: root, deniedPaths: .none))
+        let output = await GrepEngine().run(pattern: "(unterminated", in: FileContext(root: root))
         let message = try #require(output.correctiveMessage)
 
         #expect(!message.isEmpty)

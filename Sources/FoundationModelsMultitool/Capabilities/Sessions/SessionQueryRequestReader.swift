@@ -27,13 +27,6 @@ extension SessionsVisibility {
     /// This is the one reader of a query text about sessions. It needs nothing
     /// of a search, so each other reader of a query text can use it.
     ///
-    /// **A hidden session.** The reader does not change the id of a session
-    /// that the viewer cannot see. The searcher of the host removes each
-    /// reference to such a session before it tests an item
-    /// (``SessionQueryRequest/canSeeTarget``), so a term with that id matches as
-    /// an id that does not exist. One rule in one place protects each key, each
-    /// form of a value and the cursor.
-    ///
     /// - A name after `@` looks only at the sessions that the viewer can see.
     ///   So the name of a hidden session gives the same refusal as a name that
     ///   no session has. All the names of a query use one read of the

@@ -18,19 +18,27 @@ struct GroupPackageSchema {
     /// The schema that the SDL builds.
     let schema: GraphQLSchema
 
-    /// Parses and builds the static SDL of a group.
+    /// The built SDL of the groups of the process: each SDL is parsed and built one time.
+    static let sharedCache = GroupPackageSchemaCache()
+
+    /// Parses and builds the static SDL of a group, or reads the result of an earlier build of the same SDL.
     ///
-    /// - Parameter group: The group.
+    /// - Parameters:
+    ///   - group: The group.
+    ///   - cache: The cache of the built SDL. The default is the cache of the process.
     /// - Throws: ``GraphQLCompositionError/invalidGroupSchema(group:reason:)`` when the SDL does not parse or does
     ///   not build a schema, and ``GraphQLCompositionError/duplicateGroupField(group:name:fields:)`` when a standard
     ///   field and an extra field of one name name two package root fields.
-    init(group: GraphQLCatalogGroup) throws(GraphQLCompositionError) {
+    init(
+        group: GraphQLCatalogGroup, cache: GroupPackageSchemaCache = GroupPackageSchema.sharedCache
+    ) throws(GraphQLCompositionError) {
         self.group = group
-        do {
-            schema = try buildASTSchema(documentAST: try GraphQLDocumentLimits.parse(trusted: group.sdl))
-            document = try GraphQLDocumentLimits.parse(trusted: printSchema(schema: schema))
-        } catch {
-            throw .invalidGroupSchema(group: group.name, reason: GraphQLCompositionError.reason(of: error))
+        switch cache.value(for: group.sdl, compute: { BuiltGroupSDL.build(group.sdl) }) {
+        case .success(let built):
+            document = built.document
+            schema = built.schema
+        case .failure(let failure):
+            throw .invalidGroupSchema(group: group.name, reason: failure.reason)
         }
         try refuseDuplicateGroupFields()
     }

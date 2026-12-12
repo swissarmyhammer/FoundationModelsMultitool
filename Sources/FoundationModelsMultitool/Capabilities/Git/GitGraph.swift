@@ -10,7 +10,7 @@
 //
 // The git capability gives the endpoint only as the group `git` of the
 // namespace (``GitGraph/catalogGroup``), and no tool: git is a GraphQL group
-// only.
+// only. The change feed is in `GitGraphChanges.swift`.
 
 import Foundation
 import FoundationModelsExtras
@@ -21,7 +21,7 @@ import GraphQL
 /// as one graph.
 ///
 /// ```swift
-/// let graph = GitGraph(root: sessionFolder, deniedPaths: .none)
+/// let graph = GitGraph(root: sessionFolder)
 /// let json = try await graph.execute(
 ///     query: "{ commit(ref: \"HEAD\") { subject parents { sha } files { items { path status } } } }",
 ///     variables: [:], operationName: nil, viewer: nil)
@@ -30,8 +30,7 @@ import GraphQL
 /// The endpoint has the session-folder scope: it reads the repository that
 /// holds the session folder, and the paths go through the path guard of the
 /// git capability, so a path outside the session folder gives
-/// `PATH_REFUSED`, and a denied path of the host gives `PATH_DENIED`. A list
-/// and a diff leave out each file in a denied path.
+/// `PATH_REFUSED`.
 ///
 /// The graph:
 ///
@@ -49,17 +48,24 @@ import GraphQL
 /// The git group is read-only, by the decision that keeps the git
 /// capability read-only (git.md, "Decisions", item 2): it has no mutation,
 /// and no `commit` mutation. `GitCommit` and `Query.commit` read a commit, as
-/// `Commit` does. The endpoint has no change feed: the git
-/// capability has no watch source of the repository, thus no `changes`
-/// subscription and no `cursor` query.
+/// `Commit` does.
 ///
-/// Each root field is a query, and no query runs an operation of a tool,
-/// thus the endpoint has no marks.
+/// The endpoint has a change feed, the `changes(after:)` subscription and the
+/// `cursor` query. Its source is a watch of the work folder and the `.git`
+/// folder with the one `FolderWatcher` of the host (`FilesFolderWatch`, the
+/// value of the files capability). A change says what to read again: `head`,
+/// `branch:<name>` or `status:<path>`. A host that gives no folder watcher
+/// (`FilesFolderWatch.none`, the default) gets no feed: `cursor` and
+/// `changes` refuse with `NO_CHANGE_FEED`, and the client queries status,
+/// branches and commits again.
+///
+/// Each root query field reads the repository, and no query runs an operation
+/// of a tool, thus the endpoint has no marks.
 ///
 /// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
 /// field and argument has one name. A wrong name fails validation, with a
 /// correction that names the real names.
-public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
+public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
     /// The name of the endpoint.
     public static let endpointName = "git"
 
@@ -89,45 +95,12 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
-    /// process built one time (``GitGraphAPI/builtSchema``), so the gate builds no schema for a call.
-    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: GitGraphAPI.builtSchema)
-
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
 
-    /// The fields of the endpoint that give the content of a file, each as
-    /// `Type.field`: the diffs, the lines of a blame and the content of an
-    /// entity change. Each one runs `read file` of the `files` tool
-    /// (``FileContentMarks``).
-    static let contentFields = [
-        "GitCommit.diff", "GitStatusFile.diff", "GitBlameLine.text", "GitEntityChange.beforeContent",
-        "GitEntityChange.afterContent",
-    ]
-
-    /// The fields that read the repository, each with the verb of its read, by
-    /// the coordinate of the field: each root field, and the nested fields that
-    /// do the work of another read (the blame of a commit and the changes of a
-    /// branch). No operation tool has an operation of git
-    /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
-    static let readVerbs = [
-        "Query.status": "status", "Query.branches": "branches", "Query.branch": "branches",
-        "Query.commit": "commit", "Query.commits": "log", "Query.changes": "changes", "Query.blame": "blame",
-        "Query.diff": "diff", "GitCommit.blame": "blame", "GitBranch.changes": "changes",
-    ]
-
-    /// The marks of the fields: the read of a verb of each field of
-    /// ``readVerbs``, and the mark `read file` of each field of
-    /// ``contentFields``. The group gives the same.
-    static let endpointFieldMarks = GraphQLFieldMarks(
-        GraphQLToolFieldMarks.verbReadMarks(readVerbs, noun: endpointName)
-            .merging(FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())) { root, _ in
-                root
-            })
-
-    /// The marks of the fields (``endpointFieldMarks``). The group gives the
-    /// same.
-    public let fieldMarks = endpointFieldMarks
+    /// The change feed of the repository: the change log, and the watch that
+    /// fills it.
+    let changes: GitChangeFeed
 
     /// Makes the endpoint over a session folder.
     ///
@@ -138,31 +111,63 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Parameters:
     ///   - root: The session folder: the boundary of each path, and the base
     ///     of a relative path. It can be a subfolder of the repository.
-    ///   - deniedPaths: The paths whose content the endpoint does not give
-    ///     (``FilesDeniedPaths``): a path argument in one gives
-    ///     `PATH_DENIED`. No default: a host that denies nothing gives
-    ///     `.none`.
-    public init(root: URL, deniedPaths: FilesDeniedPaths) {
-        self.init(context: GitContext(root: root, deniedPaths: deniedPaths))
+    ///   - folderWatch: How the change feed watches the repository: with the
+    ///     ONE `FolderWatcher` of the host, or with no watch. The default is
+    ///     `.none`: the package makes no watcher, and the group then has no
+    ///     change feed (`NO_CHANGE_FEED`).
+    public init(root: URL, folderWatch: FilesFolderWatch = .none) {
+        self.init(context: GitContext(root: root), folderWatch: folderWatch)
     }
 
     /// Makes the endpoint over the git context of a capability, so that the
     /// endpoint and the verbs read one repository.
     ///
-    /// - Parameter context: The git context of the session folder.
-    init(context: GitContext) {
+    /// - Parameters:
+    ///   - context: The git context of the session folder.
+    ///   - folderWatch: How the change feed watches the repository.
+    ///   - readState: Reads the state of the repository for the change feed.
+    ///     The default reads it with libgit2.
+    init(
+        context: GitContext, folderWatch: FilesFolderWatch,
+        readState: @escaping GitChangeFeed.StateReader = { location in try GitRepositoryState.read(location: location) }
+    ) {
         resolver = GitGraphResolver(git: context)
-        groupNameHints = Self.describedNameHints(marks: Self.endpointFieldMarks)
+        changes = GitChangeFeed(context: context, folderWatch: folderWatch, readState: readState)
+        groupNameHints = Self.describedNameHints()
     }
 
-    /// The root query fields of the endpoint. Each one is a field of the group
-    /// `git` with the same name.
+    /// The root query fields of the endpoint that are fields of the group
+    /// `git` with the same name. `cursor` is the standard field of the group.
     static let queryFields = ["status", "branches", "branch", "commit", "commits", "changes", "blame", "diff"]
 
-    /// The group `git` of the namespace: a graph with no changes. The endpoint
-    /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
+    /// The group `git` of the namespace: a graph with a change feed. The feed
+    /// is the `gitChanged` subscription and the `cursor` query. With no folder
+    /// watcher the feed refuses with `NO_CHANGE_FEED`.
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: Self.group(marks: fieldMarks, endpoint: { [self] _ in self }))
+        groupNameHints.applied(to: Self.group(endpoint: { [self] _ in self }))
+    }
+
+    /// The group `git` over an endpoint resolver: a graph with changes. Its
+    /// standard fields are `cursor` only, and each other root query field of
+    /// the endpoint is a field of the group with the same name.
+    ///
+    /// - Parameter endpoint: Gives the endpoint of the group for the id of a
+    ///   session, or for `nil`.
+    /// - Returns: The group.
+    static func group(endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint) -> GraphQLCatalogGroup {
+        GraphQLCatalogGroup(
+            name: endpointName,
+            owner: GraphQLCatalogGroup.multitoolOwner,
+            scope: endpointScope,
+            form: .graph,
+            hasChanges: true,
+            sdl: schemaText,
+            standardFields: GraphQLCatalogGroup.Fields(
+                query: [GraphQLCatalogGroup.Standard.cursor: GraphQLCatalogGroup.Standard.cursor]),
+            extraFields: GraphQLCatalogGroup.Fields(
+                query: Dictionary(uniqueKeysWithValues: queryFields.map { field in (field, field) })),
+            feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
+            endpoint: endpoint)
     }
 
     /// The schema-only form of the group `git`: the same group as
@@ -175,11 +180,6 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Throws: The error of the build of the schema.
     public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
         try makeSchemaOnlyGroup()
-    }
-
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -197,11 +197,8 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a document that does not parse, does not validate or cannot run never
-    /// reaches the engine. A wrong name gets its correction with the real
-    /// name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -215,30 +212,22 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: GitGraphContext())
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: GitGraphContext(changes: changes))
     }
 
-    /// Starts one GraphQL subscription. The schema has no subscription, thus
-    /// the stream gives one response with the error, and ends.
+    /// Starts one GraphQL subscription: the `changes` subscription of the
+    /// change feed.
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -246,14 +235,9 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: GitGraphContext())
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: GitGraphContext(changes: changes))
     }
 
     /// The Graphiti engine of a call: the schema of the process and the
@@ -274,14 +258,20 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
         /// The code of ``GitGraphError/pathRefused(reason:)``.
         case pathRefused = "PATH_REFUSED"
 
-        /// The code of ``GitGraphError/pathDenied(reason:)``.
-        case pathDenied = "PATH_DENIED"
-
         /// The code of ``GitGraphError/gitFailed(reason:)``.
         case gitFailed = "GIT_FAILED"
 
         /// The code of ``GitGraphError/invalidRequest(correction:)``.
         case invalidRequest = "INVALID_GIT_REQUEST"
+
+        /// The code of ``GitGraphError/noChangeFeed``.
+        case noChangeFeed = "NO_CHANGE_FEED"
+
+        /// The code of ``GitGraphError/watchNotStarted``.
+        case watchNotStarted = "WATCH_NOT_STARTED"
+
+        /// The code of ``GitGraphError/watchEnded``.
+        case watchEnded = "WATCH_ENDED"
     }
 
     /// Each code of the endpoint itself, for the conformance check. The
@@ -291,12 +281,6 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     /// `PATH_REFUSED`: the path guard of the git capability refuses the
     /// path, for example a path outside the session folder.
     case pathRefused(reason: String)
-
-    /// `PATH_DENIED`: the host denies the path to the session
-    /// (``FilesDeniedPaths``), the same code as the `files` endpoint. No
-    /// correction of the call gets to the path, so the advice of
-    /// `PATH_REFUSED` ("give a path in the session folder") does not apply.
-    case pathDenied(reason: String)
 
     /// `GIT_FAILED`: the repository of the session folder cannot be read: the
     /// folder is in no repository, the repository has no work folder, or
@@ -309,13 +293,31 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
     /// call.
     case invalidRequest(correction: String)
 
+    /// `NO_CHANGE_FEED`: the host gave no folder watcher to the git capability,
+    /// so the repository has no watch and the group has no change feed. `cursor`
+    /// and each `changes` subscription refuse with it.
+    case noChangeFeed
+
+    /// `WATCH_NOT_STARTED`: the folder watcher cannot start the watch of the
+    /// repository. Each `changes` subscription ends with it. The error of the
+    /// watcher goes to the log, and not to the client, because its text has
+    /// the path of the disk.
+    case watchNotStarted
+
+    /// `WATCH_ENDED`: the stream of the watch of the repository ended after it
+    /// started: the host stopped its folder watcher. The feed gives no change
+    /// from then on.
+    case watchEnded
+
     /// The code of the error, for example `PATH_REFUSED`.
     var code: String {
         switch self {
         case .pathRefused: Code.pathRefused.rawValue
-        case .pathDenied: Code.pathDenied.rawValue
         case .gitFailed: Code.gitFailed.rawValue
         case .invalidRequest: Code.invalidRequest.rawValue
+        case .noChangeFeed: Code.noChangeFeed.rawValue
+        case .watchNotStarted: Code.watchNotStarted.rawValue
+        case .watchEnded: Code.watchEnded.rawValue
         }
     }
 
@@ -324,19 +326,19 @@ enum GitGraphError: CodedError, Equatable, PathRefusalCoding {
         switch self {
         case .pathRefused(let reason):
             "The path is not one that this session can read: \(reason) Give a path in the session folder."
-        case .pathDenied(let reason):
-            reason
         case .gitFailed(let reason):
             "The git repository of the session folder cannot be read: \(reason)"
         case .invalidRequest(let correction):
             correction
+        case .noChangeFeed:
+            "The host gave no folder watcher to the git capability, so the repository has no change feed. "
+                + "Query status, branches and commits to see the changes."
+        case .watchNotStarted:
+            "The watch of the repository cannot start, so no change of the repository can come. "
+                + "Query status, branches and commits to see the changes."
+        case .watchEnded:
+            "The watch of the repository ended, so no change of the repository can come. "
+                + "Query status, branches and commits to see the changes."
         }
-    }
-}
-
-extension GitGraph: FileTouching {
-    /// The guard of the files that a field of the endpoint names.
-    var touchedPathGuard: PathGuard {
-        resolver.git.pathGuard
     }
 }

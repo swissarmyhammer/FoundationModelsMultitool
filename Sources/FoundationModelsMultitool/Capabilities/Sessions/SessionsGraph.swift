@@ -10,8 +10,7 @@
 // `SessionsGraphProvenance.swift`, its external session query, subscriptions
 // and mutation are in `SessionsGraphExternal.swift`, its object types are in
 // `SessionsGraphTypes.swift`, its change feed and `changes` subscription
-// are in `SessionsGraphChanges.swift`, and its field marks are in
-// `SessionsGraphMarks.swift`. This file holds the endpoint and the one
+// are in `SessionsGraphChanges.swift`. This file holds the endpoint and the one
 // endpoint of each directory.
 
 import Foundation
@@ -57,9 +56,6 @@ import Synchronization
 /// - `Query.externalSessionCounts(source:folder:)` gives the numbers of the
 ///   typed and the automated external sessions of the index, with no pages,
 ///   and the `indexState` of the scope (D212).
-/// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
-///   the oldest first. It marks none read (D72): only the `read inbox` op of
-///   the tool and the `updateMessage` mutation do.
 /// - `Query.messages(sessionId:filter:first:after:)` gives the read and
 ///   unread messages to a session in pages, in the order of their delivery
 ///   numbers, and marks none read. Its `total` is null. Its cursor is a
@@ -121,7 +117,7 @@ import Synchronization
 /// session, through ``SessionsVisibility``, which the `sessions` tool reads
 /// too.
 ///
-/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` gives
+/// One directory has one endpoint (EXTRAS-9 rule 1): ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` gives
 /// the same instance for each call over the same directory, thus each copy of
 /// ``SessionsTool``, of each session and each fork, gives the same endpoint,
 /// with one change log and one cursor.
@@ -204,14 +200,6 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The scope of the endpoint (``endpointScope``).
     public let scope = endpointScope
 
-    /// The marks of the fields (``endpointFieldMarks``): the operation of the
-    /// `sessions` tool of each root field, and the read of each nested field
-    /// that gives the content of a transcript or of a message. The gate reads
-    /// them, and the group `sessions` (``catalogGroup``) gives the same marks.
-    public var fieldMarks: GraphQLFieldMarks {
-        Self.endpointFieldMarks
-    }
-
     /// The directory that each call reads.
     private let directory: any SessionDirectory
 
@@ -219,26 +207,26 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// feed from the moment the endpoint is made.
     private let changes: SessionsGraphChangeFeed
 
-    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
+    /// The exporter that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
     private let storedExporter = Mutex<(any SessionTranscriptExporter)?>(nil)
 
-    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
+    /// The searcher that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
     private let storedSearcher = Mutex<(any SessionQuerySearcher)?>(nil)
 
-    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`: a
+    /// The sharer that ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`: a
     /// ``SessionsGraphRecordingSharer`` over the sharer of the host.
     private let storedSharer = Mutex<(any SessionSharer)?>(nil)
 
     /// The external session host that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
     private let storedExternalSessionHost = Mutex<(any ExternalSessionHost)?>(nil)
 
     /// The message source that
-    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` keeps, or `nil`.
+    /// ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)`` keeps, or `nil`.
     private let storedMessageSource = Mutex<(any SessionTranscriptMessageSource)?>(nil)
 
     /// Makes the endpoint over a directory, and starts its change feed. A
-    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``,
+    /// caller outside this type gets the endpoint with ``endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``,
     /// which makes one for each directory.
     ///
     /// - Parameter directory: The directory that the `sessions` tool also
@@ -287,16 +275,12 @@ public final class SessionsGraph: GraphQLEndpoint {
     ///     its index (D212), or `nil` to keep the host of the endpoint.
     ///   - messageSource: The source of the messages of the transcripts, or
     ///     `nil` to keep the source of the endpoint.
-    ///   - accessSource: Has no effect. Each client sees each session, so the
-    ///     endpoint does not ask for the sessions of a client. The parameter
-    ///     goes with the external client (step B of "The external client
-    ///     goes" in the `docs/SHARED-SURFACES.md` of FoundationModelsExtras).
     /// - Returns: The endpoint.
     public static func endpoint(
         of directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil
     ) -> SessionsGraph {
         let endpoint = sharedEndpoint(of: directory)
         storeIfPresent(exporter, in: endpoint.storedExporter)
@@ -402,11 +386,6 @@ public final class SessionsGraph: GraphQLEndpoint {
         Self.read(storedMessageSource)
     }
 
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
-    }
-
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
@@ -422,13 +401,8 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
-    /// does not validate or cannot run never reaches the engine. A wrong
-    /// name gets its correction with the real name of a name hint of the
-    /// endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash gets the coded refusal of ``GraphQLDocumentDoor`` from
+    /// `respond`. A wrong name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -442,31 +416,23 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
-            try await api().respond(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().respond(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// Starts one GraphQL subscription: `changes(after:)`. The stream gives
     /// one response for each change, and ends with one `RESYNC_REQUIRED`
     /// response when a change after the cursor is lost.
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the coded refusal of
+    /// ``GraphQLDocumentDoor``, and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -474,14 +440,9 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
-            try await api().subscribe(
-                to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
-        }
+        return try await api().subscribe(
+            to: query, variables: variables, operationName: operationName, nameHints: hints,
+            formattedWith: .sortedKeys, context: context(of: viewer))
     }
 
     /// The context of one call: the directory with the viewer, the change

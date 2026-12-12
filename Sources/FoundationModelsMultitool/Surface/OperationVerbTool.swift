@@ -56,9 +56,8 @@ struct OperationVerbTool: Tool, Sendable {
     /// The tool every call goes to.
     let parent: any OperationDescribing
 
-    /// The one operation of ``parent`` this verb presents. Only
-    /// ``calledByADeleteName`` changes it, and only its facts.
-    private(set) var descriptor: OperationDescriptor
+    /// The one operation of ``parent`` this verb presents.
+    let descriptor: OperationDescriptor
 
     /// The model name of ``descriptor`` in ``parent``, as a `runCode` snippet
     /// calls it — see ``modelName(of:in:)``.
@@ -81,8 +80,6 @@ struct OperationVerbTool: Tool, Sendable {
     /// This init builds the short-name table of `parent` for each call
     /// (``modelName(of:in:)``). The registry builds the table one time for
     /// each tool and gives the name to ``init(parent:descriptor:name:)``.
-    /// A direct call of the `sessions` tool with a check makes one verb at a
-    /// time with this init (`SessionsTool.checkingContentReads(with:)`).
     ///
     /// - Parameters:
     ///   - parent: The tool every call goes to.
@@ -114,17 +111,6 @@ struct OperationVerbTool: Tool, Sendable {
         self.parameters = try Self.schema(for: descriptor, named: name)
     }
 
-    /// This verb as a call by a name that says delete runs it, with the fact
-    /// `delete` (`OperationDescriptor.calledByADeleteName`), or `nil` when
-    /// such a call has the facts of the verb. It runs the same operation.
-    var calledByADeleteName: OperationVerbTool? {
-        descriptor.calledByADeleteName.map { marked in
-            var verb = self
-            verb.descriptor = marked
-            return verb
-        }
-    }
-
     // MARK: - The verb name
 
     /// The model name of one operation in its tool: the `op` choice of the
@@ -134,7 +120,7 @@ struct OperationVerbTool: Tool, Sendable {
     /// Extras over the model view of `parent`
     /// (`modelOperationDescriptors`), the same view that gives the `op`
     /// choices of the tool. Thus `search sessions` in the tool `sessions` is
-    /// `search`, `read inbox` stays `readInbox`, and two operations with one
+    /// `search`, `send message` stays `sendMessage`, and two operations with one
     /// short name each keep the long form. A descriptor that is not in the
     /// model view gets `OperationDescriptor.modelName(inTool:)`, which checks
     /// no other operation.
@@ -148,7 +134,7 @@ struct OperationVerbTool: Tool, Sendable {
     /// - Parameters:
     ///   - descriptor: The operation.
     ///   - parent: The tool of the operation, whose name is the noun of the tool.
-    /// - Returns: The model name, for example `search` and `readInbox`.
+    /// - Returns: The model name, for example `search` and `sendMessage`.
     static func modelName(
         of descriptor: OperationDescriptor, in parent: any OperationDescribing
     ) -> ModelOperationName {

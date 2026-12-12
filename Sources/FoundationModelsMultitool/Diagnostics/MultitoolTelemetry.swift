@@ -435,6 +435,18 @@ enum MultitoolTelemetry {
         /// ``LogMetadataKey/posixCode``.
         case filesFolderNotWatched = "files folder not watched"
 
+        /// The shared folder watcher could not start the watch of the
+        /// repository of the `git` GraphQL endpoint. The feed then gives no
+        /// change, and each `changes` subscription ends with
+        /// `WATCH_NOT_STARTED`. Level: `error`. The record has the type and
+        /// the code of the error.
+        case gitWatchNotStarted = "git watch not started"
+
+        /// The stream of the watch of the repository of the `git` GraphQL
+        /// endpoint ended after it started (the host stopped its folder
+        /// watcher). The feed then refuses with `WATCH_ENDED`. Level: `error`.
+        case gitWatchEnded = "git watch ended"
+
         /// A temporary file of a write could not be removed. It stays in the
         /// folder of the written file, and the caller of the write gets its
         /// path. Level: `error`.

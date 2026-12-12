@@ -51,7 +51,7 @@ import Testing
     private static let addedText = "added"
 
     /// The fragment the path guard's outside-the-root correction carries.
-    private static let outsideRootFragment = "outside workspace boundaries"
+    private static let outsideRootFragment = "outside the root"
 
     /// The glob pattern that matches the seeded file.
     private static let textFilePattern = "*.txt"
@@ -80,7 +80,7 @@ import Testing
     /// - Parameter root: the session working directory.
     /// - Returns: the context.
     private static func context(in root: URL) -> FileContext {
-        FileContext(root: root, deniedPaths: .none)
+        FileContext(root: root)
     }
 
     /// Require that a result carries the outside-the-root correction.

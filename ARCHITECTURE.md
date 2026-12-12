@@ -14,7 +14,7 @@ This rule holds until we ship. When we ship, this section will say what we promi
 
 Each line number and each column that the model sees or gives starts at 1. This is the same as an editor, a compiler message, a traceback and `grep -n`.
 
-- `files.read` takes `start` and `end` as 1-based lines. Its hashline anchors `N:HH|text` give the 1-based line `N`.
+- `files.read` takes `start` and `end` as 1-based lines. Its numbered lines `N: text` give the 1-based line `N`.
 - `files.edit` (also with a `patch`) gives 1-based lines in its spans, its context lines and its parse failures.
 - `files.search` with a `pattern` gives the 1-based `line` of each match and each context line. A line from `files.search` goes directly into `files.read` and `files.edit`.
 - The `code` tool of FoundationModelsCodeContext (`tools.code`) and its GraphQL group `code` use the same rule. FoundationModelsCodeContext does the conversion at its tool boundary (see its ARCHITECTURE.md).

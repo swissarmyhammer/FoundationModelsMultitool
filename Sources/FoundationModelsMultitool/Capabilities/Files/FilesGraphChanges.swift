@@ -71,7 +71,7 @@ final class FilesGraphChangeFeed: Sendable {
     ///     start, or `nil` for the logger of the library.
     init(context: FileContext, folderWatch: FilesFolderWatch, batchLogger: Logger?) {
         tree = FilesGraphTreeState(
-            root: context.root, excludePatterns: context.excludePatterns, pathGuard: context.pathGuard, log: log,
+            root: context.root, excludePatterns: context.excludePatterns, log: log,
             folderWatch: folderWatch, batchLogger: batchLogger)
     }
 
@@ -95,7 +95,7 @@ final class FilesGraphChangeFeed: Sendable {
         if let failure = await tree.watchFailure {
             return AsyncThrowingStream { continuation in continuation.finish(throwing: failure) }
         }
-        return await log.changes(after: cursor, for: .trusted)
+        return await log.changes(after: cursor)
     }
 
     /// The number of the reads that the batches of the watch started. A test
@@ -143,10 +143,6 @@ actor FilesGraphTreeState {
 
     /// The host exclude patterns of the files capability.
     private let excludePatterns: ExcludePatterns
-
-    /// The path guard of the files capability: each read resolves its denied
-    /// paths again, so the feed gives no change of a denied path.
-    private let pathGuard: PathGuard
 
     /// The change log that each read appends to.
     private let log: IDChangeLog
@@ -223,20 +219,17 @@ actor FilesGraphTreeState {
     /// - Parameters:
     ///   - root: The session folder.
     ///   - excludePatterns: The host exclude patterns.
-    ///   - pathGuard: The path guard of the files capability, with the
-    ///     denied paths.
     ///   - log: The change log.
     ///   - folderWatch: How the state watches the session folder: with the
     ///     folder watcher of the host, or with no watch of the disk.
     ///   - batchLogger: The logger of the reads that the batches of the watch
     ///     start, or `nil` for the logger of the library.
     init(
-        root: URL, excludePatterns: ExcludePatterns, pathGuard: PathGuard, log: IDChangeLog,
+        root: URL, excludePatterns: ExcludePatterns, log: IDChangeLog,
         folderWatch: FilesFolderWatch, batchLogger: Logger?
     ) {
         self.root = root
         self.excludePatterns = excludePatterns
-        self.pathGuard = pathGuard
         self.log = log
         self.batchLogger = batchLogger
         switch folderWatch {
@@ -408,8 +401,7 @@ actor FilesGraphTreeState {
     /// - Returns: The items, by path.
     private func read() async -> [String: FilesGraphItem] {
         let read = await FilesGraphTree.items(
-            under: FilesGraphTreeRoot(
-                root, sessionFolder: root, excluding: excludePatterns, denying: pathGuard.resolvedDeniedPaths()))
+            under: FilesGraphTreeRoot(root, sessionFolder: root, excluding: excludePatterns))
         // The paths come from the disk, so a path that is there two times must
         // not stop the process.
         return Dictionary(read.map { item in (item.path, item) }, uniquingKeysWith: { _, later in later })
@@ -445,9 +437,8 @@ extension FilesGraphResolver {
     ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: The error of the cursor of the log.
-    func cursor(context: FilesGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.changes.readyLog.cursor(for: .trusted)
+    func cursor(context: FilesGraphContext, arguments _: NoArguments) async -> String {
+        await context.changes.readyLog.cursor
     }
 
     /// Resolves the source stream of `Subscription.changes`: the changes

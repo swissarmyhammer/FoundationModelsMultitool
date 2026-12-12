@@ -344,7 +344,7 @@ struct RegistryRebuildTests {
             let storeDirectory = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
             let builder = try await MultiTool.Builder(mode: .open)
                 .withShell(storeDirectory: storeDirectory)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                .withFiles(root: root, folderWatch: .none)
                 .withMCP(servers: [server])
             let first = try builder.buildRegistry()
 

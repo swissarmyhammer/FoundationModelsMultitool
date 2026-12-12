@@ -79,7 +79,7 @@ struct FilesAliasTests {
     /// - Returns: The answer of `runCode`.
     private static func run(_ code: String, in setup: Setup) async throws -> String {
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: setup.root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: setup.root, folderWatch: .none)
             .addTool(PathEchoTool())
             .buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -109,14 +109,12 @@ struct FilesAliasTests {
         ],
     ]
 
-    /// The names of `trash` say delete, so each one is the one function that
-    /// runs `trash` with the fact `delete` (`DeleteAliasFactTests`), which
-    /// `tools.files.delete` is.
+    /// Each name of a verb, `delete` for `trash` too, is the one function of
+    /// the verb.
     @Test("each other name of a verb is the verb", arguments: verbNames.keys.sorted())
     func eachNameIsItsVerb(_ verb: String) async throws {
         let names = try #require(Self.verbNames[verb])
-        let function = verb == "trash" ? "delete" : verb
-        let wrong = names.map { #"tools.files.\#($0) === tools.files.\#(function) ? "" : "\#($0)""# }
+        let wrong = names.map { #"tools.files.\#($0) === tools.files.\#(verb) ? "" : "\#($0)""# }
 
         let output = try await Self.run("return [\(wrong.joined(separator: ", "))].join(\"\");", in: Setup())
 

@@ -29,32 +29,26 @@ import Operations
 /// The operations are ``operations``. Each operation name is a verb and a
 /// noun (TestudoApp D250): a change of one field of a session is `edit
 /// session` with that field. The model view of the tool is `search
-/// sessions`, `read session`, `send message`, `reply message`, `read inbox`
+/// sessions`, `read session`, `send message`, `reply message`
 /// and `read external session` (also GraphQL), and `export session` (tool
 /// only). In code mode each operation of the model view is a verb of
 /// `tools.sessions`, for example `tools.sessions.read` for `read session` and
-/// `tools.sessions.readInbox` for `read inbox`. Each other operation is a
+/// `tools.sessions.sendMessage` for `send message`. Each other operation is a
 /// field of the `sessions` GraphQL group only, which the model reaches
 /// through the tool `graphql`. Each answer is plain text, and each error is a corrective
 /// text the model reads in the same turn, never a thrown error.
 ///
 /// The caller session is `ToolContext.current?.sessionID`. A call with no
 /// `ToolContext` reads the directory, but each operation that acts for the
-/// caller — `read inbox`, each message and each change — then gives a
+/// caller — each message and each change — then gives a
 /// corrective.
 ///
 /// **The tool is a value type, and a host copies it** (EXTRAS-9 rule 1): to
 /// the top-level tools of a session, to the registry of `runCode`, and to a
 /// forked session. Each copy shares the directory, the exporter, the
 /// searcher, the sharer, the external session host and the message source that
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
-/// gets, and the record of the messages that `read inbox` gave, which
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` makes one time and `reply message`
-/// reads.
-///
-/// A host with deny rules gives the tool its check with
-/// ``checkingContentReads(with:)``, so that a rule on a read stops each direct
-/// call that gives the content of that read.
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
+/// gets.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
 /// endpoint, ``SessionsGraph``, over the same directory (D75). This package
@@ -83,7 +77,6 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ListSessions.self),
         AnyOperation(ShowSession.self),
         AnyOperation(ReadSession.self),
-        AnyOperation(ReadInbox.self),
         AnyOperation(ReadMessage.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),
@@ -117,15 +110,11 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
 
-    /// The check of the host for the reads of content of a direct call, or
-    /// `nil` for no check — see ``checkingContentReads(with:)``.
-    var contentReadCheck: InnerCallCheck?
-
     /// Makes the `sessions` tool over `directory`.
     ///
     /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`
     /// and `messageSource` with the one endpoint of the directory
-    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``).
+    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
     /// the sharer, the external session host and the message source follow
@@ -150,17 +139,13 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   - messageSource: The source of the messages of the transcripts, for
     ///     `read session` and the `offset` and the `entry` of `read external session`, or
     ///     `nil` when the host cannot give them.
-    ///   - accessSource: Has no effect. Each client sees each session. The
-    ///     parameter goes with the external client (step B of "The external
-    ///     client goes" in the `docs/SHARED-SURFACES.md` of
-    ///     FoundationModelsExtras).
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,
@@ -249,33 +234,15 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
-    /// - Returns: The plain-text answer of the operation, a corrective
-    ///   text, or the denial of a read of content
-    ///   (``checkingContentReads(with:)``).
-    /// - Throws: The error of `OperationTool.call(arguments:)`, and
-    ///   `CancellationError` when the call was cancelled during a check.
+    /// - Returns: The plain-text answer of the operation, or a corrective
+    ///   text.
+    /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
         if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
-        let payload = payloadReader.payload(of: arguments)
-        if let denial = try await contentReadDenial(of: payload) {
-            return denial
-        }
-        guard let contentReadCheck else {
-            return try await answer(to: payload)
-        }
-        return try await ReadAccess.asking(contentReadCheck) { try await answer(to: payload) }
-    }
-
-    /// Runs the operation of a payload.
-    ///
-    /// - Parameter payload: The payload that the operation tool runs.
-    /// - Returns: The plain-text answer of the operation, or a corrective
-    ///   text.
-    /// - Throws: The error of `OperationTool.call(arguments:)`.
-    private func answer(to payload: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
+        return OperationToolAnswer.plainText(
+            of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.

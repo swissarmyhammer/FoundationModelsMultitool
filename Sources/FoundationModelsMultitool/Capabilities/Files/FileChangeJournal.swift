@@ -46,10 +46,8 @@
 // and the journal never keeps it.
 //
 // **The model reads the progress event.** Its `detail` goes into the model
-// input of the next submission. So when a check of the host denies `read file`
-// of a changed file (`FileReadAccess`), the changes of that event have no old
-// text and no new text. The display diff and the attached record go only to the
-// host, and keep them.
+// input of the next submission. The display diff and the attached record go
+// only to the host.
 
 import Foundation
 import FoundationModelsExtras
@@ -81,7 +79,7 @@ import FoundationModelsExtras
 /// after a delivery is empty.
 ///
 /// Recording is **opt in** (``Mode/disabled`` by default, via
-/// ``FileContext/init(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:)``).
+/// ``FileContext/init(root:additionalRoots:recordsChanges:excludePatterns:)``).
 /// A change carries the whole-file text on both sides, thus the patch can be
 /// rendered, and capturing the *old* text costs a write verb a read it would
 /// not otherwise make; a session that does not consume change sets pays
@@ -127,7 +125,7 @@ actor FileChangeJournal {
     /// The session root every ``FileChangeSet`` this journal makes carries, canonicalized.
     ///
     /// Canonicalized with `realpath` at creation, the way ``PathGuard``
-    /// canonicalizes every path it resolves. Both ends must agree: a session
+    /// returns the canonical path of a place it looked up. Both ends must agree: a session
     /// rooted at a symlinked path (a macOS temporary directory's `/var/…`,
     /// say) records changes at canonical `/private/var/…` paths, and a patch
     /// can only render those relative to the root if the root is canonical
@@ -171,20 +169,16 @@ actor FileChangeJournal {
     /// never both.
     ///
     /// The two deliveries reach different readers, so neither replaces the
-    /// other. The model reads the event, so its changes have no text when a
-    /// check of the host denies the read of a changed file
-    /// (``detailForModel(of:spelledPaths:full:)``). The order they are made in
+    /// other. The model reads the event. The order they are made in
     /// decides nothing:
     /// the host posts a run's report after that run's close record, whatever
     /// order the tool wrote the two calls in.
     ///
     /// - Parameters:
     ///   - changes: the committed changes of one verb call.
-    ///   - spelledPaths: the paths of the call as the caller wrote them, made
-    ///     absolute, for the question about the read of the files.
     ///   - context: the ambient `ToolContext` the verb read at the start of
     ///     its call, or `nil` on a bare session.
-    func commit(_ changes: [FileChange], spelledPaths: [String] = [], through context: ToolContext?) async {
+    func commit(_ changes: [FileChange], through context: ToolContext?) async {
         guard !changes.isEmpty else { return }
         if let context {
             for diff in changes.compactMap(Self.displayDiff(of:)) {
@@ -205,35 +199,12 @@ actor FileChangeJournal {
                 op: context.op,
                 correlationID: context.completionToken,
                 kind: .progress,
-                detail: await detailForModel(of: changes, spelledPaths: spelledPaths, full: envelope)
+                detail: envelope
             )
         )
         context.attach(
             ToolCallAttachment(
                 schemaName: FileChangeSet.operationEventDetailKey, contentJSON: envelope))
-    }
-
-    /// The detail of the progress event, which the model reads.
-    ///
-    /// - Parameters:
-    ///   - changes: the changes of the event.
-    ///   - spelledPaths: the paths of the call as the caller wrote them.
-    ///   - full: the envelope with the text of the changes.
-    /// - Returns: `full` when the changes have no text or each check of the
-    ///   host allows the read of their files, else the envelope of the same
-    ///   changes with no text.
-    private func detailForModel(of changes: [FileChange], spelledPaths: [String], full: String) async -> String {
-        guard changes.contains(where: { $0.oldContent != nil || $0.newContent != nil }) else {
-            return full
-        }
-        let changed = changes.flatMap { change in [change.path] + [change.destinationPath].compactMap(\.self) }
-        guard !(await FileReadAccess.canRead(spelledPaths + changed)) else {
-            return full
-        }
-        let hidden = changes.map { change in
-            FileChange(kind: change.kind, path: change.path, destinationPath: change.destinationPath)
-        }
-        return FileChangeSet(root: root, changes: hidden).encodedOperationEventDetail()
     }
 
     // MARK: Display diff

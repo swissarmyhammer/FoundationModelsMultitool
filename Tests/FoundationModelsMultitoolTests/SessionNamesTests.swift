@@ -89,7 +89,6 @@ struct SessionNamesTests {
         session,
         trash,
         message,
-        NounAliasTable(singular: "inbox", plural: "inboxes"),
         NounAliasTable(
             singular: "share", plural: "shares",
             verbs: [
@@ -131,7 +130,7 @@ struct SessionNamesTests {
     /// alias.
     private static let verbSynonyms: [String: Set<String>] = [
         "sessions.export": ["saveSession"],
-        "sessions.search": ["grepSessions", "findSessions"],
+        "sessions.search": ["grepSessions", "findSessions", "find"],
     ]
 
     @Test("code mode takes each verb alias with the noun, and no long form of a verb")

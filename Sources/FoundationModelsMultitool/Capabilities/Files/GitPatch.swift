@@ -3,7 +3,7 @@
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // GitPatch.swift`. The type is internal, the same way `PathGuard` and
-// `Hashline` beside it are.
+// `FileLines` beside it are.
 //
 // eventplan.md § "Consolidation of the siblings": the Agent Client
 // Protocol's diff content carries an optional patch "in git format"
@@ -251,9 +251,9 @@ enum GitPatch {
 
     /// The lines of a content string, in git's line model.
     ///
-    /// Deliberately **not** ``Hashline/splitLines(_:)``: the hashline line
+    /// Deliberately **not** ``FileLines/splitLines(_:)``: that line
     /// model treats `\r\n` and a bare `\r` as terminators and strips them,
-    /// which is right for anchors but wrong for a patch. Git splits on `\n`
+    /// which is right for line numbers but wrong for a patch. Git splits on `\n`
     /// alone and keeps any `\r` as ordinary line content, thus a CRLF file's
     /// terminators survive into the hunk and the applied patch reproduces the
     /// original bytes rather than a silent rewrite of the file to LF.

@@ -15,9 +15,6 @@ import Testing
 @Suite struct EditOutcomeProjectionTests {
     // MARK: Fixtures
 
-    /// The resolved 1-based line used by the anchor fixtures.
-    private static let anchorFixtureLine = 3
-
     /// The 1-based line of the context line beside the candidate fixture.
     private static let contextFixtureLine = 2
 
@@ -47,7 +44,6 @@ import Testing
     // MARK: Status names
 
     @Test func statusNamesMirrorEveryResolutionCase() {
-        #expect(EditOutcomeProjection.statusName(for: .anchor(line: 1)) == "anchor")
         #expect(EditOutcomeProjection.statusName(for: .literal(range: 0..<1)) == "literal")
         #expect(EditOutcomeProjection.statusName(for: .recovered(range: 0..<1)) == "recovered")
         #expect(EditOutcomeProjection.statusName(for: .ambiguous([])) == "ambiguous")
@@ -62,12 +58,10 @@ import Testing
 
     // MARK: Outcome mapping
 
-    @Test func anchorOutcomeCarriesTheResolvedLine() {
-        let outcome = EditOutcomeProjection.outcome(
-            for: .anchor(line: Self.anchorFixtureLine), find: "a-find")
-        #expect(outcome.matchedBy == "anchor")
+    @Test func literalOutcomeCarriesNoDetail() {
+        let outcome = EditOutcomeProjection.outcome(for: .literal(range: 0..<1), find: "a-find")
+        #expect(outcome.matchedBy == "literal")
         #expect(outcome.find == "a-find")
-        #expect(outcome.line == Self.anchorFixtureLine)
         #expect(outcome.candidates == nil)
         #expect(outcome.nearMisses == nil)
         #expect(outcome.note == nil)
@@ -77,7 +71,6 @@ import Testing
         let outcome = EditOutcomeProjection.outcome(for: .literal(range: 0..<1), find: "a-find")
         #expect(outcome.matchedBy == "literal")
         #expect(outcome.find == "a-find")
-        #expect(outcome.line == nil)
         #expect(outcome.candidates == nil)
         #expect(outcome.nearMisses == nil)
         #expect(outcome.note == nil)
@@ -86,7 +79,6 @@ import Testing
     @Test func recoveredOutcomeCarriesOnlyTheMatchName() {
         let outcome = EditOutcomeProjection.outcome(for: .recovered(range: 0..<1), find: "a-find")
         #expect(outcome.matchedBy == "recovered")
-        #expect(outcome.line == nil)
         #expect(outcome.note == nil)
     }
 

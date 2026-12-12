@@ -12,7 +12,7 @@ import Testing
 @Suite("ComposedUnifiedSearchTests")
 struct ComposedUnifiedSearchTests {
     /// The decoded response of a run.
-    typealias Response = ComposedGraphQLPrePassTests.Response
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// The session of the calls that have one.
     static let session = "s1"
@@ -56,7 +56,7 @@ struct ComposedUnifiedSearchTests {
     /// - Throws: A fault of the run, or a response that does not decode.
     func run(
         _ query: String, variables: [String: Map] = [:], on groups: [GraphQLCatalogGroup],
-        viewer: GraphQLViewer? = ComposedGraphQLPrePassTests.person, session: String? = session,
+        viewer: GraphQLViewer? = ComposedGraphQLScopeTests.person, session: String? = session,
         gate: ComposedGraphQLGate = .rootRunWithNoHostRule
     ) async throws -> Response {
         let json = try await asRootModel(viewer: viewer) {
@@ -83,17 +83,14 @@ struct ComposedUnifiedSearchTests {
     ///   - fails: `true` when the search fails. The default is `false`.
     ///   - unknownKeys: The filter keys that no item has. The default has none.
     ///   - scope: The scope of the group. The default is ``GraphQLEndpointScope/server``.
-    ///   - fieldMarks: The marks of the package. The default has none.
     /// - Returns: The options.
     static func options(
-        fails: Bool = false, unknownKeys: [String] = [], scope: GraphQLEndpointScope = .server,
-        fieldMarks: GraphQLFieldMarks = .none
+        fails: Bool = false, unknownKeys: [String] = [], scope: GraphQLEndpointScope = .server
     ) -> UnifiedSearchThingOptions {
         options { options in
             options.fails = fails
             options.unknownKeys = unknownKeys
             options.scope = scope
-            options.fieldMarks = fieldMarks
         }
     }
 
@@ -262,102 +259,6 @@ struct ComposedUnifiedSearchTests {
         #expect(
             Self.shortForms(of: response) == ["apple:\(UnifiedSearchThingFailure.failureCode):", "zebra:-:Zed"],
             "response: \(response)")
-    }
-
-    @Test("a close of the schema during a call gives ENDPOINT_CLOSED in each section and in each group selection")
-    func closeDuringACallGivesClosedSections() async throws {
-        let composed = try ComposedGraphQLSchema(
-            groups: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)))
-        let closing = ClosingCheck(schema: composed)
-
-        let json = try await composed.execute(
-            query: "{ search(query: \"fruit\", nouns: [\"zebra\"]) \(Self.selection) "
-                + "apples { search(query: \"fruit\") { total } } }",
-            viewer: ComposedGraphQLPrePassTests.person, session: Self.session, gate: .rootRun(checks: [closing]))
-        let response = try JSONDecoder().decode(Response.self, from: Data(json.utf8))
-
-        #expect(
-            Self.shortForms(of: response) + Self.codes(of: response)
-                == ["zebra:\(ComposedGraphQLEndpointClosed.closedCode):", ComposedGraphQLEndpointClosed.closedCode],
-            "response: \(response)")
-    }
-
-    /// A check of the gate that closes the composed schema when it checks a field: so the close comes after the call
-    /// opened its groups and before the fan-out runs.
-    final class ClosingCheck: GraphQLFieldCheck {
-        /// The schema that the check closes.
-        let schema: ComposedGraphQLSchema
-
-        /// Makes the check.
-        ///
-        /// - Parameter schema: The schema that the check closes.
-        init(schema: ComposedGraphQLSchema) {
-            self.schema = schema
-        }
-
-        /// Closes the schema, and lets the field run.
-        func check(_: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            schema.close()
-            return nil
-        }
-    }
-
-    // MARK: - The gate
-
-    @Test("a group that the gate denies gives its section with the coded error and no rows")
-    func deniedGroupGivesItsSectionWithTheError() async throws {
-        let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)
-
-        let response = try await run(
-            Self.search("query: \"fruit\""),
-            on: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)),
-            gate: .rootRun(checks: [check]))
-
-        #expect(
-            Self.shortForms(of: response) == ["apple:\(ComposedGraphQLPrePassTests.ruleDeniedCode):", "zebra:-:Zed"],
-            "response: \(response)")
-    }
-
-    @Test(
-        "a search of a session whose folder the viewer cannot see gives the denial of the folder, and nothing else",
-        arguments: [
-            "query: \"fruit\"", "query: \"fruit\", nouns: [\"apple\"]", "query: \"fruit\", nouns: [\"zebra\"]",
-            "query: \"fruit\", nouns: [\"pear\"]", "query: \"is:trashed\"",
-        ])
-    func hiddenFolderRefusesTheSearch(arguments: String) async throws {
-        let gate = ComposedGraphQLPrePassTests.hiddenFolderGate(
-            checks: [ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.ruleDenial)],
-            sessionGroups: ["apples", "zebras"])
-        let apples = Self.options(scope: .sessionFolder, fieldMarks: UnifiedSearchGroups.applesMarks)
-
-        let response = try await run(Self.search(arguments), on: try applesAndZebras(apples: apples), gate: gate)
-
-        #expect(
-            response.errorTexts == ComposedGraphQLPrePassTests.hiddenFolderErrors && response.data == nil,
-            "response: \(response)")
-    }
-
-    @Test("a search of server groups only, of a session that the viewer cannot see, gives the denial of the folder")
-    func hiddenSessionRefusesASearchOfServerGroups() async throws {
-        let gate = ComposedGraphQLPrePassTests.hiddenFolderGate()
-
-        let response = try await run(Self.search("query: \"fruit\""), on: try applesAndZebras(), gate: gate)
-
-        #expect(
-            response.errorTexts == ComposedGraphQLPrePassTests.hiddenFolderErrors && response.data == nil,
-            "response: \(response)")
-    }
-
-    @Test("a group that the gate denies does not fail the call")
-    func deniedGroupDoesNotFailTheCall() async throws {
-        let check = ComposedGraphQLPrePassTests.RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)
-
-        let response = try await run(
-            Self.search("query: \"fruit\""),
-            on: try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesMarks)),
-            gate: .rootRun(checks: [check]))
-
-        #expect(response.errors == nil, "response: \(response)")
     }
 
     @Test("the error of the search of one group goes in its section, and the other sections stay")
@@ -564,45 +465,6 @@ struct ComposedUnifiedSearchTests {
 
         #expect(probe.current.runs.isEmpty)
     }
-
-    // MARK: - The secret value door
-
-    @Test("a model's search call whose variables give a secret value gets SECRET_VALUE_REFUSED before the fan-out")
-    func secretValueIsRefused() async throws {
-        let response = try await run(
-            Self.search("query: \"fruit\""), variables: Self.secretVariables, on: try applesAndZebras(), viewer: nil)
-
-        #expect(response.firstCode == MCPServersRefusal.secretValueRefused.code, "response: \(response)")
-    }
-
-    @Test("a model's search call whose variables give a secret value runs no group")
-    func secretValueRunsNoGroup() async throws {
-        _ = try await run(
-            Self.search("query: \"fruit\""), variables: Self.secretVariables, on: try applesAndZebras(), viewer: nil)
-
-        #expect(probe.current.runs.isEmpty)
-    }
-
-    @Test("the search of each group runs with the viewer of the call: a model gets PERSON_ONLY in a section")
-    func eachSectionRunsWithTheViewerOfTheCall() async throws {
-        let groups = try applesAndZebras(apples: Self.options(fieldMarks: UnifiedSearchGroups.applesPersonOnlyMarks))
-
-        let response = try await run(Self.search("query: \"fruit\""), on: groups, viewer: nil)
-
-        #expect(
-            Self.shortForms(of: response) == ["apple:\(GraphQLFieldDenial.personOnlyCode):", "zebra:-:Zed"],
-            "response: \(response)")
-    }
-
-    /// The variables of a call that give a field of a secret value. The search document does not declare them: a
-    /// search document has no input object, so a secret value can only come in an extra variable.
-    static let secretVariables: [String: Map] = [
-        "input": .dictionary(
-            .init(
-                uniqueKeysWithValues: ModelSecretValueCheck.fieldNames.sorted().map { field in
-                    (field, Map.dictionary(["KEY": .string("s3cr3t")]))
-                }))
-    ]
 
     // MARK: - The composition
 

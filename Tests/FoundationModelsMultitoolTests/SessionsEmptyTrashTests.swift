@@ -200,21 +200,16 @@ struct SessionsEmptyTrashTests {
         #expect(try await setup.has(setup.first.id))
     }
 
-    /// The tool, with no caller session, gives the corrective of
-    /// `MISSING_CALLER`. The mutation, with no viewer and no `ToolContext`,
-    /// has no known origin, and gives `UNKNOWN_CALLER` first.
-    @Test("empty trash with no caller session is refused by the tool and the mutation, and deletes nothing")
+    /// The tool, with no caller session, gives the corrective of `MISSING_CALLER`.
+    @Test("empty trash with no caller session is refused by the tool, and deletes nothing")
     func anEmptyTrashWithNoCallerIsRefused() async throws {
         let setup = Setup()
         try await setup.trashTwo()
 
         let answer = try await SessionsTool(directory: setup.directory).run(
             Fixtures.payload(SessionsEmptyTrashTests.emptyOp))
-        let reply = try await GraphQLReply.runAsUnknownCaller(
-            "mutation { emptyTrash(input: {}) { count } }", on: SessionsGraph.endpoint(of: setup.directory))
 
         #expect(answer == SessionsToolText.noCallerSession(EmptyTrash.opString))
-        #expect(reply.codes == [GraphQLFieldDenial.unknownCallerCode])
         #expect(try await setup.has(setup.first.id))
     }
 

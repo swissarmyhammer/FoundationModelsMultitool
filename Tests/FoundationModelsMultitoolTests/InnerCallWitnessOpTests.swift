@@ -88,7 +88,7 @@ struct InnerCallWitnessOpTests {
     func aWitnessSeesTheResolvedOperationOfAnInnerCall() async throws {
         let root = try makeSeededRoot()
         let session = WitnessedSession(workingDirectory: root)
-        let files = try FilesTool(root: root, deniedPaths: .none)
+        let files = try FilesTool(root: root)
         let edit = GeneratedContent(
             properties: [
                 "op": Self.shortEditOp, "path": Seed.seededFileName, "find": Seed.findText,
@@ -141,7 +141,7 @@ struct InnerCallWitnessOpTests {
     /// - Throws: What `buildRegistry()` throws.
     private func makeRegistry(root: URL) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }
@@ -211,12 +211,13 @@ private struct WitnessedSession {
     /// The site each outer call of the session mounts on.
     let site: MountSite
 
-    /// Makes the session, with ``witness`` on its site.
+    /// Makes the session, with ``witness`` on its site. The site states a settle period of 0, so
+    /// a mounted `runCode` call answers with its pending envelope at once.
     ///
     /// - Parameter workingDirectory: The working directory of the session: the root folder of its tools.
     init(workingDirectory: URL) {
         site = MountSite(
-            sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: FormerDefaults.inlineSettleGrace,
+            sessionID: sessionID, runPlane: runPlane, sink: sink, inlineSettleGrace: 0,
             correctiveRetryCap: nil, personNoticeSink: DroppingPersonNoticeSink(), workingDirectory: workingDirectory,
             callWitness: witness)
     }
@@ -231,8 +232,7 @@ private struct WitnessedSession {
     /// - Throws: When the mount is not a `runCode` tool, when the call does
     ///   not answer with a pending envelope, or when the run does not settle.
     func run(_ code: String, over registry: MultiTool.Registry) async throws -> OperationEvent {
-        let multiTool = MultiTool(
-            registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+        let multiTool = MultiTool(registry: registry)
         let mounted = try #require(
             ToolMounting.makeWrapped(tool: multiTool, site: site, configuration: .synchronous)
                 as? any Tool<RunCodeArguments, String>)

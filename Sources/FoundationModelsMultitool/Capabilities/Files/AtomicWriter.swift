@@ -3,7 +3,7 @@
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // AtomicWriter.swift`. The sibling declares the type `public` for its own
-// module surface; this package keeps it internal, the same way `Hashline`,
+// module surface; this package keeps it internal, the same way `FileLines`,
 // `PathGuard`, and `PathCorrective` beside it do.
 //
 // eventplan.md § "Consolidation of the siblings": the Files capability gets
@@ -813,8 +813,8 @@ enum AtomicWriter {
 
     /// Detect the line-ending convention of `text`.
     ///
-    /// Reuses ``Hashline/splitLines(_:)`` — the single line model the anchors
-    /// are numbered against — to collect the distinct terminators present.
+    /// Reuses ``FileLines/splitLines(_:)`` — the single line model the line
+    /// numbers count against — to collect the distinct terminators present.
     /// Text with a single terminator kind reports that convention; text with
     /// more than one reports ``LineEnding/mixed``; text with no line breaks
     /// reports `nil`.
@@ -823,7 +823,7 @@ enum AtomicWriter {
     /// - Returns: the detected line ending, or `nil` when `text` has no line breaks.
     static func detectLineEnding(in text: String) -> LineEnding? {
         var terminators: Set<String> = []
-        for line in Hashline.splitLines(text) where !line.terminator.isEmpty {
+        for line in FileLines.splitLines(text) where !line.terminator.isEmpty {
             terminators.insert(line.terminator)
         }
         guard let onlyTerminator = terminators.first else { return nil }

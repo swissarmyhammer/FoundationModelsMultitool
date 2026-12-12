@@ -16,7 +16,7 @@ import Testing
 /// The cases are: a nested path makes each absent folder; `parents: false`
 /// with an absent parent gives a correction and makes nothing; a second call
 /// on the same path gives `created: false` and no correction; and a path
-/// where a file is, a path outside the root, and a read-only session each
+/// where a file is, and a path outside the root each
 /// give a correction, change nothing on the disk, and do not throw.
 @Suite(.ownsTemporaryDirectories) struct FilesMakeDirectoryTests {
     // MARK: Test scaffolding
@@ -59,7 +59,7 @@ import Testing
     /// result has `created: true` and no correction.
     @Test func nestedPathMakesEachFolder() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.makeDirectory(path: Self.nestedPath, in: context)
 
@@ -73,7 +73,7 @@ import Testing
     /// correction and no folder is made.
     @Test func absentParentWithoutParentsIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.makeDirectory(path: Self.nestedPath, parents: false, in: context)
 
@@ -87,7 +87,7 @@ import Testing
     /// correction.
     @Test func existingDirectoryIsNotCreatedAgain() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         _ = try await Self.makeDirectory(path: Self.nestedPath, in: context)
 
         let result = try await Self.makeDirectory(path: Self.nestedPath, in: context)
@@ -105,7 +105,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let filePath = TestSupport.path(Self.fileName, in: root)
         try Data(Self.fileContent.utf8).write(to: URL(fileURLWithPath: filePath))
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.makeDirectory(path: filePath, in: context)
 
@@ -119,7 +119,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outsidePath = TestSupport.path(Self.nestedPath, in: outside)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.makeDirectory(path: outsidePath, in: context)
 
@@ -128,15 +128,4 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: TestSupport.path(Self.topFolder, in: outside)))
     }
 
-    /// A call on a read-only session gives a correction and makes no folder.
-    @Test func readOnlySessionIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
-
-        let result = try await Self.makeDirectory(path: Self.nestedPath, in: context)
-
-        #expect(result.correction != nil)
-        #expect(!result.created)
-        #expect(!FileManager.default.fileExists(atPath: TestSupport.path(Self.topFolder, in: root)))
-    }
 }

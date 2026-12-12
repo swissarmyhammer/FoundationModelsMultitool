@@ -44,6 +44,10 @@ final class GroupRunContext: Sendable {
         var extensions: [(responseKey: String, keys: [String: Map])] = []
     }
 
+    /// The owner of the groups of the schema that runs. The resolvers of the root fields of the groups read the
+    /// groups from it: the composed schemas of equal groups share one schema, so the schema holds no owner.
+    let owner: ComposedGraphQLOwner
+
     /// The client that makes the call, or `nil` for the agent of the session itself.
     let viewer: GraphQLViewer?
 
@@ -73,6 +77,7 @@ final class GroupRunContext: Sendable {
     /// Makes the context of one call.
     ///
     /// - Parameters:
+    ///   - owner: The owner of the groups of the schema that runs.
     ///   - viewer: The client that makes the call, or `nil`.
     ///   - session: The session of the call, or `nil`.
     ///   - typenameAlias: The alias of the `__typename` that the package documents ask.
@@ -81,9 +86,10 @@ final class GroupRunContext: Sendable {
     ///     run. The run gives each result, and the response gets the warnings, the notices and the other `extensions`
     ///     keys of each one under its response key. The default has none.
     init(
-        viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
+        owner: ComposedGraphQLOwner, viewer: GraphQLViewer?, session: String?, typenameAlias: String, phase: Phase,
         searches: [String: UnifiedSearchOutcome] = [:]
     ) {
+        self.owner = owner
         self.viewer = viewer
         self.session = session
         self.typenameAlias = typenameAlias
@@ -196,7 +202,7 @@ struct GroupSelectionPlan: Sendable {
     let document: PackageDocument?
 
     /// The path of each root field of the package document in the one namespace, by its response key, for example
-    /// `mutation.notes.trash`. The gate gives it to each check as `GraphQLFieldWork.groupPath`.
+    /// `mutation.notes.trash`.
     let fieldPaths: [String: String]
 
     /// The path of the notices for the person of the selection (D78 (c)): the path of its field, for example
@@ -257,7 +263,6 @@ enum GroupDelegation: Sendable {
 
     /// The selection sends its package document to the endpoint of its package. The notice path of the selection
     /// (``GroupSelectionPlan/noticePath``) goes on each notice of the response of a query or a mutation. A feed keeps
-    /// no notice, so it does not read the path. `reads` gets the second questions of the field checks about the files
-    /// that the document reaches (`ReadReach`), or `nil` when the gate has no field check.
-    case package(PackageDocument, any GraphQLEndpoint, noticePath: String, reads: ReadQuestions?)
+    /// no notice, so it does not read the path.
+    case package(PackageDocument, any GraphQLEndpoint, noticePath: String)
 }

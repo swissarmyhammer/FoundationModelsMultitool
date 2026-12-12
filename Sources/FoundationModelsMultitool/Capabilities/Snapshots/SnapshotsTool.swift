@@ -62,7 +62,7 @@ public struct SnapshotsTool: Tool, OperationDescribing {
     ///     to ``SnapshotsCapability``.
     ///   - hostSession: Gives the host session of an owner of the store, or
     ///     `nil` — the default — to keep the owner. See
-    ///     ``SnapshotsCapability/init(store:sessionKey:hostSession:storeOwner:accessSource:directory:)``.
+    ///     ``SnapshotsCapability/init(store:sessionKey:hostSession:storeOwner:directory:)``.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(

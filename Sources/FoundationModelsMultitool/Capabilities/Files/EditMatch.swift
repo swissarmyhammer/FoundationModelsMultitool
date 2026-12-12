@@ -3,7 +3,7 @@
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // EditMatch.swift`. The sibling declares the type `public` for its own
-// module surface; this package keeps it internal, the same way `Hashline`,
+// module surface; this package keeps it internal, the same way `FileLines`,
 // `PathGuard`, and `PathCorrective` beside it do.
 //
 // This is the pure matching layer under `EditEngine`: it resolves a
@@ -17,12 +17,12 @@
 // pin them.
 //
 // Three differences are on purpose (coordinator decision, card ^hv04ce2:
-// only an exact `find` or a hashline anchor applies):
+// only an exact `find` applies):
 // - The Rust crate also applies a fuzzy match: a line whose similarity
 //   passes an accept threshold and a margin over the next line. Those
 //   numbers have no source but the Rust crate, so this port has no fuzzy
 //   match.
-// - The Rust crate also applies an anchor match: the first and last lines of
+// - The Rust crate also applies a first-and-last-line match: the first and last lines of
 //   the `find`, with the lines between them not compared. That match is not
 //   exact, so this port does not have it.
 // - The Rust crate keeps 3 near-misses (`MAX_NEAR_MISSES`, with no source),
@@ -33,7 +33,7 @@
 //
 // Thus a `find` that no rung locates is a no-match, with the lines ranked by
 // their similarity to the `find` as near-misses. The model then sends an
-// exact `find` or a hashline anchor. The golden vectors of the groups
+// exact `find`. The golden vectors of the groups
 // `nearMiss` and `empty` that show this are not Rust output.
 
 import Foundation
@@ -41,8 +41,7 @@ import FoundationModelsExtras
 
 /// Pure, IO-free literal-find recovery ladder for the `edit files` tool.
 ///
-/// When an `edit files` operation supplies a bare-string `find` (not a hashline
-/// anchor), that string is a *description* of a span, not a byte-exact copy: the
+/// When an `edit files` operation supplies a `find`, that string is a *description* of a span, not a byte-exact copy: the
 /// model may have dropped indentation, normalized line endings, or typed ASCII
 /// in place of typographic punctuation. ``findMatch(find:in:)`` resolves such a
 /// description to a concrete byte span in the original content by climbing a
@@ -63,14 +62,13 @@ import FoundationModelsExtras
 /// When no rung gives a verdict, the result is
 /// ``MatchResult/noMatch(near:notShown:)``: each line of the content, ranked by
 /// its ``similarity(_:_:)`` to `find`, is a near-miss. A near-miss never
-/// applies, however similar it is: the caller sends an exact `find` or a
-/// hashline anchor.
+/// applies, however similar it is: the caller sends an exact `find`.
 ///
 /// Rungs 1 and 2 are an algorithm-exact port of the Rust
 /// `swissarmyhammer-edit-match` crate, and golden vectors generated from the
 /// Rust crate
 /// (`Tests/FoundationModelsMultitoolTests/FilesGoldens/edit-match-golden.json`)
-/// pin them. The Rust crate also has an anchor rung that applies a span whose
+/// pin them. The Rust crate also has a first-and-last-line rung that applies a span whose
 /// middle lines it does not compare, and a fuzzy rung that applies a similar
 /// line; this port has neither, because neither match is exact. The
 /// ``Rung/unicode`` rung is a deliberate extension **beyond** the Rust

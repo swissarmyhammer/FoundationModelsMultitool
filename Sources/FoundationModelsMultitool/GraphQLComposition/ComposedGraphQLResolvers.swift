@@ -14,9 +14,10 @@
 // `ToolContext.current`, reaches the resolvers of the package.
 //
 // The GraphQL library keeps the object types of each schema that it builds
-// for the life of the process, so no closure on a type holds a group. Each
-// closure reaches the groups only through the owner, which it holds weakly
-// (`ComposedGraphQLOwner`).
+// for the life of the process, and the composed schemas of equal groups share
+// one schema. So no closure on a type holds a group or an owner: each closure
+// reaches the groups through the owner in the context of the run
+// (`GroupRunContext.owner`, `ComposedGraphQLOwner`).
 
 import FoundationModelsExtras
 import GraphQL
@@ -28,37 +29,40 @@ enum ComposedGraphQLResolvers {
 
     /// Gives each field of the composed schema its resolver, and each object type of a package its type check.
     ///
-    /// The GraphQL engine reads the fields of a type when it runs, so the fields of each type get their resolver
-    /// here, before the schema runs a document.
+    /// The fields of each type get their resolver here, one time, before the schema is shared or runs a document, so
+    /// the schema is immutable after this call (its lazy members, the validation, the field maps and the interfaces
+    /// of each type, are filled by it).
     ///
-    /// The GraphQL library keeps the object types of the schema for the life of the process. So no closure on a type
-    /// holds a group: the resolver of the root field of a group holds the owner weakly, and reads the resolver of the
-    /// group from it (``ComposedGraphQLOwner``).
+    /// The GraphQL library keeps the object types of the schema for the life of the process, and the composed schemas
+    /// of equal groups share one schema. So no closure on a type holds a group or an owner: the resolver of the root
+    /// field of a group reads the owner from the context of the run, and reads the resolver of the group from it
+    /// (``ComposedGraphQLOwner``).
     ///
     /// - Parameters:
     ///   - schema: The composed schema.
     ///   - groupNames: The names of the groups of the schema: the root fields that delegate to a package.
-    ///   - owner: The owner of the groups and of their resolvers.
-    static func install(on schema: GraphQLSchema, groupNames: Set<String>, owner: ComposedGraphQLOwner) {
+    /// - Throws: An error of the GraphQL library when a type cannot give its fields.
+    static func install(on schema: GraphQLSchema, groupNames: Set<String>) throws {
         let roots = [(schema.queryType, OperationType.query), (schema.mutationType, OperationType.mutation)]
         for case let type as GraphQLObjectType in schema.typeMap.values
         where !type.name.hasPrefix(introspectionPrefix) {
             let operation = roots.first { root, _ in root?.name == type.name }?.1
-            let fields = type.fields
-            type.fields = { [weak owner] in
-                let definitions = try fields()
-                for (name, definition) in definitions {
-                    definition.resolve =
-                        operation.map { operation in
-                            rootFieldResolve(named: name, in: operation, groupNames: groupNames, owner: owner)
-                        } ?? responseKeyResolve
-                }
-                return definitions
+            let fields = try type.fields()
+            for (name, definition) in fields {
+                definition.resolve =
+                    operation.map { operation in
+                        rootFieldResolve(named: name, in: operation, groupNames: groupNames)
+                    } ?? responseKeyResolve
             }
+            type.fields = { fields }
             if operation == nil {
                 type.isTypeOf = isTypeOf(typeNamed: type.name)
             }
         }
+        // The first `graphql` run on a schema validates it and keeps the errors in a member that the library does not
+        // guard, and reads the field maps and the interfaces of each type into their caches. Do it here, before the
+        // schema is shared, so no two runs write them at the same time.
+        _ = validateSchema(schema: schema)
     }
 
     /// Gives the resolver of one root field: the delegation of a group, the unified search of the field `search` in
@@ -68,65 +72,50 @@ enum ComposedGraphQLResolvers {
     ///   - name: The name of the root field.
     ///   - operation: The root type.
     ///   - groupNames: The names of the groups of the schema.
-    ///   - owner: The owner of the groups. The resolver holds it weakly.
     /// - Returns: The resolver, or `nil`.
     private static func rootFieldResolve(
-        named name: String, in operation: OperationType, groupNames: Set<String>, owner: ComposedGraphQLOwner?
+        named name: String, in operation: OperationType, groupNames: Set<String>
     ) -> GraphQLFieldResolve? {
         if groupNames.contains(name) {
-            return rootResolve(of: name, in: operation, owner: owner)
+            return rootResolve(of: name, in: operation)
         }
         return operation == .query && name == ComposedUnifiedSearch.fieldName ? searchResolve : nil
     }
 
     /// Gives the resolver of the root field of one group in one root type: it reads the resolver of the group from
-    /// the owner, and runs it.
+    /// the owner of the run, and runs it.
     ///
     /// - Parameters:
     ///   - group: The name of the group: the name of the root field.
     ///   - operation: The root type.
-    ///   - owner: The owner of the groups. The resolver holds it weakly.
-    /// - Returns: The resolver. It throws ``ComposedGraphQLEndpointClosed`` after the close or the release of the
-    ///   owner.
-    private static func rootResolve(
-        of group: String, in operation: OperationType, owner: ComposedGraphQLOwner?
-    ) -> GraphQLFieldResolve {
-        { [weak owner] source, arguments, context, info in
-            guard let owner else {
-                throw ComposedGraphQLEndpointClosed()
-            }
-            return try await owner.delegation(of: group, in: operation)(source, arguments, context, info)
+    /// - Returns: The resolver. It throws ``ComposedGraphQLEndpointClosed`` after the close of the owner, and
+    ///   `INTERNAL` when the engine ran the composed schema with no run context.
+    private static func rootResolve(of group: String, in operation: OperationType) -> GraphQLFieldResolve {
+        { source, arguments, context, info in
+            let (run, _) = try runContext(of: context, info: info)
+            return try await run.owner.delegation(of: group, in: operation)(source, arguments, context, info)
         }
     }
 
     /// Gives the resolver of the root field of each group, by the root type, then by the name of the group.
     ///
-    /// - Parameter packages: The package of each group.
-    /// - Returns: The resolvers of the query type and of the mutation type.
-    static func delegations(of packages: [GroupPackageSchema]) -> [OperationType: [String: GraphQLFieldResolve]] {
-        Dictionary(
-            uniqueKeysWithValues: [OperationType.query, .mutation].map { operation in
-                (operation, delegations(of: packages, in: operation))
-            })
-    }
-
-    /// Gives the resolver of the root field of each group in one root type.
-    ///
     /// - Parameters:
-    ///   - packages: The package of each group.
-    ///   - operation: The root type.
-    /// - Returns: The resolver of each group, by the name of the group.
-    private static func delegations(
-        of packages: [GroupPackageSchema], in operation: OperationType
-    ) -> [String: GraphQLFieldResolve] {
-        Dictionary(
-            packages.map { package in
-                (
-                    package.group.name,
-                    delegation(to: package.group, packageRootTypeName: package.rootTypeName(of: operation))
-                )
-            }
-        ) { first, _ in first }
+    ///   - groups: The groups.
+    ///   - packageRootTypeNames: The name of the root type of the package of each group, by the root type, then by
+    ///     the name of the group (``ComposedSchemaParts/packageRootTypeNames``).
+    /// - Returns: The resolvers of the query type and of the mutation type.
+    static func delegations(
+        of groups: [GraphQLCatalogGroup], packageRootTypeNames: [OperationType: [String: String]]
+    ) -> [OperationType: [String: GraphQLFieldResolve]] {
+        packageRootTypeNames.mapValues { rootTypeNames in
+            Dictionary(
+                groups.compactMap { group in
+                    rootTypeNames[group.name].map { name in
+                        (group.name, delegation(to: group, packageRootTypeName: name))
+                    }
+                }
+            ) { first, _ in first }
+        }
     }
 
     // MARK: - The resolvers
@@ -249,15 +238,10 @@ enum ComposedGraphQLResolvers {
                 detail: "The gate pre-pass did not check the selection \(key) of the group \(group.name).")
         case .empty?:
             return Map.dictionary([:])
-        case .package(let document, let endpoint, let noticePath, let reads)?:
+        case .package(let document, let endpoint, let noticePath)?:
             let viewer = run.viewer
-            let send: @Sendable () async throws -> String = {
-                try await endpoint.execute(
-                    query: document.text, variables: document.variables, operationName: nil, viewer: viewer)
-            }
-            // The response leaves the group only when each field check allows the files that it reaches.
-            let json =
-                if let reads { try await ReadReach.asking(reads, during: send) } else { try await send() }
+            let json = try await endpoint.execute(
+                query: document.text, variables: document.variables, operationName: nil, viewer: viewer)
             let response = try PackageResponse(json: json)
             run.collect(response, underGroupKey: key, ofGroup: group.name, noticePath: noticePath)
             guard let data = response.data else {

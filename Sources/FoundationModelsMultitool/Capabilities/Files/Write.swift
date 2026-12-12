@@ -18,7 +18,7 @@
 //
 // A write the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a path
-// outside the root, a read-only target, a read-only session, and a failed
+// outside the root and a failed
 // write are each a mistake the model corrects inside the same answer. A
 // thrown error would end the answer instead.
 
@@ -61,10 +61,6 @@ struct WriteResult {
     /// it. Empty on a correction.
     var hash: String
 
-    /// The written content tagged with absolute `N:HH|text` hashline
-    /// anchors, one entry per line, identical to a subsequent read's lines.
-    var taggedContent: [String]
-
     /// Why nothing was written, or `nil` when the envelope stands.
     var correction: String?
 }
@@ -73,20 +69,16 @@ extension Write {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a write on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `write` verb cannot change files."
-
     /// The description of a path that validated but could not be written, before the `: path` suffix.
     private static let writeFailureDescription = "The file could not be written"
 
     /// A result carrying only a correction: empty path, zero bytes, empty
-    /// hash, no tagged line.
+    /// hash.
     ///
     /// - Parameter message: the correction the model reads and acts on.
     /// - Returns: the corrective ``WriteResult``.
     private static func corrective(_ message: String) -> WriteResult {
-        WriteResult(path: "", bytesWritten: 0, hash: "", taggedContent: [], correction: message)
+        WriteResult(path: "", bytesWritten: 0, hash: "", correction: message)
     }
 
     // MARK: Change recording
@@ -121,7 +113,7 @@ extension Write {
     /// Writes the content and answers the envelope, or the correction that
     /// says why nothing was written.
     ///
-    /// Rejects a read-only session, then validates the path via the
+    /// Validates the path via the
     /// context's ``PathGuard`` for a write, then writes
     /// the UTF-8 content through ``AtomicWriter``. When the session's
     /// ``FileChangeJournal`` records, or the call has an ambient context, the
@@ -163,8 +155,6 @@ extension Write {
         steps: AtomicWriter.RenameSteps = .system
     ) async throws -> WriteResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
-
         let outcome: Result<WriteResult, AtomicWriter.DestinationExistsError> = await context.pathGuard
             .validate(arguments.path, for: .write)
             .resolveAsync(corrective: { .success(Self.corrective($0)) }) { url in
@@ -184,17 +174,14 @@ extension Write {
                                 shownPath: context.pathGuard.shownPath(of:))))
                 }
                 if let change {
-                    await context.changes.commit(
-                        [change], spelledPaths: [context.pathGuard.absolutePath(of: arguments.path)],
-                        through: toolContext)
+                    await context.changes.commit([change], through: toolContext)
                 }
 
                 return .success(
                     WriteResult(
                         path: url.path,
                         bytesWritten: data.count,
-                        hash: Hashline.wholeFileHash(bytes: data),
-                        taggedContent: Hashline.taggedLines(of: arguments.content),
+                        hash: FileLines.wholeFileHash(bytes: data),
                         correction: nil
                     ))
             }
@@ -202,8 +189,7 @@ extension Write {
     }
 }
 
-/// Writes content to a file atomically, returning its freshness token and
-/// hashline-tagged content.
+/// Writes content to a file atomically, returning its freshness token.
 ///
 /// The contract: the write goes through ``AtomicWriter`` — the new bytes
 /// land in a sibling temporary file and an atomic rename replaces the
@@ -211,16 +197,14 @@ extension Write {
 /// stray temporary behind, and overwriting preserves the target's
 /// permission bits. The write is an unconditional clobber — there is no
 /// freshness precondition, matching the upstream `files` tool, where
-/// lost-update protection lives in anchored edits rather than in the
-/// write. The result's `hash` is the whole-file freshness token over the
-/// written bytes and `taggedContent` is those bytes tagged with absolute
-/// `N:HH|text` anchors, both exactly as a subsequent read of the same path
-/// computes them, thus a chained edit resolves anchors without an
-/// intervening read. The path is bounded through the session's
+/// lost-update protection lives in the exact text of an edit's `find` rather
+/// than in the write. The result's `hash` is the whole-file freshness token
+/// over the written bytes, exactly as a subsequent read of the same path
+/// computes it. The path is bounded through the session's
 /// ``PathGuard``, and the session's ``FileChangeJournal`` delivers the
 /// change to the session when it is recording. Under an ambient context, the
 /// journal also posts the display diff of the change to the client. A path
-/// outside the root, a read-only target, a read-only session, and a
+/// outside the root and a
 /// failed write each come back as a `correction` rather than as an error.
 ///
 /// The context it writes against is the context the files capability owns,
@@ -239,11 +223,8 @@ struct Write: Tool {
         moves a file or a whole directory to the Trash. It writes \
         content to a file atomically, \
         replacing any existing file whole. The result carries bytesWritten, the whole-file \
-        freshness hash over the written bytes, and taggedContent — the written lines tagged as \
-        N:HH|text, identical to what a subsequent read returns, thus a chained edit resolves \
-        anchors without an intervening \
-        read. A path outside the session root, a read-only target, a \
-        read-only session, and a failed write each come back as a correction rather than as \
+        freshness hash over the written bytes. A path outside the session root and a \
+        failed write each come back as a correction rather than as \
         an error — read it, correct the call, and ask again.
         """
 

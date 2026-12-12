@@ -5,19 +5,28 @@ import Testing
 
 /// Tests for `WebFetcher`: the byte limit, the status, the response fields,
 /// the text decode, the session timers, the cancel of a load, the
-/// `User-Agent`, the cookies, and the unguarded request for host
-/// configuration.
+/// `User-Agent`, the cookies, and the request to a loopback address.
 ///
 /// A `WebStub` answers each request, thus no test uses the network.
 @Suite("WebFetcher")
 struct WebFetcherTests {
+    /// Puts a regular file where the folder of the page files must be, thus
+    /// the system cannot make that folder.
+    ///
+    /// - Parameter stub: The stub whose session folder the fetcher uses.
+    private static func blockSessionFolder(of stub: WebStub) throws {
+        try UserFolder.make(stub.sessionFolder.url.deletingLastPathComponent())
+        try Data().write(to: stub.sessionFolder.url)
+    }
+
     /// The URL of a page that each test loads.
     private static let pageURL = "https://site.example/page"
 
     /// The URL of a second page on the same host.
     private static let secondPageURL = "https://site.example/second"
 
-    /// The URL of the SearXNG instance that a host runs on its own computer.
+    /// The URL of a service on the computer itself, for example a SearXNG
+    /// instance that a host runs.
     private static let searxngURL = "http://127.0.0.1:8888/search"
 
     /// The `Content-Type` header name.
@@ -56,8 +65,8 @@ struct WebFetcherTests {
     private static let endlessReply = WebStubReply.endless(
         status: WebStub.okStatus, headers: [contentType: jsonType])
 
-    /// The end of the name of the body file of a fetch.
-    private static let bodyFileSuffix = ".body"
+    /// The end of the name of the scratch file of a download.
+    private static let bodyFileSuffix = ".download"
 
     /// The time limit of a session timer that never fires.
     private static let noTimer = TimeInterval.infinity
@@ -118,14 +127,12 @@ struct WebFetcherTests {
         #expect(fetched.stoppedAtByteLimit == nil)
     }
 
-    @Test("the body of a load is in a file in the page folder of the policy")
-    func theBodyIsInAFile() async throws {
+    @Test("the scratch file of a load is removed after the body is read")
+    func theScratchFileIsRemoved() async throws {
         let body = Data(repeating: UInt8(ascii: "c"), count: Self.oversizeCount)
         let (stub, result) = try await Self.loadPage(.respond(status: WebStub.okStatus, headers: [:], body: body))
         _ = try result.get()
-        let files = try #require(FileManager.default.subpaths(atPath: stub.pageDirectory.path))
-        let bodyFiles = files.filter { $0.hasSuffix(".body") }
-        #expect(try bodyFiles.map { try Data(contentsOf: stub.pageDirectory.appendingPathComponent($0)) } == [body])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: stub.sessionFolder.url.path).isEmpty)
     }
 
     /// A regular file stands where the page folder must be, thus the system
@@ -133,7 +140,7 @@ struct WebFetcherTests {
     @Test("a page folder that cannot be made gives the page-not-stored failure, not a network failure")
     func unwritablePageFolderFails() async throws {
         let stub = WebStub(routes: [Self.pageURL: .respond(status: WebStub.okStatus, headers: [:], body: Data())])
-        try Data().write(to: stub.pageDirectory)
+        try Self.blockSessionFolder(of: stub)
 
         let result = try await stub.makeFetcher().load(WebStub.request(to: Self.pageURL))
 
@@ -147,7 +154,7 @@ struct WebFetcherTests {
     @Test("a page folder that cannot be made stops the download of the body")
     func unwritablePageFolderStopsTheDownload() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.endlessReply])
-        try Data().write(to: stub.pageDirectory)
+        try Self.blockSessionFolder(of: stub)
         let fetcher = stub.makeFetcher()
 
         let result = try await fetcher.load(WebStub.request(to: Self.pageURL))
@@ -188,8 +195,8 @@ struct WebFetcherTests {
         let fetcher = stub.makeFetcher()
         // The watch needs the folder. The fetcher makes its folder with the
         // same call, and that call accepts a folder that exists.
-        try UserFolder.makePrivate(fetcher.pageFolder)
-        let bodyFileWatch = try FolderEntryWatch(folder: fetcher.pageFolder, suffix: Self.bodyFileSuffix)
+        try UserFolder.make(fetcher.sessionFolder.url)
+        let bodyFileWatch = try FolderEntryWatch(folder: fetcher.sessionFolder.url, suffix: Self.bodyFileSuffix)
         defer { bodyFileWatch.stop() }
         let request = try WebStub.request(to: Self.pageURL)
         let loading = try await EventRace.watch(
@@ -205,9 +212,8 @@ struct WebFetcherTests {
         let failure = #expect(throws: WebFetchFailure.self) { try result.get() }
         #expect(failure?.correctiveMessage.hasPrefix("The request to \(Self.pageURL) failed: ") == true)
         #expect(stub.stoppedURLs == [Self.pageURL])
-        // "Keep everything": the body file of the cancelled fetch stays.
-        let files = FileManager.default.subpaths(atPath: fetcher.pageFolder.path) ?? []
-        #expect(files.filter { $0.hasSuffix(Self.bodyFileSuffix) }.count == 1)
+        // The scratch file of the cancelled download is removed.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: fetcher.sessionFolder.url.path).isEmpty)
     }
 
     @Test("a body larger than maxBytes stops at the limit and names the limit")
@@ -347,9 +353,7 @@ struct WebFetcherTests {
         callerConfiguration.timeoutIntervalForRequest = Self.callerTimerSeconds
         callerConfiguration.timeoutIntervalForResource = Self.callerTimerSeconds
         let fetcher = WebFetcher(
-            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
-        )
+            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(), sessionFolder: WebSessionFolder())
         let configuration = fetcher.session.configuration
         #expect(configuration.timeoutIntervalForRequest == Self.noTimer)
         #expect(configuration.timeoutIntervalForResource == Self.noTimer)
@@ -423,9 +427,7 @@ struct WebFetcherTests {
     func sessionHasNoCookiesAndNoCache() {
         let callerConfiguration = WebStub(routes: [:]).sessionConfiguration
         let fetcher = WebFetcher(
-            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
-        )
+            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(), sessionFolder: WebSessionFolder())
         let configuration = fetcher.session.configuration
         #expect(!configuration.httpShouldSetCookies)
         #expect(configuration.httpCookieAcceptPolicy == .never)
@@ -434,26 +436,15 @@ struct WebFetcherTests {
         #expect(callerConfiguration.httpShouldSetCookies)
     }
 
-    // MARK: - Guard
+    // MARK: - Where the model asks
 
-    @Test("a guarded request to a loopback address is refused and not sent")
-    func guardedLoopbackIsRefused() async throws {
-        let stub = WebStub(routes: [
-            Self.searxngURL: .respond(status: WebStub.okStatus, headers: [:], body: Data()),
-        ])
-        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL))
-        let expected = WebGuardRefusal(reason: "the host 127.0.0.1 is on the blocklist")
-        #expect(throws: WebFetchFailure.refused(expected)) { try result.get() }
-        #expect(stub.requests.isEmpty)
-    }
-
-    @Test("with guarded: false, a request to http://127.0.0.1:8888/search is sent")
-    func unguardedRequestIsSent() async throws {
+    @Test("a request to a loopback address is sent")
+    func loopbackRequestIsSent() async throws {
         let body = Data(#"{"results": []}"#.utf8)
         let stub = WebStub(routes: [
             Self.searxngURL: .respond(status: WebStub.okStatus, headers: [:], body: body),
         ])
-        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL), guarded: false)
+        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL))
         #expect(try result.get().bytes == body)
         #expect(stub.requestedURLs == [Self.searxngURL])
     }

@@ -235,7 +235,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return summary.id
         case .ambiguous(let matches):
-            throw await ambiguity(of: text, among: matches, outcome: outcome)
+            throw ambiguity(of: text, among: matches, outcome: outcome)
         case .none:
             throw SessionsRefusal(.notFound, scope.noMatch(text))
         }
@@ -300,7 +300,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return summary
         case .ambiguous(let matches):
-            throw await Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw Self.ambiguity(of: reference, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             return nil
         }
@@ -387,7 +387,7 @@ extension SessionsVisibility {
         case .session(let summary):
             return .session(summary.id)
         case .ambiguous(let matches):
-            throw await Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
+            throw Self.ambiguity(of: shortID, among: matches, outcome: SessionsToolText.notSentSentence)
         case .none:
             throw SessionsRefusal(.invalidAddress, SessionsToolText.notAShortID(written))
         }
@@ -419,9 +419,7 @@ extension SessionsVisibility {
     }
 
     /// The refusal of a reference that names more than one session: the call
-    /// does nothing, and the corrective lists each match. It shows the title
-    /// and the folder of a match only when the call can run `show session` of
-    /// it (``SessionShowAccess``).
+    /// does nothing, and the corrective lists each match with its title and its folder.
     ///
     /// - Parameters:
     ///   - reference: The reference, as written.
@@ -430,15 +428,9 @@ extension SessionsVisibility {
     /// - Returns: The refusal.
     private static func ambiguity(
         of reference: String, among matches: [SessionSummary], outcome: String
-    ) async -> SessionsRefusal {
-        var shown: Set<ULID> = []
-        for match in matches {
-            if await SessionShowAccess.canShow(match.id) {
-                shown.insert(match.id)
-            }
-        }
-        return SessionsRefusal(
+    ) -> SessionsRefusal {
+        SessionsRefusal(
             .ambiguousReference,
-            SessionsToolText.ambiguousReference(reference, matches: matches, showing: shown, outcome: outcome))
+            SessionsToolText.ambiguousReference(reference, matches: matches, outcome: outcome))
     }
 }

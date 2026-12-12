@@ -26,17 +26,17 @@ struct SessionsEditMergeTests {
     private static let editOp = "edit session"
 
     /// The count of the operations that a model sees: the model view of the
-    /// tool (`search sessions`, `read session`, `read inbox`, `send message`,
+    /// tool (`search sessions`, `read session`, `send message`,
     /// `reply message`, `export session` and `read external session`). Each
     /// other operation is GraphQL only.
-    private static let operationCount = 7
+    private static let operationCount = 6
 
     /// The op strings that the tool does not have now. `edit message` is not
     /// an operation of the tool: a mark as read is only the `updateMessage`
     /// mutation of the endpoint (the user, 2026-12-08).
     private static let removedOps = [
         "rename session", "pin session", "unpin session", "archive session", "unarchive session", "edit message",
-        "remove session",
+        "remove session", "read inbox",
     ]
 
     /// The mutations that the endpoint does not have now. `removeSession` is

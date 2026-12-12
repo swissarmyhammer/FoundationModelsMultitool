@@ -420,16 +420,6 @@ extension MCPElicitationTests {
         withExtendedLifetime(scripted) {}
     }
 
-    /// The MCP specification does not let a server ask for a secret in form
-    /// mode, thus the relay sets no secret flag on a question of a server.
-    @Test("a form question of an MCP server is not sensitive")
-    func aServerFormQuestionIsNotSensitive() async throws {
-        let sink = try await Self.answeringSinkAfterElicitEcho(
-            serverPresence: .interactive, contextPresence: .interactive)
-
-        #expect(await sink.questions.map(\.sensitive) == [false])
-    }
-
     /// The answer of a user goes to the server only. A form accept and an
     /// accept of a URL flow each carry ``secretAnswer``, and the capture fails
     /// the case when a record holds that text. The check of the records proves

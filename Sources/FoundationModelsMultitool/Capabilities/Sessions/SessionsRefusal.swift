@@ -51,12 +51,6 @@ struct SessionsRefusal: CodedError {
         /// The server has no launcher, so it starts no session.
         case missingLauncher = "MISSING_LAUNCHER"
 
-        /// A message is too deep in its chain of messages.
-        case deepChain = "DEEP_CHAIN"
-
-        /// A message is longer than the limit.
-        case longMessage = "LONG_MESSAGE"
-
         /// The session is in the Trash: a trash of it, or another call that
         /// needs a session that is not in the Trash.
         case trashedSession = "TRASHED_SESSION"
@@ -72,10 +66,6 @@ struct SessionsRefusal: CodedError {
         /// session.
         case missingCaller = "MISSING_CALLER"
 
-        /// A call of the agent names, as the source session of a message, a
-        /// session that is not its caller session (D199 (f)).
-        case sourceNotCaller = "SOURCE_NOT_CALLER"
-
         /// The server has no exporter, so it cannot export a session
         /// (D202 (g)).
         case missingExporter = "MISSING_EXPORTER"
@@ -89,9 +79,6 @@ struct SessionsRefusal: CodedError {
 
         /// The message source could not give the messages of the session.
         case readFailed = "READ_FAILED"
-
-        /// A file path is absolute, or goes out of the session folder.
-        case invalidPath = "INVALID_PATH"
 
         /// The file of an export exists, and the call does not replace it.
         case fileExists = "FILE_EXISTS"

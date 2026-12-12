@@ -23,6 +23,10 @@ import GraphQL
 struct GitGraphContext: GraphQLRunContext {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
+
+    /// The change feed of the repository, for the `cursor` query and the
+    /// `changes` subscription. A subscription holds it through its context.
+    let changes: GitChangeFeed
 }
 
 // MARK: - Resolver
@@ -96,16 +100,11 @@ struct GitGraphResolver: Sendable {
     /// The folders of the path can be absent, because the path can name a
     /// file of the history.
     ///
-    /// - Parameters:
-    ///   - path: The path of the call.
-    ///   - kinds: The kinds of refusal that throw. A refusal of another kind
-    ///     stays with the verb, which gives it as its correction
-    ///     (`INVALID_GIT_REQUEST`).
+    /// - Parameter path: The path of the call.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
-    ///   denied path, each when `kinds` holds its kind.
-    func checkPath(_ path: String, refusing kinds: Set<PathViolation.Kind> = [.refused, .denied]) throws {
-        _ = try GitGraphError.guardedURL(of: path, by: git.pathGuard, refusing: kinds)
+    ///   guard refuses.
+    func checkPath(_ path: String) throws {
+        _ = try GitGraphError.guardedURL(of: path, by: git.pathGuard)
     }
 
     /// Sends a path argument through the path guard, and gives its location.
@@ -113,8 +112,7 @@ struct GitGraphResolver: Sendable {
     /// - Parameter path: The path of the call.
     /// - Returns: The URL that the guard gives.
     /// - Throws: ``GitGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, and ``GitGraphError/pathDenied(reason:)`` for a
-    ///   denied path.
+    ///   guard refuses.
     func guardedURL(of path: String) throws -> URL {
         try GitGraphError.guardedURL(of: path, by: git.pathGuard)
     }
@@ -163,12 +161,7 @@ struct GitGraphAPI: API {
 
     /// The text of the description of a `path` argument.
     static let pathDescription =
-        "The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED, "
-        + "and a path that the host denies gives PATH_DENIED."
-
-    /// The sentence that a list or a diff adds to its description: it leaves
-    /// out each file in a denied path of the host.
-    static let deniedFilesSentence = "A file in a path that the host denies is not in it."
+        "The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED."
 
     /// The text of the description of a `ref` argument.
     static let refDescription = "A branch, a tag, a sha, or a form such as HEAD~1."
@@ -216,6 +209,7 @@ struct GitGraphAPI: API {
                     of: GitGraphEntityChange.self, itemType: entityChangeTypeName,
                     description: "One page of the changes of a semantic diff.")
                 diffType()
+                repositoryChangeType()
             }
             .addQuery {
                 statusField()
@@ -226,6 +220,10 @@ struct GitGraphAPI: API {
                 changesField()
                 blameField()
                 diffField()
+                cursorField()
+            }
+            .addSubscription {
+                feedChangesField()
             }
             .build()
     }

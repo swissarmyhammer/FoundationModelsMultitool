@@ -38,9 +38,10 @@ enum FileNames {
     /// verb (``toolOperationVerbs``).
     ///
     /// `list` has no field: it gives the entries of one folder, and
-    /// `Query.files` gives the tree below the folder. `makeDirectory` has no
-    /// row: no operation of the tool does its work alone, and its field
-    /// `addFolder` is in the `files` GraphQL group.
+    /// `Query.files` gives the tree below the folder. `search` has no field
+    /// either: it is the verb of the tool, and its fields are `glob` and
+    /// `grep`. `makeDirectory` has no row: no operation of the tool does its
+    /// work alone, and its field `addFolder` is in the `files` GraphQL group.
     static let operations = [
         Operation(verb: "show", toolVerb: "read", field: ("Query", "file")),
         Operation(verb: "add", toolVerb: "write", field: ("Mutation", "addFile")),
@@ -48,6 +49,7 @@ enum FileNames {
         Operation(verb: "list", toolVerb: "list", field: nil),
         Operation(verb: "glob", toolVerb: "search", field: ("Query", "glob")),
         Operation(verb: "grep", toolVerb: "search", field: ("Query", "grep")),
+        Operation(verb: SearchNames.verb, toolVerb: "search", field: nil),
         Operation(verb: "patch", toolVerb: "edit", field: ("Mutation", "patchFiles")),
         Operation(verb: "remove", toolVerb: "trash", field: ("Mutation", "removeFile")),
         Operation(verb: "removeDirectory", toolVerb: "trash", field: ("Mutation", "removeFolder")),
@@ -64,20 +66,22 @@ enum FileNames {
     /// group.
     ///
     /// The evidence: the SWE-bench run of 2026-10-05 called `listFiles` and
-    /// `find` for the name search (`glob`) of `files.search`. Run
+    /// `find` for the name search of `files.search`. Run
     /// bench24-1023b called `files.search` for the text search of
     /// `files.search` and a bare `ls` for `files.list`. The other names are
     /// the same intent in the words of a shell.
     ///
-    /// In the tool, `listFiles` and `findFiles` are `glob`. `find` names a
-    /// search and never a list (catalog contract). The endpoint takes
-    /// `search` only: GraphQL is strict. `trash` is not an alias of `remove`:
-    /// it becomes the verb that moves a file to the trash.
+    /// In the tool, `listFiles` and `findFiles` are `glob`. `find` is the
+    /// alias of `search` (``SearchNames``): the search of the files, by name
+    /// or by text, and never a list. `glob` keeps its own name. The endpoint
+    /// takes `search` only: GraphQL is strict. `trash` is not an alias of
+    /// `remove`: it becomes the verb that moves a file to the trash.
     static let verbAliases: [String: [String]] = [
         "show": ["show", "get", "read", "cat", "view", "open", "readFile", "readText", "getFile"],
         "add": ["write", "save", "saveFile"],
         "list": ["ls", "dir", "listDir", "listDirectory", "readDir", "lsDir", "listFolder"],
-        "glob": ["find", "findFiles", "listFiles"],
+        SearchNames.verb: [SearchNames.findVerb],
+        "glob": ["findFiles", "listFiles"],
         "grep": ["search", "rg", "findText", "searchText", "searchFiles"],
         "makeDirectory": ["mkdir", "makeDir", "createDirectory", "createDir", "newDirectory"],
         "remove": ["remove", "delete", "rm", "del", "unlink", "erase"],

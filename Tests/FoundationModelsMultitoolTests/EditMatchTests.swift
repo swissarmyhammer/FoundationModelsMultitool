@@ -16,9 +16,9 @@ import Testing
 ///
 /// Two differences from the Rust crate are on purpose, and the fixtures that
 /// show them are not Rust output:
-/// - The Rust crate applies a fuzzy match and a first/last-line anchor match;
-///   this port does neither, because only an exact `find` or a hashline
-///   anchor applies (coordinator decision, card ^hv04ce2). A `find` that no
+/// - The Rust crate applies a fuzzy match and a first/last-line match;
+///   this port does neither, because only an exact `find`
+///   applies (coordinator decision, card ^hv04ce2). A `find` that no
 ///   rung locates is a no-match whose near-misses are the lines ranked by
 ///   similarity. The `nearMiss` group and `empty_find_blank_lines_no_match`
 ///   show this.

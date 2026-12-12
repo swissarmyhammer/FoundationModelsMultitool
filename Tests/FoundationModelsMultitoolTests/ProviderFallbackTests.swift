@@ -4,8 +4,7 @@ import Testing
 
 /// Tests for `WebSearchChain`: each failure kind goes to the next provider and
 /// adds one note, the first provider with hits wins, the all-fail correction,
-/// the relaxed second run, the unsupported-field note, and the redaction of key
-/// values.
+/// the relaxed second run, and the unsupported-field note.
 ///
 /// Each provider is a ``FakeSearchAdapter``, and a `WebStub` answers each
 /// request, thus no test uses the network. A test of the relaxed second run
@@ -275,17 +274,14 @@ struct ProviderFallbackTests {
         #expect(notes.first?.hasPrefix(lead) == true)
     }
 
-    @Test("a guard refusal skips the provider with one note and sends no request")
-    func guardRefusalSkips() async throws {
-        let loopback = try FakeSearchAdapter(name: "braveHTML", endpoint: Self.url("http://127.0.0.1/search"))
-        let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
-        let outcome = try await Self.chain([(.braveHTML, loopback), Self.duckDuckGoHTML()], stub: stub)
-            .search(WebSearchQuery(text: "swift"))
-        #expect(
-            outcome.hitNotes == [
-                "braveHTML: skipped, the address is not allowed: the host 127.0.0.1 is on the blocklist."
-            ])
-        #expect(stub.requestedURLs == [Self.endpoint("duckDuckGoHTML")])
+    @Test("a provider at a loopback address gets its request")
+    func loopbackProviderGetsItsRequest() async throws {
+        let local = "http://127.0.0.1/search"
+        let loopback = try FakeSearchAdapter(name: "braveHTML", endpoint: Self.url(local))
+        let stub = WebStub(routes: [local: Self.hitsReply()])
+        let outcome = await Self.chain([(.braveHTML, loopback)], stub: stub).search(WebSearchQuery(text: "swift"))
+        #expect(outcome == .hits(provider: "braveHTML", hits: Self.expectedHits(), notes: []))
+        #expect(stub.requestedURLs == [local])
     }
 
     @Test("a request that the adapter cannot make skips the provider with one note")
@@ -333,16 +329,6 @@ struct ProviderFallbackTests {
         ).search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "braveAPI", hits: Self.expectedHits(), notes: []))
         #expect(stub.requests.first?.headers[FakeSearchAdapter.keyHeader] == Self.keyValue)
-    }
-
-    @Test("an adapter of host configuration sends its request with no guard check")
-    func hostConfigurationIsUnguarded() async throws {
-        let local = "http://127.0.0.1/search"
-        let searxng = try FakeSearchAdapter(name: "searxng", endpoint: Self.url(local), isHostConfiguration: true)
-        let stub = WebStub(routes: [local: Self.hitsReply()])
-        let base = try Self.url("http://127.0.0.1/")
-        let outcome = await Self.chain([(.searxng(base), searxng)], stub: stub).search(WebSearchQuery(text: "swift"))
-        #expect(outcome == .hits(provider: "searxng", hits: Self.expectedHits(), notes: []))
     }
 
     // MARK: - All fail
@@ -519,23 +505,6 @@ struct ProviderFallbackTests {
             ])
     }
 
-    @Test("a key value in the relaxed text shows <redacted> in the relaxed note")
-    func relaxedNoteRedactsKey() async throws {
-        let stub = WebStub(routes: [
-            Self.endpoint("braveAPI", run: Self.exactRun): Self.textReply(""),
-            Self.endpoint("braveAPI", run: Self.relaxedRun): Self.hitsReply()
-        ])
-        let provider = try Self.routed(
-            .braveAPI(.environment(Self.keyVariable)), "braveAPI",
-            exact: "\"swift\" \(Self.keyValue)", relaxed: "swift \(Self.keyValue)")
-        let outcome = await Self.chain([provider], stub: stub, environment: [Self.keyVariable: Self.keyValue])
-            .search(WebSearchQuery(text: "\"swift\" \(Self.keyValue)"))
-        #expect(
-            outcome
-                == .hits(
-                    provider: "braveAPI", hits: Self.expectedHits(), notes: [Self.relaxedNoteLead + "swift <redacted>"]))
-    }
-
     // MARK: - Unsupported fields
 
     @Test("each query field that the winner does not support adds one note")
@@ -597,41 +566,5 @@ struct ProviderFallbackTests {
         let stub = WebStub(routes: [Self.endpoint("duckDuckGoHTML"): Self.hitsReply()])
         let outcome = try await Self.chain([Self.duckDuckGoHTML()], stub: stub).search(WebSearchQuery(text: "swift"))
         #expect(outcome == .hits(provider: "duckDuckGoHTML", hits: Self.expectedHits(), notes: []))
-    }
-
-    // MARK: - Redaction
-
-    @Test("a provider error that echoes the key shows <redacted> in the note")
-    func noteRedactsKey() async throws {
-        let stub = WebStub(routes: [
-            Self.endpoint("braveAPI"): Self.textReply("key \(Self.keyValue) is bad"),
-            Self.endpoint("braveHTML"): Self.hitsReply()
-        ])
-        let outcome = try await Self.chain(
-            [Self.braveAPI(), Self.braveHTML()], stub: stub, environment: [Self.keyVariable: Self.keyValue]
-        ).search(WebSearchQuery(text: "swift"))
-        #expect(
-            outcome
-                == .hits(
-                    provider: "braveHTML", hits: Self.expectedHits(),
-                    notes: ["braveAPI: skipped, the response could not be read: bad line: key <redacted> is bad."]))
-    }
-
-    @Test("when all providers fail and one error echoes the key, the correction shows <redacted>")
-    func correctionRedactsKey() async throws {
-        let stub = WebStub(routes: [
-            Self.endpoint("braveAPI"): Self.textReply("key \(Self.keyValue) is bad"),
-            Self.endpoint("braveHTML"): Self.textReply("")
-        ])
-        let outcome = try await Self.chain(
-            [Self.braveAPI(), Self.braveHTML()], stub: stub, environment: [Self.keyVariable: Self.keyValue]
-        ).search(WebSearchQuery(text: "swift"))
-        let correction = try #require(outcome.correctionText)
-        #expect(!correction.contains(Self.keyValue))
-        #expect(
-            correction
-                == Self.correctionText(
-                    "braveAPI: the response could not be read: bad line: key <redacted> is bad.",
-                    "braveHTML: no results.", nextStep: WebSearchChain.correctionNextStep))
     }
 }

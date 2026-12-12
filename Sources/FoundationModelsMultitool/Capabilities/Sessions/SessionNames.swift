@@ -21,7 +21,7 @@ import Operations
 /// alias of the other one in the tool, so the tool accepts the two.
 enum SessionNames {
     /// Each table of the package, for the tool.
-    static let tables = [session, trash, message, inbox, share, externalSession, externalSessionIndex]
+    static let tables = [session, trash, message, share, externalSession, externalSessionIndex]
 
     /// The operation of a call with no `op` whose keys fit more than one
     /// operation: `edit session`. Such a call with an `id` and a `title` ran
@@ -40,6 +40,9 @@ enum SessionNames {
     /// spelling of the name of the verb and no alias (the coordinator,
     /// 2026-12-08). It gets the ordinary unknown-name answer.
     ///
+    /// The one bare alias is `tools.sessions.find`: ``SearchNames/findVerb``
+    /// is the alias of the search on each noun, in code mode too.
+    ///
     /// The name of each verb is its model name in the tool
     /// (`ModelOperationName.of(operations:toolNoun:)` of Extras), over the
     /// operations that the tool shows to a model, as
@@ -54,6 +57,7 @@ enum SessionNames {
             let longForm = OperationVerbTool.verbName(for: "\(operation.verb) \(operation.noun)")
             let aliases = (table?.fieldAliases(of: verb, for: operation.definitionType) ?? [])
                 .filter { !operationNames.contains($0) && !NameMatcher.hasSameWordsInEitherNumber($0, as: longForm) }
+                + (NameMatcher.hasSameWords(operation.verb, as: SearchNames.verb) ? [SearchNames.findVerb] : [])
             guard !aliases.isEmpty else {
                 return nil
             }
@@ -139,10 +143,6 @@ enum SessionNames {
     /// catalog changes only this name.
     static let messagesField = "messages"
 
-    /// The table of the noun `inbox`. The tool reads the inbox of the caller,
-    /// so the table has no parameter.
-    static let inbox = NounAliasTable(singular: "inbox", plural: "inboxes")
-
     /// The table of the noun `share`: the share of a session, whose key is
     /// the id of the session (TestudoApp D250). `refresh` is an alias of
     /// `edit`, because an edit takes a new snapshot. `unshare session` is an
@@ -189,12 +189,6 @@ enum SessionNames {
     static let externalSessionIndex = NounAliasTable(
         singular: "externalSessionIndex", plural: "externalSessionIndexes", parameters: externalSource)
 
-    /// The universal alias of a search (catalog contract, the user
-    /// 2026-12-07: "find needs to be a universal alias for search"): `find
-    /// sessions` is the search in the tool. A document of the endpoint
-    /// takes the name of the field alone.
-    static let findVerb = "find"
-
     /// The parameter of the file that an export writes.
     private static let exportPathParameter = "path"
 
@@ -230,7 +224,7 @@ enum SessionNames {
         ExportSession.verb: ["save"],
         ForkSession.verb: ["branch"], TrashSession.verb: trashCatalog.verbs[TrashSession.verb] ?? [],
         RestoreSession.verb: trashCatalog.verbs[RestoreSession.verb] ?? [],
-        SearchSessions.verb: ["grep", findVerb], TagSession.verb: ["label"], UntagSession.verb: ["unlabel"],
+        SearchSessions.verb: ["grep", SearchNames.findVerb], TagSession.verb: ["label"], UntagSession.verb: ["unlabel"],
     ]
 
     /// The verb aliases of the noun `share`.

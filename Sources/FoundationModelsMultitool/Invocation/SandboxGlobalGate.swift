@@ -9,9 +9,9 @@
 // asks the check before its work. `notify()` and `progress()` give nothing and
 // do not wait, so the check runs before the delivery of the notice
 // (`SandboxNoticeOutbox`): a denied notice reaches no person, and the result
-// of the run says so. `fullText()` gives its text at once, so the check runs
-// before the snippet, for each id that the code of the snippet states. An id
-// that the code does not state gives no text.
+// of the run says so. `fullText()` gives a promise too, so it asks the check at
+// its call, with its id. The hand-off is plain: each call goes to the check one
+// time, and nothing is proved.
 
 import Foundation
 import FoundationModelsExtras
@@ -33,19 +33,6 @@ enum SandboxGlobal: String, Sendable {
 
     /// `fullText()`: shows the full text of an earlier result.
     case fullText
-
-    /// What a call of the global does, for the deny rules.
-    ///
-    /// A run that `cancel()` stops can be a program, a call of an MCP server
-    /// over the network, or the work of another agent. Thus `cancel` can use
-    /// the network and can tell another agent.
-    var facts: [OperationFact] {
-        switch self {
-        case .status, .fullText: [.read]
-        case .cancel: [.read, .change, .network, .delegate]
-        case .notify, .progress: [.send]
-        }
-    }
 }
 
 /// The check of the host for the calls of the sandbox globals of one
@@ -75,11 +62,7 @@ struct SandboxGlobalGate: Sendable {
             check: check, callName: InnerCallName(path: name, tool: name, op: name, identifierField: nil),
             logger: logger
         )
-        .pass(
-            facts: global.facts, operation: nil,
-            // A global takes no secret value of this package, as a built-in verb does not, so its texts stay
-            // for the rule.
-            redacted: SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: argumentsJSON))
+        .pass(operation: nil, argumentsJSON: argumentsJSON)
     }
 
     /// Asks the check about one call of a global with no argument, and gives
@@ -95,25 +78,5 @@ struct SandboxGlobalGate: Sendable {
         } catch is InnerCallDenied {
             return false
         }
-    }
-
-    /// Asks the check about the read of each full text of `ids`, before the
-    /// snippet runs.
-    ///
-    /// - Parameter ids: The ids that the code of the snippet states.
-    /// - Returns: The answer of the check for each id.
-    /// - Throws: What ``pass(_:arguments:)`` throws but ``InnerCallDenied``,
-    ///   which is the answer of its id.
-    func fullTextVerdicts(of ids: [String]) async throws -> [String: Result<Void, InnerCallDenied>] {
-        var verdicts: [String: Result<Void, InnerCallDenied>] = [:]
-        for id in ids {
-            do {
-                try await pass(.fullText, arguments: ["id": .string(id)])
-                verdicts[id] = .success(())
-            } catch let denied as InnerCallDenied {
-                verdicts[id] = .failure(denied)
-            }
-        }
-        return verdicts
     }
 }

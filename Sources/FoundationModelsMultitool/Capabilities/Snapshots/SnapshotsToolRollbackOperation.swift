@@ -1,8 +1,7 @@
 // The `rollback snapshot` operation of the `snapshots` tool: a GraphQL-only
 // operation (`exposure: .graphQL`). A model does not see it in the tool. It
 // is the identity of the rollback mutation of the `snapshots` endpoint,
-// `rollbackSnapshot`, so that a check of the gate gets each rollback with the
-// facts of one declaration, and not as a field with no operation.
+// `rollbackSnapshot`.
 //
 // The operation does no work of its own. It calls `SnapshotsContext.rollback`
 // (`RollbackSnapshot.swift`). A failure stays in band, as the `correction` of
@@ -18,7 +17,7 @@ import Operations
 /// it.
 ///
 /// A rollback changes the files of the work tree, and deletes each file that
-/// did not exist at that point, thus the facts are `change` and `delete`.
+/// did not exist at that point.
 @Generable
 @Operation(
     verb: "rollback", noun: "snapshot",
@@ -27,7 +26,7 @@ import Operations
         each file that did not exist at that point. The rollback is a new checkpoint at the end of the list, and \
         the later checkpoints stay. When the work tree already equals that point, no checkpoint is made and \
         isUnchanged is true. An index that is not valid gives a correction, not an error.
-        """, facts: [.read, .change, .delete], exposure: .graphQL)
+        """, exposure: .graphQL)
 struct RollbackSnapshotOperation {
 
     /// The guide of the index.

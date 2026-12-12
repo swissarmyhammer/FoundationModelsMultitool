@@ -54,7 +54,7 @@ import Testing
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), root)
+        return (FileContext(root: root, recordsChanges: recordsChanges), root)
     }
 
     /// Run the `write` verb against a context.
@@ -518,7 +518,7 @@ import Testing
         // the sibling's `JSONEncoder` omitted its `nil` fields.
         #expect(
             try Self.encodedKeys(of: output) == [
-                "bytesWritten", "hash", "path", "taggedContent",
+                "bytesWritten", "hash", "path",
             ]
         )
     }
@@ -536,7 +536,7 @@ import Testing
         #expect(
             try Self.encodedKeys(of: output) == [
                 "applied", "bytesWritten", "encoding", "hash", "lineEndings", "outcomes",
-                "path", "status", "taggedContent",
+                "path", "status",
             ]
         )
     }
@@ -748,7 +748,7 @@ import Testing
             *** End Patch
             """
 
-        let result = try await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
+        let result = await Patch(context: context).apply(PatchArguments(patch: patch), steps: .withKeptFilesThatStay)
 
         #expect(result.status == "applied" && result.correction == nil && result.files.count == 2)
         let kept = TestSupport.temporaryFileLeftovers(in: root).map { TestSupport.path($0, in: root) }

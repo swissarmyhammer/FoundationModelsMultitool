@@ -41,11 +41,6 @@ extension MultiTool {
         /// the one GraphQL namespace from these groups.
         public let graphQLGroups: [GraphQLCatalogGroup]
 
-        /// The checks of the host on each root field of a package document
-        /// that the model tool `graphql` runs, for example the deny rules —
-        /// see `Builder.withGraphQLFieldChecks(_:)`.
-        public let graphQLFieldChecks: [any GraphQLFieldCheck]
-
         /// The check of the host before each call inside a snippet, or `nil`
         /// for no check — see `Builder.withInnerCallCheck(_:)`.
         public let innerCallCheck: InnerCallCheck?
@@ -69,8 +64,6 @@ extension MultiTool {
         ///     (`runCode` only). Defaults to `false`.
         ///   - graphQLGroups: the GraphQL catalog groups of the capabilities
         ///     of this registry. Defaults to `[]`.
-        ///   - graphQLFieldChecks: the checks of the host on each root field
-        ///     that the model tool `graphql` runs. Defaults to `[]`: no check.
         ///   - innerCallCheck: the check of the host before each call inside a
         ///     snippet. Defaults to `nil`: each call runs with no check.
         public init(
@@ -78,14 +71,12 @@ extension MultiTool {
             tools: [String: any Tool],
             isDirectMode: Bool = false,
             graphQLGroups: [GraphQLCatalogGroup] = [],
-            graphQLFieldChecks: [any GraphQLFieldCheck] = [],
             innerCallCheck: InnerCallCheck? = nil
         ) {
             self.surface = surface
             self.tools = tools
             self.isDirectMode = isDirectMode
             self.graphQLGroups = graphQLGroups
-            self.graphQLFieldChecks = graphQLFieldChecks
             self.innerCallCheck = innerCallCheck
         }
 
@@ -97,14 +88,14 @@ extension MultiTool {
         /// Direct mode takes discovery away and nothing else. Every mounted
         /// `runCode` call still goes to the background, and a settled run
         /// still comes back to the session as mail. The executable surface
-        /// itself (`surface`/`tools`), the `graphQLGroups` and the
-        /// `graphQLFieldChecks` are unchanged — only the affordance metadata
+        /// itself (`surface`/`tools`) and the `graphQLGroups` are unchanged —
+        /// only the affordance metadata
         /// (`isDirectMode`, `affordances`, `supportsSearchTools`) flips. The
         /// model tool `graphql` stays.
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,
-                graphQLFieldChecks: graphQLFieldChecks, innerCallCheck: innerCallCheck)
+                innerCallCheck: innerCallCheck)
         }
 
         /// The session-facing operations this registry surfaces —
@@ -293,8 +284,8 @@ extension MultiTool {
 ///
 /// **A mounted `runCode` call goes to the background only when its snippet
 /// takes longer than the wait.** The call first waits for its own snippet for
-/// `MultiToolConfiguration.inlineSettleGrace` (see
-/// `MultiTool.inlineSettleGrace`):
+/// the settle period that the host states on the `MountSite` of its session,
+/// the same period as each other background tool of the session:
 ///
 /// - A snippet that settles inside that wait answers with its own result, the
 ///   same as a synchronous call. No envelope comes, and no mail comes for that
@@ -455,9 +446,8 @@ public struct MultiTool: Tool {
     ///   - holder: the box that holds the catalog + live tool instances to
     ///     expose as `tools.*`, and everything precomputed from them. Shared
     ///     with the `searchTools` mounted beside this tool, when there is one.
-    ///   - configuration: the hardening knobs — the work clock's ceiling, the
-    ///     inline settle grace — this tool enforces. Defaults to
-    ///     `MultiToolConfiguration.default`.
+    ///   - configuration: the hardening knob — the work clock's ceiling —
+    ///     this tool enforces. Defaults to `MultiToolConfiguration.default`.
     ///   - interpreter: the sandbox to run every snippet in. Defaults to a
     ///     fresh `JSCInterpreter`. This tool runs the sandbox as it is. An
     ///     interpreter has no clock: the one outer timeout of a call is the
@@ -607,7 +597,7 @@ public struct MultiTool: Tool {
         // `tools.*` call below runs in a `Task` the interpreter's promise pump
         // starts from a JSC callback, outside every task tree, where
         // `ToolContext.current` is `nil` — see `RunBinding`.
-        let binding = RunBinding.ambient(settlingWithin: configuration.inlineSettleGrace)
+        let binding = RunBinding.ambient()
         // Read from the binding. It only picks the hint of a failed
         // `tools.ask` call (see `AskToolHint`).
         let asksUser = Self.asksUser(binding)
@@ -669,17 +659,14 @@ public struct MultiTool: Tool {
         let records = InnerCallRecords(
             ledger: ledger, toolErrors: toolErrors, lostRuns: lostRuns, inFlight: inFlight, pendingCalls: pendingCalls,
             outputLosses: outputLosses, snippetEnd: snippetEnd)
-        // `fullText()` gives its text at once, thus the check runs now, for
-        // each id that the code states.
-        let fullTextVerdicts = try await globalGate?.fullTextVerdicts(of: fullTexts.ids(statedIn: arguments.code))
         let outcome = await Self.runCapturingOutcome(
             code: Self.wrappingSnippet(arguments.code, after: bundle.preamble),
             installing: Self.makeHelpDocsHostFunctions(for: bundle.registry)
                 + [Self.makeReadArgumentsHostFunction(for: bundle.registry)]
                 + Self.makeNoticeHostFunctions(outbox: notices)
-                + Self.makeFullTextHostFunctions(reading: fullTexts, allowedBy: fullTextVerdicts)
                 + Self.makeRemovedGlobalHostFunctions() + [Self.makeSnippetEndHostFunction(marking: inFlight)],
             installingAsync: makeAsyncHostFunctions(over: bundle, binding: binding, reportingTo: records)
+                + Self.makeFullTextHostFunctions(reading: fullTexts, gate: globalGate)
                 + Self.makeBackgroundRunHostFunctions(
                     binding: binding, reportingTo: outputLosses, over: bundle.shellStores, gate: globalGate),
             using: interpreter,
@@ -898,11 +885,6 @@ public struct MultiTool: Tool {
         /// names.
         let path: String
 
-        /// `true` for the second binding of an entry, which the names of the
-        /// verb that say delete call. Its ``tool`` has the fact `delete`
-        /// (``OperationVerbTool/calledByADeleteName``).
-        var servesDeleteNames = false
-
         /// The name of this binding, as a notice of ``PendingInnerCalls``
         /// states it. A tool registered under no noun journals its own name
         /// as its `op`. Only a run of a shell command (the verb `shell.run`)
@@ -923,17 +905,11 @@ public struct MultiTool: Tool {
         "__tool\(index)"
     }
 
-    /// The end of the host-function name of the binding that the names of a
-    /// verb that say delete call.
-    private static let deleteNamesHostSuffix = "Delete"
-
     /// Pairs every registry entry that has a live tool with the flat
     /// host-function name it installs under.
     ///
     /// One pairing per entry with a matching `registry.tools[path]`, in the
-    /// same order as `registry.surface.entries`. A verb that moves to the
-    /// Trash has a second pairing, for its names that say delete
-    /// (``LiveTool/servesDeleteNames``).
+    /// same order as `registry.surface.entries`.
     ///
     /// Internal, not `private`: `RegistryBundle.init` builds the list.
     static func makeLiveTools(for registry: Registry) -> [LiveTool] {
@@ -947,17 +923,6 @@ public struct MultiTool: Tool {
                 path: entry.path
             )
             liveTools.append(liveTool)
-            if let marked = (tool as? OperationVerbTool)?.calledByADeleteName {
-                liveTools.append(
-                    LiveTool(
-                        hostFunctionName: liveTool.hostFunctionName + deleteNamesHostSuffix,
-                        tool: marked,
-                        journalOp: entry.journalOp,
-                        path: entry.path,
-                        servesDeleteNames: true
-                    )
-                )
-            }
         }
         return liveTools
     }
@@ -1084,10 +1049,6 @@ public struct MultiTool: Tool {
         return (
             callName,
             AsyncHostFunction(name: graphQLHostName) { arguments in
-                // A secret value that the call would drop is refused, so the model does not think that it was stored.
-                if let refusal = MCPServersTool.secretValueRefusal(ofValues: unreadGraphQLValues(arguments)) {
-                    throw GraphQLSnippetError(detail: refusal)
-                }
                 return try graphQLData(
                     of: try await invokeAsync(
                         tool: tool, arguments: graphQLArgumentObject(arguments), binding: binding, path: graphQLPath,
@@ -1591,10 +1552,6 @@ public struct MultiTool: Tool {
         path: String? = nil,
         gate: InnerCallGate?
     ) async throws -> InterpreterValue {
-        // The `mcpServers` verbs take no secret value, also not in a value that the call drops below.
-        if let refusal = MCPServersTool.secretValueRefusal(ofSnippetCall: tool, values: arguments) {
-            return .string(refusal)
-        }
         var argumentObject = arguments.first ?? .object([:])
         // `tools.files.read("tox.ini")`: a single string is the main argument
         // of the verb (SWE-bench run bench24-1023b, `tools.ls(".")`), and an
@@ -1630,31 +1587,15 @@ public struct MultiTool: Tool {
                     of: ArgumentMarshaler.notAnObjectExample,
                     with: "`tools.\(path ?? tool.name)({ \(mainField ?? "…"): … })`"))
         }
-        // The session of the call, which the call runs as: the check gets it for a call that names no session.
-        let caller = binding?.context.sessionID ?? ToolContext.current?.sessionID
-        let beforeCall = { @Sendable (content: GeneratedContent) in
-            // A GraphQL tool of a host gives its arguments to its own field checks, so a secret value is refused
-            // before the tool runs, also in a registry with no check of the calls.
-            if let refusal = ModelSecretValueCheck.refusal(ofSnippetCall: tool, argumentsJSON: content.jsonString) {
-                throw InnerCallDenied(code: refusal.code, message: refusal.correction ?? refusal.message)
-            }
-            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString, caller: caller)
+        let beforeCall = { @Sendable (content: GeneratedContent) async throws -> Void in
+            try await gate?.pass(tool, arguments: content, argumentsJSON: content.jsonString)
         }
         let invoke: @Sendable () async throws -> (value: InterpreterValue, notes: [String]) = {
             let (output, notes) = try await ToolInvoker.invokeNoting(
                 tool, content: content, binding: binding, journalOp: journalOp, beforeCall: beforeCall)
             return (try await SnippetOutput.value(of: output, from: tool), notes)
         }
-        // With a check of the host, the result leaves the call only when the check also allows the files that the
-        // call reached (`ReadReach`), and the answer shows what another read gives only as the check allows (`ReadAccess`).
-        let (value, notes) =
-            if let gate {
-                try await ReadAccess.asking(gate.check) {
-                    try await ReadReach.asking(ReadQuestions(), during: invoke)
-                }
-            } else {
-                try await invoke()
-            }
+        let (value, notes) = try await invoke()
         // `kind: "class"` read as `"type"`: the result says so in `notes`.
         guard !notes.isEmpty, case .object(var fields) = value else { return value }
         var all: [InterpreterValue] = []

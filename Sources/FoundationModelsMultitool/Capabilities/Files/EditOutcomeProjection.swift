@@ -139,8 +139,7 @@ struct EditNearMiss: Encodable, Sendable {
 /// The `Encodable` projection of a single ``EditEngine/Resolution``. Exactly one
 /// of the detail fields is populated, selected by ``matchedBy``:
 ///
-/// - `anchor` / `literal` / `recovered` — a definite, applied match; ``line``
-///   carries the resolved 1-based line for an `anchor` match.
+/// - `literal` / `recovered` — a definite, applied match.
 /// - `ambiguous` — several plausible sites tied; ``candidates`` lists them.
 /// - `nearMiss` — no rung located the `find`; ``nearMisses`` carries the line
 ///   diffs of the most similar lines (one page of `ListPaging`), and ``note``
@@ -148,14 +147,11 @@ struct EditNearMiss: Encodable, Sendable {
 /// - `alreadyApplied` / `consumedTarget` — an idempotency or batch-order
 ///   reclassification; ``note`` explains it.
 struct EditOutcome: Encodable, Sendable {
-    /// How this `find` resolved: `anchor`, `literal`, `recovered`, `ambiguous`, `nearMiss`, `alreadyApplied`, or `consumedTarget`.
+    /// How this `find` resolved: `literal`, `recovered`, `ambiguous`, `nearMiss`, `alreadyApplied`, or `consumedTarget`.
     let matchedBy: String
 
     /// The `find` value this outcome resolved (or failed to resolve).
     let find: String
-
-    /// The resolved 1-based line, populated for an `anchor` match; `nil` otherwise.
-    let line: Int?
 
     /// The competing candidates for an `ambiguous` outcome; `nil` otherwise.
     let candidates: [EditCandidate]?
@@ -173,21 +169,18 @@ struct EditOutcome: Encodable, Sendable {
     /// - Parameters:
     ///   - matchedBy: how this `find` resolved.
     ///   - find: the `find` value this outcome resolved.
-    ///   - line: the resolved 1-based line, or `nil`.
     ///   - candidates: the competing candidates, or `nil`.
     ///   - nearMisses: the best near-misses, or `nil`.
     ///   - note: a human-readable note, or `nil`.
     init(
         matchedBy: String,
         find: String,
-        line: Int? = nil,
         candidates: [EditCandidate]? = nil,
         nearMisses: [EditNearMiss]? = nil,
         note: String? = nil
     ) {
         self.matchedBy = matchedBy
         self.find = find
-        self.line = line
         self.candidates = candidates
         self.nearMisses = nearMisses
         self.note = note
@@ -220,7 +213,6 @@ enum EditOutcomeProjection {
     /// ``statusName(for:)`` maps each engine case to a member of this table and
     /// reads the wire name from the non-optional ``rawValue``.
     private enum StatusName: String {
-        case anchor
         case literal
         case recovered
         case ambiguous
@@ -235,7 +227,7 @@ enum EditOutcomeProjection {
     /// The wire status and ``EditOutcome/matchedBy`` name of a resolution.
     ///
     /// The single mapping from an ``EditEngine/Resolution`` to its wire name,
-    /// shared by the applied per-pair outcomes (definite `anchor` / `literal` /
+    /// shared by the applied per-pair outcomes (definite `literal` /
     /// `recovered` matches) and the whole-batch status of an unresolved batch
     /// (`ambiguous` / `nearMiss` / `alreadyApplied` / `consumedTarget`), so the
     /// two never drift. The wire name is read from ``StatusName`` data; this
@@ -246,7 +238,6 @@ enum EditOutcomeProjection {
     static func statusName(for resolution: EditEngine.Resolution) -> String {
         let name: StatusName
         switch resolution {
-        case .anchor: name = .anchor
         case .literal: name = .literal
         case .recovered: name = .recovered
         case .ambiguous: name = .ambiguous
@@ -270,8 +261,7 @@ enum EditOutcomeProjection {
     /// Map one ``EditEngine/Resolution`` to its `Encodable` ``EditOutcome``.
     ///
     /// The single translation from the engine's resolution cases to the wire
-    /// outcome: a definite match carries its ``EditOutcome/matchedBy`` (and the
-    /// resolved line for an anchor); an ambiguous or near-miss outcome carries
+    /// outcome: a definite match carries its ``EditOutcome/matchedBy``; an ambiguous or near-miss outcome carries
     /// the mapped candidates or near-misses; a reclassified outcome carries an
     /// explanatory note.
     ///
@@ -282,8 +272,6 @@ enum EditOutcomeProjection {
     static func outcome(for resolution: EditEngine.Resolution, find: String) -> EditOutcome {
         let matchedBy = statusName(for: resolution)
         switch resolution {
-        case .anchor(let line):
-            return EditOutcome(matchedBy: matchedBy, find: find, line: line)
         case .literal, .recovered:
             return EditOutcome(matchedBy: matchedBy, find: find)
         case .ambiguous(let candidates):

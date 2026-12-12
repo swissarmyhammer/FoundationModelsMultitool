@@ -32,19 +32,12 @@ files.path
     list: Optional. The folder to list. None: the session folder.
     trash: The path of the file or the folder to move to the Trash.
 
-web.cursor
-  operations: search web, read web
-  reason: A cursor of a read names the url and the format, and a cursor of a search names the search.
-  text:
-    search: Optional. The nextCursor of the page before. Leave it out for the first page.
-    read: Optional. The nextCursor of the part before, from a read of the same url and format.
-
 web.limit
   operations: search web, read web
   reason: A search counts hits and has the default 10, and a read counts characters and reads the whole page.
   text:
     search: Optional. The most items of the page. The default is 10.
-    read: Optional. The most characters of the part. Omit it to get the whole page.
+    read: Optional. The most characters of the content. Omit it to get the whole page. The whole page is in the file whatever you give.
 
 mcpServers.args
   operations: add mcp server, edit mcp server

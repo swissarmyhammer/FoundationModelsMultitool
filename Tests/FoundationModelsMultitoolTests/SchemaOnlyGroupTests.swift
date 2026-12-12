@@ -70,7 +70,7 @@ struct SchemaOnlyGroupTests {
             case .mcpServers:
                 MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).catalogGroup
             case .git:
-                GitGraph(root: temporaryFolder(), deniedPaths: .none).catalogGroup
+                GitGraph(root: temporaryFolder()).catalogGroup
             case .environment:
                 EnvironmentGraph().catalogGroup
             }
@@ -138,23 +138,15 @@ struct SchemaOnlyGroupTests {
         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
     }
 
-    @Test("the schema-only endpoint gives the schema that runs the documents of its group", arguments: Group.allCases)
-    func theSchemaOnlyEndpointGivesItsRunningSchema(_ group: Group) throws {
-        let endpoint = try group.schemaOnlyGroup().endpoint(nil)
-
-        #expect(endpoint.executableSchema === group.liveGroup().endpoint(nil).executableSchema)
-        #expect(endpoint.executableSchema != nil)
-    }
-
     /// The start of each line of the output of the exit test that holds the fingerprint of one group.
     private static let fingerprintMark = "schema-only-group: "
 
-    /// Gives the fingerprint of each schema-only group of the package, one line each (``GroupFingerprint``).
+    /// Gives the fingerprint of each schema-only group of the package, one line each (``GroupCompositionFingerprint``).
     ///
     /// - Returns: The lines, in the order of ``Group/allCases``.
     /// - Throws: The error of a schema that does not build.
     static func schemaOnlyFingerprints() throws -> [String] {
-        try schemaOnlyGroups().map { group in fingerprintMark + GroupFingerprint.text(of: group) }
+        try schemaOnlyGroups().map { group in fingerprintMark + GroupCompositionFingerprint.text(of: group) }
     }
 
     /// The exit test makes the groups in a new process, with no static value made yet, while the process can open
@@ -162,9 +154,6 @@ struct SchemaOnlyGroupTests {
     /// fingerprint of the groups and of their endpoints. This test then makes the groups with free descriptors, and
     /// the two fingerprints must be the same: a maker that hides a failed `open` gives another group or endpoint.
     ///
-    /// A known limit: the marks of `files`, `git` and `snapshots` read the `read file` operation from a `files`
-    /// tool over the temporary folder (`FileContentMarks.describingTool()`), whose change journal resolves that path
-    /// with `realpath(3)`. That lookup uses no descriptor and changes no group, so no test of the groups sees it.
     @Test("each schema-only group made with no free file descriptor is the group made with free descriptors")
     func theGroupsOpenNoFile() async throws {
         let result = await #expect(processExitsWith: .success, observing: [\.standardOutputContent]) {
@@ -259,7 +248,7 @@ enum FileDescriptorLimit {
 /// The fingerprint of a group: each value of the group, and each value of its endpoint for a call with no session,
 /// as one line of text that is the same in each process. A set and a dictionary have their elements in sorted order,
 /// because their order of iteration changes from one process to the next.
-enum GroupFingerprint {
+enum GroupCompositionFingerprint {
     /// The label of the endpoint resolver of a group. It is a closure, so the fingerprint reads the endpoint that it
     /// gives in its place.
     private static let endpointLabel = "endpoint"

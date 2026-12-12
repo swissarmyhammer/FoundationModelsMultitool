@@ -78,7 +78,7 @@ import Testing
         for file in files {
             try Data(file.contents.utf8).write(to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        return (FileContext(root: root, recordsChanges: recordsChanges, deniedPaths: .none), root)
+        return (FileContext(root: root, recordsChanges: recordsChanges), root)
     }
 
     /// The raw on-disk bytes of a file, or `nil` when it does not exist.
@@ -145,15 +145,15 @@ import Testing
         #expect(add.contains("\"action\":\"added\""))
         #expect(add.contains("\"applied\":0"))
         #expect(add.contains("\"bytesWritten\":\(addedBytes.count)"))
-        #expect(add.contains("\"hash\":\"\(Hashline.wholeFileHash(bytes: addedBytes))\""))
+        #expect(add.contains("\"hash\":\"\(FileLines.wholeFileHash(bytes: addedBytes))\""))
         let addedRead = try await Self.readBack(path: TestSupport.path("added.txt", in: root), in: context)
-        #expect(addedRead.lines == Hashline.taggedLines(of: "added\n"))
+        #expect(addedRead.lines == ["1: added"])
 
         let update = try #require(Self.file(in: result.files, containing: "update.txt"))
         #expect(update.contains("\"action\":\"modified\""))
         #expect(update.contains("\"applied\":1"))
         let updatedRead = try await Self.readBack(path: TestSupport.path("update.txt", in: root), in: context)
-        #expect(updatedRead.lines == Hashline.taggedLines(of: "one\nTWO\nthree\n"))
+        #expect(updatedRead.lines == ["1: one", "2: TWO", "3: three"])
 
         let delete = try #require(Self.file(in: result.files, containing: "delete.txt"))
         #expect(delete.contains("\"action\":\"deleted\""))
@@ -169,7 +169,7 @@ import Testing
         #expect(move.contains("\"movedTo\":\""))
         #expect(move.contains("dest.txt\""))
         let movedRead = try await Self.readBack(path: TestSupport.path("dest.txt", in: root), in: context)
-        #expect(movedRead.lines == Hashline.taggedLines(of: "keep me\n"))
+        #expect(movedRead.lines == ["1: keep me"])
         #expect(Self.bytes(TestSupport.path("source.txt", in: root)) == nil)
     }
 
@@ -274,21 +274,6 @@ import Testing
 
         #expect(!message.isEmpty)
         #expect(Self.bytes(target) == nil, "a rejected patch must not write outside the root")
-    }
-
-    /// A patch on a read-only context comes back as a correction and no file
-    /// is written: the context flag forbids the mutating verbs up front.
-    @Test func readOnlyContextIsCorrectiveAndWritesNothing() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesPatchTests")
-        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
-        let target = TestSupport.path("blocked.txt", in: root)
-        let body = "*** Add File: \(target)\n+nope"
-        let result = try await Self.patch(Self.envelope(body), in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(result.status.isEmpty)
-        #expect(Self.bytes(target) == nil, "a read-only context must not write the file")
     }
 
     // MARK: Encoded per-file field names

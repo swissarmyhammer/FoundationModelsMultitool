@@ -41,7 +41,7 @@ import Testing
     /// - Returns: the temporary root URL and a ``PathGuard`` bounded to it.
     private static func makeFixture() -> (root: URL, pathGuard: PathGuard) {
         let root = TestSupport.makeTemporaryDirectory(named: "PatchEngineTests")
-        return (root, PathGuard(root: root, workspaceRoot: root, deniedPaths: .none))
+        return (root, PathGuard(root: root, workspaceRoot: root))
     }
 
     /// Seed a file with `data` at `name` inside `root`.
@@ -113,14 +113,14 @@ import Testing
         #expect(add.action == .added)
         #expect(add.appliedPairs == 0)
         #expect(add.bytesWritten == Data("added\n".utf8).count)
-        #expect(add.hash == Hashline.wholeFileHash(bytes: Data("added\n".utf8)))
+        #expect(add.hash == FileLines.wholeFileHash(bytes: Data("added\n".utf8)))
 
         // Update
         #expect(Self.bytes(TestSupport.path("update.txt", in: root)) == Data("one\nTWO\nthree\n".utf8))
         let update = try #require(Self.outcome(in: outcomes, endingWith: "update.txt"))
         #expect(update.action == .modified)
         #expect(update.appliedPairs == 1)
-        #expect(update.hash == Hashline.wholeFileHash(bytes: Data("one\nTWO\nthree\n".utf8)))
+        #expect(update.hash == FileLines.wholeFileHash(bytes: Data("one\nTWO\nthree\n".utf8)))
 
         // Delete
         #expect(!Self.exists(TestSupport.path("delete.txt", in: root)))
@@ -135,7 +135,7 @@ import Testing
         let move = try #require(Self.outcome(in: outcomes, endingWith: "source.txt"))
         #expect(move.action == .moved)
         #expect(move.movedTo?.hasSuffix("dest.txt") == true)
-        #expect(move.hash == Hashline.wholeFileHash(bytes: Data("keep me\n".utf8)))
+        #expect(move.hash == FileLines.wholeFileHash(bytes: Data("keep me\n".utf8)))
 
         #expect(TestSupport.temporaryFileLeftovers(in: root).isEmpty)
     }
@@ -213,7 +213,7 @@ import Testing
         // `PathGuard` derives via `realpath`, matches the path this test builds
         // from `root` byte-for-byte — see `TestSupport.canonicalDirectory`.
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "PatchEngineTests"))
-        let pathGuard = PathGuard(root: root, workspaceRoot: root, deniedPaths: .none)
+        let pathGuard = PathGuard(root: root, workspaceRoot: root)
         let binary = Data([0xFF, 0xFE, 0x00, 0x01, 0x80])
         let path = try Self.seed(binary, named: "image.bin", in: root)
         let hunks: [PatchParser.Hunk] = [
@@ -236,7 +236,7 @@ import Testing
         // Canonicalized for the same reason as `binaryUpdateTargetAborts`: the
         // corrective reports `PathGuard`'s resolved path.
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "PatchEngineTests"))
-        let pathGuard = PathGuard(root: root, workspaceRoot: root, deniedPaths: .none)
+        let pathGuard = PathGuard(root: root, workspaceRoot: root)
         let path = try Self.seed(Data("content\n".utf8), named: "noread.txt", in: root)
         // `.edit` permission only requires the file to exist and not be
         // read-only, so a write-only file passes path validation but fails the
@@ -640,7 +640,7 @@ import Testing
         // The bytes the write produced are reported the same way a completed
         // change reports them — only where the change is named differs.
         #expect(landed.bytesWritten == payload.count)
-        #expect(landed.hash == Hashline.wholeFileHash(bytes: payload))
+        #expect(landed.hash == FileLines.wholeFileHash(bytes: payload))
     }
 
     @Test func strandedMoveOntoAnExistingFileIsReportedAsAModification() throws {

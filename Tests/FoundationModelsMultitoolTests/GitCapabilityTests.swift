@@ -5,7 +5,7 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Coverage for `GitCapability` and for `MultiTool.Builder.withGit(root: , deniedPaths: .none)` —
+/// Coverage for `GitCapability` and for `MultiTool.Builder.withGit(root: )` —
 /// git.md § "Proposed shape" and § "Decisions", item 8.
 ///
 /// Three properties carry this suite, and each one is a sentence of
@@ -13,7 +13,7 @@ import Testing
 ///
 /// 1. The capability owns ONE noun, `git`, and gives the GraphQL group `git`
 ///    and no tool.
-/// 2. Git is OFF by default: a builder that never calls `withGit(root: , deniedPaths: .none)`
+/// 2. Git is OFF by default: a builder that never calls `withGit(root: )`
 ///    renders no entry under that noun, and a second registration of the noun
 ///    fails loudly at `buildRegistry()`.
 /// 3. The capability acquires no resource that can fail at construction: a
@@ -45,20 +45,20 @@ struct GitCapabilityTests {
     func theCapabilityOwnsTheGitNounAndHoldsNoTool() throws {
         let repository = try TemporaryGitRepository()
 
-        let capability = GitCapability(root: repository.workDirectory, deniedPaths: .none)
+        let capability = GitCapability(root: repository.workDirectory)
 
         #expect(capability.noun == Self.gitNoun)
         #expect(capability.tools.isEmpty)
     }
 
-    /// `withGit(root:deniedPaths:)` renders no verb, and gives the group
+    /// `withGit(root:)` renders no verb, and gives the group
     /// `git`.
     @Test("withGit renders no verb and gives the git group")
     func withGitRendersNoVerbAndGivesTheGroup() throws {
         let repository = try TemporaryGitRepository()
 
         let registry = try MultiTool.Builder(mode: .open)
-            .withGit(root: repository.workDirectory, deniedPaths: .none).buildRegistry()
+            .withGit(root: repository.workDirectory).buildRegistry()
 
         #expect(registry.surface.entries.isEmpty)
         #expect(registry.graphQLGroups.map(\.name) == [Self.gitNoun])
@@ -70,7 +70,7 @@ struct GitCapabilityTests {
     func theCapabilityHoldsTheContextOfItsRoot() throws {
         let repository = try TemporaryGitRepository()
 
-        let capability = GitCapability(root: repository.workDirectory, deniedPaths: .none)
+        let capability = GitCapability(root: repository.workDirectory)
 
         #expect(capability.context.root == repository.workDirectory)
         let location = try capability.context.repository.get()
@@ -79,7 +79,7 @@ struct GitCapabilityTests {
 
     // MARK: - The builder short form
 
-    /// `withGit(root: , deniedPaths: .none)` claims the whole `tools.git` namespace: a tool that
+    /// `withGit(root: )` claims the whole `tools.git` namespace: a tool that
     /// another registration puts under the noun fails at `buildRegistry()`.
     @Test("withGit claims the git noun, and a second registration under it makes buildRegistry() throw")
     func withGitClaimsTheGitNoun() throws {
@@ -87,7 +87,7 @@ struct GitCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withGit(root: repository.workDirectory, deniedPaths: .none)
+                .withGit(root: repository.workDirectory)
                 .register(noun: Self.gitNoun, tool: WeatherTool())
                 .buildRegistry()
         } throws: { error in
@@ -95,7 +95,7 @@ struct GitCapabilityTests {
         }
     }
 
-    /// A second `withGit(root:deniedPaths:)` is a second claim on the same
+    /// A second `withGit(root:)` is a second claim on the same
     /// noun, so `buildRegistry()` fails loudly, and never merges quietly.
     @Test("a second withGit registration makes buildRegistry() throw")
     func aSecondWithGitRegistrationThrows() throws {
@@ -103,8 +103,8 @@ struct GitCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withGit(root: repository.workDirectory, deniedPaths: .none)
-                .withGit(root: repository.workDirectory, deniedPaths: .none)
+                .withGit(root: repository.workDirectory)
+                .withGit(root: repository.workDirectory)
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
@@ -133,7 +133,7 @@ struct GitCapabilityTests {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
         let registry = try MultiTool.Builder(mode: .open)
-            .withGit(root: outside, deniedPaths: .none)
+            .withGit(root: outside)
             .addTool(WeatherTool())
             .buildRegistry()
 

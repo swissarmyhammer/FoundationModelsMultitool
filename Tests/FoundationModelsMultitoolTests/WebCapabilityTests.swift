@@ -73,7 +73,7 @@ struct WebCapabilityTests {
     /// - Returns: The capability.
     private func makeCapability(configuration: WebConfiguration = .keyless) throws -> WebCapability {
         try WebCapability(
-            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
+            configuration: configuration, sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// A configuration with one keyless provider and a fetch policy with the
@@ -90,7 +90,7 @@ struct WebCapabilityTests {
     /// - Returns: The builder.
     private func makeWebBuilder() throws -> MultiTool.Builder {
         try MultiTool.Builder(mode: .open)
-            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
+            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// The expectation that `builder` fails at `buildRegistry()` with
@@ -147,10 +147,10 @@ struct WebCapabilityTests {
     func aSecondWithWebReplacesTheFirst() throws {
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.replacedByteLimit)),
+                configuration: Self.webConfiguration(maxBytes: Self.replacedByteLimit),
                 sessionConfiguration: stub.sessionConfiguration)
             .withWeb(
-                configuration: stub.inPageDirectory(Self.webConfiguration(maxBytes: Self.distinctByteLimit)),
+                configuration: Self.webConfiguration(maxBytes: Self.distinctByteLimit),
                 sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
 
@@ -163,7 +163,7 @@ struct WebCapabilityTests {
     func aSecondWithWebKeepsThePositionOfTheFirst() throws {
         let surface = try makeWebBuilder()
             .addTool(WeatherTool())
-            .withWeb(configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
+            .withWeb(configuration: .keyless, sessionConfiguration: stub.sessionConfiguration)
             .build()
 
         #expect(surface.entries.map(\.path) == Self.webPaths + [Self.unrelatedToolPath])

@@ -73,7 +73,7 @@ struct FilesGraphGroupTests {
         let setup = Setup()
 
         #expect(
-            try FilesCapability(root: setup.root, deniedPaths: .none, folderWatch: .none).graphQLGroups.map(\.name) == [
+            try FilesCapability(root: setup.root, folderWatch: .none).graphQLGroups.map(\.name) == [
                 FilesGraph.endpointName
             ])
     }
@@ -83,7 +83,7 @@ struct FilesGraphGroupTests {
         let setup = Setup()
 
         let problems = await GraphQLCatalogGroupConformance.problems(
-            group: setup.graph.catalogGroup, tool: try FilesTool(root: setup.root, deniedPaths: .none), noun: FileNames.file,
+            group: setup.graph.catalogGroup, tool: try FilesTool(root: setup.root), noun: FileNames.file,
             columns: FilesGraph.catalogColumns, exceptions: FilesGraph.standardFieldExceptions,
             operations: Self.toolOperations)
 
@@ -246,16 +246,6 @@ struct FilesGraphGroupTests {
             .object("trashFile")
 
         #expect(file["path"] as? String == name)
-    }
-
-    @Test("trashFile on a read-only session gives FILE_READ_ONLY and moves nothing")
-    func trashFileOnAReadOnlySessionIsRefused() async throws {
-        let setup = Setup(readOnly: true)
-        try setup.write("a.txt")
-
-        let reply = try await setup.run(#"mutation { trashFile(input: { id: "a.txt" }) { id } }"#)
-
-        #expect(reply.codes == ["FILE_READ_ONLY"])
     }
 
     @Test("trashFile of a path with nothing at it gives NOT_FOUND")

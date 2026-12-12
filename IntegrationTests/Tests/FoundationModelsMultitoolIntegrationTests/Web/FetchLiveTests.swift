@@ -34,14 +34,14 @@ struct FetchLiveTests {
     /// The start of the final URL of ``plainGitHubURL``.
     private static let secureGitHubPrefix = "https://github.com"
 
-    /// A long page: its markdown is much longer than ``windowSize``.
+    /// A long page: its markdown is much longer than ``startSize``.
     private static let longPageURL = "https://en.wikipedia.org/wiki/Swift_(programming_language)"
 
-    /// The window size of the two windows of ``longPageURL``.
-    private static let windowSize = 2000
+    /// The size of the start of the text of ``longPageURL``.
+    private static let startSize = 2000
 
-    /// The number of downloads that two windows of one page make: the second
-    /// window comes from the page file that the page handle names.
+    /// The number of downloads that one fetch makes: the rest of the page is
+    /// read from its file, with no second download.
     private static let singleDownload = 1
 
     /// The GitHub API path that gives one line of plain text.
@@ -74,21 +74,17 @@ struct FetchLiveTests {
         #expect(result.url.hasPrefix(Self.secureGitHubPrefix), "the final URL was: \(result.url)")
     }
 
-    @Test("a second window of a long page gives the next text, from the page file and with no second download")
-    func secondWindowComesFromThePageFile() async throws {
+    @Test("a long page is in a file that holds all of its text, and the answer holds only the start")
+    func longPageIsInAFile() async throws {
         let context = LiveFetch.makeContext()
-        let first = try await WebVerbCall.fetch(Self.longPageURL, maxCharacters: Self.windowSize, context: context)
-        try LiveFetch.requireNoCorrection(first)
-        let nextOffset = try #require(first.nextOffset, "the first window is the whole page")
-        let page = try #require(first.page, "the first window has no page handle")
+        let result = try await WebVerbCall.fetch(Self.longPageURL, maxCharacters: Self.startSize, context: context)
 
-        let second = try await WebVerbCall.fetch(
-            Self.longPageURL, offset: nextOffset, maxCharacters: Self.windowSize, page: page, context: context)
-
-        try LiveFetch.requireNoCorrection(second)
-        #expect(!second.content.isEmpty)
-        #expect(second.content != first.content)
-        #expect(second.totalCharacters == first.totalCharacters)
+        try LiveFetch.requireNoCorrection(result)
+        let text = try String(contentsOfFile: result.path, encoding: .utf8)
+        #expect(result.content.count == Self.startSize)
+        #expect(text.count == result.totalCharacters)
+        #expect(text.hasPrefix(result.content))
+        #expect(text.count > result.content.count)
         #expect(await context.reader.networkLoadCount == Self.singleDownload)
     }
 

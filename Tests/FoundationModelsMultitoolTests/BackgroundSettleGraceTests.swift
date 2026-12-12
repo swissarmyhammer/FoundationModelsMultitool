@@ -182,26 +182,20 @@ struct BackgroundSettleGraceTests {
     /// A `runCode` whose snippets reach the `shell` noun tool: `tools.shell.run`,
     /// `tools.shell.read` and `tools.shell.search`.
     ///
-    /// - Parameters:
-    ///   - grace: The settle period of `runCode`, or `nil` for the stock
-    ///     value.
-    ///   - snippetEnded: The gate to open when the code of a snippet ends, or
+    /// - Parameter snippetEnded: The gate to open when the code of a snippet ends, or
     ///     `nil` for the stock interpreter (see
     ///     ``SnippetEndSignalingInterpreter``).
     /// - Returns: The tool, and the store of its shell commands.
     /// - Throws: When the store does not prepare, or the surface does not
     ///   render.
-    private static func shellRunCode(
-        grace: TimeInterval? = nil, snippetEnded: TestGate? = nil
-    ) throws -> (runCode: MultiTool, state: ShellState) {
+    private static func shellRunCode(snippetEnded: TestGate? = nil) throws -> (runCode: MultiTool, state: ShellState) {
         let verbs = try shellVerbs()
         let registry = try MultiTool.Builder(mode: .open)
             .withCapability(ShellCapability(runner: ShellRunner(state: verbs.state, registry: ProcessRegistry())))
             .buildRegistry()
-        let configuration = grace.map { MultiToolConfiguration(inlineSettleGrace: $0) } ?? .default
         let interpreter = snippetEnded.map { SnippetEndSignalingInterpreter(opening: $0) }
         return (
-            MultiTool(registry: registry, configuration: configuration, interpreter: interpreter), verbs.state
+            MultiTool(registry: registry, interpreter: interpreter), verbs.state
         )
     }
 
@@ -436,7 +430,7 @@ struct BackgroundSettleGraceTests {
             const read = await tools.shell.run({command: "cat \(logPath); rm \(logPath)"});
             return read.output;
             """
-        let probe = try Self.shellRunCode(grace: Self.shortGrace)
+        let probe = try Self.shellRunCode()
         try await Self.withSession(
             mounting: [probe.runCode], inlineSettleGrace: Self.shortGrace,
             prompts: prompts, step: Self.runningSnippet(snippet), clock: clock
@@ -465,7 +459,7 @@ struct BackgroundSettleGraceTests {
     func shortSnippetStillAnswersInline() async throws {
         let prompts = MailProbePrompts()
         try await Self.withSession(
-            mounting: [try Self.shellRunCode(grace: Self.shortGrace).runCode], inlineSettleGrace: Self.shortGrace,
+            mounting: [try Self.shellRunCode().runCode], inlineSettleGrace: Self.shortGrace,
             prompts: prompts,
             step: Self.runningSnippet("return (await tools.shell.run({command: \"echo hi\"})).output;"),
             clock: ManualRunClock()
@@ -494,7 +488,7 @@ struct BackgroundSettleGraceTests {
         let prompts = MailProbePrompts()
         let gate = try ShellCommandGate()
         let clock = ManualRunClock()
-        let probe = try Self.shellRunCode(grace: Self.shortGrace)
+        let probe = try Self.shellRunCode()
         let snippet = """
             tools.shell.run({command: "\(Self.heldCommand(gate))"});
             return { started: 1 };

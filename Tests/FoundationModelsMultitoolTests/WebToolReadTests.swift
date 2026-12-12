@@ -1,7 +1,7 @@
 // `WebToolReadTests` — the `read web` operation of the `web` operation tool:
-// the verb aliases `fetch` and `open`, the `limit` in characters, and the
-// opaque cursor that names the page file and the next part of it. Also the cut
-// of a page that does not fit the budget of the host.
+// the verb aliases `fetch` and `open`, the `limit` in characters, and the path
+// of the file that holds the page. It has no cursor. Also the cut of a page
+// that does not fit the budget of the host.
 //
 // A `WebStub` answers each request, thus no test uses the network.
 
@@ -17,12 +17,8 @@ struct WebToolReadTests {
     /// The text of the plain page of the tests.
     private static let pageText = "The page text."
 
-    /// The number of characters of the first part of the page.
-    private static let partLength = 4
-
-    /// The correction of a cursor that is not a cursor of the page.
-    private static let invalidCursorCorrection =
-        "\(PageError.invalidCursor.code): \(PageError.invalidCursor.message)"
+    /// The number of characters of the start of the page.
+    private static let startLength = 4
 
     /// A fixture whose page URL gives a page of plain text.
     ///
@@ -37,28 +33,24 @@ struct WebToolReadTests {
 
     /// The fields of a read of the page URL of the fixture.
     ///
-    /// - Parameters:
-    ///   - limit: The most characters, or `nil`.
-    ///   - cursor: The cursor, or `nil`.
+    /// - Parameter limit: The most characters, or `nil`.
     /// - Returns: The fields.
-    private static func fields(limit: Int? = nil, cursor: String? = nil)
-        -> [(String, any ConvertibleToGeneratedContent)]
-    {
+    private static func fields(limit: Int? = nil) -> [(String, any ConvertibleToGeneratedContent)] {
         var fields: [(String, any ConvertibleToGeneratedContent)] = [("url", WebVerbFixture.pageURL)]
         if let limit {
             fields.append(("limit", limit))
         }
-        if let cursor {
-            fields.append(("cursor", cursor))
-        }
         return fields
     }
 
-    @Test("a read with no limit gives the whole page and no next cursor")
+    @Test("a read with no limit gives the whole page, its path, and no note")
     func readWithNoLimitGivesTheWholePage() async throws {
-        let page = try await Self.fixture().readWeb()
+        let fixture = try Self.fixture()
+        let page = try await fixture.readWeb()
         #expect(page.content == Self.pageText)
-        #expect(page.nextCursor == nil)
+        #expect(page.notes == nil)
+        #expect(try String(contentsOfFile: page.path, encoding: .utf8) == Self.pageText)
+        withExtendedLifetime(fixture) {}
     }
 
     @Test("each verb alias of read reads the page", arguments: ["fetch web", "open web"])
@@ -67,54 +59,13 @@ struct WebToolReadTests {
         #expect(page.content == Self.pageText)
     }
 
-    @Test("a limit gives that many characters")
+    @Test("a limit gives that many characters, and the file holds the whole page")
     func limitGivesThatManyCharacters() async throws {
-        let page = try await Self.fixture().readWeb(Self.fields(limit: Self.partLength))
-        #expect(page.content == String(Self.pageText.prefix(Self.partLength)))
-    }
-
-    @Test("the next cursor of a part gives the rest of the page")
-    func cursorGivesTheRest() async throws {
         let fixture = try Self.fixture()
-        let first = try await fixture.readWeb(Self.fields(limit: Self.partLength))
-        let cursor = try #require(first.nextCursor)
-
-        let rest = try await fixture.readWeb(Self.fields(cursor: cursor))
-
-        #expect(rest.content == String(Self.pageText.dropFirst(Self.partLength)))
-    }
-
-    @Test("a cursor of another page gives the INVALID_CURSOR correction")
-    func cursorOfAnotherPageIsCorrected() async throws {
-        let list = ReadWeb(url: "https://other.example/page").pageList
-        let cursor = PageCursor(id: WebVerbFixture.pageURL, orderValue: .integer(1), list: list.key).text
-        let page = try await Self.fixture().readWeb(Self.fields(cursor: cursor))
-        #expect(page.correction == Self.invalidCursorCorrection)
-    }
-
-    @Test("a cursor of a read in another format gives the INVALID_CURSOR correction")
-    func cursorOfAnotherFormatIsCorrected() async throws {
-        let fixture = try Self.fixture()
-        let first = try await fixture.readWeb(Self.fields(limit: Self.partLength))
-        let cursor = try #require(first.nextCursor)
-
-        let raw = try await fixture.readWeb(Self.fields(cursor: cursor) + [("format", "raw")])
-
-        #expect(raw.correction == Self.invalidCursorCorrection)
-    }
-
-    @Test("a cursor that is not a cursor gives the INVALID_CURSOR correction")
-    func badCursorIsCorrected() async throws {
-        let page = try await Self.fixture().readWeb(Self.fields(cursor: "not a cursor"))
-        #expect(page.correction == Self.invalidCursorCorrection)
-    }
-
-    @Test("a cursor with a negative place gives the INVALID_CURSOR correction")
-    func negativeCursorIsCorrected() async throws {
-        let list = ReadWeb(url: WebVerbFixture.pageURL).pageList
-        let cursor = PageCursor(id: WebVerbFixture.pageURL, orderValue: .integer(-1), list: list.key).text
-        let page = try await Self.fixture().readWeb(Self.fields(cursor: cursor))
-        #expect(page.correction == Self.invalidCursorCorrection)
+        let page = try await fixture.readWeb(Self.fields(limit: Self.startLength))
+        #expect(page.content == String(Self.pageText.prefix(Self.startLength)))
+        #expect(try String(contentsOfFile: page.path, encoding: .utf8) == Self.pageText)
+        withExtendedLifetime(fixture) {}
     }
 
     @Test("a limit of less than 1 gives the limit correction", arguments: [0, -1])
@@ -130,9 +81,9 @@ struct WebToolReadTests {
     }
 
     /// A model reads the result of a direct call, thus the content fits in
-    /// the budget of the host, and the mark of the cut names the cursor.
-    @Test("a page that does not fit the budget names the cursor of the rest, and the cursor reads on")
-    func cutPageNamesTheCursor() async throws {
+    /// the budget of the host, and the mark of the cut names the file.
+    @Test("a page that does not fit the budget names the file of the rest")
+    func cutPageNamesTheFile() async throws {
         let fixture = try Self.fixture(body: String(repeating: "a", count: 1_000))
         let tokens = 900
 
@@ -140,31 +91,16 @@ struct WebToolReadTests {
         let cut = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
             try await fixture.readWeb()
         }
-        let cursor = try #require(cut.nextCursor)
-        let rest = try await fixture.readWeb(Self.fields(cursor: cursor))
 
-        #expect(cut.content.contains("cursor \(cursor)"))
-        #expect(!rest.content.isEmpty)
+        #expect(cut.content.contains("read file \(cut.path) from line 1."))
+        #expect(try String(contentsOfFile: cut.path, encoding: .utf8).count == 1_000)
     }
 
-    /// The cursor holds the page handle, thus the next part comes from the
-    /// page file of the first read.
-    @Test("the next cursor reads the rest of the page with no second request")
-    func cursorMakesNoRequest() async throws {
+    @Test("two reads of one URL make two requests")
+    func eachReadMakesARequest() async throws {
         let fixture = try Self.fixture()
-        let first = try await fixture.readWeb(Self.fields(limit: Self.partLength))
-        let cursor = try #require(first.nextCursor)
-
-        _ = try await fixture.readWeb(Self.fields(cursor: cursor))
-
-        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL])
-    }
-
-    @Test("a cursor whose page this session does not hold gives the unknown page correction")
-    func cursorOfAnUnknownPageIsCorrected() async throws {
-        let list = ReadWeb(url: WebVerbFixture.pageURL).pageList
-        let cursor = PageCursor(id: "no-such-page", orderValue: .integer(1), list: list.key).text
-        let page = try await Self.fixture().readWeb(Self.fields(cursor: cursor))
-        #expect(page.correction == WebFetchFailure.unknownPage(page: "no-such-page").correctiveMessage)
+        _ = try await fixture.readWeb()
+        _ = try await fixture.readWeb()
+        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL, WebVerbFixture.pageURL])
     }
 }

@@ -38,9 +38,6 @@ struct FakeSearchAdapter: SearchProviderAdapter {
     /// The query fields that the provider supports.
     let supports: Set<SearchFeature>
 
-    /// `true` when the endpoint is host configuration.
-    let isHostConfiguration: Bool
-
     /// The largest count that the provider accepts, or `nil` for no maximum.
     let maximumCount: Int?
 
@@ -54,19 +51,16 @@ struct FakeSearchAdapter: SearchProviderAdapter {
     ///   - endpoint: The URL of each request, or `nil` to make `request`
     ///     throw.
     ///   - supports: The query fields that the provider supports.
-    ///   - isHostConfiguration: `true` when the endpoint is host
-    ///     configuration.
     ///   - maximumCount: The largest count that the provider accepts, or `nil`
     ///     for no maximum.
     ///   - sendsCount: `false` when the provider reads one results page.
     init(
-        name: String, endpoint: URL?, supports: Set<SearchFeature> = [], isHostConfiguration: Bool = false,
-        maximumCount: Int? = nil, sendsCount: Bool = true
+        name: String, endpoint: URL?, supports: Set<SearchFeature> = [], maximumCount: Int? = nil,
+        sendsCount: Bool = true
     ) {
         self.name = name
         self.endpoint = endpoint
         self.supports = supports
-        self.isHostConfiguration = isHostConfiguration
         self.maximumCount = maximumCount
         self.sendsCount = sendsCount
     }

@@ -126,8 +126,6 @@ public struct SnapshotsCapability: Capability {
     ///     `nil` — the default — to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` — the default — to use the host session as the owner.
-    ///   - accessSource: Has no effect. See ``SnapshotsGraph``. The parameter
-    ///     goes with the external client (step B).
     ///   - directory: Has no effect. See ``SnapshotsGraph``. The parameter
     ///     goes with the external client (step B).
     /// - Throws: The error of `OperationTool.init` when the schema of the
@@ -136,7 +134,7 @@ public struct SnapshotsCapability: Capability {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource _: (any SessionAccessSource)? = nil, directory _: (any SessionDirectory)? = nil
+        directory _: (any SessionDirectory)? = nil
     ) throws {
         tools = [try SnapshotsTool(store: store, hostSession: hostSession)]
         graph = SnapshotsGraph(

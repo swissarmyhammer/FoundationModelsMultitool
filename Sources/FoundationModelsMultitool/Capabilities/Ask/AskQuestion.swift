@@ -115,16 +115,13 @@ struct ElicitationQuestion: Sendable {
     /// - Parameters:
     ///   - message: the question.
     ///   - requestedSchema: the form.
-    ///   - sensitive: tells if the answer holds a secret. Then the host
-    ///     records no content of the answer (D101), and the caller still gets
-    ///     the whole answer.
     /// - Returns: the question.
     static func form(
-        message: String, requestedSchema: ElicitationRequestedSchema, sensitive: Bool
+        message: String, requestedSchema: ElicitationRequestedSchema
     ) -> ElicitationQuestion {
         let request = ElicitationRequest(
             message: message, elicitationId: ULID(), requestedSchema: requestedSchema, source: modelSource,
-            typedSource: .model, sensitive: sensitive)
+            typedSource: .model)
         return ElicitationQuestion(request: request) { content in
             content.map { .object($0.mapValues(renderValue)) } ?? .null
         }
@@ -261,13 +258,9 @@ enum ElicitationLimits {
     /// - Parameter json: the JSON text of the form, or `nil` for a form with
     ///   no field, which is a free answer.
     /// - Returns: the form.
-    /// - Throws: when the text is not one JSON object of the subset, or no reader may read it (``JSONTextCheck``).
+    /// - Throws: when the text is not one JSON object of the subset.
     static func requestedSchema(_ json: String?) throws(ElicitationArgumentError) -> ElicitationRequestedSchema {
         guard let json else { return ElicitationRequestedSchema(properties: [:]) }
-        if let refusal = JSONTextCheck.refusal(ofJSONText: json) {
-            throw ElicitationArgumentError(
-                reason: "\(AskQuestionSetting.requestedSchema.rawValue): \(refusal.message)")
-        }
         do {
             return try JSONDecoder().decode(ElicitationRequestedSchema.self, from: Data(json.utf8))
         } catch {

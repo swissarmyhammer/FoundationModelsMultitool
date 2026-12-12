@@ -1227,19 +1227,6 @@ type Query {
   ): SessionShare
 
   """
-  The unread messages to a session, the oldest first. The query does not mark them read: only the session itself reads its inbox. A session that you cannot see gives none.
-  """
-  inbox(
-    """The session whose messages to read."""
-    sessionId: ID!
-
-    """
-    The most messages to give. A size below 1 gives INVALID_PAGE_SIZE. None: each message. This field is the old form of `read inbox`, and it goes with it; the pages with a cursor are `messages` with the filter `not:read`.
-    """
-    limit: Int
-  ): [Message!]!
-
-  """
   One message to a session, read or not read. The query does not mark it read. Null when no message to the session has the id, or when you cannot see the session.
   """
   message(

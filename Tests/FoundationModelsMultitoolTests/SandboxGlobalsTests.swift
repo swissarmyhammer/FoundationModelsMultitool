@@ -126,7 +126,7 @@ struct SandboxGlobalsTests {
         for name in MultiTool.voidGlobalNames {
             #expect(declaredReturnType(of: name, in: page) == "void")
         }
-        #expect(declaredReturnType(of: MultiTool.fullTextGlobalName, in: page) == "string")
+        #expect(declaredReturnType(of: MultiTool.fullTextGlobalName, in: page) == "Promise<string>")
     }
 
     @Test("the globals page declares the exact fields a running background run really reports")

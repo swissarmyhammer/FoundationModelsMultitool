@@ -5,10 +5,9 @@
 // A mutation calls its verb, so the `PathGuard`, the refusals and the change
 // journal are the code of the verb. The verb gives a refusal in band, as a
 // `correction`; the mutation gives it as `INVALID_FILE`. Before the verb runs,
-// the mutation refuses a read-only session (`FILE_READ_ONLY`), and it sends
+// the mutation sends
 // the path through the guard, so a path outside the session gives
-// `PATH_REFUSED` and a path that the host denies gives `PATH_DENIED`, the same
-// codes as the queries. The change feed runs the mutations one after the other
+// `PATH_REFUSED`, the same code as the queries. The change feed runs the mutations one after the other
 // and reads the tree again after each one, so each mutation gives one change,
 // which is in the feed when the response comes. The checks of a mutation run
 // in that same line, so no other mutation can make or remove the file between
@@ -207,8 +206,7 @@ extension FilesGraphResolver {
     ///   - arguments: The input.
     /// - Returns: The file after the write.
     /// - Throws: The refusals of ``write(in:_:)``,
-    ///   ``FilesGraphError/editNeedsRead`` for each call but one with only the
-    ///   content, when the caller cannot read the file, the `NOT_FOUND` of the
+    ///   the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a call with the
     ///   content and the edits or with none of them, for a correction of the
@@ -227,7 +225,6 @@ extension FilesGraphResolver {
                     arguments: EditArguments(
                         path: path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
                         occurrence: input.occurrence, content: input.content))
-            try Self.requireNoReadRefusal(result.correction)
             let url = try existingURL(of: path)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcomes)
@@ -288,10 +285,8 @@ extension FilesGraphResolver {
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The item as it was before the move: its id, its path, its
-    ///   name and its kind. It has no size and no text
-    ///   (``FilesGraphFile/init(removed:)``): a rule on the read of the file
-    ///   names its place in the session, and a read of the Trash would not meet
-    ///   it. A caller reads the file before it moves it.
+    ///   name and its kind. Its size and its text are those of the item in the
+    ///   Trash, when the system gives its place there.
     /// - Throws: The refusals of ``write(in:_:)``, the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
@@ -306,7 +301,8 @@ extension FilesGraphResolver {
             let before = try writtenItem(at: url, path: path)
             let result = try await TrashFile(path: path, recursive: input.recursive).execute(in: self.context)
             try Self.require(no: result.correction)
-            return FilesGraphFile(removed: before)
+            let place = result.trashPath.map { URL(fileURLWithPath: $0) } ?? before.url
+            return FilesGraphFile(path: before.path, kind: before.kind, url: place)
         }
     }
 
@@ -318,8 +314,7 @@ extension FilesGraphResolver {
     /// - Returns: The status and the result of each file of the patch.
     /// - Throws: The refusals of ``write(in:_:)``,
     ///   ``FilesGraphError/pathRefused(reason:)`` when the guard refuses a
-    ///   path of the patch, ``FilesGraphError/editNeedsRead`` when the patch
-    ///   updates a file that the caller cannot read, and
+    ///   path of the patch, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
     ///   verb or a patch that did not apply.
     func patchFiles(
@@ -345,9 +340,8 @@ extension FilesGraphResolver {
             for path in (try? PatchParser.parse(patch).get())?.flatMap(\.paths) ?? [] {
                 _ = try guardedURL(of: path)
             }
-            let result = try await Patch(context: self.context)
+            let result = await Patch(context: self.context)
                 .apply(PatchArguments(patch: patch), steps: steps)
-            try Self.requireNoReadRefusal(result.correction)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
             if let note = result.note { await context.warnings.add(note) }
@@ -442,23 +436,18 @@ extension FilesGraphResolver {
 
     // MARK: The rules of each mutation
 
-    /// Runs the work of one mutation: it refuses a read-only session, then
-    /// runs the work in the change feed, which records the change before the
-    /// response comes.
+    /// Runs the work of one mutation in the change feed, which records the
+    /// change before the response comes.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - work: The work of the mutation.
     /// - Returns: The result of the work.
-    /// - Throws: ``FilesGraphError/readOnly`` for a read-only session, and the
-    ///   error of the work.
+    /// - Throws: The error of the work.
     private func write<Output: Sendable>(
         in context: FilesGraphContext, _ work: @escaping @Sendable () async throws -> Output
     ) async throws -> Output {
-        guard !self.context.readOnly else {
-            throw FilesGraphError.readOnly
-        }
-        return try await context.changes.record(work)
+        try await context.changes.record(work)
     }
 
     /// Sends a path through the guard, and checks that something is at it.
@@ -483,9 +472,8 @@ extension FilesGraphResolver {
     /// - Parameter path: The path of the call.
     /// - Returns: The absolute location.
     /// - Throws: ``FilesGraphError/pathRefused(reason:)`` for a path that the
-    ///   guard refuses, ``FilesGraphError/pathDenied(reason:)`` for a denied
-    ///   path and for a folder that holds one, and the `NOT_FOUND` of the
-    ///   toolkit when nothing is at the path.
+    ///   guard refuses, and the `NOT_FOUND` of the toolkit when nothing is at
+    ///   the path.
     private func removableURL(of path: String) throws -> URL {
         switch self.context.pathGuard.validateSymlinkLocation(path) {
         case .success(let link):
@@ -493,11 +481,7 @@ extension FilesGraphResolver {
         case .failure(let violation):
             throw FilesGraphError.refusing(violation)
         case nil:
-            let url = try existingURL(of: path)
-            if let violation = self.context.pathGuard.deniedFolderViolation(url) {
-                throw FilesGraphError.refusing(violation)
-            }
-            return url
+            return try existingURL(of: path)
         }
     }
 
@@ -529,18 +513,6 @@ extension FilesGraphResolver {
     static func require(no correction: String?) throws {
         if let correction {
             throw FilesGraphError.invalidFile(correction: correction)
-        }
-    }
-
-    /// Gives the refusal of an edit by content with its own code.
-    ///
-    /// - Parameter correction: The correction of the `edit` or the `patch`
-    ///   verb, or `nil`.
-    /// - Throws: ``FilesGraphError/editNeedsRead`` for
-    ///   ``FileReadAccess/editRefusal``.
-    private static func requireNoReadRefusal(_ correction: String?) throws {
-        if correction == FileReadAccess.editRefusal {
-            throw FilesGraphError.editNeedsRead
         }
     }
 
@@ -576,7 +548,7 @@ extension FilesGraphAPI {
     /// The text of the description of the `id` of a file in an input.
     static let idDescription =
         "The id of the file: its path, relative to the session folder. A path outside the folders of the session "
-        + "gives PATH_REFUSED, and a path that the host denies gives PATH_DENIED."
+        + "gives PATH_REFUSED."
 
     /// The `TrashFileInput` input object.
     ///
@@ -602,7 +574,7 @@ extension FilesGraphAPI {
                         + "and not the two.")
             InputField("find", at: \.find)
                 .description(
-                    "The find values: each one a literal text or an N:HH|text hashline anchor from a read.")
+                    "The find values: each one the exact text of the file, without line numbers.")
             InputField("replace", at: \.replace)
                 .description("The replace values: one for each find value, or one for all of them.")
             InputField("replacesAll", at: \.replacesAll)
@@ -720,9 +692,8 @@ extension FilesGraphAPI {
     /// The text that ends the description of each mutation: the refusals
     /// that each mutation can give.
     private static let refusals =
-        " FILE_READ_ONLY for a read-only session, PATH_REFUSED "
-        + "for a path outside the session, PATH_DENIED for a path that the host denies, and INVALID_FILE with the "
-        + "correction of the verb."
+        " PATH_REFUSED "
+        + "for a path outside the session, and INVALID_FILE with the correction of the verb."
 
     /// The mutations.
     ///
@@ -742,8 +713,7 @@ extension FilesGraphAPI {
                 "Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and "
                     + "replace, it edits the file. Gives the file, NOT_FOUND when nothing "
                     + "is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an "
-                    + "edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does "
-                    + "not give only the content." + refusals),
+                    + "edit that did not apply." + refusals),
             Field("removeFile", at: FilesGraphResolver.removeFile) {
                 Argument("input", at: \.input).description("The file.")
             }
@@ -757,8 +727,7 @@ extension FilesGraphAPI {
                 "Applies a patch envelope that can change more than one file. Gives "
                     + "the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the "
                     + "patch undoes its other writes. The correction gives the location of each file that the failed "
-                    + "write could not remove or put back. If the undo also fails, the correction says so. "
-                    + "FILE_EDIT_NEEDS_READ when the patch updates a file that you cannot read."
+                    + "write could not remove or put back. If the undo also fails, the correction says so."
                     + refusals),
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")
@@ -775,8 +744,7 @@ extension FilesGraphAPI {
             }
             .description(
                 "Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. "
-                    + "Gives the id, the path, the name and the kind of the item as it was before the move, with a "
-                    + "null text and size: read a file before you trash it. NOT_FOUND when nothing is at the path."
+                    + "Gives the item as it was before the move, or NOT_FOUND when nothing is at the path."
                     + refusals),
         ]
     }

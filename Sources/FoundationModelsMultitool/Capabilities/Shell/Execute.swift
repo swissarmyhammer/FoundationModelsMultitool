@@ -59,15 +59,15 @@
 //
 // A request the verb cannot make stays IN BAND, as a `correction`. It is never
 // thrown: a blank command, a command that the system refuses for its length, an
-// environment that is not a JSON object of strings, and an environment value the
-// verb refuses are each a mistake the model corrects inside the same answer. A
+// environment that is not a JSON object of strings, and an environment value with a
+// null byte are each a mistake the model corrects inside the same answer. A
 // thrown error would end the answer instead.
 //
 // **The system owns the limit on the length of a command.** It counts the bytes
 // of the arguments and of the environment together (`ARG_MAX`), and
 // `posix_spawn` fails with `E2BIG` when they do not fit. This verb has no limit
 // of its own in front of it: it starts the command, and it changes that one
-// failure into a correction. The checks of the environment values stand here,
+// failure into a correction. The check of the environment values stands here,
 // and `ShellRunner.run(_:)` takes values this verb already examined.
 
 import Foundation
@@ -120,7 +120,7 @@ extension Execute: BackgroundTool {
     /// that awaits the call gets the report (task `^6nnykct`). Each mounted
     /// call waits for the settle period of the host: the verb states no
     /// `inlineSettleGrace` of its own, so the default of `BackgroundTool`
-    /// reads the configured value.
+    /// reads the value that the host states on its `MountSite`.
     /// A command that ends in that time answers with its report. Only a
     /// command that runs longer answers with the pending envelope, and goes on
     /// behind it.
@@ -234,9 +234,8 @@ extension Execute: SnippetOutputShaping {
     /// Adds the texts of ALL stored lines of a run, without line numbers, as
     /// ``wholeOutputField``.
     ///
-    /// There is no limit on the number of lines here. The store is already
-    /// bounded (`ShellRunner.maxOutputSize`), and it marks its own cut with a
-    /// last line. The snippet can take all of a full store: a measurement on
+    /// There is no limit on the number of lines here, and the store has none
+    /// (the disk is the only bound). The snippet takes all of it: a measurement on
     /// 2026-12-06 gave 25 ms in JavaScriptCore for 10 MiB in lines of 80 bytes,
     /// and 0.8 s for the worst case, 5.2 million lines of one character.
     ///
@@ -260,7 +259,7 @@ extension Execute: SnippetOutputShaping {
     ) async {
         do {
             let stored = try await state.getLines(commandID: completionToken)
-            setOutput(tail: stored.suffix(tailLineCount), of: stored.count, in: &fields)
+            setOutput(lines: stored[...], of: stored.count, in: &fields)
             fields[wholeOutputField] = .array(stored.map { .string($0.text) })
             await state.setReportReadFailure(nil, commandID: completionToken)
         } catch {
@@ -277,11 +276,6 @@ extension Execute: SnippetOutputShaping {
 // MARK: - Running one command
 
 extension Execute {
-
-    /// How many trailing stored lines the answer echoes back, so that the
-    /// ordinary "run a command, read its tail" case takes one round trip. The
-    /// whole output stays in the store, where `tools.shell.read` reads it.
-    private static let tailLineCount = 32
 
     /// The exit code of a command that ended with success.
     private static let successExitCode = 0
@@ -446,8 +440,8 @@ extension Execute {
         stream.finish()
         await pump.value
 
-        var fields = await Self.reportFields(of: request.completionToken, in: runner.state)
-        if let note { fields[Self.noteField] = .string(note) }
+        let fields = try await Self.fittedReportFields(
+            of: request.completionToken, in: runner.state, note: note, budget: context?.modelTextBudget)
         let value = InterpreterValue.object(fields)
         let failure = Self.failureValue(of: ended)
         // The report goes before the terminal event and before the return, thus
@@ -636,9 +630,12 @@ extension Execute {
     /// - Parameters:
     ///   - completionToken: The completion token of the run.
     ///   - state: The store the run recorded into.
+    ///   - shownCount: How many of the last lines the report shows, or `nil`
+    ///     for every stored line.
+    ///   - note: A note on how the call was read, or `nil` for none.
     /// - Returns: The fields of the report.
     static func reportFields(
-        of completionToken: String, in state: ShellState
+        of completionToken: String, in state: ShellState, showingLast shownCount: Int? = nil, note: String? = nil
     ) async -> [String: InterpreterValue] {
         let record = await state.record(commandID: completionToken)
         var fields: [String: InterpreterValue] = [
@@ -655,39 +652,67 @@ extension Execute {
         if let loss = record?.output.loss {
             fields[lossField] = .string(loss.note)
         }
+        if let note { fields[noteField] = .string(note) }
         do {
-            // Only the tail is read, however long the output is.
+            // Only the lines that are shown are read, however long the output is.
             let lineCount = record?.lineCount ?? 0
-            let tail = try await state.getLines(
-                commandID: completionToken, start: max(1, lineCount - tailLineCount + 1), end: lineCount)
-            setOutput(tail: tail[...], of: lineCount, in: &fields)
+            let shown = min(shownCount ?? lineCount, lineCount)
+            let lines = try await state.getLines(
+                commandID: completionToken, start: lineCount - shown + 1, end: lineCount)
+            setOutput(lines: lines[...], of: lineCount, in: &fields)
         } catch {
             await setUnreadOutput(error, of: completionToken, in: state, to: &fields)
         }
         return fields
     }
 
-    /// Writes the output fields of a report: the tail, the count of the lines,
-    /// and the note when the tail is not the whole output.
+    /// The fields of the report of one run with the last lines that fit in the
+    /// room of the model.
+    ///
+    /// The lines are the most that fit: no count with a source of its own
+    /// bounds them. A call with no budget, and a host whose room is not known,
+    /// get every stored line. Each probe of the search reads only the lines
+    /// that it shows, and the count of the shown lines doubles, thus a long
+    /// output costs the reads of the lines that fit.
     ///
     /// - Parameters:
-    ///   - tail: The last lines of the run, at most ``tailLineCount``.
+    ///   - completionToken: The completion token of the run.
+    ///   - state: The store the run recorded into.
+    ///   - note: A note on how the call was read, or `nil` for none.
+    ///   - budget: The budget of the call, or `nil` for no limit.
+    /// - Returns: The fields of the report.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    private static func fittedReportFields(
+        of completionToken: String, in state: ShellState, note: String?, budget: ModelTextBudget?
+    ) async throws -> [String: InterpreterValue] {
+        let lineCount = await state.record(commandID: completionToken)?.lineCount ?? 0
+        let shownCount = try await ModelTextRoom.fittingTailCount(of: lineCount, in: budget) { count in
+            ResultRenderer.serialize(
+                .object(await reportFields(of: completionToken, in: state, showingLast: count, note: note)))
+        }
+        return await reportFields(of: completionToken, in: state, showingLast: shownCount, note: note)
+    }
+
+    /// Writes the output fields of a report: the lines, the count of the
+    /// stored lines, and the note when the lines are not the whole output.
+    ///
+    /// - Parameters:
+    ///   - lines: The lines of the run that the report shows: the last ones.
     ///   - lineCount: The count of all stored lines of the run.
     ///   - fields: The fields of the report. The old output fields go away.
     private static func setOutput(
-        tail: ArraySlice<LogLine>, of lineCount: Int, in fields: inout [String: InterpreterValue]
+        lines: ArraySlice<LogLine>, of lineCount: Int, in fields: inout [String: InterpreterValue]
     ) {
-        let shown = InterpreterValue.array(tail.map { .string("\($0.lineNumber): \($0.text)") })
+        let shown = InterpreterValue.array(lines.map { .string("\($0.lineNumber): \($0.text)") })
         fields["output"] = shown
         fields["lines"] = shown
         fields["lineCount"] = .number(Double(lineCount))
         fields[outputNoteField] =
-            lineCount > tailLineCount ? .string(tailNote(shown: tailLineCount, of: lineCount)) : nil
+            lines.count < lineCount ? .string(tailNote(shown: lines.count, of: lineCount)) : nil
     }
 
     /// The name of the field that tells that a part of the output is not in the
-    /// stored lines: a write failed, the output is longer than the size limit,
-    /// or it has binary content. It is absent when each line is there, thus a
+    /// stored lines: a write failed, or it has binary content. It is absent when each line is there, thus a
     /// script can test it. Its text is `ShellOutputLoss.note`.
     ///
     /// The results of `getLines` and `grepHistory` have a field with the same
@@ -723,13 +748,16 @@ extension Execute {
 
     /// What the answer says when it carries the tail of a longer output.
     ///
+    /// The rest is the range from the first line to the line before the
+    /// shown ones, which `read shell` gives with `start` and `end`.
+    ///
     /// - Parameters:
     ///   - shown: How many lines the answer carries.
     ///   - total: How many lines the store holds.
     /// - Returns: The note.
     private static func tailNote(shown: Int, of total: Int) -> String {
-        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this "
-            + "commandID to read the rest."
+        "Showing the last \(shown) of \(total) lines. Call tools.shell.read with this commandID, "
+            + "start 1 and end \(total - shown), to read the rest."
     }
 
     /// The empty answer one correction stands in place of. The `read shell`
@@ -744,10 +772,11 @@ extension Execute {
 
     /// Renders the report of one run.
     ///
-    /// The tail of the output has ``tailLineCount`` lines, but one line has no
+    /// The report shows the last lines that fit in the budget
+    /// (``fittedReportFields(of:in:note:budget:)``), but one line has no
     /// length limit, and Router carries the terminal detail to the model as
     /// mail with no cut of its own. Thus the report fits in the budget of the
-    /// call. The sorted keys put `commandID` first, and the mark of the cut
+    /// call, also when no line of the output fits. The sorted keys put `commandID` first, and the mark of the cut
     /// names it too. A loss of output is before the lines for the same reason
     /// (``lossField``), and the mark tells it too.
     /// An inner call of a snippet has no budget, and gets the
@@ -778,14 +807,9 @@ extension Execute {
     static let blankCommandCorrection =
         "The command is empty, thus there is nothing to run. Give the command line to run."
 
-    /// The byte a null is. No environment value may hold one.
+    /// The byte a null is. No environment value can hold one: `execve` takes each entry as one NUL-terminated C
+    /// string, so a null inside a value silently truncates it, and everything after the null goes away.
     private static let nullByte = UInt8(ascii: "\0")
-
-    /// The byte a line feed is. No environment value may hold one.
-    private static let lineFeedByte = UInt8(ascii: "\n")
-
-    /// The byte a carriage return is. No environment value may hold one.
-    private static let carriageReturnByte = UInt8(ascii: "\r")
 
     /// What a command that the system refuses for its length says to the model.
     ///
@@ -803,87 +827,23 @@ extension Execute {
             + "Write a long command to a file and run that file, or give a smaller environment."
     }
 
-    /// The correction that names the one environment value this verb refuses,
-    /// or `nil` when every value can go to the child.
+    /// The correction that names the one environment value that cannot go to
+    /// a child process, or `nil` when every value can.
     ///
-    /// The entries are read in the order of their names, thus a map holding
-    /// more than one bad value names the same one on every call. A dictionary
-    /// carries no order of its own, and a message that moved from call to call
-    /// would make one mistake read as several.
+    /// `execve` takes each entry as one NUL-terminated C string, so a null
+    /// inside a value would silently truncate it: that is a limit of the
+    /// system, and the one failure this verb names. The entries are read in the
+    /// order of their names, thus a map holding more than one such value names
+    /// the same one on every call. A dictionary carries no order of its own,
+    /// and a message that moved from call to call would make one mistake read
+    /// as several.
     ///
     /// - Parameter environment: The extra environment the call asked for.
     /// - Returns: The correction, or `nil` to run the command.
     static func environmentRefusal(in environment: [String: String]) -> String? {
-        for name in environment.keys.sorted() {
-            guard let value = environment[name],
-                let defect = EnvironmentValueDefect.allCases.first(where: { $0.stands(in: value) })
-            else { continue }
-            return defect.correction(forValueNamed: name)
-        }
-        return nil
-    }
-
-    /// One way an environment value cannot go to a child process.
-    ///
-    /// Two checks that the policy of the sibling made on a value, kept as data
-    /// rather than as a chain of `if` statements: they differ in what they look
-    /// for and in what the message calls them, and in nothing else.
-    /// ``allCases`` is read in declaration order. The length of a value has no
-    /// check here: the system counts it with the command.
-    ///
-    /// The two checks prevent an injection. `execve` takes each entry as one
-    /// NUL-terminated C string, so a null inside a value silently truncates it
-    /// and everything after the null goes away. A carriage return or a line
-    /// feed inside a value ends the line of every reader that takes the
-    /// environment back as text, so one value can write what reads as a second
-    /// variable.
-    enum EnvironmentValueDefect: Sendable, Equatable, CaseIterable {
-
-        /// The value holds a null byte.
-        case embeddedNull
-
-        /// The value holds a carriage return or a line feed.
-        case embeddedLineBreak
-
-        /// Whether `value` carries this defect.
-        ///
-        /// Each test reads the UTF-8 bytes and never the characters, because
-        /// Swift reads a CR LF PAIR as ONE
-        /// grapheme cluster, which equals neither `"\r"` nor `"\n"` — a search
-        /// for either Character therefore passes a value holding that pair,
-        /// which is exactly the value this check exists to stop.
-        ///
-        /// - Parameter value: The environment value to examine.
-        /// - Returns: `true` when the value carries this defect.
-        func stands(in value: String) -> Bool {
-            switch self {
-            case .embeddedNull:
-                return value.utf8.contains(Execute.nullByte)
-            case .embeddedLineBreak:
-                return value.utf8.contains(Execute.lineFeedByte)
-                    || value.utf8.contains(Execute.carriageReturnByte)
-            }
-        }
-
-        /// What this defect says to the model.
-        ///
-        /// One shape for the two cases, thus each message names the check that
-        /// failed, and the model reads one sentence pattern however the value
-        /// went wrong.
-        ///
-        /// - Parameter name: The name of the environment variable.
-        /// - Returns: The correction.
-        func correction(forValueNamed name: String) -> String {
-            "The environment value for \(name) \(summary). A value must hold no null byte, no "
-                + "carriage return and no line feed. Nothing was run."
-        }
-
-        /// What the correction calls this defect.
-        private var summary: String {
-            switch self {
-            case .embeddedNull: return "holds a null byte"
-            case .embeddedLineBreak: return "holds a carriage return or a line feed"
-            }
+        let name = environment.keys.sorted().first { environment[$0]?.utf8.contains(nullByte) == true }
+        return name.map {
+            "The environment value for \($0) holds a null byte. A value must hold no null byte. Nothing was run."
         }
     }
 
@@ -899,10 +859,6 @@ extension Execute {
     /// - Returns: The parsed map, or the correction.
     static func parsedEnvironment(_ text: String?) -> EnvironmentParse {
         guard let text, !text.isEmpty else { return .parsed([:]) }
-        // A key that the text gives two times would give one of its two values, and a rule of a host reads both.
-        if let refusal = JSONTextCheck.refusal(ofJSONText: text) {
-            return .invalid("environment: \(refusal.message) \(refusal.correction ?? "") Nothing was run.")
-        }
         guard let data = text.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data),
             let entries = object as? [String: Any]
@@ -961,10 +917,11 @@ struct Execute: Tool {
         r.exitCode, r.output and r.commandID. In the snippet, r.output is every line the command \
         printed, as raw text, so r.output.filter(l => /^FAIL/.test(l)) finds a line anywhere in it; \
         r.lines is the same lines, each "N: text"; r.text is the output as one string; and \
-        r.lineCount is how many lines it printed in all. A report you return or read shows only \
-        the last 32 lines, so filter in the snippet and return what you found. \
+        r.lineCount is how many lines it printed in all. A report you return or read shows the \
+        last lines that fit in your room, and r.outputNote names the lines it leaves out, so filter in \
+        the snippet and return what you found. \
         When r.incompleteOutput is there, a part of the output is missing from these lines, for \
-        example because it is too long to store, and the text tells why; r.exitCode is still correct. \
+        example because a write failed, and the text tells why; r.exitCode is still correct. \
         When the output could not be read, r.output, r.lines, r.text and r.lineCount are null, and \
         r.outputNote tells why; the command did run. \
         A pending result is {pending: true, commandID}. \
@@ -974,7 +931,7 @@ struct Execute: Tool {
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
         values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value \
-        holding a null byte, a carriage return or a line feed each come back as a \
+        holding a null byte each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

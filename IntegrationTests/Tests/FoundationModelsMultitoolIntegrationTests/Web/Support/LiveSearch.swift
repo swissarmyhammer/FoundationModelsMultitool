@@ -2,8 +2,8 @@
 // context, the call of the `search` verb, and the stable facts that the
 // suites assert (web.md § "Testing", Level 2).
 //
-// The context uses the real session and the real resolver of the address
-// guard, thus each request goes to the real provider. The session has no
+// The context uses the real session, thus each request goes to the real
+// provider. The session has no
 // timeout of its own: the fetcher sets no time limit on a request, and no
 // test has a time limit. A request that never ends shows as a hang. The
 // search goes
@@ -61,7 +61,7 @@ enum LiveSearch {
 
     // MARK: The search
 
-    /// Sends one live search, with the real session and the real resolver.
+    /// Sends one live search, with the real session.
     ///
     /// The search first takes a turn of ``searchSpacing``, thus it starts at
     /// least ``searchSpacingSeconds`` after the previous live search.

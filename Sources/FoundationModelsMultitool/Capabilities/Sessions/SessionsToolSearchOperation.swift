@@ -253,7 +253,7 @@ extension SessionsVisibility {
             try await searcher.search(request)
         }
         // A search of one session gives that session only, also when the searcher gives more: the rules of the
-        // endpoint take the session of the search as the session of each hit (`NestedFieldProof`).
+        // endpoint take the session of the search as the session of each hit.
         if let only = request.session {
             page.sessions.removeAll { result in result.session != only }
         }

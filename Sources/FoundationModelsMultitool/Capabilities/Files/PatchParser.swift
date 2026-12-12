@@ -3,7 +3,7 @@
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // PatchParser.swift`. The sibling declares the types `public` for its own
-// module surface; this package keeps them internal, the same way `Hashline`
+// module surface; this package keeps them internal, the same way `FileLines`
 // and `EditEngine` beside it do.
 //
 // The parser keeps the corrective posture: a patch that cannot parse comes
@@ -48,7 +48,7 @@ struct ParseFailure: Error, Equatable, Sendable, CustomStringConvertible {
 ///
 /// The format keeps the codex `apply_patch` file-op headers (`*** Add File:`,
 /// `*** Update File:`, `*** Delete File:`, `*** Move to:`) but **replaces the
-/// `@@` hunks with hashline-style Find/Replace bodies** — an Update section is a
+/// `@@` hunks with Find/Replace bodies** — an Update section is a
 /// way to send many find/replace pairs (the same pairs `edit file` takes) for
 /// one file, and the envelope batches many files into one call. The v1 spec:
 ///
@@ -59,7 +59,7 @@ struct ParseFailure: Error, Equatable, Sendable, CustomStringConvertible {
 /// *** Update File: <path>
 /// *** Move to: <new path>    ← optional, immediately after the Update header
 /// *** Find:
-/// <verbatim lines — hashline-tagged (`12:a7|text`) or bare text>
+/// <verbatim lines of the file, without line numbers>
 /// *** Replace:
 /// <verbatim replacement lines>
 /// *** Delete File: <path>
@@ -68,7 +68,7 @@ struct ParseFailure: Error, Equatable, Sendable, CustomStringConvertible {
 ///
 /// The parser is deliberately dumb about the bodies: `*** Find:` and
 /// `*** Replace:` bodies are passed through untouched (terminators normalized to
-/// `\n`), so resolving hashline anchors versus bare text is `EditEngine`'s job
+/// `\n`), so finding the text in the file is `EditEngine`'s job
 /// downstream. It performs no filesystem access and depends on neither
 /// `FileContext` nor `PathGuard`.
 ///
@@ -81,8 +81,8 @@ enum PatchParser {
     ///
     /// A bare `(find, replace)` tuple mirroring the atomic unit `edit file`
     /// resolves and applies; downstream (`PatchEngine`) maps each into an
-    /// `EditEngine.Pair` to run through the anchor → literal → recovery-ladder
-    /// cascade. The strings are verbatim: the parser never trims, re-anchors, or
+    /// `EditEngine.Pair` to run through the literal → recovery-ladder
+    /// cascade. The strings are verbatim: the parser never trims or
     /// otherwise rewrites them.
     typealias Pair = (find: String, replace: String)
 
@@ -136,7 +136,7 @@ enum PatchParser {
     /// - Returns: `.success` with the parsed hunks (possibly empty for an empty
     ///   envelope), or `.failure` with a corrective ``ParseFailure``.
     static func parse(_ patch: String) -> Result<[Hunk], ParseFailure> {
-        let lines = Hashline.splitLines(patch).map(\.text)
+        let lines = FileLines.splitLines(patch).map(\.text)
         guard let begin = firstNonBlank(lines), classify(lines[begin]) == .marker(.begin) else {
             return .failure(ParseFailure(message: Messages.beginRequired, line: (firstNonBlank(lines) ?? 0) + 1))
         }
@@ -270,7 +270,7 @@ enum PatchParser {
     /// A Find/Replace body joined into one verbatim string, terminators normalized to `\n`.
     ///
     /// The lines are passed through untouched and joined with `\n` (no trailing
-    /// newline), so a single hashline-tagged line round-trips byte-identical and
+    /// newline), so a single line round-trips byte-identical and
     /// a multi-line body preserves interior content for `EditEngine` to resolve.
     ///
     /// - Parameter body: the section's verbatim body lines.

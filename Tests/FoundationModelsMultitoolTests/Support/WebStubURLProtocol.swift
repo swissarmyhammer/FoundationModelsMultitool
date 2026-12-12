@@ -92,11 +92,9 @@ final class WebStub: Sendable {
     /// reply.
     static let endlessBodyStart = Data("the start of a body that never ends".utf8)
 
-    /// The folder of the page files of each fetcher of this stub. The stub
-    /// removes it when it goes away: the folder belongs to the test, and
-    /// not to a host.
-    let pageDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("WebStub-\(UUID().uuidString)", isDirectory: true)
+    /// The folder of the page files of each fetcher of this stub. The folder
+    /// goes away with the stub, as it goes away with a session.
+    let sessionFolder = WebSessionFolder()
 
     /// Makes a stub and registers it.
     ///
@@ -112,7 +110,6 @@ final class WebStub: Sendable {
     deinit {
         let identifier = identifier
         _ = Self.registry.withLock { $0.removeValue(forKey: identifier) }
-        try? FileManager.default.removeItem(at: pageDirectory)
     }
 
     /// A new ephemeral session configuration that sends each request to this
@@ -143,42 +140,14 @@ final class WebStub: Sendable {
         stopped.withLock { $0 }.map(\.absoluteString)
     }
 
-    /// Makes a fetcher whose session sends each request to this stub, and
-    /// whose guard resolves each host name to a public address.
+    /// Makes a fetcher whose session sends each request to this stub.
     ///
-    /// The folder of the page files is ``pageDirectory``, also when `policy`
-    /// names another folder.
+    /// The folder of the page files is ``sessionFolder``.
     ///
     /// - Parameter policy: The limits and the user agent of the fetcher.
     /// - Returns: The fetcher.
     func makeFetcher(policy: WebFetchPolicy = WebFetchPolicy()) -> WebFetcher {
-        WebFetcher(
-            sessionConfiguration: sessionConfiguration,
-            policy: inPageDirectory(policy),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
-        )
-    }
-
-    /// A policy whose page files go to ``pageDirectory``.
-    ///
-    /// - Parameter policy: The policy of a test.
-    /// - Returns: The same policy, with ``pageDirectory`` as its folder of
-    ///   the page files.
-    func inPageDirectory(_ policy: WebFetchPolicy) -> WebFetchPolicy {
-        var policy = policy
-        policy.pageDirectory = pageDirectory
-        return policy
-    }
-
-    /// A configuration whose page files go to ``pageDirectory``.
-    ///
-    /// - Parameter configuration: The configuration of a test.
-    /// - Returns: The same configuration, with ``pageDirectory`` as the
-    ///   folder of the page files of its fetch policy.
-    func inPageDirectory(_ configuration: WebConfiguration) -> WebConfiguration {
-        var configuration = configuration
-        configuration.fetch = inPageDirectory(configuration.fetch)
-        return configuration
+        WebFetcher(sessionConfiguration: sessionConfiguration, policy: policy, sessionFolder: sessionFolder)
     }
 
     /// Records a request and gives its reply.
@@ -353,23 +322,5 @@ final class WebStubURLProtocol: URLProtocol {
         var next = request
         next.url = target
         client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
-    }
-}
-
-/// A resolver that gives one public address for each host name.
-///
-/// A test that uses a host name such as `site.example` gives this resolver to
-/// the guard, thus the guard allows the host and no lookup goes to the
-/// network.
-struct PublicHostResolver: HostResolver {
-    /// The address of each host: a public address outside each blocked range.
-    static let publicAddress = "93.184.215.14"
-
-    /// The error when ``publicAddress`` does not parse.
-    struct BadAddress: Error {}
-
-    func addresses(for _: String) async throws -> [IPAddress] {
-        guard let address = IPAddress(literal: Self.publicAddress) else { throw BadAddress() }
-        return [address]
     }
 }

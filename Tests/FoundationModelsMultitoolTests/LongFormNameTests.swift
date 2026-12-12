@@ -17,7 +17,7 @@ import Testing
 @Suite("LongFormNameTests")
 struct LongFormNameTests {
     /// The decoded response of a run.
-    typealias Response = ComposedGraphQLPrePassTests.Response
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// The probe of the case.
     let probe = CompositionProbe()

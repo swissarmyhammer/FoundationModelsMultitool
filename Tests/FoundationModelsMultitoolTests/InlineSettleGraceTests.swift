@@ -7,14 +7,15 @@ import Testing
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Exercises the wait a `runCode` call makes before it answers: the knob that
-/// sets it, the own result a quick snippet comes back with, and the pending
-/// envelope a host that turns the wait off still gets.
+/// Exercises the wait a `runCode` call makes before it answers: the own result
+/// a quick snippet comes back with, and the pending envelope a host that
+/// turns the wait off still gets.
 ///
 /// The behaviour under test belongs to the `BackgroundToolRunner` of
-/// FoundationModelsExtras, and this package owns the value that drives it:
-/// ``MultiToolConfiguration/inlineSettleGrace``. So each test here goes
-/// through the session mount, which is where the two meet.
+/// FoundationModelsExtras, and the value that drives it is the settle period
+/// that the host states on the session: `runCode` states none of its own.
+/// So each test here goes through the session mount, which is where the two
+/// meet, and states the period on the session.
 @Suite("runCode answers a short snippet with its own result", .ownsTemporaryDirectories)
 struct InlineSettleGraceTests {
     /// The snippet every test runs: one `tools.*` call, over at once.
@@ -53,15 +54,20 @@ struct InlineSettleGraceTests {
     /// The helper gives the context to `body`, and closes the session of the
     /// context when `body` returns or throws.
     ///
-    /// - Parameter body: The work that uses the context.
+    /// - Parameters:
+    ///   - inlineSettleGrace: The settle period of the session, in seconds.
+    ///     The default is ``FormerDefaults/inlineSettleGrace``.
+    ///   - body: The work that uses the context.
     /// - Returns: What `body` returned.
     /// - Throws: Whatever standing up the stub session throws, or what `body`
     ///   threw.
     private static func withContextOnStoppedClock<Result>(
+        inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
         _ body: (ToolContext) async throws -> Result
     ) async throws -> Result {
         // No folder: the tools of this test have no root folder.
-        try await withOuterRunContext(workingDirectory: nil, runClock: ManualRunClock(), body)
+        try await withOuterRunContext(
+            workingDirectory: nil, runClock: ManualRunClock(), inlineSettleGrace: inlineSettleGrace, body)
     }
 
     /// Mounts `tool` the way a Router session mounts every tool.
@@ -83,32 +89,6 @@ struct InlineSettleGraceTests {
     private static func envelope(_ rendered: String) throws -> PendingRunEnvelope {
         #expect(PendingRunEnvelope.isRendered(text: rendered), "answer was: \(rendered)")
         return try JSONDecoder().decode(PendingRunEnvelope.self, from: Data(rendered.utf8))
-    }
-
-    // MARK: - The knob
-
-    @Test("the stock wait is the default of the configuration, and a host's own value reaches the tool")
-    func configurationCarriesTheWait() throws {
-        #expect(MultiToolConfiguration.default.inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
-        #expect(MultiToolConfiguration().inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
-
-        let registry = try Self.registry()
-        let configured = MultiTool(
-            registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 12)
-        )
-
-        #expect(configured.inlineSettleGrace == 12)
-        #expect(MultiTool(registry: registry).inlineSettleGrace == MultiToolConfiguration.defaultInlineSettleGrace)
-    }
-
-    @Test("the stock wait is the former settle period of Extras, its named source")
-    func theStockWaitIsTheFormerSettlePeriod() {
-        #expect(MultiToolConfiguration.defaultInlineSettleGrace == FormerDefaults.inlineSettleGrace)
-    }
-
-    @Test("a negative wait is clamped to no wait at all")
-    func negativeWaitIsClamped() {
-        #expect(MultiToolConfiguration(inlineSettleGrace: -1).inlineSettleGrace == 0)
     }
 
     // MARK: - The own result and the pending envelope
@@ -138,17 +118,11 @@ struct InlineSettleGraceTests {
         let latch = ToolReleaseLatch()
         defer { latch.release() }
         let hog = CooperativePoolHogTool(latch: latch)
-        try await Self.withContextOnStoppedClock { context in
-            try await Self.withContextOnStoppedClock { quickContext in
+        try await Self.withContextOnStoppedClock(inlineSettleGrace: 0) { context in
+            try await Self.withContextOnStoppedClock(inlineSettleGrace: Self.besideSlowToolGrace) { quickContext in
                 let registry = try MultiTool.Builder(mode: .open).addTool(hog).buildRegistry()
-                let slowMount = try Self.mounted(
-                    MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0)), on: context)
-                let quickMount = try Self.mounted(
-                    MultiTool(
-                        registry: registry,
-                        configuration: MultiToolConfiguration(inlineSettleGrace: Self.besideSlowToolGrace)),
-                    on: quickContext
-                )
+                let slowMount = try Self.mounted(MultiTool(registry: registry), on: context)
+                let quickMount = try Self.mounted(MultiTool(registry: registry), on: quickContext)
                 let slow = try Self.envelope(
                     try await slowMount.call(arguments: RunCodeArguments(code: "return await tools.hog();"))
                 )
@@ -186,13 +160,10 @@ struct InlineSettleGraceTests {
         #expect(description == "runCode // read")
     }
 
-    @Test("a host that turns the wait off gets the completion token back, as every mounted call did before")
+    @Test("a host that states no wait on its session gets the completion token back, as every mounted call did before")
     func noWaitAnswersWithTheCompletionToken() async throws {
-        try await Self.withContextOnStoppedClock { context in
-            let runCode = MultiTool(
-                registry: try Self.registry(),
-                configuration: MultiToolConfiguration(inlineSettleGrace: 0)
-            )
+        try await Self.withContextOnStoppedClock(inlineSettleGrace: 0) { context in
+            let runCode = MultiTool(registry: try Self.registry())
             let mounted = try Self.mounted(runCode, on: context)
 
             let rendered = try await mounted.call(arguments: RunCodeArguments(code: Self.quickSnippet))

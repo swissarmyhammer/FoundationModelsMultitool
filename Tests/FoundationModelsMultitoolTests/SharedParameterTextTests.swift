@@ -80,7 +80,6 @@ struct SharedParameterTextTests {
             "A read and a write name a file, an edit needs it only with no patch, a list names a folder, a search "
             + "names a folder or a file, and a trash names a file or a folder.",
         "shell.commandID": "A read needs the command, and a search with no command searches each command.",
-        "web.cursor": "A cursor of a read names the url and the format, and a cursor of a search names the search.",
         "web.limit":
             "A search counts hits and has the default 10, and a read counts characters and reads the whole page.",
     ]

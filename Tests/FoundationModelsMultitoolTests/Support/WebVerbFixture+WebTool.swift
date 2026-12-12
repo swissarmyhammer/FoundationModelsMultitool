@@ -45,18 +45,18 @@ extension WebVerbFixture {
         try WebSearchPage(GeneratedContent(json: try await callWeb(op, fields)))
     }
 
-    /// Calls `read web` and reads the page of its answer.
+    /// Calls `read web` and reads the result of its answer.
     ///
     /// - Parameters:
     ///   - fields: The fields of the call. The default is the page URL of the
     ///     fixture with no other field.
     ///   - op: The op string. The default is `read web`.
-    /// - Returns: The page.
-    /// - Throws: What the tool throws, or when the answer is not a page.
+    /// - Returns: The result.
+    /// - Throws: What the tool throws, or when the answer is not a result.
     func readWeb(
         _ fields: [(String, any ConvertibleToGeneratedContent)] = [("url", WebVerbFixture.pageURL)],
         op: String = "read web"
-    ) async throws -> WebReadPage {
-        try WebReadPage(GeneratedContent(json: try await callWeb(op, fields)))
+    ) async throws -> FetchResult {
+        try FetchResult(GeneratedContent(json: try await callWeb(op, fields)))
     }
 }

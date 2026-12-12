@@ -89,7 +89,7 @@ struct ComposedGraphQLDoctorTests {
                 store: SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName)),
                 sessionKey: { _ in nil }
             ).catalogGroup,
-            GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName), deniedPaths: .none).catalogGroup,
+            GitGraph(root: TestSupport.makeTemporaryDirectory(named: testDirectoryName)).catalogGroup,
             EnvironmentGraph().catalogGroup,
         ]
     }

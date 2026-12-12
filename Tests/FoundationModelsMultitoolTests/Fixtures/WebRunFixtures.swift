@@ -8,8 +8,7 @@
 // rather than once for each test.
 //
 // The configuration holds one keyed provider, `braveAPI`, with the literal
-// test key ``WebRun/testKey``. The guard of the capability uses
-// `PublicHostResolver`. Thus no request and no DNS lookup goes to the network.
+// test key ``WebRun/testKey``. Thus no request goes to the network.
 //
 // `WebRun.runSnippet(_:)` examines each output for the test key. Thus each
 // snippet that a suite runs through this fixture proves that the key is in
@@ -48,8 +47,7 @@ struct WebRun {
         let configuration = WebConfiguration(providers: [.braveAPI(.literal(Self.testKey))])
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
-                resolver: PublicHostResolver())
+                configuration: configuration, sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
         multiTool = MultiTool(registry: registry)
     }
@@ -73,15 +71,16 @@ struct WebRun {
     }
 
     /// The URL of the `braveAPI` search request of ``query``, as the adapter
-    /// makes it for the first page of `tools.web.search`: the page of
-    /// `ListPaging.defaultSize` hits.
+    /// makes it for the first page of `tools.web.search`.
     ///
+    /// - Parameter count: The number of hits that the page asks for. The
+    ///   default is the page of `ListPaging.defaultSize` hits.
     /// - Returns: The absolute URL text. It holds no key: the key goes in a
     ///   header.
     /// - Throws: When the adapter cannot make the request.
-    static func searchURL() throws -> String {
+    static func searchURL(count: Int = ListPaging.defaultSize) throws -> String {
         let request = try KeyedProviderCase.braveAPI.adapter.request(
-            for: WebSearchQuery(text: query, count: ListPaging.defaultSize), key: testKey)
+            for: WebSearchQuery(text: query, count: count), key: testKey)
         return try #require(request.url?.absoluteString)
     }
 

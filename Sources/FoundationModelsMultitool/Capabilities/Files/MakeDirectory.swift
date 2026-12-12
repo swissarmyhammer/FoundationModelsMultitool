@@ -11,7 +11,7 @@
 // `files` noun tool and of the `files` GraphQL group calls it.
 //
 // A directory the verb cannot make stays IN BAND, as a `correction` beside
-// empty envelope fields. It is never thrown: a read-only session, a path
+// empty envelope fields. It is never thrown: a path
 // outside the root, an absent parent with `parents: false`, a file at the
 // path, and a failed create are each a mistake the model corrects inside the
 // same answer. A thrown error would end the answer instead.
@@ -68,10 +68,6 @@ extension MakeDirectory {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a call on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `makeDirectory` verb cannot make a directory."
-
     /// The description of a path that validated but whose directory could not be made, before the `: path` suffix.
     private static let createFailureDescription = "The directory could not be made"
 
@@ -113,7 +109,7 @@ extension MakeDirectory {
     /// Makes the directory and answers the envelope, or the correction that
     /// says why nothing was made.
     ///
-    /// Rejects a read-only session, then validates the path via the
+    /// Validates the path via the
     /// context's ``PathGuard`` for a directory — accepting absent parent
     /// folders only when `parents` is `true` — then makes the directory.
     /// Each recoverable failure comes back as the `correction` field of the
@@ -122,7 +118,6 @@ extension MakeDirectory {
     /// - Parameter arguments: What directory to make, and whether to make its parents.
     /// - Returns: The envelope, or the correction.
     func call(arguments: MakeDirectoryArguments) async throws -> MakeDirectoryResult {
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let parents = arguments.parents ?? Self.makesParentsByDefault
         return context.pathGuard
             .validate(arguments.path, for: .directory, absentFolders: parents ? .accepted : .refused)
@@ -140,7 +135,7 @@ extension MakeDirectory {
 /// When `parents` is `true` (the default) each absent parent folder is made
 /// too; when it is `false` an absent parent is a correction. A directory that
 /// is already there gives `created: false` and no correction, thus the call
-/// is safe to repeat. A read-only session, a path outside the root, a file at
+/// is safe to repeat. A path outside the root, a file at
 /// the path, and a failed create each come back as a `correction` rather than
 /// as an error. The verb records nothing in the session's
 /// ``FileChangeJournal``, because a patch cannot show an empty directory.
@@ -160,7 +155,7 @@ struct MakeDirectory: Tool {
         makes each absent parent folder; give parents: false to make only the last folder. A \
         directory that is already there is not an error: the result says created: false. The \
         result carries the absolute path and created. A path outside the session root, a file at \
-        the path, a read-only session, and a failed create each come back as a correction rather \
+        the path, and a failed create each come back as a correction rather \
         than as an error — read it, correct the call, and ask again.
         """
 

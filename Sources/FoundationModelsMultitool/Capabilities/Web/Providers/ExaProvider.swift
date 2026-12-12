@@ -37,10 +37,6 @@ struct ExaProvider: SearchProviderAdapter {
     /// `true`: the request has the `numResults` field.
     let sendsCount = true
 
-    /// `false`: the endpoint is fixed, thus the guard checks the search
-    /// request.
-    let isHostConfiguration = false
-
     /// Gives the time of a request. An age limit counts back from it.
     private let now: @Sendable () -> Date
 

@@ -24,12 +24,8 @@ struct SnapshotsGraphFileChange: Codable, Sendable {
     let path: String
 
     /// The unified diff of the file, from the tree before the snapshot to
-    /// the tree after it, or ``hiddenDiff``.
+    /// the tree after it.
     let diff: String
-
-    /// The text in the place of the diff of a file that the caller cannot
-    /// read.
-    static let hiddenDiff = "The diff is not shown: you cannot read this file."
 }
 
 extension SnapshotsGraphSnapshot {
@@ -48,16 +44,15 @@ extension SnapshotsGraphSnapshot {
     /// reads, for the session key that the diffs came from, and for the host
     /// session of a session ID that is an owner of the store: when the
     /// snapshots of the session are not available then, the field gives no
-    /// diff. The check of the caller runs after the reads too.
+    /// diff.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the diff provider
     ///     and the resolver with the owner check.
     ///   - arguments: No argument.
     /// - Returns: One change for each file that the snapshot changed, or
-    ///   `nil` for the baseline, which is no change. The diff of a file that
-    ///   the caller cannot read is ``SnapshotsGraphFileChange/hiddenDiff``.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for such a caller, or for a
+    ///   `nil` for the baseline, which is no change.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` for a
     ///   session whose snapshots are not available, a
     ///   ``SnapshotsGraphError`` for each store error, and
     ///   the `INTERNAL` of the toolkit for each other error, for example a
@@ -65,31 +60,21 @@ extension SnapshotsGraphSnapshot {
     func changes(context: SnapshotsGraphContext, arguments _: NoArguments) async throws
         -> [SnapshotsGraphFileChange]?
     {
-        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
         let changes = try await readChanges(context: context)
-        try await context.requireCaller()
         try await context.resolver.requireAvailable(sessionId, key: sessionKey)
         try await context.resolver.requireAvailable(sessionId)
-        guard let changes else {
-            return nil
-        }
-        return await context.resolver.store.hidingUnreadableDiffs(of: changes, sessionKey: sessionKey)
+        return changes
     }
 
-    /// Resolves `Snapshot.files`: the files that the snapshot changed. The list tells of each file of the work tree
-    /// whether it changed (`ReadReach`).
+    /// Resolves `Snapshot.files`: the files that the snapshot changed.
     ///
     /// - Parameters:
     ///   - context: The context of the call, which holds the store.
     ///   - arguments: No argument.
     /// - Returns: The files, relative to the work tree, or `nil` for the
     ///   baseline, which is no change.
-    func changedFiles(context: SnapshotsGraphContext, arguments _: NoArguments) async -> [String]? {
-        guard let files else {
-            return nil
-        }
-        await context.resolver.store.noteReadsOfTimeline(sessionKey: sessionKey)
-        return files
+    func changedFiles(context _: SnapshotsGraphContext, arguments _: NoArguments) -> [String]? {
+        files
     }
 
     /// Reads the diff of each file of ``files``, in the same order, with no
@@ -133,8 +118,7 @@ extension SnapshotsGraphAPI {
             Field("diff", at: \.diff)
                 .description(
                     "The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a "
-                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line. A file "
-                        + "that you cannot read gives a line that says so, with no content.")
+                        + "deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line.")
         }
         .description("One file that a snapshot changed, with its diff.")
     }

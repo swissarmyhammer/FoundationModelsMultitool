@@ -5,16 +5,17 @@
 // A group is one field of the root `Query` and of the root `Mutation` of the
 // one GraphQL namespace of the host. `buildRegistry()` reads the groups of
 // the capabilities beside their endpoints, before the expansion into verbs,
-// and puts them in `Registry.graphQLGroups`. The endpoints stay: this file
-// adds the groups beside them.
+// and the groups of the host that have no tool
+// (`Builder.withGraphQLGroup(_:)`), and puts them in `Registry.graphQLGroups`.
+// The endpoints stay: this file adds the groups beside them.
 
 import FoundationModelsExtras
 
 extension MultiTool.RegistrySource {
-    /// One GraphQL catalog group, with the capability that gave it.
+    /// One GraphQL catalog group, with the capability or the host that gave it.
     struct OwnedGroup {
-        /// The text that names the capability in an error message, for
-        /// example "the capability `skills`".
+        /// The text that names the capability, or the host, in an error
+        /// message, for example "the capability `skills`".
         let owner: String
 
         /// The group.
@@ -25,28 +26,39 @@ extension MultiTool.RegistrySource {
         let endpoint: any GraphQLEndpoint
     }
 
+    /// The text that names a group of the host in an error message: a group
+    /// that `Builder.withGraphQLGroup(_:)` recorded, with no tool.
+    static let hostGroupOwner = "the host (`withGraphQLGroup(_:)`)"
+
     /// The GraphQL catalog groups of every capability, in capability order,
-    /// each with its owner.
+    /// and then the groups of the host that have no tool, in the order of
+    /// their registration, each with its owner.
     ///
-    /// Read from the capabilities of ``registrations``, before the expansion
-    /// replaces each operation tool with its verbs.
+    /// The groups of the capabilities are read from ``registrations``, before
+    /// the expansion replaces each operation tool with its verbs. The groups
+    /// of the host come from ``hostGroups``.
     ///
-    /// - Returns: the groups, in capability order.
-    func capabilityGroups() -> [OwnedGroup] {
-        registrations.flatMap { registration -> [OwnedGroup] in
+    /// - Returns: the groups: the groups of the capabilities, then the groups
+    ///   of the host.
+    func ownedGroups() -> [OwnedGroup] {
+        let ofCapabilities = registrations.flatMap { registration -> [OwnedGroup] in
             guard case .capability(let capability) = registration else { return [] }
             let owner = Self.owner(of: capability)
             return capability.graphQLGroups.map { group in
                 OwnedGroup(owner: owner, group: group, endpoint: group.endpoint(nil))
             }
         }
+        let ofTheHost = hostGroups.map { group in
+            OwnedGroup(owner: Self.hostGroupOwner, group: group, endpoint: group.endpoint(nil))
+        }
+        return ofCapabilities + ofTheHost
     }
 
     /// Examines the groups, and keeps one group for each name.
     ///
     /// - Parameter groups: the groups of the capabilities, in capability
-    ///   order.
-    /// - Returns: the groups, in capability order, with each group that an
+    ///   order, and then the groups of the host.
+    /// - Returns: the groups, in the same order, with each group that an
     ///   earlier group of the same name and the same endpoint instance holds
     ///   removed.
     /// - Throws: `MultiToolBuilderError` of kind `.illegalGroupName` when the

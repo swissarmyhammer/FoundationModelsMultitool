@@ -24,8 +24,10 @@ import Testing
 ///
 /// **The pages (``FetchedPagesRule``, card `^4dfyx4q`).** The snippet also
 /// returns the `correction` of each fetch, thus the test sees a failed fetch.
-/// Each page must have a valid URL and a title, and its fetch must not fail.
-/// At least one page must have content. The snippet fetches each hit, not
+/// A fetch downloads the page to a file and gives its `path`, thus the snippet
+/// also returns the `path` of each page, and the test checks that a file is
+/// there. Each page must have a valid URL and a title, and its fetch must not
+/// fail. At least one page must have content. The snippet fetches each hit, not
 /// the first 3, because the first hits can all be pages that JavaScript draws. A page that JavaScript draws gives
 /// empty content, and it passes with those checks.
 @Suite(
@@ -35,7 +37,7 @@ import Testing
 struct WebRunCodeLiveTests {
     /// The snippet of web.md § "Goal", with four changes: one added line
     /// after the search, `if (hits.correction) return hits;`, the
-    /// `correction` of each fetch in the returned pages, a fetch of each hit,
+    /// `correction` and the `path` of each fetch in the returned pages, a fetch of each hit,
     /// not of the first 3, and a `head` of 80 characters, not 400, which
     /// keeps the pages of each hit under the cap of a return value. On
     /// 2026-11-11 the first 3 hits of the query were DocC pages, which
@@ -47,7 +49,8 @@ struct WebRunCodeLiveTests {
         const pages = await Promise.all(
           hits.items.map(r => tools.web.read({ url: r.url })));
         return pages.map(p => ({
-          url: p.url, title: p.title, head: p.content.slice(0, 80), correction: p.correction }));
+          url: p.url, title: p.title, head: p.content.slice(0, 80), path: p.path,
+          correction: p.correction }));
         """
 
     /// A live search decodes as ``SnippetSearch`` only when a provider blocks

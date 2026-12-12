@@ -8,12 +8,12 @@ import Testing
 /// This suite is a port of the sibling FileTool suite
 /// (`../FoundationModelsFileTool/Tests/FileToolTests/PatchParserTests.swift`).
 /// The parser is IO-free: it turns a `patch files` envelope string — the codex
-/// apply_patch file-op headers with `@@` hunks replaced by hashline-style
+/// apply_patch file-op headers with `@@` hunks replaced by
 /// Find/Replace bodies — into an ordered list of ``PatchParser/Hunk`` values, or
 /// a ``ParseFailure`` carrying a corrective message and a 1-based line number.
 /// These tests exercise the worked multi-section example, each section kind in
 /// isolation, the Add contents round-trip, the pure-rename and pairs-only
-/// update shapes, hashline pass-through, whitespace-tolerant markers,
+/// update shapes, verbatim body pass-through, whitespace-tolerant markers,
 /// duplicate-path rejection, the empty envelope, every enumerated error rule
 /// with its expected line number, and the ``CorrectiveFailure`` conformance
 /// this package adds beside the port.
@@ -58,7 +58,7 @@ import Testing
             *** Update File: existing.txt
             *** Move to: renamed.txt
             *** Find:
-            12:a7|old line
+            old line
             *** Replace:
             new line
             *** Delete File: gone.txt
@@ -70,7 +70,7 @@ import Testing
                 .updateFile(
                     path: "existing.txt",
                     movePath: "renamed.txt",
-                    pairs: [(find: "12:a7|old line", replace: "new line")]
+                    pairs: [(find: "old line", replace: "new line")]
                 ),
                 .deleteFile(path: "gone.txt"),
             ]
@@ -192,14 +192,14 @@ import Testing
         #expect(hunks(patch) == [.addFile(path: "a.txt", contents: "only line\n")])
     }
 
-    // MARK: Hashline pass-through
+    // MARK: Verbatim pass-through
 
-    @Test func hashlineTaggedFindBodyPassesThroughByteIdentical() {
+    @Test func indentedFindBodyPassesThroughByteIdentical() {
         let patch = """
             *** Begin Patch
             *** Update File: code.swift
             *** Find:
-            12:a7|    let value = 1
+                let value = 1
             *** Replace:
                 let value = 2
             *** End Patch
@@ -209,7 +209,7 @@ import Testing
                 .updateFile(
                     path: "code.swift",
                     movePath: nil,
-                    pairs: [(find: "12:a7|    let value = 1", replace: "    let value = 2")]
+                    pairs: [(find: "    let value = 1", replace: "    let value = 2")]
                 )
             ]
         )

@@ -175,7 +175,7 @@ struct SnippetAnswer {
         let parts = sources.map { source in
             ModelTextRoom.Part(text: source.text, offset: source.offset) {
                 "Read the rest in a runCode snippet: "
-                    + "return \(MultiTool.fullTextGlobalName)(\"\(source.id)\").slice(\($0));"
+                    + "return (await \(MultiTool.fullTextGlobalName)(\"\(source.id)\")).slice(\($0));"
             }
         }
         let closing = closing

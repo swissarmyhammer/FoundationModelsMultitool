@@ -99,14 +99,16 @@ extension MultiTool.Builder {
     /// of `FilesTool` cannot be fused.
     ///
     /// - Parameters:
-    ///   - root: the session working directory: the boundary every path
-    ///     is confined to, and the base a relative path resolves against.
-    ///   - additionalRoots: extra workspace boundaries paths may also
-    ///     resolve within, alongside `root`. Defaults to none.
-    ///   - readOnly: whether the session forbids the writes. Defaults to
-    ///     letting them run.
-    ///   - allowSymlinks: whether the path guard resolves symlinks rather
-    ///     than rejecting them. Defaults to rejecting them.
+    ///   - root: the session working directory: the base a relative path
+    ///     resolves against, and a place a path can be in.
+    ///   - additionalRoots: extra places a path can be in, alongside `root`.
+    ///     Defaults to none. The builder adds one more: the folder of the
+    ///     pages that the web capability of this builder downloads
+    ///     (``WebSessionFolder``). Thus the files tools read a fetched page
+    ///     by the path that the fetch gave, whatever `root` is: the page is
+    ///     the session's own file, not a file of the project. That folder is the temporary folder of the
+    ///     session, and it goes away with the session. It has no file until
+    ///     a page is fetched.
     ///   - recordsChanges: whether the writes record what they changed. When
     ///     `true`, each `write`, `edit` and `trash` call that lands delivers
     ///     its changes to the session as one `.progress` `OperationEvent`
@@ -122,12 +124,6 @@ extension MultiTool.Builder {
     ///     a call sets `respectGitIgnore` to `false`: the model sets that
     ///     argument, but the patterns are the rule of the host, and the
     ///     model must not turn them off. Defaults to none.
-    ///   - deniedPaths: the paths that the capability refuses, with each
-    ///     path below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). The operations, the `files` GraphQL
-    ///     endpoint (code `PATH_DENIED`) and its change feed refuse them, and
-    ///     `tools.files.search` skips them and says so. No default: a host
-    ///     that denies nothing gives `.none`.
     ///   - folderWatch: how the change feed of the `files` GraphQL endpoint
     ///     watches `root`. Give `.watcher(_:)` with the ONE `FolderWatcher`
     ///     of the host process: each watcher has its own FSEvents stream, and
@@ -142,22 +138,16 @@ extension MultiTool.Builder {
     public func withFiles(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
-        deniedPaths: FilesDeniedPaths,
         folderWatch: FilesFolderWatch
     ) throws -> Self {
         withCapability(
             try FilesCapability(
                 root: root,
-                additionalRoots: additionalRoots,
-                readOnly: readOnly,
-                allowSymlinks: allowSymlinks,
+                additionalRoots: additionalRoots.union([webSessionFolder.url]),
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
-                deniedPaths: deniedPaths,
                 folderWatch: folderWatch
             )
         )
@@ -182,15 +172,17 @@ extension MultiTool.Builder {
     ///   - root: the session working directory: the boundary every path is
     ///     confined to, and the base a relative path resolves against. It can
     ///     be a subfolder of the repository.
-    ///   - deniedPaths: the paths whose content no field gives, with each
-    ///     path below a denied folder, whatever path of a call leads to them
-    ///     (``FilesDeniedPaths``). A path argument in one gets the code
-    ///     `PATH_DENIED`, each list leaves it out, and each patch leaves out
-    ///     its section. The group has no field that writes. No default: a
-    ///     host that denies nothing gives `.none`.
+    ///   - folderWatch: how the change feed of the `git` group (the `cursor`
+    ///     query and the `gitChanged` subscription) watches the repository.
+    ///     Give `.watcher(_:)` with the ONE `FolderWatcher` of the host
+    ///     process, the same watcher that `withFiles` takes: the feed watches
+    ///     the work folder and the `.git` folder with it. Give `.none` for no
+    ///     watch: the group then has no change feed, and `cursor` and
+    ///     `changes` refuse with `NO_CHANGE_FEED`. The default is `.none`: the
+    ///     package makes no watcher.
     @discardableResult
-    public func withGit(root: URL, deniedPaths: FilesDeniedPaths) -> Self {
-        withCapability(GitCapability(root: root, deniedPaths: deniedPaths))
+    public func withGit(root: URL, folderWatch: FilesFolderWatch = .none) -> Self {
+        withCapability(GitCapability(root: root, folderWatch: folderWatch))
     }
 
     /// Queues the environment capability under the noun `environment`,
@@ -201,13 +193,13 @@ extension MultiTool.Builder {
     /// **Environment is OFF by default.** A builder that never calls this
     /// gives no `environment` group at all.
     ///
-    /// Like `withGit(root:deniedPaths:)`, this method does not throw. The
+    /// Like `withGit(root:)`, this method does not throw. The
     /// capability gets no resource at construction: each field reads the
     /// process at the time of each call.
     ///
     /// A second call is a second claim on the noun `environment`, and
     /// `buildRegistry()` fails with `.duplicateNoun`, the same as for a
-    /// second `withGit(root:deniedPaths:)`.
+    /// second `withGit(root:)`.
     @discardableResult
     public func withEnvironment() -> Self {
         withCapability(EnvironmentCapability())
@@ -235,6 +227,11 @@ extension MultiTool.Builder {
     /// correction in the result of the operation. The method throws only
     /// when the schema of the operations of `WebTool` cannot be fused.
     ///
+    /// `tools.web.read` downloads a page to a file in the temporary folder of
+    /// the session, and answers with the path. The files capability of this
+    /// builder reads that path (see `withFiles`), in a call before or after
+    /// this one. The folder, with its files, is removed with the session.
+    ///
     /// **The last call wins.** The builder holds at most one web
     /// capability. A second call replaces the earlier web capability at
     /// its position, and gives no error. A different owner of the noun
@@ -259,31 +256,9 @@ extension MultiTool.Builder {
         configuration: WebConfiguration = .fromEnvironment(),
         sessionConfiguration: URLSessionConfiguration = .ephemeral
     ) throws -> Self {
-        try withWeb(
-            configuration: configuration, sessionConfiguration: sessionConfiguration,
-            resolver: SystemHostResolver())
-    }
-
-    /// Queues the web capability, with the resolver of its address guard.
-    /// The rules of `withWeb(configuration:sessionConfiguration:)` apply.
-    ///
-    /// - Parameters:
-    ///   - configuration: the search providers, the fetch policy, and the
-    ///     environment that the API keys come from.
-    ///   - sessionConfiguration: the configuration of the one `URLSession`
-    ///     of the capability.
-    ///   - resolver: the resolver of the address guard. A test gives a
-    ///     stub, thus no lookup goes to the network.
-    /// - Throws: the error of `OperationTool.init` when the schema of the
-    ///   operations of `WebTool` cannot be fused.
-    @discardableResult
-    func withWeb(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver
-    ) throws -> Self {
         let capability = try WebCapability(
-            configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
+            configuration: configuration, sessionConfiguration: sessionConfiguration,
+            sessionFolder: webSessionFolder)
         return withCapability(capability, replacing: { $0 is WebCapability })
     }
 
@@ -304,7 +279,7 @@ extension MultiTool.Builder {
     /// `MCPServer.waitUntilReady()` and reads its catalog.
     ///
     /// A server whose name is a noun another registration owns — a server
-    /// named `files` beside `withFiles(root:deniedPaths:folderWatch:)` — makes `buildRegistry()`
+    /// named `files` beside `withFiles(root:folderWatch:)` — makes `buildRegistry()`
     /// fail, as for any other capability. When a tool of the server has the
     /// name of a verb under that noun, the two paths collide first, and the
     /// failure is `.duplicateName`. Otherwise the failure is
@@ -373,7 +348,7 @@ extension MultiTool.Builder {
 
     /// Queues the `sessions` tool of the session under the noun `sessions`:
     /// each operation of `tool` becomes one verb, `tools.sessions.list`,
-    /// `tools.sessions.show` and `tools.sessions.readInbox`.
+    /// `tools.sessions.show` and `tools.sessions.sendMessage`.
     ///
     /// **Sessions is OFF by default.** A builder that never calls this
     /// renders no `tools.sessions` namespace.

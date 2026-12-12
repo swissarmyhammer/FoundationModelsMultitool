@@ -1,6 +1,8 @@
-// The group of a read-only GraphQL endpoint that is a graph or a service:
-// `git` and `environment` (Extras `docs/SHARED-SURFACES.md`, "The unified
-// namespace", part 4, "The form of a group"; step 3, the first half).
+// The group of a read-only GraphQL endpoint that is a graph or a service with no
+// changes: `environment` (Extras `docs/SHARED-SURFACES.md`, "The unified
+// namespace", part 4, "The form of a group"; step 3, the first half). The group
+// `git` is a graph too, and it has a change feed, so it makes its own group
+// (`GitGraph.group(endpoint:)`).
 //
 // Such a group has no standard field, no change feed and no `cursor`, and
 // each root query field of its endpoint is a field of the group with the same
@@ -13,12 +15,9 @@ extension GraphQLCatalogGroup {
     /// with no changes, from the static values of the endpoint, over an
     /// endpoint resolver.
     ///
-    /// The group has the name, the scope, the SDL and the field marks of the
-    /// endpoint, the form ``GraphQLCatalogGroup/Form/graph``, no changes, no
-    /// feed, and the generated descriptions. The group has no tool, so it
-    /// derives no mark: the marks of the endpoint are its marks, for example
-    /// the read of a verb on each root query field and the marks of the
-    /// nested fields that give content. The endpoint gives the group its live
+    /// The group has the name, the scope and the SDL of the endpoint, the
+    /// form ``GraphQLCatalogGroup/Form/graph``, no changes, no feed, and the
+    /// generated descriptions. The endpoint gives the group its live
     /// endpoint, or its schema-only endpoint (``SchemaOnlyGroupSource``); a
     /// host maps a `sessionFolder` group to the endpoint of the folder with
     /// ``with(endpoint:)``.
@@ -27,15 +26,14 @@ extension GraphQLCatalogGroup {
     ///   - name: The name of the endpoint and of the group.
     ///   - scope: The scope of the endpoint.
     ///   - sdl: The SDL of the endpoint.
-    ///   - marks: The marks of the endpoint.
     ///   - queryFields: The root query fields of the endpoint. Each one is a
     ///     field of the group with the same name.
     ///   - endpoint: Gives the endpoint of the group for the id of a session,
     ///     or for `nil`.
     /// - Returns: The group.
     static func readOnlyGraph(
-        named name: String, scope: GraphQLEndpointScope, sdl: String, marks: GraphQLFieldMarks,
-        queryFields: [String], endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
+        named name: String, scope: GraphQLEndpointScope, sdl: String, queryFields: [String],
+        endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
     ) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: name,
@@ -47,31 +45,25 @@ extension GraphQLCatalogGroup {
             standardFields: Fields(),
             extraFields: Fields(query: Dictionary(uniqueKeysWithValues: queryFields.map { field in (field, field) })),
             feeds: [:],
-            fieldMarks: marks,
             endpoint: endpoint)
     }
 }
 
 /// A read-only endpoint of this package that is a graph or a service with no changes, whose group has static values
-/// only: `git` and `environment`. Its group is
-/// ``GraphQLCatalogGroup/readOnlyGraph(named:scope:sdl:marks:queryFields:endpoint:)``.
-protocol ReadOnlyGraphGroupSource: StaticallyMarkedGroupSource {
+/// only: `environment`. Its group is
+/// ``GraphQLCatalogGroup/readOnlyGraph(named:scope:sdl:queryFields:endpoint:)``.
+protocol ReadOnlyGraphGroupSource: SchemaOnlyGroupSource {
     /// The root query fields of the endpoint. Each one is a field of the group with the same name.
     static var queryFields: [String] { get }
 }
 
 extension ReadOnlyGraphGroupSource {
-    /// The group of the endpoint, with some marks, over an endpoint resolver: a graph with no changes.
+    /// The group of the endpoint over an endpoint resolver: a graph with no changes.
     ///
-    /// - Parameters:
-    ///   - marks: The marks of the group.
-    ///   - endpoint: Gives the endpoint of the group for the id of a session, or for `nil`.
+    /// - Parameter endpoint: Gives the endpoint of the group for the id of a session, or for `nil`.
     /// - Returns: The group.
-    static func group(
-        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
-    ) -> GraphQLCatalogGroup {
+    static func group(endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint) -> GraphQLCatalogGroup {
         .readOnlyGraph(
-            named: endpointName, scope: endpointScope, sdl: schemaText, marks: marks, queryFields: queryFields,
-            endpoint: endpoint)
+            named: endpointName, scope: endpointScope, sdl: schemaText, queryFields: queryFields, endpoint: endpoint)
     }
 }

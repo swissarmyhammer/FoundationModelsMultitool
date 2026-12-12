@@ -10,9 +10,8 @@
 // field, so each event of the package is already in the form of the composed
 // document.
 //
-// A feed gets the same gate pre-pass as a group selection (M3b), before the
-// package feed starts: the folder hook of the host, the scope of its group,
-// and `GraphQLGate.check` with the path `subscription.<feed>`.
+// A feed gets the same scope check as a group selection (M3b), before the
+// package feed starts: the scope of its group.
 
 import FoundationModelsExtras
 import GraphQL
@@ -28,17 +27,11 @@ extension ComposedGraphQLSchema {
     /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`. A response has no
     /// `extensions.notice`: a subscription changes no item, so a package feed of Extras gives no notice.
     ///
-    /// A call with no viewer or with an `.external` viewer whose document or variables give a secret value gets a
-    /// stream of one response with `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``), before the parse and the
-    /// pre-pass.
+    /// Before the package feed starts, the scope check checks the scope of the group of the feed. A refusal gives a
+    /// stream of one response with the error, and no package feed starts.
     ///
-    /// Before the package feed starts, the gate pre-pass runs the folder hook of the host for a call with a session,
-    /// then checks the scope of the group of the feed, then runs `GraphQLGate.check` on the package document with the
-    /// path `subscription.<feed>`, for example `subscription.notesChanged`. A denial gives a stream of one response
-    /// with the error, and no package feed starts.
-    ///
-    /// A document or a variable value over a limit of the package, as for a call, gives a stream of one response with
-    /// `DOCUMENT_LIMIT`, before any parse.
+    /// A document that the engine cannot read without a crash gives a stream of one response with the coded refusal
+    /// of ``GraphQLDocumentDoor``, before the engine reads it.
     ///
     /// A subscription after ``close()`` gives a stream of one response with an error with the code
     /// ``ComposedGraphQLEndpointClosed/closedCode``, and no package feed starts.
@@ -54,7 +47,7 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. The package
     ///     subscription runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of the group gets it.
-    ///   - gate: The gate of the call, which the pre-pass reads. It has no default: the caller states it.
+    ///   - gate: The gate of the call, which the scope check reads. It has no default: the caller states it.
     ///   - formatting: The formatting of the JSON text. Slashes are never escaped.
     /// - Returns: The response of each event, in the order of the events.
     /// - Throws: A fault that is not a GraphQL error, for example a fault of the package endpoint.
@@ -63,27 +56,18 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> AsyncThrowingStream<String, Error> {
-        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
-            return .single(try limit.responseJSON())
+        let document: Document
+        switch try admitted(query, variables: variables, operationName: operationName) {
+        case .success(let admitted):
+            document = admitted
+        case .failure(let error):
+            return .single(try GraphQLResponse(result: GraphQLResult(errors: [error])).json(formattedWith: formatting))
         }
         let groups: [GraphQLCatalogGroup]
         do {
             groups = try owner.openGroups()
         } catch {
             return .single(try Self.closedResponse(of: error, formattedWith: formatting))
-        }
-        if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
-            return .single(
-                try GraphQLResponse(result: GraphQLResult(errors: [GroupPrePass.responseError(of: secretRefusal)]))
-                    .json(formattedWith: formatting))
-        }
-        let document: Document
-        do {
-            document = try GraphQLDocumentLimits.parse(query)
-        } catch let error as GraphQLError {
-            return .single(
-                try GraphQLResponse(result: GraphQLResult(errors: [error.codedAsParseFailure()]))
-                    .json(formattedWith: formatting))
         }
         let errorResponse: @Sendable ([GraphQLError]) throws -> String = { [self] errors in
             try GraphQLResponse(result: coded(GraphQLResult(errors: errors), groups: groups))
@@ -95,9 +79,6 @@ extension ComposedGraphQLSchema {
         let errors = validate(schema: schema, ast: document)
         guard errors.isEmpty else {
             return try refusal(errors)
-        }
-        if let conflict = ResponseKeyConflict.first(in: document, on: schema) {
-            return try refusal([GroupPrePass.responseError(of: conflict)])
         }
         guard
             let feed = Self.feed(of: document, operationName: operationName, variables: variables, groups: groups)
@@ -112,15 +93,14 @@ extension ComposedGraphQLSchema {
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
         do {
-            let prePass = GroupPrePass(
-                viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
-            delegation = try await prePass.delegations(of: [plan], searching: [])[feed.responseKey]
+            let scopeCheck = GroupScopeCheck(session: session, gate: gate)
+            delegation = try scopeCheck.delegations(of: [plan])[feed.responseKey]
         } catch let denial as any CodedError {
-            return try refusal([GroupPrePass.responseError(of: denial)])
+            return try refusal([GroupScopeCheck.responseError(of: denial)])
         }
-        guard case .package(let checkedDocument, let endpoint, _, _)? = delegation else {
+        guard case .package(let checkedDocument, let endpoint, _)? = delegation else {
             throw GraphQLToolkitError.internalFailure(
-                detail: "The gate pre-pass did not check the feed \(feed.responseKey).")
+                detail: "The scope check did not check the feed \(feed.responseKey).")
         }
         let events = try await endpoint.subscribe(
             query: checkedDocument.text, variables: checkedDocument.variables, operationName: nil, viewer: viewer)

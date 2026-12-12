@@ -68,7 +68,7 @@ type SnapshotFileChange {
   path: String!
 
   """
-  The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line. A file that you cannot read gives a line that says so, with no content.
+  The unified diff of the file, as git diff gives it. An added file diffs from /dev/null, a deleted file to /dev/null, and a binary file gives a 'Binary files ... differ' line.
   """
   diff: String!
 }

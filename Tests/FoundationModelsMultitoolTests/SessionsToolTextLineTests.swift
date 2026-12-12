@@ -141,11 +141,11 @@ struct SessionsToolTextLineTests {
     static let sessionAnswers = [
         Answer("list sessions") { SessionsToolText.listing(of: [summary($0)], callerID: nil, next: nil).text },
         Answer("show session") { SessionsToolText.facts(of: summary($0), callerID: nil, unreadFromIt: nil) },
-        Answer("read inbox, the sender") {
+        Answer("read message, the sender") {
             let message = SessionMessage(
                 id: messageID, from: .session(id), to: id, text: "done", sentAt: Fixtures.fixedDate, deliveryNumber: 1,
                 chainDepth: 0)
-            return SessionsToolText.inbox(of: [message], senders: [id: summary($0)])
+            return SessionsToolText.messages(of: [message], senders: [id: summary($0)])
         },
         Answer("export session") { SessionsToolText.exported(summary($0), to: folder($0), text: "text") },
         Answer("add session") { SessionsToolText.started(summary($0)) },
@@ -156,7 +156,7 @@ struct SessionsToolTextLineTests {
         Answer("a reference with two sessions") {
             let match = summary($0)
             return SessionsToolText.ambiguousReference(
-                $0, matches: [match], showing: [match.id], outcome: "Nothing changed.")
+                $0, matches: [match], outcome: "Nothing changed.")
         },
         Answer("search sessions") { searchAnswer($0, messageNumber: nil) },
         Answer("search sessions, a hit with a number") { searchAnswer($0, messageNumber: 40) },
@@ -270,7 +270,6 @@ struct SessionsToolTextLineTests {
         Answer("a message address") { SessionsToolText.notAnAddress($0) },
         Answer("a message id") { SessionsToolText.notAMessageID($0) },
         Answer("a name of no session and no agent") { SessionsToolText.noSessionOrAgent($0, nearNames: [$0]) },
-        Answer("a path that is not in the folder") { SessionsToolText.pathOutOfFolder($0, folder: folder($0)) },
         Answer("a file that exists") { SessionsToolText.exportFileExists(folder($0)) },
         Answer("a tag that is not valid") { SessionsToolText.corrective(for: SessionDirectoryError.invalidTag($0)) },
         Answer("a path that is not a folder") {

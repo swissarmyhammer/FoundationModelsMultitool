@@ -84,12 +84,6 @@ enum AskToolText {
         fields of type string, number, integer or boolean, or an enum. With no form, the user gives a free answer.
         """
 
-    /// The guide of the `sensitive` parameter of `form ask`.
-    static let sensitiveGuide = """
-        Optional. True when the answer holds a secret, for example a token: the host then records no content of \
-        the answer. You still get the whole answer. The default is false.
-        """
-
     /// The text that opens each corrective of an argument error.
     private static let notAskedPrefix = "The question was not asked"
 

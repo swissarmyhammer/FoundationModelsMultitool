@@ -2,6 +2,7 @@
 // fetched in `WebRunCodeLiveTests` (web.md § "Testing", the
 // `WebRunCodeLiveTests` row).
 
+import Foundation
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -17,6 +18,8 @@ import Testing
 ///
 /// - Each page has an absolute `http` or `https` URL and a title that is not
 ///   empty, and its fetch did not give a correction.
+/// - Each page has a path, and a file at that path (a fetch downloads the page
+///   to a file of the session).
 /// - At least one page has content.
 ///
 /// A page with empty content passes with those checks: the fetch reached the
@@ -36,6 +39,9 @@ enum FetchedPagesRule {
 
         /// The page has no title, or an empty title.
         case noTitle(url: String)
+
+        /// The page has no path, or no file is at its path.
+        case noPageFile(url: String)
 
         /// No page has content.
         case noPageWithContent
@@ -81,6 +87,9 @@ enum FetchedPagesRule {
         }
         guard Fetch.httpURL(page.url) != nil else { return .invalidURL(page.url) }
         guard page.title?.isEmpty == false else { return .noTitle(url: page.url) }
+        guard let path = page.path, FileManager.default.fileExists(atPath: path) else {
+            return .noPageFile(url: page.url)
+        }
         return nil
     }
 }

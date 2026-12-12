@@ -82,9 +82,9 @@ struct SnapshotsGraphNotAvailableTests {
     /// The `list` of the group on the composed endpoint `sah`.
     private static let composedList = "{ snapshots { list { items \(selection) } } }"
 
-    /// The `rollbackSnapshot` of the group on the composed endpoint `sah`.
+    /// The `rollback` of the group on the composed endpoint `sah`.
     private static let composedRollback =
-        "mutation($input: RollbackSnapshotInput!) { snapshots { rollbackSnapshot(input: $input) \(selection) } }"
+        "mutation($input: RollbackSnapshotInput!) { snapshots { rollback(input: $input) \(selection) } }"
 
     /// The subscription of the changes after a cursor, of a named session.
     private static let namedChangesSubscription =
@@ -282,16 +282,6 @@ struct SnapshotsGraphNotAvailableTests {
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
-    /// The group's `cursor` for the session gives the refusal.
-    @Test("the group's cursor of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
-    func theGroupCursorIsRefused(cause: SnapshotUnavailableCause) async throws {
-        let setup = try await Self.setup(cause)
-
-        let reply = try await GraphQLReply.run("{ cursor }", on: setup.groupEndpoint)
-
-        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
-    }
-
     // MARK: - The subscription
 
     /// The group's subscription of the changes for the session gives the
@@ -473,17 +463,6 @@ struct SnapshotsGraphNotAvailableTests {
         return graph.catalogGroup.endpoint(router)
     }
 
-    /// The group's `cursor` for a Router session of a host session whose
-    /// snapshots are not available gives the refusal.
-    @Test("the cursor of a Router session maps to its host session before the check", arguments: causes)
-    func theCursorOfARouterSessionIsRefused(cause: SnapshotUnavailableCause) async throws {
-        let setup = try await Self.setup(cause)
-
-        let reply = try await GraphQLReply.run("{ cursor }", on: Self.endpointAfterAModelSwitch(of: setup))
-
-        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
-    }
-
     /// The group's subscription for a Router session of a host session whose
     /// snapshots are not available gives the refusal.
     @Test("the changes of a Router session map to its host session before the check", arguments: causes)
@@ -628,9 +607,9 @@ struct SnapshotsGraphNotAvailableTests {
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
-    /// `snapshots { rollbackSnapshot }` on the composed endpoint `sah` for an
+    /// `snapshots { rollback }` on the composed endpoint `sah` for an
     /// id of the session gives the refusal.
-    @Test("the composed rollbackSnapshot of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
+    @Test("the composed rollback of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
     func theComposedRollbackIsRefused(cause: SnapshotUnavailableCause) async throws {
         let setup = try await Self.setup(cause)
 

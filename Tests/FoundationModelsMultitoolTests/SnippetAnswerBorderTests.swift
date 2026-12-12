@@ -18,7 +18,7 @@ struct SnippetAnswerBorderTests {
     /// - Returns: The mark.
     static func mark(of count: Int) -> String {
         "[cut: characters 0 to 0 of \(count) are shown. Read the rest in a runCode snippet: "
-            + "return fullText(\"\(String(repeating: "0", count: 26))\").slice(0);]"
+            + "return (await fullText(\"\(String(repeating: "0", count: 26))\")).slice(0);]"
     }
 
     /// The size of the line about a string.

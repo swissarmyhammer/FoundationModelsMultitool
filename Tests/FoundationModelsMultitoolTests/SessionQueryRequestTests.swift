@@ -169,13 +169,15 @@ struct SessionQueryRequestTests {
         let visible = request.visible.map { Set($0.map(\.ulidString)) }
         return try await searcher.search(
             query: request.query, filter: request.filter, limit: limit, snippet: nil, cursor: cursor,
-            visible: { id in visible?.contains(id) ?? true },
-            canSeeTarget: request.canSeeTarget)
+            visible: { id in visible?.contains(id) ?? true })
     }
 
     /// One session as an item of a catalog of the registry, in the form of the
     /// steps for a host: a session item has no reference to itself.
     private struct SessionItem: SearchableMetadata {
+        /// The noun of a cross reference to a session.
+        static let sessionNoun = "session"
+
         /// The id of the session of the item.
         let session: ULID
 
@@ -202,7 +204,7 @@ struct SessionQueryRequestTests {
                 ],
                 references: (parent.map { [$0] } ?? []).map { target in
                     MetadataReference(
-                        noun: SessionQueryRequest.sessionNoun, id: target.ulidString, moniker: nil,
+                        noun: SessionItem.sessionNoun, id: target.ulidString, moniker: nil,
                         role: MetadataReference.Role.parent)
                 })
         }

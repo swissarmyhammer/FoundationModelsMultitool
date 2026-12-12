@@ -80,13 +80,29 @@ extension ModelTextRoom {
     /// - Returns: The number, at least 1.
     /// - Throws: The error of `fits`.
     private func fittingCount(upTo count: Int, fits: (Int) async throws -> Bool) async throws -> Int {
-        var fitting = 1
-        var tooMany = count
+        max(1, try await largestFittingCount(upTo: count - 1, fits: fits))
+    }
+
+    /// The largest number of items, from 0 up to `count`, whose text fits.
+    ///
+    /// The number of items doubles until a text does not fit, and the search
+    /// then divides the range. Thus an output of a million lines costs the
+    /// reads of the lines that fit, not the reads of each shorter text. The
+    /// text of each number grows with the number.
+    ///
+    /// - Parameters:
+    ///   - count: The most items there are.
+    ///   - fits: Tells if the text of a number of items fits.
+    /// - Returns: The number. It is 0 when not even one item fits.
+    /// - Throws: The error of `fits`.
+    private func largestFittingCount(upTo count: Int, fits: (Int) async throws -> Bool) async throws -> Int {
+        var fitting = 0
+        var tooMany = count + 1
         var isDoubling = true
         while fitting + 1 < tooMany {
             let candidate =
                 isDoubling
-                ? min(fitting * Self.pageSearchFactor, tooMany - 1)
+                ? min(max(fitting * Self.pageSearchFactor, 1), tooMany - 1)
                 : fitting + (tooMany - fitting) / Self.pageSearchFactor
             if try await fits(candidate) {
                 fitting = candidate
@@ -96,5 +112,27 @@ extension ModelTextRoom {
             }
         }
         return fitting
+    }
+
+    /// Gives how many of the last items of a list a text can show: all of
+    /// them when the room is not known, else the most that fit.
+    ///
+    /// The tail of an output is the part that a command ends with, thus the
+    /// shown items are the last ones. The text of a number of items is made by
+    /// the caller, who reads only those items.
+    ///
+    /// - Parameters:
+    ///   - total: The number of the items of the list.
+    ///   - budget: The budget of the call, or `nil` for no limit.
+    ///   - text: Makes the text of a report with the last items of that
+    ///     number.
+    /// - Returns: The number of the last items to show, from 0 to `total`.
+    /// - Throws: `CancellationError` when the task of the call is cancelled.
+    static func fittingTailCount(
+        of total: Int, in budget: ModelTextBudget?, text: @escaping @Sendable (Int) async -> String
+    ) async throws -> Int {
+        try await fit(total, in: budget) { room in
+            try await room.largestFittingCount(upTo: total) { try await room.holds(await text($0)) }
+        }
     }
 }

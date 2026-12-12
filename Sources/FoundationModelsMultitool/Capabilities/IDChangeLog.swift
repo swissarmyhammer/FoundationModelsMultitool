@@ -6,7 +6,7 @@
 // each id again", so only the newest change of an id carries information. A
 // client far behind gets the newest change of each id, and no
 // `RESYNC_REQUIRED` for a lost older change. Each client of these endpoints
-// has full access, so it is a `.trusted` audience, and it sees each id.
+// has full access, so it sees each id.
 //
 // The memory: the log keeps one change for each id that it saw, until the
 // endpoint goes away. No client stops seeing an id, so the endpoints never

@@ -42,10 +42,6 @@ struct GlobMatches: Encodable, Sendable {
     /// The cursor of the next page, or `nil` on the last page.
     let nextCursor: String?
 
-    /// Each denied path that held a file the pattern matches, one time and
-    /// sorted (``FilesDeniedPaths``). The search skipped those files.
-    var deniedPaths: [String] = []
-
     /// The cursor after each file of ``files``, in the same order, so a page
     /// that does not fit the room of the call can be cut to its first files
     /// and still give the cursor of the next call. Not a part of the answer.
@@ -53,7 +49,7 @@ struct GlobMatches: Encodable, Sendable {
 
     /// The keys of the answer: the cursors of the files are not one of them.
     private enum CodingKeys: String, CodingKey {
-        case pattern, files, total, nextCursor, deniedPaths
+        case pattern, files, total, nextCursor
     }
 }
 
@@ -147,23 +143,18 @@ struct GlobEngine: Sendable {
             pattern: pattern, path: path, caseSensitive: caseSensitive, respectGitIgnore: respectGitIgnore)
         return await Self.prepare(pattern: pattern, path: path, page: page, list: list, in: context)
             .resolveAsync(corrective: GlobOutput.corrective) { prepared in
-                var deniedPaths: [String] = []
-                let output = await Self.page(pattern: pattern, request: prepared.request, list: list) { heap in
-                    deniedPaths = await Self.collectMatches(
+                await Self.page(pattern: pattern, request: prepared.request, list: list) { heap in
+                    await Self.collectMatches(
                         into: &heap,
                         compiled: prepared.compiled,
                         caseSensitive: caseSensitive,
                         respectGitIgnore: respectGitIgnore,
                         excludePatterns: context.excludePatterns,
-                        deniedPaths: context.pathGuard.resolvedDeniedPaths(),
                         walkRoot: prepared.walkRoot,
                         sessionRoot: FileWalker.canonicalDirectory(context.root),
                         roots: context.pathGuard.allWorkspaceRoots
                     )
                 }
-                guard case .content(var matches) = output else { return output }
-                matches.deniedPaths = deniedPaths.sorted()
-                return .content(matches)
             }
     }
 
@@ -323,9 +314,9 @@ struct GlobEngine: Sendable {
     /// Resolves and bounds the search root, returning the canonical directory URL or a corrective message.
     ///
     /// A given `path` is validated through the context's ``PathGuard`` (which
-    /// enforces the workspace boundary); an absent `path` searches the session
-    /// root directly. The resolved root is then refused if it is the filesystem
-    /// root and rejected if it does not name an existing directory.
+    /// says plainly when the path is outside the roots); an absent `path` searches the session
+    /// root directly. The resolved root is rejected if it does not name an
+    /// existing directory.
     ///
     /// - Parameters:
     ///   - path: the requested search directory, or `nil` for the session root.
@@ -334,7 +325,7 @@ struct GlobEngine: Sendable {
     ///   with a corrective ``PathViolation``.
     private static func resolveSearchRoot(path: String?, in context: FileContext) -> Result<URL, PathViolation> {
         FileWalker.resolveRequestedPath(path, in: context) { context.pathGuard.validate($0, for: .directory) }
-            .flatMap { resolved in FileWalker.boundDirectory(resolved, in: context) }
+            .map(FileWalker.canonicalDirectory)
             .flatMap { canonical in
                 FileWalker.isDirectory(canonical.path)
                     ? .success(canonical)
@@ -383,32 +374,27 @@ struct GlobEngine: Sendable {
     ///   - respectGitIgnore: whether a present repository's ignore rules are honored.
     ///   - excludePatterns: the host exclude patterns, which apply whatever
     ///     `respectGitIgnore` says.
-    ///   - deniedPaths: the denied paths of the session: the walk skips each
-    ///     file in one of them.
     ///   - walkRoot: the canonical search root.
     ///   - sessionRoot: the canonical session root. The path of a file in it is
     ///     relative to it, and the path of each other file is absolute.
     ///   - roots: the roots of the session (see
-    ///     ``FileWalker/walkAndVisit(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:deniedPaths:accept:visit:)``).
-    /// - Returns: each denied path that held a matching file, one time.
+    ///     ``FileWalker/walkAndVisit(walkRoot:sessionRoot:roots:respectGitIgnore:excludePatterns:accept:visit:)``).
     private static func collectMatches(
         into heap: inout GlobPageHeap,
         compiled: GlobPattern,
         caseSensitive: Bool,
         respectGitIgnore: Bool,
         excludePatterns: ExcludePatterns,
-        deniedPaths: FilesDeniedPaths.Resolved,
         walkRoot: URL,
         sessionRoot: URL,
         roots: [URL]
-    ) async -> [String] {
+    ) async {
         await FileWalker.walkAndVisit(
             walkRoot: walkRoot,
             sessionRoot: sessionRoot,
             roots: roots,
             respectGitIgnore: respectGitIgnore,
             excludePatterns: excludePatterns,
-            deniedPaths: deniedPaths,
             accept: { _, relativeToWalk in
                 compiled.matches(relativePath: relativeToWalk, caseSensitive: caseSensitive)
             },

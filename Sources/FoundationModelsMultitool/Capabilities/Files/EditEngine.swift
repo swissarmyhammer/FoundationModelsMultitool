@@ -4,10 +4,10 @@
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // EditEngine.swift`. The sibling declares the type `public` for its own
 // module surface; this package keeps it internal, the same way `EditMatch`,
-// `Hashline`, and `AtomicWriter` beside it do.
+// `FileLines`, and `AtomicWriter` beside it do.
 //
 // The engine composes the already-ported layers instead of reimplementing
-// them: `Hashline` resolves the anchor rung, `EditMatch` supplies the
+// them: `EditMatch` supplies the
 // recovery ladder, the literal byte search, and the ladder's trims, and
 // `LineDiff` aligns the near-miss diff. The engine itself performs no file
 // IO: the edit verb card (^v5xap97) drives it from `tools.files.edit` and
@@ -26,25 +26,20 @@ import Foundation
 ///    `find`/`replace`, parallel `find`/`replace` arrays (`N` finds zipped with
 ///    `N` replaces, or `N` finds broadcast against a single replace), or an
 ///    explicit `edits` array — into a flat list of ``Pair`` values, skipping
-///    (and numbering) each pair whose `find` and `replace` are identical once
-///    `N:HH|` prefixes are removed, or a corrective message for a count
+///    (and numbering) each pair whose `find` and `replace` are identical, or a corrective message for a count
 ///    mismatch or a batch whose every pair is such a no-op.
 /// 2. ``resolve(_:in:)`` locates a single ``Pair`` in a working copy by
-///    climbing a fixed cascade — a hashline **anchor** (via ``Hashline``), then a
-///    literal **substring**, then the **recovery ladder** (via ``EditMatch``) —
+///    climbing a fixed cascade — a literal **substring**, then the **recovery ladder** (via ``EditMatch``) —
 ///    returning a ``Resolution`` that either points at a definite edit site or
 ///    surfaces candidates / near-misses instead of guessing.
 /// 3. ``apply(_:to:)`` drives a batch of pairs sequentially against an evolving
 ///    working copy, reclassifies a bare no-match into ``Resolution/alreadyApplied``
 ///    or ``Resolution/consumedTarget`` using batch and idempotency context, and
 ///    short-circuits before mutating on any unresolved pair — leaving the
-///    original content unchanged and reporting which pair failed. A replace
-///    whose every line carries an `N:HH|` prefix pasted from a read is
-///    written without those prefixes.
+///    original content unchanged and reporting which pair failed.
 ///
-/// The anchor rung and the recovery ladder are **not** reimplemented here: the
-/// engine composes ``Hashline/resolveAnchor(_:in:)`` (with its drift that the
-/// `|text` confirms) and ``EditMatch/findMatch(find:in:)`` (with
+/// The recovery ladder is **not** reimplemented here: the
+/// engine composes ``EditMatch/findMatch(find:in:)`` (with
 /// its ladder rungs and near-miss spans). Byte ranges index the working
 /// copy's UTF-8 bytes, consistent with ``EditMatch``.
 enum EditEngine {
@@ -55,7 +50,7 @@ enum EditEngine {
     /// The `edits` array form lets a caller pass several independent edits, each
     /// with its own `replaceAll` flag, in a single `edit file` call.
     struct EditSpec: Equatable, Sendable {
-        /// The text (or hashline anchor) to locate.
+        /// The text to locate.
         let find: String
 
         /// The replacement text.
@@ -67,7 +62,7 @@ enum EditEngine {
         /// Creates an `edits`-array entry.
         ///
         /// - Parameters:
-        ///   - find: the text or hashline anchor to locate.
+        ///   - find: the text to locate.
         ///   - replace: the replacement text.
         ///   - replaceAll: whether every occurrence is rewritten; defaults to `false`.
         init(find: String, replace: String, replaceAll: Bool = false) {
@@ -126,7 +121,7 @@ enum EditEngine {
 
     /// One normalized find/replace pair: the atomic unit the cascade resolves and applies.
     struct Pair: Equatable, Sendable {
-        /// The text (or hashline anchor) to locate.
+        /// The text to locate.
         let find: String
 
         /// The replacement text.
@@ -141,7 +136,7 @@ enum EditEngine {
         /// Creates a find/replace pair.
         ///
         /// - Parameters:
-        ///   - find: the text or hashline anchor to locate.
+        ///   - find: the text to locate.
         ///   - replace: the replacement text.
         ///   - replaceAll: whether every occurrence is rewritten; defaults to `false`.
         ///   - occurrence: the 1-based occurrence selector, or `nil`; defaults to `nil`.
@@ -155,8 +150,7 @@ enum EditEngine {
 
     /// The outcome of ``normalize(_:)``: the shaped pairs, or a corrective message.
     ///
-    /// A pair whose `find` and `replace` are identical once `N:HH|` prefixes are
-    /// removed makes no change. It is skipped rather than refused: the other
+    /// A pair whose `find` and `replace` are identical makes no change. It is skipped rather than refused: the other
     /// pairs still apply, and ``pairs(_:skipped:)`` names the skipped ones. A
     /// count mismatch (unequal `find`/`replace` counts with no single-replace
     /// broadcast), an empty `find` set, or a batch whose every pair is
@@ -196,7 +190,7 @@ enum EditEngine {
     /// One competing edit site the engine will not choose between: where it is, and its surroundings.
     ///
     /// A ``Candidate`` is emitted when a pair resolves to more than one plausible
-    /// site — several literal occurrences, a competing anchor and literal, or a
+    /// site — several literal occurrences, or a
     /// tie from the recovery ladder. The ``occurrence`` is the candidate's 1-based
     /// position in the list (the value the caller passes back as `occurrence` to
     /// select it), ``line`` and ``text`` locate it, and ``context`` carries the
@@ -283,8 +277,11 @@ enum EditEngine {
 
         /// The diagnostics of the diff, or `nil` when there is none.
         ///
-        /// Two diagnostics can be here, in this order:
+        /// Three diagnostics can be here, in this order:
         ///
+        /// - When every line of the `find` starts with a line number that ascends
+        ///   by one, as in a numbered read, the note says the line numbers are
+        ///   not part of the file.
         /// - When an expected line and an actual line differ only by Unicode
         ///   confusable punctuation (equal after ``EditMatch/foldConfusables(_:)``
         ///   and a whitespace trim), the note points at the first differing
@@ -312,15 +309,12 @@ enum EditEngine {
 
     /// Where and how a single ``Pair`` resolves against a working copy.
     ///
-    /// ``resolve(_:in:)`` returns one of the first five cases; the last two are
+    /// ``resolve(_:in:)`` returns one of the first four cases; the last two are
     /// **reclassifications** of a bare ``noMatch(_:notShown:)`` that only ``apply(_:to:)``
-    /// produces, using batch and idempotency context. The three *definite* cases
-    /// — ``anchor(line:)``, ``literal(range:)``, ``recovered(range:)`` — point at
+    /// produces, using batch and idempotency context. The two *definite* cases
+    /// — ``literal(range:)``, ``recovered(range:)`` — point at
     /// an edit site; the rest leave the working copy untouched.
     enum Resolution: Equatable, Sendable {
-        /// A hashline anchor resolved to this 1-based line.
-        case anchor(line: Int)
-
         /// A literal substring match at this UTF-8 byte range of the working copy.
         ///
         /// For a `replaceAll` pair this is the first occurrence; ``apply(_:to:)``
@@ -391,7 +385,7 @@ enum EditEngine {
     /// single replace broadcasts across every find; any other count is a
     /// corrective listing the unpaired remainder. An empty find set is likewise
     /// corrective. A pair that makes no change — its `find` and `replace` are
-    /// identical once `N:HH|` prefixes are removed from both — is skipped and
+    /// identical — is skipped and
     /// named by its 1-based number; only a batch whose every pair is such a
     /// no-op is corrective.
     ///
@@ -426,12 +420,12 @@ enum EditEngine {
         return .pairs(pairs.filter { !isNoOp($0) }, skipped: skipped)
     }
 
-    /// Whether a pair makes no change: its find and replace are identical once `N:HH|` prefixes are removed.
+    /// Whether a pair makes no change: its find and replace are identical.
     ///
     /// - Parameter pair: the pair to test.
     /// - Returns: `true` when applying the pair would leave the text as it stands.
     private static func isNoOp(_ pair: Pair) -> Bool {
-        withoutTags(pair.find) == withoutTags(pair.replace)
+        pair.find == pair.replace
     }
 
     /// Pair the scalar/parallel `finds` and `replaces` arrays, or return a count-mismatch corrective.
@@ -460,29 +454,17 @@ enum EditEngine {
 
     // MARK: Resolution cascade
 
-    /// Resolve a single pair against a working copy by climbing the anchor → literal → ladder cascade.
+    /// Resolve a single pair against a working copy by climbing the literal → ladder cascade.
     ///
-    /// The rungs are tried in order, and a resolving anchor takes precedence over
-    /// a literal, which takes precedence over the recovery ladder:
+    /// The rungs are tried in order, and a literal takes precedence over the
+    /// recovery ladder:
     ///
-    /// 0. **Tagged block** — when `find` is several `N:HH|text` lines pasted back
-    ///    out of a read, it names a span of consecutive lines rather than one
-    ///    anchor; ``Hashline/resolveBlock(_:in:)`` locates that span and the whole
-    ///    span is the edit site. Every rung below this one sees the block's
-    ///    untagged text, so a block the line numbers no longer locate still
-    ///    resolves by its text.
-    /// 1. **Anchor** — when `find` is one line that parses as a hashline anchor, it is resolved via
-    ///    ``Hashline/resolveAnchor(_:in:)`` (a line that moved resolves only
-    ///    when the optional `|text` confirms it). If it resolves *and* the anchor's
-    ///    `|text` payload also matches literally on a **different** line, the two
-    ///    compete and ``Resolution/ambiguous(_:)`` is returned rather than a guess;
-    ///    otherwise ``Resolution/anchor(line:)``.
-    /// 2. **Literal** — the first literal substring occurrence, or the
+    /// 1. **Literal** — the first literal substring occurrence, or the
     ///    `occurrence`-selected one; a `replaceAll` pair resolves to the first
     ///    occurrence (``apply(_:to:)`` rewrites all); multiple un-disambiguated
     ///    occurrences (or an out-of-range `occurrence`) are
     ///    ``Resolution/ambiguous(_:)``.
-    /// 3. **Ladder** — ``EditMatch/findMatch(find:in:)`` yields
+    /// 2. **Ladder** — ``EditMatch/findMatch(find:in:)`` yields
     ///    ``Resolution/recovered(range:)``, ``Resolution/ambiguous(_:)``, or
     ///    ``Resolution/noMatch(_:notShown:)`` with a line diff.
     ///
@@ -495,163 +477,11 @@ enum EditEngine {
     ///   - working: the current working copy to resolve against.
     /// - Returns: the ``Resolution`` locating the edit site, or surfacing candidates or near-misses.
     static func resolve(_ pair: Pair, in working: String) -> Resolution {
-        if let range = taggedBlockRange(for: pair, in: working) {
-            return .literal(range: range)
-        }
-        let searched = untagged(pair, in: working)
-        let literalRanges =
-            literalSearchString(for: searched.find).map { literalByteRanges(of: $0, in: working) } ?? []
-        if let anchorLine = anchorLine(for: searched.find, in: working) {
-            let competing = literalRanges.filter { lineNumber(ofByteOffset: $0.lowerBound, in: working) != anchorLine }
-            if competing.isEmpty {
-                return .anchor(line: anchorLine)
-            }
-            return .ambiguous(competingCandidates(anchorLine: anchorLine, literalRanges: competing, in: working))
-        }
+        let literalRanges = literalByteRanges(of: pair.find, in: working)
         if !literalRanges.isEmpty {
-            return literalResolution(searched, ranges: literalRanges, in: working)
+            return literalResolution(pair, ranges: literalRanges, in: working)
         }
-        return ladderResolution(searched, in: working)
-    }
-
-    /// The 1-based line a `find` resolves to as a hashline anchor, or `nil` when it is not a resolving anchor.
-    ///
-    /// - Parameters:
-    ///   - find: the pair's find text.
-    ///   - working: the working copy to resolve against.
-    /// - Returns: the resolved 1-based line, or `nil` when `find` is not a
-    ///   well-formed anchor or does not resolve.
-    private static func anchorLine(for find: String, in working: String) -> Int? {
-        guard isAnchor(find) else { return nil }
-        return Hashline.resolveAnchor(find, in: working)
-    }
-
-    /// Whether a `find` is a lone hashline anchor: one physical line, in the `N:HH` dialect.
-    ///
-    /// A hashline anchor tags exactly one line, thus a `find` that spans several
-    /// lines is never one — even when its first line parses as an anchor. Without
-    /// this guard, a paste of several tagged lines would resolve to the first
-    /// line alone and rewrite only that line, silently dropping the rest of the
-    /// span the caller described. ``taggedBlockRange(for:in:)`` and
-    /// ``untagged(_:in:)`` take such a paste instead.
-    ///
-    /// - Parameter find: the pair's find text.
-    /// - Returns: `true` when `find` is a single-line, well-formed anchor.
-    private static func isAnchor(_ find: String) -> Bool {
-        !find.contains(where: \.isNewline) && Hashline.parseAnchor(find) != nil
-    }
-
-    // MARK: Tagged blocks
-
-    /// The byte range a pasted-back block of tagged lines resolves to, or `nil` when there is none.
-    ///
-    /// A caller that copies several `N:HH|text` lines out of a read describes a
-    /// span of consecutive lines. ``Hashline/resolveBlock(_:in:)`` locates that
-    /// span by its line numbers and per-line hashes, tolerating the same drift a
-    /// lone anchor tolerates, and the span's whole-line byte range is the edit
-    /// site — so the replacement rewrites every line the caller named, not only
-    /// the first.
-    ///
-    /// The rung stands down for a `replaceAll` or `occurrence` pair: both
-    /// disambiguators speak about repeated occurrences of a text, which a block
-    /// pinned to one span cannot answer, thus those pairs go on to the literal
-    /// rung against the block's untagged text.
-    ///
-    /// - Parameters:
-    ///   - pair: the pair being resolved.
-    ///   - working: the working copy to resolve against.
-    /// - Returns: the span's UTF-8 byte range, or `nil` when the pair is not a
-    ///   resolving tagged block.
-    private static func taggedBlockRange(for pair: Pair, in working: String) -> Range<Int>? {
-        guard !pair.replaceAll, pair.occurrence == nil,
-            let entries = taggedBlock(of: pair.find, in: working),
-            let lines = Hashline.resolveBlock(entries, in: working)
-        else { return nil }
-        return byteRange(ofLines: lines, in: working)
-    }
-
-    /// The pair as the cascade searches for it, with a pasted-back tagged block reduced to its untagged text.
-    ///
-    /// Every rung below the block rung compares the `find` against the file's own
-    /// text, where the `N:HH|` prefixes are not present. Stripping them lets a
-    /// block the line numbers no longer locate — its lines changed — still
-    /// resolve literally or
-    /// through the recovery ladder, and it makes the near-miss diff of a
-    /// no-match read as the file reads.
-    ///
-    /// - Parameters:
-    ///   - pair: the pair being resolved.
-    ///   - working: the working copy to resolve against.
-    /// - Returns: the pair with its `find` untagged, or the pair unchanged.
-    private static func untagged(_ pair: Pair, in working: String) -> Pair {
-        guard let entries = taggedBlock(of: pair.find, in: working) else { return pair }
-        return Pair(
-            find: Hashline.untaggedText(of: entries),
-            replace: pair.replace,
-            replaceAll: pair.replaceAll,
-            occurrence: pair.occurrence
-        )
-    }
-
-    /// The tagged-block entries of a `find`, or `nil` when it is not one to reinterpret.
-    ///
-    /// A `find` the working copy already holds verbatim is taken at face value,
-    /// however much it looks like a block: a file of tagged sample lines is
-    /// edited by naming its lines as they stand, and reinterpreting them would
-    /// edit somewhere else entirely.
-    ///
-    /// - Parameters:
-    ///   - find: the pair's find text.
-    ///   - working: the working copy to resolve against.
-    /// - Returns: the block entries, or `nil` when `find` is not a block, or is
-    ///   text the working copy holds verbatim.
-    private static func taggedBlock(of find: String, in working: String) -> [Hashline.BlockEntry]? {
-        guard let entries = Hashline.parseBlock(find), !working.contains(find) else { return nil }
-        return entries
-    }
-
-    // MARK: Tagged replacements
-
-    /// The pair as it is written, with the `N:HH|` prefixes a read pasted into its replace removed.
-    ///
-    /// A caller that copies lines out of a read and edits them in place sends
-    /// the replacement still tagged. The prefixes are never meant for the
-    /// file, so a replace whose every line carries one is written without
-    /// them. The rule follows ``taggedBlock(of:in:)``: a replace the working
-    /// copy already holds verbatim is taken at face value, so a file of tagged
-    /// sample lines keeps its tags.
-    ///
-    /// - Parameters:
-    ///   - pair: the pair as the caller sent it.
-    ///   - working: the working copy the pair applies to.
-    /// - Returns: the pair with its replace untagged, or the pair unchanged.
-    private static func writable(_ pair: Pair, in working: String) -> Pair {
-        guard let untagged = strippedTags(of: pair.replace), !working.contains(pair.replace) else { return pair }
-        return Pair(find: pair.find, replace: untagged, replaceAll: pair.replaceAll, occurrence: pair.occurrence)
-    }
-
-    /// A text with the `N:HH|` prefix of each line removed, or the text unchanged when some line carries none.
-    ///
-    /// - Parameter text: a find or replace value.
-    /// - Returns: the untagged text, or `text` itself.
-    private static func withoutTags(_ text: String) -> String {
-        strippedTags(of: text) ?? text
-    }
-
-    /// A text with the `N:HH|` prefix of each line removed, or `nil` when it is empty or some line carries none.
-    ///
-    /// Each line keeps its own terminator, so the untagged text has the line
-    /// endings the caller sent.
-    ///
-    /// - Parameter text: a find or replace value.
-    /// - Returns: the untagged text, or `nil` when `text` is not tagged on every line.
-    private static func strippedTags(of text: String) -> String? {
-        let lines = Hashline.splitLines(text)
-        let untagged = lines.compactMap { line in
-            Hashline.blockEntry(of: line.text).map { $0.text + line.terminator }
-        }
-        guard !lines.isEmpty, untagged.count == lines.count else { return nil }
-        return untagged.joined()
+        return ladderResolution(pair, in: working)
     }
 
     /// Resolve the literal rung from a pair's literal occurrence ranges.
@@ -712,7 +542,7 @@ enum EditEngine {
     /// ``Resolution/noMatch(_:notShown:)`` is reclassified into
     /// ``Resolution/consumedTarget`` or ``Resolution/alreadyApplied`` using the
     /// pre-batch original as context. The first pair whose resolution is not a
-    /// definite anchor/literal/recovered short-circuits the batch: no content is
+    /// definite literal/recovered short-circuits the batch: no content is
     /// committed and the caller leaves the original byte-identical.
     ///
     /// - Parameters:
@@ -724,16 +554,13 @@ enum EditEngine {
     static func apply(_ pairs: [Pair], to original: String) -> BatchOutcome {
         var working = original
         var applied: [AppliedEdit] = []
-        for (index, sent) in pairs.enumerated() {
-            let pair = writable(sent, in: working)
+        for (index, pair) in pairs.enumerated() {
             let resolution = batchResolution(for: pair, working: working, original: original)
             switch resolution {
-            case .anchor(let line):
-                working = replacingLine(line, with: pair.replace, in: working)
             case .literal(let range):
                 working =
                     pair.replaceAll
-                    ? replacingAllLiteral(for: untagged(pair, in: working).find, with: pair.replace, in: working)
+                    ? replacingAllLiteral(of: pair.find, with: pair.replace, in: working)
                     : replacingBytes(range, with: pair.replace, in: working)
             case .recovered(let range):
                 working = replacingBytes(range, with: pair.replace, in: working)
@@ -756,7 +583,7 @@ enum EditEngine {
     private static func batchResolution(for pair: Pair, working: String, original: String) -> Resolution {
         let resolution = resolve(pair, in: working)
         guard case .noMatch = resolution else { return resolution }
-        return reclassifiedNoMatch(for: untagged(pair, in: working), working: working, original: original)
+        return reclassifiedNoMatch(for: pair, working: working, original: original)
             ?? resolution
     }
 
@@ -774,8 +601,8 @@ enum EditEngine {
     ///   - original: the pre-batch content.
     /// - Returns: the reclassified resolution, or `nil` to keep the bare no-match.
     private static func reclassifiedNoMatch(for pair: Pair, working: String, original: String) -> Resolution? {
-        guard let literal = literalSearchString(for: pair.find), !literal.isEmpty else { return nil }
-        if original.contains(literal) {
+        guard !pair.find.isEmpty else { return nil }
+        if original.contains(pair.find) {
             return .consumedTarget
         }
         if !pair.replace.isEmpty, working.contains(pair.replace) {
@@ -785,30 +612,6 @@ enum EditEngine {
     }
 
     // MARK: Literal search
-
-    /// The string to search literally for a `find`, or `nil` when there is no literal interpretation.
-    ///
-    /// A `find` that does not parse as a hashline anchor is itself the literal. A
-    /// `find` that *is* an anchor contributes its `|text` payload (the human-readable
-    /// line text) as the literal — so an anchor whose text also occurs elsewhere can
-    /// compete — while a pure `N:HH` anchor with no `|text` has no literal
-    /// interpretation and returns `nil`.
-    ///
-    /// - Parameter find: the pair's find text.
-    /// - Returns: the literal search string, or `nil` for a pure anchor.
-    private static func literalSearchString(for find: String) -> String? {
-        guard isAnchor(find) else { return find }
-        return anchorTextSuffix(of: find)
-    }
-
-    /// The `|text` payload of an anchor string, or `nil` when it carries none.
-    ///
-    /// - Parameter find: the anchor string.
-    /// - Returns: the text after the first ``anchorTextDelimiter``, or `nil`.
-    private static func anchorTextSuffix(of find: String) -> String? {
-        guard let delimiter = find.firstIndex(of: anchorTextDelimiter) else { return nil }
-        return String(find[find.index(after: delimiter)...])
-    }
 
     /// The ascending, non-overlapping UTF-8 byte ranges where `needle` occurs in `haystack`.
     ///
@@ -824,21 +627,6 @@ enum EditEngine {
 
     // MARK: Mutation
 
-    /// Replace the text of a 1-based line, preserving its terminator.
-    ///
-    /// - Parameters:
-    ///   - line: the 1-based line to replace.
-    ///   - replacement: the new line text.
-    ///   - working: the working copy.
-    /// - Returns: the working copy with the line's text replaced.
-    private static func replacingLine(_ line: Int, with replacement: String, in working: String) -> String {
-        var lines = Hashline.splitLines(working)
-        guard lines.indices.contains(line - 1) else { return working }
-        let existing = lines[line - 1]
-        lines[line - 1] = Hashline.Line(text: replacement, terminator: existing.terminator)
-        return lines.map { $0.text + $0.terminator }.joined()
-    }
-
     /// Replace a single UTF-8 byte range with a replacement string.
     ///
     /// - Parameters:
@@ -852,7 +640,7 @@ enum EditEngine {
         return String(decoding: bytes, as: UTF8.self)
     }
 
-    /// Replace every literal occurrence of a `find`'s literal search string.
+    /// Replace every literal occurrence of a `find`.
     ///
     /// Occurrences are rewritten from last to first so earlier byte offsets stay
     /// valid through the mutation.
@@ -862,43 +650,16 @@ enum EditEngine {
     ///   - replacement: the replacement text.
     ///   - working: the working copy.
     /// - Returns: the working copy with every occurrence replaced.
-    private static func replacingAllLiteral(for find: String, with replacement: String, in working: String) -> String {
-        guard let literal = literalSearchString(for: find) else { return working }
+    private static func replacingAllLiteral(of find: String, with replacement: String, in working: String) -> String {
         var bytes = Array(working.utf8)
         let replacementBytes = Array(replacement.utf8)
-        for range in literalByteRanges(of: literal, in: working).reversed() {
+        for range in literalByteRanges(of: find, in: working).reversed() {
             bytes.replaceSubrange(range, with: replacementBytes)
         }
         return String(decoding: bytes, as: UTF8.self)
     }
 
     // MARK: Candidate construction
-
-    /// Build the candidate list for a competing anchor and one or more literal occurrences.
-    ///
-    /// The anchor is candidate ``firstOccurrence``; the literal occurrences follow
-    /// in order.
-    ///
-    /// - Parameters:
-    ///   - anchorLine: the 1-based line the anchor resolved to.
-    ///   - literalRanges: the competing literal occurrence ranges.
-    ///   - working: the working copy.
-    /// - Returns: the ordered candidates, anchor first.
-    private static func competingCandidates(
-        anchorLine: Int,
-        literalRanges: [Range<Int>],
-        in working: String
-    ) -> [Candidate] {
-        let workingLines = lineTexts(of: working)
-        var candidates = [candidate(occurrence: firstOccurrence, line: anchorLine, in: workingLines)]
-        for range in literalRanges {
-            // The next occurrence number follows the candidates already collected
-            // (the anchor, then any earlier literals), so no literal offset is hardcoded.
-            let occurrence = candidates.count + firstOccurrence
-            candidates.append(candidate(occurrence: occurrence, forByteRange: range, in: workingLines, of: working))
-        }
-        return withDistinguishingContext(candidates, in: workingLines)
-    }
 
     /// Build the candidate list for several literal occurrences.
     ///
@@ -1119,13 +880,47 @@ enum EditEngine {
         let actual = lineTexts(of: span.text)
         let alignment = LineDiff.alignment(from: expected, to: actual)
         let wholeReplacement = alignment.isWholeReplacement ? LineDiff.wholeReplacementNote : nil
-        let notes = [confusableNote(expected: expected, actual: actual), wholeReplacement].compactMap { $0 }
+        let notes = [
+            lineNumberNote(expected: expected), confusableNote(expected: expected, actual: actual), wholeReplacement,
+        ].compactMap { $0 }
         return NearMiss(
             startLine: span.startLine,
             endLine: span.endLine,
             lines: diffLines(of: alignment),
             note: notes.isEmpty ? nil : notes.joined(separator: " ")
         )
+    }
+
+    /// The note for a `find` whose every line starts with a line number of a numbered read, or `nil`.
+    ///
+    /// The line numbers of `read file` (`12: text`) are not part of the file. A
+    /// `find` that holds them never matches, so the note says to send the lines
+    /// without them. The numbers must ascend by one from line to line, as they
+    /// do in a numbered read, so a `find` of text that merely holds a number does
+    /// not give the note.
+    ///
+    /// - Parameter expected: the `find`'s lines.
+    /// - Returns: the note, or `nil` when the lines do not all carry a line number.
+    private static func lineNumberNote(expected: [String]) -> String? {
+        let numbers = expected.compactMap(leadingLineNumber(of:))
+        guard numbers.count == expected.count, let first = numbers.first,
+            numbers.enumerated().allSatisfy({ $0.element == first + $0.offset })
+        else { return nil }
+        return "Each line of the find starts with a line number, as `read file` shows it. The line numbers are not"
+            + " part of the file: send the lines without them."
+    }
+
+    /// The separator between the line number and the text of a numbered line.
+    private static let lineNumberSeparator = ": "
+
+    /// The line number at the start of a numbered line: ASCII digits, a colon and a space.
+    ///
+    /// - Parameter line: one line.
+    /// - Returns: the number, or `nil` when the line does not start so.
+    private static func leadingLineNumber(of line: String) -> Int? {
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        guard !digits.isEmpty, line.dropFirst(digits.count).hasPrefix(lineNumberSeparator) else { return nil }
+        return Int(digits)
     }
 
     /// The confusable-punctuation note for a near-miss, or `nil` when no line pair differs only by confusables.
@@ -1258,12 +1053,12 @@ enum EditEngine {
 
     // MARK: Line model
 
-    /// The per-line texts of a string, terminators excluded, via ``Hashline/splitLines(_:)``.
+    /// The per-line texts of a string, terminators excluded, via ``FileLines/splitLines(_:)``.
     ///
     /// - Parameter content: the content to split.
     /// - Returns: the physical line texts, in order.
     private static func lineTexts(of content: String) -> [String] {
-        Hashline.splitLines(content).map(\.text)
+        FileLines.splitLines(content).map(\.text)
     }
 
     /// The text of a 1-based line, or the empty string when out of range.
@@ -1285,31 +1080,6 @@ enum EditEngine {
     private static func lineNumber(ofByteOffset offset: Int, in content: String) -> Int {
         let bytes = Array(content.utf8)
         return EditMatch.lineNumber(in: bytes, at: min(offset, bytes.count))
-    }
-
-    /// The UTF-8 byte range a 1-based closed line range covers, its last terminator excluded.
-    ///
-    /// The range runs from the first byte of the first line to the last byte of
-    /// the last line, leaving that final terminator outside the span — so
-    /// replacing the range rewrites the lines' text and keeps the line break
-    /// after them, exactly as ``replacingLine(_:with:in:)`` does for one line.
-    ///
-    /// - Parameters:
-    ///   - lines: the 1-based closed line range to cover.
-    ///   - working: the working copy the range indexes.
-    /// - Returns: the byte range, or `nil` when the line range falls outside the content.
-    private static func byteRange(ofLines lines: ClosedRange<Int>, in working: String) -> Range<Int>? {
-        let physical = Hashline.splitLines(working)
-        guard lines.lowerBound >= 1, lines.upperBound <= physical.count else { return nil }
-
-        func byteLength(of line: Hashline.Line) -> Int {
-            line.text.utf8.count + line.terminator.utf8.count
-        }
-
-        let start = physical[0..<(lines.lowerBound - 1)].reduce(0) { $0 + byteLength(of: $1) }
-        let covered = physical[(lines.lowerBound - 1)...(lines.upperBound - 1)]
-        let end = covered.reduce(start) { $0 + byteLength(of: $1) } - (covered.last?.terminator.utf8.count ?? 0)
-        return start..<end
     }
 
     // MARK: Corrective messages
@@ -1344,7 +1114,7 @@ enum EditEngine {
     /// caller that meant one block and sent its lines as parallel arrays, so
     /// the message says the arrays are separate pairs and shows the one-block
     /// form built from the caller's own values: the finds joined as one value,
-    /// the replaces joined as one value without `N:HH|` prefixes.
+    /// the replaces joined as one value.
     ///
     /// - Parameter pairs: every pair of the batch, each a no-op.
     /// - Returns: a message naming the no-op and, for several pairs, the block form.
@@ -1354,11 +1124,11 @@ enum EditEngine {
             return "The `find` and `replace` values are identical (\"\(find)\"), so the edit would make no change."
         }
         let blockFind = pairs.map(\.find).joined(separator: "\n")
-        let blockReplace = pairs.map { withoutTags($0.replace) }.joined(separator: "\n")
-        return "The find and replace of every pair (\(pairList(pairs.indices.map { $0 + firstPairNumber }))) are identical once N:HH|"
-            + " prefixes are removed, so the edit would make no change. \(separatePairsSentence)"
+        let blockReplace = pairs.map(\.replace).joined(separator: "\n")
+        return "The find and replace of every pair (\(pairList(pairs.indices.map { $0 + firstPairNumber }))) are identical,"
+            + " so the edit would make no change. \(separatePairsSentence)"
             + " To rewrite a block of lines, send one find value with the lines joined by \\n and one replace"
-            + " value with the new lines joined by \\n, without N:HH| prefixes: find: \(jsonArray([blockFind])),"
+            + " value with the new lines joined by \\n: find: \(jsonArray([blockFind])),"
             + " replace: \(jsonArray([blockReplace]))."
     }
 
@@ -1370,7 +1140,7 @@ enum EditEngine {
     static func skippedNote(for skipped: [Int]) -> String? {
         guard !skipped.isEmpty else { return nil }
         let outcome = skipped.count == 1 ? "it made no change and was skipped" : "they made no change and were skipped"
-        return "The find and replace of \(pairList(skipped)) are identical once N:HH| prefixes are removed,"
+        return "The find and replace of \(pairList(skipped)) are identical,"
             + " so \(outcome). \(separatePairsSentence)"
     }
 
@@ -1413,11 +1183,4 @@ enum EditEngine {
 
     /// The 1-based number of the first pair of a batch, the base the skipped-pair numbers count from.
     private static let firstPairNumber = 1
-
-    /// The delimiter separating a hashline anchor's `N:HH` head from its optional `|text` suffix.
-    ///
-    /// Mirrors the anchor dialect defined in ``Hashline``; declared here because
-    /// the engine splits an anchor's literal `|text` payload for the
-    /// competing-literal check.
-    private static let anchorTextDelimiter: Character = "|"
 }

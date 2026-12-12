@@ -15,7 +15,7 @@ import Testing
 /// eventplan.md § "The capability contract":
 ///
 /// 1. The capability owns ONE noun and renders exactly the six verbs of its noun tool under it.
-/// 2. Files is OFF by default: a builder that never calls `withFiles(root:deniedPaths:folderWatch:)`
+/// 2. Files is OFF by default: a builder that never calls `withFiles(root:folderWatch:)`
 ///    renders no entry under that noun at all, and a second registration of
 ///    the noun fails loudly at `buildRegistry()`.
 /// 3. The six verbs reach every discovery surface alike — `searchTools`,
@@ -88,7 +88,7 @@ struct FilesCapabilityTests {
     ///
     /// - Returns: The capability.
     private func makeCapability() throws -> FilesCapability {
-        try FilesCapability(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
+        try FilesCapability(root: makeRoot(), folderWatch: .none)
     }
 
     /// A registry holding the files capability and nothing else.
@@ -97,7 +97,7 @@ struct FilesCapabilityTests {
     /// - Throws: When the surface does not render.
     private func makeFilesRegistry() throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: makeRoot(), folderWatch: .none)
             .buildRegistry()
     }
 
@@ -130,7 +130,7 @@ struct FilesCapabilityTests {
     @Test("a file verb mounted by the session answers its value inline, never a pending envelope")
     func aFileVerbMountedByTheSessionAnswersInline() async throws {
         let root = makeRoot()
-        let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none)
+        let capability = try FilesCapability(root: root, folderWatch: .none)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
         try Self.sharedContextContent.write(toFile: path, atomically: true, encoding: .utf8)
         // The folder of the session is the files root.
@@ -177,11 +177,11 @@ struct FilesCapabilityTests {
 
     /// The shared-context proof in behavior: what `tools.files.write` writes,
     /// a following `tools.files.read` reads back — the same bytes, the same
-    /// freshness hash, and the same hashline-tagged lines.
+    /// freshness hash.
     @Test("a write result is visible to a following read")
     func aWriteResultIsVisibleToAFollowingRead() async throws {
         let root = makeRoot()
-        let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .none)
+        let capability = try FilesCapability(root: root, folderWatch: .none)
         let path = root.appendingPathComponent("note.txt", isDirectory: false).path
 
         let write = try Self.verb(Write.self, in: capability)
@@ -195,27 +195,24 @@ struct FilesCapabilityTests {
         #expect(writeResult.correction == nil)
         #expect(readResult.correction == nil)
         #expect(readResult.hash == writeResult.hash)
-        #expect(readResult.lines == writeResult.taggedContent)
     }
 
     /// The initializer's session settings reach the one context every verb
-    /// holds, thus a host that asks for a read-only session gets one on every
-    /// mutating verb at once.
+    /// holds.
     @Test("the session settings reach the one context of the verbs")
     func theSessionSettingsReachTheOneContext() throws {
         let root = makeRoot()
 
-        let capability = try FilesCapability(root: root, readOnly: true, deniedPaths: .none, folderWatch: .none)
+        let capability = try FilesCapability(root: root, recordsChanges: true, folderWatch: .none)
 
         let read = try Self.verb(Read.self, in: capability)
         #expect(read.context.root == root)
-        #expect(read.context.readOnly)
     }
 
     // MARK: - The rendered surface
 
     /// eventplan.md § "Registration of capabilities: noun/verb": each entry is
-    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:deniedPaths:folderWatch:)` is
+    /// `tools.<noun>.<verb>`, and it has two segments. `withFiles(root:folderWatch:)` is
     /// the short form of `withCapability(FilesCapability(...))`, so it renders
     /// the same six paths that its tool gives — and nothing else under the
     /// noun.
@@ -254,7 +251,7 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                .withFiles(root: root, folderWatch: .none)
                 .register(noun: Self.filesNoun, tool: WeatherTool())
                 .buildRegistry()
         } throws: { error in
@@ -272,8 +269,8 @@ struct FilesCapabilityTests {
 
         #expect {
             try MultiTool.Builder(mode: .open)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
-                .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                .withFiles(root: root, folderWatch: .none)
+                .withFiles(root: root, folderWatch: .none)
                 .buildRegistry()
         } throws: { error in
             guard let builderError = error as? MultiToolBuilderError else { return false }
@@ -292,7 +289,7 @@ struct FilesCapabilityTests {
     @Test("searchTools finds each files verb, with the runnable example of that verb")
     func searchToolsFindsEachFilesVerbWithItsRunnableExample() async throws {
         let surface = try MultiTool.Builder(mode: .open)
-            .withFiles(root: makeRoot(), deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: makeRoot(), folderWatch: .none)
             .build()
         let selection = ScriptedLanguageModel([Self.selectionReply])
         let searcher = MetadataSearcher(

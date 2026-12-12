@@ -16,9 +16,8 @@ import Testing
 ///
 /// The cases are: an empty directory is removed; a directory that holds files
 /// gives a correction without `recursive`, and is removed whole with
-/// `recursive: true`; a missing path, a regular file, the session root, a
-/// workspace root, a path outside the root, and a read-only session each give
-/// a correction and change nothing on the disk; a symlink to a directory is
+/// `recursive: true`; a missing path, a regular file, and a path outside the
+/// root each give a correction and change nothing on the disk; a symlink to a directory is
 /// removed and its target stays; and a recording session records one delete
 /// change for each removed file.
 @Suite(.ownsTemporaryDirectories) struct FilesRemoveDirectoryTests {
@@ -96,7 +95,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let directory = TestSupport.path(Self.directoryName, in: root)
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: false)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -112,7 +111,7 @@ import Testing
     @Test func directoryWithFilesWithoutRecursiveIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -129,7 +128,7 @@ import Testing
     @Test func recursiveRemovalRemovesTheTree() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
 
@@ -149,7 +148,7 @@ import Testing
             atPath: linkPath,
             withDestinationPath: TestSupport.path(Self.directoryName, in: root)
         )
-        let context = FileContext(root: root, allowSymlinks: true, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.linkName, recursive: true, in: context)
 
@@ -167,7 +166,7 @@ import Testing
     /// A path with nothing at it gives a correction.
     @Test func missingPathIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -180,7 +179,7 @@ import Testing
     @Test func regularFileIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let filePath = try TestSupport.seed(Self.fileName, contents: Self.fileContent, in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.fileName, recursive: true, in: context)
 
@@ -189,41 +188,12 @@ import Testing
         #expect(TestSupport.text(at: filePath) == Self.fileContent)
     }
 
-    /// The session root gives a correction, and the root and its files stay.
-    @Test func sessionRootIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
-
-        let result = try await Self.removeDirectory(path: root.path, recursive: true, in: context)
-
-        #expect(result.correction != nil)
-        #expect(!result.removed)
-        #expect(FileWalker.isDirectory(root.path))
-        for (name, contents) in Self.treeFiles {
-            #expect(TestSupport.text(at: TestSupport.path(name, in: root)) == contents)
-        }
-    }
-
-    /// An additional workspace root gives a correction, and it stays.
-    @Test func additionalWorkspaceRootIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let additional = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, additionalRoots: [additional], deniedPaths: .none)
-
-        let result = try await Self.removeDirectory(path: additional.path, recursive: true, in: context)
-
-        #expect(result.correction != nil)
-        #expect(!result.removed)
-        #expect(FileWalker.isDirectory(additional.path))
-    }
-
     /// A path outside the root gives a correction, and the outside tree stays.
     @Test func pathOutsideTheRootIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: outside)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(
             path: TestSupport.path(Self.directoryName, in: outside),
@@ -238,45 +208,6 @@ import Testing
         }
     }
 
-    /// A link inside the root whose folder is a symlink to a folder outside
-    /// the root gives a correction, and the outside link stays: the link
-    /// itself is outside the root, although its target is inside.
-    @Test func linkInAFolderOutsideTheRootIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        try Self.makeTree(in: root)
-        let outsideLink = TestSupport.path(Self.linkName, in: outside)
-        try FileManager.default.createSymbolicLink(
-            atPath: outsideLink,
-            withDestinationPath: TestSupport.path(Self.directoryName, in: root)
-        )
-        let folderLinkName = "outside"
-        try FileManager.default.createSymbolicLink(
-            atPath: TestSupport.path(folderLinkName, in: root),
-            withDestinationPath: outside.path
-        )
-        let context = FileContext(root: root, allowSymlinks: true, deniedPaths: .none)
-
-        let result = try await Self.removeDirectory(path: "\(folderLinkName)/\(Self.linkName)", in: context)
-
-        #expect(result.correction != nil)
-        #expect(!result.removed)
-        #expect(Self.isSymlink(outsideLink))
-    }
-
-    /// A call on a read-only session gives a correction, and the directory stays.
-    @Test func readOnlySessionIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        try Self.makeTree(in: root)
-        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
-
-        let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
-
-        #expect(result.correction != nil)
-        #expect(!result.removed)
-        #expect(FileWalker.isDirectory(TestSupport.path(Self.directoryName, in: root)))
-    }
-
     // MARK: Change recording
 
     /// A recursive removal on a recording session records one delete change
@@ -284,7 +215,7 @@ import Testing
     @Test func recordingSessionRecordsADeleteForEachFile() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, recordsChanges: true, deniedPaths: .none)
+        let context = FileContext(root: root, recordsChanges: true)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
         #expect(result.correction == nil)

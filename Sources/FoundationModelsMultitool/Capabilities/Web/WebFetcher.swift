@@ -2,18 +2,18 @@
 // pipeline", steps 2 to 6, and § "Security").
 //
 // Each network request of the capability goes through one `WebFetcher`. The
-// fetcher checks the URL with `WebAddressGuard`. It sends the request on one
-// `URLSession` that keeps no cookies and no cache. It checks each redirect hop
-// with the guard. It stops a redirect loop, and it stops after
-// `WebFetchPolicy.maxRedirects` hops. It writes the body to a file of
-// `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then decodes a text body
-// with its charset.
+// fetcher sends the request, wherever its URL goes, on one `URLSession` that
+// keeps no cookies and no cache. It follows each redirect hop. It stops a
+// redirect loop, and it stops after `WebFetchPolicy.maxRedirects` hops. It
+// downloads the body to a scratch file in the `WebSessionFolder` of the
+// session. `decodeText(_:)` then decodes a text body with its charset.
 //
 // **The body goes to a file, with no size limit.** This is the decision of
-// the user (2026-12-07): "No limit, to a file". The download loop reads the
-// cancel of its task at each byte. Thus a stop of the run ends a body that
-// never ends. The file stays ("Keep everything", as the output of the shell).
-// Nothing of this package removes it. A host can set
+// the user (2026-12-07, again 2026-12-12): "who cares how big it is". The
+// download loop reads the cancel of its task at each byte. Thus a stop of the
+// run ends a body that never ends. The scratch file is removed when the body
+// is read, and on each failure. The page file that the model reads is made by
+// `WebPageReader` from the decoded body. A host can set
 // `WebFetchPolicy.maxBytes`, and the fetch then stops there.
 //
 // The fetcher has no clock. The one time limit of a request is the tool-level
@@ -25,8 +25,8 @@
 // The fetcher does not throw. A non-2xx status is not a failure: the caller
 // gets the status and the body.
 //
-// The redirect hook, `RedirectCheck`, is in `WebAddressGuard.swift`, beside
-// the guard that it calls (web.md § "Files to add or change").
+// The redirect hook, `RedirectCheck`, is in `RedirectCheck.swift` (web.md §
+// "Files to add or change").
 
 import Foundation
 
@@ -47,8 +47,8 @@ struct FetchedBody: Sendable, Equatable {
     /// when the response gives none.
     let charset: String?
 
-    /// The body bytes that the fetcher read, from the body file in its page
-    /// folder. The file stays after the fetch and after the session.
+    /// The body bytes that the fetcher read, from its scratch file in the
+    /// session folder. The fetcher removed that file.
     let bytes: Data
 
     /// The byte limit of the host where the fetcher stopped the body, or
@@ -67,9 +67,6 @@ struct FetchedBody: Sendable, Equatable {
 /// It is an `Error` only so it can be a `Result` failure. The fetcher never
 /// throws it.
 enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
-    /// The guard refused the URL of the request or of a redirect hop.
-    case refused(WebGuardRefusal)
-
     /// The request made more redirect hops than the limit.
     case tooManyRedirects(url: String, limit: Int)
 
@@ -91,22 +88,9 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     /// The page file of a response could not be written.
     case pageNotStored(url: String, reason: String)
 
-    /// No read of this session gave this page handle.
-    case unknownPage(page: String)
-
-    /// The page handle names the page of another URL or of another format.
-    /// The failure names the URL and the format of that page.
-    case otherPage(page: String, url: String, format: String)
-
-    /// The page file of a page handle does not read, for example because a
-    /// person removed it.
-    case unreadablePage(page: String, reason: String)
-
     /// The correction that tells the model what went wrong.
     var correctiveMessage: String {
         switch self {
-        case .refused(let refusal):
-            refusal.correctiveMessage
         case .tooManyRedirects(let url, let limit):
             "The request made more than \(limit) redirects: \(url)"
         case .redirectLoop(let url, let repeated):
@@ -120,20 +104,12 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
         case .pageNotStored(let url, let reason):
             "The page at \(url) could not be stored in a file: \(reason). Correct this cause on the computer, "
                 + "and read the url again."
-        case .unknownPage(let page):
-            "No read of this session gave the page \(page). Use the page, or the cursor, of the result whose next "
-                + "part you read, or read the url again with no page and no cursor."
-        case .otherPage(let page, let url, let format):
-            "The page \(page) holds \(url) in the \(format) format. Use that url and that format with it, or read "
-                + "the url again with no page and no cursor."
-        case .unreadablePage(let page, let reason):
-            "The file of the page \(page) does not read: \(reason). Read the url again with no page and no cursor."
         }
     }
 }
 
-/// Sends the requests of the web capability, with the guard, the redirect
-/// limit, and the byte limit.
+/// Sends the requests of the web capability, with the redirect limit and the
+/// byte limit.
 ///
 /// The fetcher makes one `URLSession` that sends no cookies, keeps no cookies,
 /// has no URL cache, and has no timer.
@@ -183,22 +159,18 @@ final class WebFetcher: Sendable {
     /// the verbs read the byte limit from it.
     let policy: WebFetchPolicy
 
-    /// The guard that checks each URL and each redirect hop.
-    private let addressGuard: WebAddressGuard
-
-    /// The folder of the page files of this fetcher, in the page folder of
-    /// the policy. The first write makes it, with
-    /// ``UserFolder/privateMode``.
-    let pageFolder: URL
+    /// The folder of the page files of the session. The first write makes it.
+    /// The folder, and the files in it, go away with the session.
+    let sessionFolder: WebSessionFolder
 
     /// The redirect limit of `URLSession` itself. It stops a chain after the
     /// 20 hops of the Fetch standard. It does not ask the redirect check
     /// about hop 21. Apple does not document it. The test
-    /// `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
+    /// `WebRedirectTests.sessionLimitIsMeasured` measures it.
     static let sessionRedirectLimit = WebFetchPolicy.fetchStandardRedirectLimit
 
-    /// The extension of the file of a body.
-    private static let bodyFileSuffix = "body"
+    /// The extension of the scratch file of a body that is downloading.
+    private static let downloadFileSuffix = "download"
 
     /// Makes a fetcher.
     ///
@@ -208,8 +180,8 @@ final class WebFetcher: Sendable {
     ///     thus the caller's object does not change. A test gives a
     ///     configuration whose `protocolClasses` holds a stub.
     ///   - policy: The limits and the user agent of each request.
-    ///   - addressGuard: The guard that checks each URL and each redirect hop.
-    init(sessionConfiguration: URLSessionConfiguration, policy: WebFetchPolicy, addressGuard: WebAddressGuard) {
+    ///   - sessionFolder: The folder of the page files of the session.
+    init(sessionConfiguration: URLSessionConfiguration, policy: WebFetchPolicy, sessionFolder: WebSessionFolder) {
         let configuration = (sessionConfiguration.copy() as? URLSessionConfiguration) ?? sessionConfiguration
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -220,29 +192,7 @@ final class WebFetcher: Sendable {
         configuration.timeoutIntervalForResource = Self.noTimeLimit
         session = URLSession(configuration: configuration)
         self.policy = policy
-        self.addressGuard = addressGuard
-        pageFolder = policy.pageDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-    }
-
-    /// Writes a new file in ``pageFolder``, and makes the folder when it is
-    /// not there.
-    ///
-    /// - Parameters:
-    ///   - contents: The bytes of the file.
-    ///   - name: The name of the file, with no extension.
-    ///   - suffix: The extension of the file name.
-    /// - Returns: The URL of the file.
-    /// - Throws: ``PageFileFailure`` when the system cannot make the folder
-    ///   or the file.
-    func makePageFile(
-        _ contents: Data = Data(), named name: String = UUID().uuidString, suffix: String
-    ) throws(PageFileFailure) -> URL {
-        let file = pageFolder.appendingPathComponent(name).appendingPathExtension(suffix)
-        try PageFileFailure.wrapping {
-            try UserFolder.makePrivate(pageFolder)
-            try contents.write(to: file, options: .withoutOverwriting)
-        }
-        return file
+        self.sessionFolder = sessionFolder
     }
 
     /// Sends `request` and reads its body.
@@ -254,16 +204,11 @@ final class WebFetcher: Sendable {
     /// for example from the timeout of the `runCode` call, stops the request
     /// and ends the load with the network failure.
     ///
-    /// - Parameters:
-    ///   - request: The request.
-    ///   - guarded: `true` to check the URL of the request with the guard.
-    ///     `false` is only for a URL of the host configuration, for example
-    ///     the base URL of a SearXNG instance. The guard still checks each
-    ///     redirect hop of an unguarded request.
+    /// - Parameter request: The request.
     /// - Returns: The body, or the failure. A non-2xx status is a body, not a
     ///   failure.
-    func load(_ request: URLRequest, guarded: Bool = true) async -> Result<FetchedBody, WebFetchFailure> {
-        await send(prepare(request), guarded: guarded)
+    func load(_ request: URLRequest) async -> Result<FetchedBody, WebFetchFailure> {
+        await send(prepare(request))
     }
 
     /// Decodes a text body.
@@ -274,7 +219,7 @@ final class WebFetcher: Sendable {
     /// of the response, else with UTF-8. A byte sequence that is not correct
     /// UTF-8, for example at the end of a truncated body, becomes U+FFFD.
     ///
-    /// - Parameter body: The body that ``load(_:guarded:)`` read.
+    /// - Parameter body: The body that ``load(_:)`` read.
     /// - Returns: The text, or the failure for a media type that is not text.
     func decodeText(_ body: FetchedBody) -> Result<String, WebFetchFailure> {
         guard Self.isText(body.contentType) else {
@@ -308,18 +253,13 @@ final class WebFetcher: Sendable {
         return prepared
     }
 
-    /// Checks the URL, sends the request, and reads the body.
+    /// Sends the request and reads the body.
     ///
-    /// - Parameters:
-    ///   - request: The request to send.
-    ///   - guarded: `true` to check the URL of the request with the guard.
+    /// - Parameter request: The request to send.
     /// - Returns: The body, or the failure.
-    private func send(_ request: URLRequest, guarded: Bool) async -> Result<FetchedBody, WebFetchFailure> {
+    private func send(_ request: URLRequest) async -> Result<FetchedBody, WebFetchFailure> {
         let target = request.url?.absoluteString ?? ""
-        if guarded, let refusal = await checkURL(of: request) {
-            return .failure(.refused(refusal))
-        }
-        let redirects = RedirectCheck(addressGuard: addressGuard, limit: policy.maxRedirects, origin: target)
+        let redirects = RedirectCheck(limit: policy.maxRedirects, origin: target)
         do {
             let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
             if let failure = redirects.failure {
@@ -335,17 +275,6 @@ final class WebFetcher: Sendable {
         } catch {
             return .failure(redirects.failure ?? .network(url: target, reason: error.localizedDescription))
         }
-    }
-
-    /// Checks the URL of `request` with the guard.
-    ///
-    /// - Parameter request: The request to send.
-    /// - Returns: The refusal, or `nil` when the URL is allowed.
-    private func checkURL(of request: URLRequest) async -> WebGuardRefusal? {
-        guard let url = request.url else {
-            return WebGuardRefusal(reason: "the request has no URL")
-        }
-        return await addressGuard.check(url)
     }
 
     /// Writes the body to a new file, at most `maxBytes` of it when the host
@@ -366,8 +295,16 @@ final class WebFetcher: Sendable {
         }
         let stoppedAtByteLimit: Int?
         let body: Data
+        let file: URL
         do {
-            let file = try makePageFile(suffix: Self.bodyFileSuffix)
+            file = try sessionFolder.makeFile(named: "\(UUID().uuidString).\(Self.downloadFileSuffix)")
+        } catch {
+            bytes.task.cancel()
+            throw error
+        }
+        // The scratch file goes on each exit, also on a failure and on a cancel.
+        defer { try? FileManager.default.removeItem(at: file) }
+        do {
             stoppedAtByteLimit = try await write(bytes, to: file)
             body = try PageFileFailure.wrapping { try Data(contentsOf: file) }
         } catch {

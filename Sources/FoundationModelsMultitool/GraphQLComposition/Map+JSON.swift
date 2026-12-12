@@ -6,8 +6,9 @@
 // are 30 levels deep take about a billion. This decode reads each value one
 // time. Do not decode a `Map` in another way.
 //
-// It calls itself for each level of the JSON. A caller of a text of a model or
-// of a client checks the text first (`JSONTextCheck`).
+// It calls itself for each level of the JSON. It reads text that this package
+// writes or that its package endpoints answer, and no text of a model or of a
+// client.
 
 import Foundation
 import GraphQL
@@ -15,8 +16,8 @@ import GraphQL
 extension Map {
     /// Decodes JSON in a time that grows with its size, not with 2 to the power of its depth.
     ///
-    /// It calls itself for each level of the JSON, and it keeps one of two values of a duplicate key. So check a
-    /// text of a model or of a client first (``JSONTextCheck``).
+    /// It calls itself for each level of the JSON. It reads text that this package writes or that its package
+    /// endpoints answer, and no text of a model or of a client.
     ///
     /// This moves to FoundationModelsExtras; it is removed here then.
     ///

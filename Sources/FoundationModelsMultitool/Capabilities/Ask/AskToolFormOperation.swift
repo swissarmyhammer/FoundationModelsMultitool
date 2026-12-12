@@ -38,9 +38,6 @@ struct FormAsk: OperationDefinition {
     /// Asking changes nothing that a later call can see.
     static let isReadOnly = true
 
-    /// The facts of a question (``AskTool/questionFacts``).
-    static let facts = AskTool.questionFacts
-
     /// Tool only: a UI does not ask itself a question.
     static let exposure: Exposure = .tool
 
@@ -50,16 +47,11 @@ struct FormAsk: OperationDefinition {
     /// The name of the `requestedSchema` parameter.
     private static let requestedSchemaKey = "requestedSchema"
 
-    /// The name of the `sensitive` parameter.
-    private static let sensitiveKey = "sensitive"
-
-    /// The parameters: `message`, and the optional `requestedSchema` and
-    /// `sensitive`.
+    /// The parameters: `message`, and the optional `requestedSchema`.
     static let parameterMetadata: [ParamMeta] = [
         ParamMeta(name: messageKey, type: .string, required: true, description: AskToolText.messageGuide),
         ParamMeta(
             name: requestedSchemaKey, type: .object, required: false, description: AskToolText.requestedSchemaGuide),
-        ParamMeta(name: sensitiveKey, type: .boolean, required: false, description: AskToolText.sensitiveGuide),
     ]
 
     /// The schema of the type. The fused schema of the tool comes from
@@ -74,9 +66,6 @@ struct FormAsk: OperationDefinition {
     /// The JSON text of the form, or `nil` for a free answer.
     let requestedSchema: String?
 
-    /// Tells if the answer holds a secret.
-    let sensitive: Bool?
-
     /// Reads the operation from a resolved payload.
     ///
     /// The form is a JSON object, or a text that holds one. Each one is kept
@@ -84,10 +73,9 @@ struct FormAsk: OperationDefinition {
     ///
     /// - Parameter content: The payload, with the canonical parameter names.
     /// - Throws: What `GeneratedContent.value(_:forProperty:)` throws for a
-    ///   missing or mistyped `message` or `sensitive`.
+    ///   missing or mistyped `message`.
     init(_ content: GeneratedContent) throws {
         message = try content.value(String.self, forProperty: Self.messageKey)
-        sensitive = try content.value(Bool?.self, forProperty: Self.sensitiveKey)
         let form = try content.value(GeneratedContent?.self, forProperty: Self.requestedSchemaKey)
         switch form?.kind {
         case .none, .null?: requestedSchema = nil
@@ -100,7 +88,6 @@ struct FormAsk: OperationDefinition {
     var generatedContent: GeneratedContent {
         var properties: [(String, any ConvertibleToGeneratedContent)] = [(Self.messageKey, message)]
         if let requestedSchema { properties.append((Self.requestedSchemaKey, requestedSchema)) }
-        if let sensitive { properties.append((Self.sensitiveKey, sensitive)) }
         return GeneratedContent(properties: properties, uniquingKeysWith: { _, new in new })
     }
 
@@ -113,8 +100,7 @@ struct FormAsk: OperationDefinition {
     func execute(in context: AskToolContext) async throws -> String {
         try await context.answer { () throws(ElicitationArgumentError) in
             ElicitationQuestion.form(
-                message: message, requestedSchema: try ElicitationLimits.requestedSchema(requestedSchema),
-                sensitive: sensitive ?? false)
+                message: message, requestedSchema: try ElicitationLimits.requestedSchema(requestedSchema))
         }
     }
 }

@@ -82,7 +82,7 @@ struct FileChangeEventTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let capability = try FilesCapability(root: root, recordsChanges: true, deniedPaths: .none, folderWatch: .none)
+        let capability = try FilesCapability(root: root, recordsChanges: true, folderWatch: .none)
         // The folder of the session is the files root.
         try await withStubRun(workingDirectory: root) { run in
             try await body(Ground(run: run, capability: capability, root: root))

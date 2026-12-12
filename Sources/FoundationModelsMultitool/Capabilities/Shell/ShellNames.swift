@@ -54,21 +54,22 @@ enum ShellNames {
     /// The verb of the operation of ``ShellTool`` that searches stored output.
     static let searchVerb = "search"
 
-    /// The other names of ``runVerb``: its verb family (the user decision of
-    /// 2026-12-08: `start`, `run` and `use` are one verb family), then the
-    /// names of `execute` in the words of a shell, which ``command`` lists,
-    /// without ``runVerb`` itself. Thus each name that runs a command is also
-    /// a row of ``VerbSynonyms``, and a made-up path with it gets the runner.
-    static let runVerbAliases =
-        ["start", "use", executeVerb] + (command.verbs[executeVerb] ?? []).filter { $0 != runVerb }
+    /// The other names of ``runVerb``: the names of `execute` in the words of
+    /// a shell, which ``command`` lists, without ``runVerb`` itself. Thus each
+    /// name that runs a command is also a row of ``VerbSynonyms``, and a made-up
+    /// path with it gets the runner. The verb family of `run` (`start`, `run`
+    /// and `use`, the user decision of 2026-12-08) is no alias here: it is
+    /// `VerbFamilies` of Extras, which the resolver and ``VerbSynonyms`` read.
+    static let runVerbAliases = [executeVerb] + (command.verbs[executeVerb] ?? []).filter { $0 != runVerb }
 
     /// The other name of ``readVerb``: the verb of `tools.shell` that reads
     /// stored output.
     static let readVerbAliases = ["getLines"]
 
-    /// The other name of ``searchVerb``: the verb of `tools.shell` that
-    /// searches stored output.
-    static let searchVerbAliases = ["grepHistory"]
+    /// The other names of ``searchVerb``: the verb of `tools.shell` that
+    /// searches stored output, and the universal alias of a search
+    /// (``SearchNames/findVerb``).
+    static let searchVerbAliases = ["grepHistory", SearchNames.findVerb]
 
     /// The noun `shell` in the plural.
     static let shellPlural = "shells"

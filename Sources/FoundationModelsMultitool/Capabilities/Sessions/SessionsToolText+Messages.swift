@@ -46,22 +46,18 @@ extension SessionsToolText {
         starts a new session of that agent), or #tag for each live session with the tag
         """
 
-    /// The code-mode verb of `read inbox`, which each corrective about a
-    /// message id names.
-    static var readInboxVerb: String {
-        codeModeVerb(of: ReadInbox.self)
-    }
-
     /// The code-mode verb of `send message`, which the corrective of an
     /// unknown message names.
     static var sendMessageVerb: String {
         codeModeVerb(of: SendMessage.self)
     }
 
-    /// The sentence that tells how to find the id of a message.
-    private static var findMessageSentence: String {
-        "Call \(readInboxVerb) (op `\(ReadInbox.opString)`) to get the id of a message."
-    }
+    /// The sentence that tells how to find the id of a message: the `messages` field of the group `sessions`
+    /// of the `graphql` tool, with the filter `not:read` for the messages that you did not read.
+    static let findMessageSentence = """
+        Read the messages to your session with the field `messages` of the group `sessions` of the `graphql` \
+        tool, and give the filter `not:read` for the messages that you did not read, to get the id of a message.
+        """
 
     /// The answer of `send message` and `reply message`: one line for each
     /// receipt. When no receipt took the message, ``notSentSentence`` comes
@@ -83,25 +79,20 @@ extension SessionsToolText {
 
     /// The corrective of a reference that names more than one session (D199
     /// (d), D200 (e)): the call did nothing, and it gives the number of the
-    /// matches and the id of each one. A match in `shown` shows with its name
-    /// and its folder too.
+    /// matches, and the id, the folder and the name of each one.
     ///
     /// - Parameters:
     ///   - reference: The reference, as written.
     ///   - matches: The sessions that match.
-    ///   - shown: The ids of the matches whose name and folder the caller
-    ///     can read.
     ///   - outcome: The sentence that tells what the call did not do:
     ///     ``notSentSentence`` for a message, ``notChangedSentence`` for a
     ///     session operation.
     /// - Returns: The corrective.
     static func ambiguousReference(
-        _ reference: String, matches: [SessionSummary], showing shown: Set<ULID>, outcome: String
+        _ reference: String, matches: [SessionSummary], outcome: String
     ) -> String {
         let lines = matches.map { match in
-            shown.contains(match.id)
-                ? singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
-                : singleLine("- \(match.id)")
+            singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
         }
         let count = CountedNoun.text(matches.count, singular: "session", plural: "sessions")
         let heading = singleLine(
@@ -153,7 +144,7 @@ extension SessionsToolText {
     /// The corrective of a text that is not a message id.
     ///
     /// - Parameter text: The text.
-    /// - Returns: The corrective, which names `readInbox`.
+    /// - Returns: The corrective, which names the field `messages`.
     static func notAMessageID(_ text: String) -> String {
         singleLine("\(text) is not a message id. A message id is a ULID of 26 characters. \(own: findMessageSentence)")
     }
@@ -161,7 +152,7 @@ extension SessionsToolText {
     /// The corrective of a reply to an id that no message to the caller has.
     ///
     /// - Parameter id: The id.
-    /// - Returns: The corrective, which names `readInbox` and `sendMessage`.
+    /// - Returns: The corrective, which names the field `messages` and `sendMessage`.
     static func unknownMessage(_ id: MailID) -> String {
         """
         You got no message with the id \(id). \(findMessageSentence) \

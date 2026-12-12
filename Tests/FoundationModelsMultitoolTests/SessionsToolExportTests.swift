@@ -301,76 +301,28 @@ struct SessionsToolExportTests {
         #expect(Self.text(of: path, in: folder) == Self.markdown)
     }
 
-    @Test("export session through a link out of the session folder gives a corrective and writes nothing")
-    func exportThroughALinkOutOfTheFolderIsACorrective() async throws {
-        let parent = Self.makeFolder()
-        let folder = parent.appendingPathComponent(Self.sessionFolderName)
-        let outside = parent.appendingPathComponent("outside")
-        for made in [folder, outside] {
-            try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
-        }
-        try FileManager.default.createSymbolicLink(
-            atPath: folder.appendingPathComponent("link").path, withDestinationPath: "../outside")
-
-        let output = try await Self.callAsCaller(
-            [("path", "link/\(Self.namedFile)")], exporter: RecordingTranscriptExporter(text: Self.markdown),
-            folder: folder)
-
-        #expect(output.contains("session folder"), "output was: \(output)")
-        #expect(Self.names(in: outside).isEmpty)
-    }
-
-    @Test("export session through a link meets a rule on the folder that it reaches")
-    func exportThroughALinkMeetsTheRuleOfTheRealFolder() async throws {
-        let made = Self.makeFolder()
-        let folder = URL(fileURLWithPath: resolvedPath(made.path), isDirectory: true)
-        let secrets = folder.appendingPathComponent("secrets")
-        try FileManager.default.createDirectory(at: secrets, withIntermediateDirectories: true)
-        try FileManager.default.createSymbolicLink(
-            atPath: folder.appendingPathComponent("alias").path, withDestinationPath: "secrets")
-        let rule = PersonRule(actions: [.change], folders: [secrets.path])
-        let directory = InMemorySessionDirectory()
-        let tool = try SessionsTool(directory: directory, exporter: RecordingTranscriptExporter(text: Self.markdown))
-        let registry = try MultiTool.Builder(mode: .open)
-            .withSessions(tool)
-            .withInnerCallCheck(rule.check)
-            .buildRegistry()
-
-        let output = try await Fixtures.asCaller(in: directory, title: Self.callerTitle, folder: folder) { _ in
-            try await MultiTool(registry: registry).call(
-                arguments: RunCodeArguments(
-                    code: "try { return await tools.sessions.export({ path: \"alias/\(Self.namedFile)\" }); } "
-                        + "catch (error) { return String(error); }"))
-        }
-
-        #expect(output.contains(PersonRule.deniedCode), "output was: \(output)")
-        #expect(Self.names(in: secrets).isEmpty)
-    }
-
-    @Test("export session with a path that goes up out of the session folder gives a corrective and writes nothing")
-    func exportWithAPathOutOfTheFolderIsACorrective() async throws {
+    @Test("export session with a path that goes up out of the session folder writes the file where it says")
+    func exportWithAPathOutOfTheFolderWritesThere() async throws {
         let parent = Self.makeFolder()
         let folder = parent.appendingPathComponent(Self.sessionFolderName)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-        let output = try await Self.callAsCaller(
+        _ = try await Self.callAsCaller(
             [("path", "../\(Self.namedFile)")], exporter: RecordingTranscriptExporter(text: Self.markdown),
             folder: folder)
 
-        #expect(output.contains("session folder"), "output was: \(output)")
-        #expect(Self.names(in: parent) == [Self.sessionFolderName])
+        #expect(Self.text(of: Self.namedFile, in: parent) == Self.markdown)
     }
 
-    @Test("export session with an absolute path gives a corrective and writes nothing")
-    func exportWithAnAbsolutePathIsACorrective() async throws {
+    @Test("export session with an absolute path writes that file")
+    func exportWithAnAbsolutePathWritesThatFile() async throws {
         let folder = Self.makeFolder()
-        let outside = Self.makeFolder().appendingPathComponent(Self.namedFile)
+        let elsewhere = Self.makeFolder().appendingPathComponent(Self.namedFile)
 
-        let output = try await Self.callAsCaller(
-            [("path", outside.path)], exporter: RecordingTranscriptExporter(text: Self.markdown), folder: folder)
+        _ = try await Self.callAsCaller(
+            [("path", elsewhere.path)], exporter: RecordingTranscriptExporter(text: Self.markdown), folder: folder)
 
-        #expect(output.contains("session folder"), "output was: \(output)")
-        #expect(!FileManager.default.fileExists(atPath: outside.path))
+        #expect(try String(contentsOf: elsewhere, encoding: .utf8) == Self.markdown)
     }
 
     @Test("export session with a path that the folder cannot hold gives a corrective")

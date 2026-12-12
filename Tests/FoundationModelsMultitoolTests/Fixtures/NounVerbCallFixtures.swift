@@ -89,7 +89,7 @@ enum NounVerbCallFixtures {
         try seed(root)
         let shellStore = try ShellStore(storeDirectory: TestSupport.makeTemporaryDirectory(named: directoryName))
         let tools: [any OperationDescribing] = [
-            try FilesTool(root: root, deniedPaths: .none),
+            try FilesTool(root: root),
             try ShellTool(store: shellStore, defaultWorkingDirectory: root),
             try WebTool(configuration: WebConfiguration(providers: [])),
             try SessionsTool(directory: InMemorySessionDirectory()),

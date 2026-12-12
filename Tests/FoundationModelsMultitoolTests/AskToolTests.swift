@@ -129,30 +129,13 @@ struct AskToolTests {
         }
     }
 
-    /// `sensitive: true` of `form ask` goes to the request. With no
-    /// `sensitive`, the request is not sensitive.
-    @Test("form ask passes its sensitive flag; the default is false", arguments: [(", sensitive: true", true), ("", false)])
-    func formAskPassesTheSensitiveFlag(field: String, expected: Bool) async throws {
-        // No folder: the ask tool has no root folder.
-        try await withStubRun(workingDirectory: nil) { stub in
-            try await withScriptedElicitationSink(run: stub, answering: .decline) { sink in
-                _ = try await askAnswer(
-                    of: askCall(FormAsk.self, "{ message: \(askMessageLiteral), requestedSchema: \(askFormSchemaLiteral)\(field) }"),
-                    under: stub.context)
-                let request = try #require(await sink.observedRequest)
-
-                #expect(request.sensitive == expected)
-            }
-        }
-    }
-
     /// `form ask` has no `url` argument: a model has no URL flow to
     /// complete. The URL mode stays for a tool and an MCP server.
-    @Test("form ask takes message, requestedSchema and sensitive, and no url")
+    @Test("form ask takes message and requestedSchema, and no url")
     func formAskTakesNoURL() throws {
         let form = try #require(try AskTool().operationDescriptors.first { $0.opString == FormAsk.opString })
 
-        #expect(form.parameters.map(\.name) == ["message", "requestedSchema", "sensitive"])
+        #expect(form.parameters.map(\.name) == ["message", "requestedSchema"])
     }
 
     // MARK: - The exposure and the model names

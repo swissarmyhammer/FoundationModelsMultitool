@@ -11,7 +11,7 @@
 // of correctives.
 //
 // The files capability mounts this tool as its one tool
-// (`MultiTool.Builder.withFiles(root:deniedPaths:folderWatch:)`).
+// (`MultiTool.Builder.withFiles(root:folderWatch:)`).
 
 import Foundation
 import FoundationModels
@@ -63,47 +63,34 @@ public struct FilesTool: Tool, OperationDescribing {
     /// The session context of each operation.
     let context: FileContext
 
-    /// The check of ``checkingContentReads(with:)``, or `nil`.
-    private var contentReadCheck: InnerCallCheck?
-
     /// Makes the `files` tool over one session root.
     ///
     /// The arguments are the arguments of ``FilesCapability``, and they have
     /// the same meaning: the tool makes one `FileContext` from them.
     ///
     /// - Parameters:
-    ///   - root: The session working directory: the boundary of each path,
-    ///     and the base of a relative path.
-    ///   - additionalRoots: More boundaries that a path can be in. The
+    ///   - root: The session working directory: the base of a relative path,
+    ///     and a place a path can be in.
+    ///   - additionalRoots: More places that a path can be in. The
     ///     default, empty, keeps each path in `root`.
-    ///   - readOnly: Whether `write file`, `edit file` and `trash file` give a
-    ///     correction and change nothing. The default is `false`.
-    ///   - allowSymlinks: Whether the path guard follows a symlink. The
-    ///     default, `false`, refuses it.
     ///   - recordsChanges: Whether the operations that change files record
     ///     their changes, as the verbs of the capability do. The default is
     ///     `false`.
     ///   - excludePatterns: The host exclude patterns, in gitignore syntax,
     ///     relative to `root`. `search files` and `list files` skip each file
     ///     that they name. The default, empty, excludes nothing.
-    ///   - deniedPaths: The paths that each operation refuses, with each path
-    ///     below a denied folder (``FilesDeniedPaths``). No default: a caller
-    ///     that denies nothing gives ``FilesDeniedPaths/none``.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
-        excludePatterns: [String] = [],
-        deniedPaths: FilesDeniedPaths
+        excludePatterns: [String] = []
     ) throws {
         try self.init(
             context: FileContext(
-                root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns, deniedPaths: deniedPaths))
+                root: root, additionalRoots: additionalRoots, recordsChanges: recordsChanges,
+                excludePatterns: excludePatterns))
     }
 
     /// Makes the `files` tool over a session context, so the tool and the
@@ -121,39 +108,6 @@ public struct FilesTool: Tool, OperationDescribing {
             operations: Self.operations,
             resolver: OperationResolver(nouns: [FileNames.file], verbAliases: FileNames.toolOperationVerbAliases),
             namesOperationsInTexts: true)
-    }
-
-    /// A copy of the tool whose direct calls ask `check` about the files that
-    /// they touch, and about `read file` before they edit a file by its
-    /// content.
-    ///
-    /// A host checks a direct call of the tool itself, with the one operation
-    /// of the call, for example `edit file`. The answer of an edit by content
-    /// also tells about the text of the file, which a rule on `read file` must
-    /// stop. So the tool asks `check` about `read file` of that file, as a call
-    /// inside a `runCode` snippet does
-    /// (`MultiTool.Builder.withInnerCallCheck(_:)`): give the same check to
-    /// the two. On a denial a find/replace edit, and a patch that updates the
-    /// file, change nothing and give one refusal with the code
-    /// `FILE_EDIT_NEEDS_READ`. A write of the whole content still runs.
-    ///
-    /// A call that names a file also asks `check` about its own operation
-    /// before it runs, with the real places of its files under `readPaths`
-    /// (``TouchedPaths``): the check of the host saw the paths only as the
-    /// caller wrote them. A patch that cannot be read is refused with the code
-    /// `PATHS_NOT_CHECKED`. A call that reaches files that its arguments do not
-    /// name, for example a search of the session folder, asks the check again
-    /// about them before it gives its answer.
-    ///
-    /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
-    /// the check of the registry sees them.
-    ///
-    /// - Parameter check: The check of the host.
-    /// - Returns: The tool. It shares each state with this tool.
-    public func checkingContentReads(with check: @escaping InnerCallCheck) -> FilesTool {
-        var tool = self
-        tool.contentReadCheck = check
-        return tool
     }
 
     /// The model-facing name of the tool: `files`.
@@ -186,14 +140,10 @@ public struct FilesTool: Tool, OperationDescribing {
     /// `arguments`: the answer of the operation tool, which reads the short
     /// form, the verb synonyms and the verb families.
     ///
-    /// An op that names `trash file` by a word that says delete, for example
-    /// `delete file` or `rm file`, has the fact `delete` too, so a rule about
-    /// a delete sees the call.
-    ///
     /// - Parameter arguments: The payload of the model call.
     /// - Returns: The descriptor, or `nil` when the call runs no operation.
     public func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
-        operationTool.operationDescriptorByItsOp(for: arguments)
+        operationTool.operationDescriptor(for: arguments)
     }
 
     /// Resolves `arguments` to one operation and dispatches it.
@@ -204,61 +154,7 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Throws: The error of `OperationTool.call(arguments:)`, or of
     ///   ``normalized(_:)``.
     public func call(arguments: GeneratedContent) async throws -> String {
-        let payload = try normalized(arguments)
-        guard let contentReadCheck else {
-            return try await operationTool.call(arguments: payload)
-        }
-        return try await ReadAccess.asking(contentReadCheck) {
-            try await answer(to: payload, asking: contentReadCheck)
-        }
-    }
-
-    /// Runs a direct call under the check of the host: it asks about the call
-    /// with the files that it touches before it runs, and about the files that
-    /// it reached before its answer leaves.
-    ///
-    /// - Parameters:
-    ///   - payload: The payload that the operation tool runs.
-    ///   - check: The check of the host.
-    /// - Returns: The answer, or the text of the denial.
-    /// - Throws: What `OperationTool.call(arguments:)` and
-    ///   `OperationVerbTool.init` throw.
-    private func answer(to payload: GeneratedContent, asking check: @escaping InnerCallCheck) async throws -> String {
-        guard let operation = operationDescriptor(for: payload) else {
-            return try await operationTool.call(arguments: payload)
-        }
-        let verb = try OperationVerbTool(parent: self, descriptor: operation)
-        let gate = InnerCallGate(
-            check: check,
-            callName: InnerCallName(
-                path: "\(name).\(verb.name)", tool: name, op: operation.opString, identifierField: nil),
-            logger: MultitoolTelemetry.Scope.current.logger)
-        let written = SecretArgumentPaths.markingSecretKeys(
-            ofBuiltInArguments: ParameterReader.payload(of: payload).jsonString)
-        let paths: [String]
-        do {
-            paths = try TouchedPaths.paths(
-                ofArguments: ArgumentsObject.object(of: written.text),
-                removing: operation.opString == TrashFile.opString, using: context.pathGuard)
-        } catch {
-            return InnerCallDenied(code: UnreadablePaths.code, message: error.message).description
-        }
-        let call = InnerCall(
-            path: gate.callName.path, op: gate.callName.op,
-            argumentsJSON: ArgumentsObject.json(written.text, reading: paths),
-            facts: InnerCallFacts.facts(of: operation), operation: operation, hidesText: written.hidesText)
-        let questions = ReadQuestions()
-        questions.add(gate.question(about: call))
-        do {
-            if !paths.isEmpty {
-                try await gate.ask(call)
-            }
-            return try await ReadReach.asking(questions) { try await operationTool.call(arguments: payload) }
-        } catch let denied as InnerCallDenied {
-            return denied.description
-        } catch let refusal as ReadReachRefusal {
-            return refusal.description
-        }
+        try await operationTool.call(arguments: normalized(arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -311,12 +207,5 @@ public struct FilesTool: Tool, OperationDescribing {
             ParameterSpellings(
                 name: parameter.name, aliases: parameter.aliases, acceptsEmptyText: parameter.acceptsEmptyText)
         }
-    }
-}
-
-extension FilesTool: FileTouching {
-    /// The guard of the files of the tool.
-    var touchedPathGuard: PathGuard {
-        context.pathGuard
     }
 }

@@ -131,7 +131,7 @@ extension MultiTool {
     ///     .addTools(myToolArray)
     ///     .addGroup(named: "github", githubTools)  // many Tools under one namespace
     ///     .withCapability(                         // one noun, its own Tools
-    ///         FilesCapability(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher)))
+    ///         FilesCapability(root: workspaceURL, folderWatch: .watcher(folderWatcher)))
     ///     .build()                                 // rendered APISurface; still model-agnostic
     /// ```
     ///
@@ -153,6 +153,14 @@ extension MultiTool {
         /// Every registration so far, in registration order — the value a
         /// session keeps after `build()`.
         private var source: MultiTool.RegistrySource
+
+        /// The folder of the pages that the web capability of this builder
+        /// downloads. The builder gives it to the web capability, which writes
+        /// the pages, and adds its URL to the additional roots of the files
+        /// capability, which reads them. The folder goes away with the
+        /// session: when the builder and the capabilities that hold this
+        /// object are gone.
+        let webSessionFolder = WebSessionFolder()
 
         /// The servers ``withMCP(servers:)`` recorded, for the shutdown that
         /// follows the session sweep — see ``serverPool``.
@@ -312,6 +320,54 @@ extension MultiTool {
             return self
         }
 
+        /// Adds a GraphQL catalog group that no tool of this package gives, to
+        /// the one GraphQL namespace of the session.
+        ///
+        /// A host that holds a catalog of its own, for example the
+        /// elicitations that its agents ask, gives the group here. The group
+        /// then composes with the groups of the capabilities into the one
+        /// schema of the endpoint `sah` and of the model tool `graphql`: the
+        /// host runs a query, a mutation or a subscription of it through the
+        /// composed endpoint, with the same rules as for each other group.
+        ///
+        /// - The group is one field of the root `Query` and of the root
+        ///   `Mutation`. Its `name` must be a legal TypeScript identifier and
+        ///   unique among all groups, those of the capabilities and those of
+        ///   other calls of this method; `buildRegistry()` refuses a second
+        ///   group of the name with `MultiToolBuilderError` of kind
+        ///   `.duplicateGroup`, a name that is not legal with
+        ///   `.illegalGroupName`, and a version of its endpoint that
+        ///   `GraphQLCatalogGroup.isValidVersionPart(_:)` refuses with
+        ///   `.illegalGroupVersion`. The same instance of one endpoint class
+        ///   under one name is one group.
+        /// - `buildRegistry()` calls `group.endpoint` one time with `nil`, to
+        ///   read the version. Each call on the composed schema calls it again,
+        ///   with the session of the call, or with `nil` for a call with no
+        ///   session. The closure of the host gets only that session id.
+        /// - The scope of the group decides what a call needs. A group of
+        ///   scope `.server` has no session folder: `SESSION_REQUIRED` does
+        ///   not apply to it, and a call with no session runs it. A group of
+        ///   scope `.sessionFolder` needs a session, as the group of a
+        ///   capability does.
+        /// - Every session has the group: it is in the set of groups of the
+        ///   model tool `graphql`, so `UNKNOWN_GROUP` never names it.
+        /// - A host rule sees a call of the group, for example a mutation, as
+        ///   a part of one `graphql` call or one `sah` call, like any other
+        ///   call. No field of the group has a viewer-only mark.
+        /// - The groups of the host come after the groups of the capabilities
+        ///   in the registry, in the order of the calls.
+        ///
+        /// A rebuild of ``registrySource`` keeps the group.
+        ///
+        /// - Parameter group: the group to add. It is examined at
+        ///   `buildRegistry()`, and not here — see ``MultiToolBuilderError``
+        ///   for why no registration method throws.
+        @discardableResult
+        public func withGraphQLGroup(_ group: GraphQLCatalogGroup) -> Self {
+            source.hostGroups.append(group)
+            return self
+        }
+
         /// Queues `capability` in place of the first recorded capability that
         /// `isReplaced` selects. When no recorded capability matches, it
         /// queues `capability` at the end, as `withCapability(_:)` does.
@@ -395,17 +451,9 @@ extension MultiTool {
         /// verb of an operation tool, each tool of an MCP server, and
         /// `searchTools`. A call of `tools.runCode` runs nothing, so the check
         /// does not see it. The check gets the path,
-        /// the op, the arguments as JSON and the facts of the call. A denied
+        /// the op, the arguments as JSON and the operation of the call (no declared facts). A denied
         /// call does not run, and the snippet gets ``InnerCallDenied`` with the
         /// code and the message. With no check, each call runs as before.
-        ///
-        /// The arguments of a call that names files also have `readPaths`:
-        /// the real absolute path of each file and folder that the call
-        /// touches, from the paths of its arguments, the headers of a patch
-        /// and the files documents of `tools.graphql`, with each symbolic link
-        /// followed and, for a removal, the content of a folder. A patch that
-        /// cannot be read does not run (`PATHS_NOT_CHECKED`). A rule about a
-        /// folder reads these paths, not the paths as the caller wrote them.
         ///
         /// The host checks the whole snippet first, and then each call with
         /// this check, for example with `RuleGate.check(_:inside:)` of
@@ -421,31 +469,6 @@ extension MultiTool {
         @discardableResult
         public func withInnerCallCheck(_ check: @escaping InnerCallCheck) -> Self {
             source.innerCallCheck = check
-            return self
-        }
-
-        /// Gives the checks of the host on each root field of a package
-        /// document that the model tool `graphql` runs, for example
-        /// `RuleGateFieldCheck` of FoundationModelsRules with the rule gate of
-        /// the session.
-        ///
-        /// The gate pre-pass of the composed schema runs each check on each
-        /// root field whose mark names an operation, before any group runs. A
-        /// denial is the response, and no group runs. With no check, only the
-        /// rules of the marks apply.
-        ///
-        /// The arguments of a field of the `files` or the `git` group that
-        /// names files also have `readPaths`, as the arguments of
-        /// ``withInnerCallCheck(_:)``.
-        ///
-        /// Give the checks before you read ``registrySource``, for the reason
-        /// of ``withInnerCallCheck(_:)``.
-        ///
-        /// - Parameter checks: The checks, in the order they run.
-        /// - Returns: This builder.
-        @discardableResult
-        public func withGraphQLFieldChecks(_ checks: [any GraphQLFieldCheck]) -> Self {
-            source.graphQLFieldChecks = checks
             return self
         }
 

@@ -8,8 +8,8 @@
 //
 // **The capability makes the two operations one session.** The initializer
 // makes one `WebContext` and gives it to the tool. Thus the two operations
-// send each request through one session and one address guard, and they
-// share the page files of the session.
+// send each request through one session, and they share the page files of
+// the session.
 //
 // **The capability is off by default.** A host that never calls
 // `MultiTool.Builder.withWeb(configuration:sessionConfiguration:)` renders no
@@ -42,7 +42,7 @@ import FoundationModels
 /// | Path | What it does |
 /// |---|---|
 /// | `tools.web.search` | Finds pages on the web, and gives one page of ranked hits. |
-/// | `tools.web.read` | Downloads one page, and gives one window of its content. |
+/// | `tools.web.read` | Downloads one page to a file, and gives the path of the file and the start of its content. |
 public struct WebCapability: Capability {
 
     /// The one namespace that each verb of this capability renders under: the
@@ -70,39 +70,22 @@ public struct WebCapability: Capability {
     ///   - sessionConfiguration: The configuration of the one `URLSession` of
     ///     the capability. The default is `.ephemeral`. A test gives a
     ///     configuration whose `protocolClasses` holds a stub.
+    ///   - sessionFolder: The folder of the page files of the session. The
+    ///     default is a new folder that goes away with the capability. A host
+    ///     that wants the files tools to read the pages gives the same object
+    ///     here and its `url` as an additional root of the files capability:
+    ///     `MultiTool.Builder` does both.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations of ``WebTool`` cannot be fused.
     public init(
         configuration: WebConfiguration = .fromEnvironment(),
-        sessionConfiguration: URLSessionConfiguration = .ephemeral
-    ) throws {
-        try self.init(
-            configuration: configuration, sessionConfiguration: sessionConfiguration,
-            resolver: SystemHostResolver())
-    }
-
-    /// Makes the web capability over one session context, with the resolver
-    /// of its address guard.
-    ///
-    /// - Parameters:
-    ///   - configuration: The search providers in the order to try, the fetch
-    ///     policy, and the environment that the API keys come from.
-    ///   - sessionConfiguration: The configuration of the one `URLSession` of
-    ///     the capability.
-    ///   - resolver: The resolver of the address guard. A test gives a stub,
-    ///     thus no lookup goes to the network.
-    /// - Throws: The error of `OperationTool.init` when the schema of the
-    ///   operations of ``WebTool`` cannot be fused.
-    init(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        sessionFolder: WebSessionFolder = WebSessionFolder()
     ) throws {
         // The one context of the session. The tool holds it, thus the two
-        // operations share one session, one guard and the page files of the
-        // session.
+        // operations share one session and the page files of the session.
         let context = WebContext(
-            configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
+            configuration: configuration, sessionConfiguration: sessionConfiguration, sessionFolder: sessionFolder)
 
         self.tools = [try WebTool(context: context)]
     }

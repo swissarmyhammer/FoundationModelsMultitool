@@ -38,11 +38,6 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// The composed SDL of the groups.
     public let schema: String
 
-    /// The schema that runs the documents: the composed schema.
-    public var executableSchema: GraphQLSchema? {
-        composed.schema
-    }
-
     /// The name hints of the groups, by the types of the composed schema
     /// (`GraphQLCatalogGroup.composedNameHints(of:)`), for example `SessionsMutation.delete` → `trash`. A door in
     /// front of the endpoint gives them in its correction of a wrong name. The hints stay after ``close()``.
@@ -55,7 +50,7 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// The session of each run, or `nil` for a run with no session. The endpoint resolver of each group gets it.
     public let session: String?
 
-    /// The gate of each run, which the gate pre-pass of the composer reads.
+    /// The gate of each run, which the scope check of the composer reads.
     public let gate: ComposedGraphQLGate
 
     /// The name of the endpoint: ``oneEndpointName``.
@@ -63,8 +58,8 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
         Self.oneEndpointName
     }
 
-    /// The scope of the endpoint: ``GraphQLEndpointScope/server``. Each group has its own scope, and the gate
-    /// pre-pass of the composer checks it.
+    /// The scope of the endpoint: ``GraphQLEndpointScope/server``. Each group has its own scope, and the scope check
+    /// of the composer checks it.
     public var scope: GraphQLEndpointScope {
         .server
     }
@@ -72,7 +67,7 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
     /// Builds the endpoint from the static SDL of each group, with no session.
     ///
     /// The build calls the endpoint resolver of each group one time, with no session, for the version of its
-    /// package and the schema of its gate (``ComposedGraphQLSchema/gateSchemas``). It runs no document.
+    /// package. It runs no document.
     ///
     /// - Parameters:
     ///   - groups: The groups of the host and the session groups, in any order.
@@ -93,10 +88,7 @@ public struct ComposedGraphQLEndpoint: GraphQLEndpoint {
                 throw .invalidVersionPart(group: part.name, text: text)
             }
         }
-        let composed = try ComposedGraphQLSchema(
-            groups: groups,
-            runningSchemas: ComposedGraphQLSchema.runningSchemas(
-                of: endpoints.map { group, endpoint in (group.name, endpoint) }))
+        let composed = try ComposedGraphQLSchema(groups: groups)
         self.init(
             composed: composed,
             version: GraphQLCatalogGroup.composedVersion(of: wireGroups.map { part in (part.name, part.version) }),

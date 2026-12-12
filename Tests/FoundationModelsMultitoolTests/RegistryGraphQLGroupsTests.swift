@@ -147,7 +147,6 @@ struct RegistryGraphQLGroupsTests {
             sdl: endpoint.schema,
             standardFields: GraphQLCatalogGroup.Fields(),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: name),
-            fieldMarks: .none,
             descriptions: GraphQLCatalogGroup.Descriptions(
                 queryType: "The queries of \(name).", mutationType: "The mutations of \(name).",
                 field: "The group \(name)."),
