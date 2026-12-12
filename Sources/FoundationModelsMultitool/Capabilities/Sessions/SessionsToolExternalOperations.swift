@@ -431,7 +431,10 @@ extension ReadExternalSession {
     /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws, and
     ///   ``SessionsRefusal`` with the code `INVALID_CURSOR` for a cursor whose turn changed.
     private func turnText(from cursor: TranscriptCursor?, in context: SessionsToolContext) async throws -> String {
-        let count = try SessionsToolInput.pageSize(turns ?? limit) ?? SessionsToolInput.defaultPageSize
+        // Both are validated: a `turns` that wins must not hide a `limit` below 1.
+        let validTurns = try SessionsToolInput.pageSize(turns)
+        let validLimit = try SessionsToolInput.pageSize(limit)
+        let count = validTurns ?? validLimit ?? SessionsToolInput.defaultPageSize
         let previous = cursor.map { $0.number - 1 }
         let arguments = ExternalSessionReadArguments(
             source: source, id: id, fromTurn: previous ?? fromTurn,

@@ -819,6 +819,15 @@ struct SessionsPageSizeTests {
         #expect(answer.hasPrefix("INVALID_PAGE_SIZE"), "answer: \(answer)")
     }
 
+    @Test("a limit below 1 is refused also when turns wins")
+    func aLimitBelowOneIsRefusedBesideTurns() async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(.turns, in: world, [("turns", Self.firstPage), ("limit", 0)])
+
+        #expect(answer.hasPrefix("INVALID_PAGE_SIZE"), "answer: \(answer)")
+    }
+
     @Test("a count of the endpoint below 1 gives INVALID_PAGE_SIZE", arguments: endpointLists)
     func aCountBelowOneOfTheEndpointIsInvalidPageSize(_ list: EndpointList) async throws {
         let world = try World(Self.fewItems)

@@ -15,7 +15,10 @@ public struct SearchToolsArguments: Sendable {
     public var task: String
 
     /// The most functions of the page, or `nil` for `ListPaging.defaultSize`.
-    @Guide(description: ListPaging.limitText)
+    @Guide(
+        description: ListPaging.limitText
+            + " The search itself has a cap that the host sets: a limit above it gives only the functions that "
+            + "the search returns, with no next page after them.")
     public var limit: Int?
 
     /// The `nextCursor` of the page before, or `nil` for the first page.
@@ -256,12 +259,22 @@ public struct SearchToolsTool: Tool {
     /// Runs one `searchTools(task)` call.
     ///
     /// The matches come in pages of `ListPaging.defaultSize` functions, or of
-    /// the `limit` of the call, which has no maximum. The page ends with the
-    /// cursor of the next page while more functions match, and a page that
-    /// does not fit the room of the call gives the functions that fit, with
-    /// the cursor of the first one it cuts. The cursor names the last
-    /// function of the page, so a function that the search finds between two
-    /// calls moves no function of the next page.
+    /// the `limit` of the call. The page ends with the cursor of the next page
+    /// while more functions match, and a page that does not fit the room of
+    /// the call gives the functions that fit, with the cursor of the first one
+    /// it cuts.
+    ///
+    /// The page is cut from the matches of the search, and the search has the
+    /// cap of the tool (`limit` of the initializer, the entry count of the
+    /// registry by default): a `limit` of the call above that cap gives only
+    /// the matches that the search returns, and a tool with a cap of one page
+    /// or less never gives a next page.
+    ///
+    /// The cursor names the last function of the page, and each call runs the
+    /// search again. A function that the search adds moves no function of the
+    /// next page. When the search no longer returns the function of the cursor
+    /// (it was removed, or the selection answers differently) the call gives
+    /// `INVALID_CURSOR` and starts nothing: it never skips silently.
     ///
     /// - Parameter arguments: the plain-language goal to search for, and the
     ///   page: the `limit` and the `cursor`.
@@ -314,19 +327,24 @@ public struct SearchToolsTool: Tool {
             } catch {
                 return error.correctionText
             }
-            let sample = try await MultitoolTelemetry.traced(
-                .searchToolsSample, attributes: [.matchCount: page.items.count]
-            ) { _ in
-                await generateSample(forTask: arguments.task, over: page.items)
-            }
-            return try await page.fitted(in: ToolContext.current?.modelTextBudget) { shown in
+            let budget = ToolContext.current?.modelTextBudget
+            let fitted = try await page.fitted(in: budget) { shown in
                 Self.format(
-                    task: arguments.task, entries: shown, sample: sample,
-                    nextCursor: page.cursor(afterShowing: shown.count))
+                    task: arguments.task, entries: shown, nextCursor: page.cursor(afterShowing: shown.count))
             } readingItem: { _ in
                 Self.readingFunction
             }
-            .text
+            // The sample is written over the functions that the page shows, and over no function that it cut.
+            let shown = Array(page.items.prefix(fitted.itemCount))
+            let sample = try await MultitoolTelemetry.traced(
+                .searchToolsSample, attributes: [.matchCount: shown.count]
+            ) { _ in
+                await generateSample(forTask: arguments.task, over: shown)
+            }
+            guard sample != .absent else {
+                return fitted.text
+            }
+            return Self.format(task: arguments.task, entries: shown, sample: sample, nextCursor: fitted.nextCursor)
         }
     }
 

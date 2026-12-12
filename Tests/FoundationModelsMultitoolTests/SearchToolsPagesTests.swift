@@ -171,4 +171,16 @@ struct SearchToolsPagesTests {
 
         #expect(answer.hasPrefix(PageError.invalidCursor.code), "answer: \(answer)")
     }
+
+    @Test("a cursor whose function the next search no longer returns gives INVALID_CURSOR, and skips nothing")
+    func aGoneCursorFunctionIsInvalidCursor() async throws {
+        let first = try await Self.tool(answering: Self.names).call(arguments: SearchToolsArguments(task: Self.task))
+        let cursor = try #require(Self.cursor(in: first), "answer: \(first)")
+        let withoutLast = Self.names.filter { $0 != Self.names[ListPaging.defaultSize - 1] }
+
+        let answer = try await Self.tool(answering: withoutLast).call(
+            arguments: SearchToolsArguments(task: Self.task, cursor: cursor))
+
+        #expect(answer.hasPrefix(PageError.invalidCursor.code), "answer: \(answer)")
+    }
 }
