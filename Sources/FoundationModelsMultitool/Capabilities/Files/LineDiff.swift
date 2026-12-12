@@ -3,7 +3,7 @@
 //
 // A behavioral port of `../FoundationModelsFileTool/Sources/FileTool/
 // LineDiff.swift`. The type is internal, the same way `PathGuard` and
-// `Hashline` beside it are.
+// `FileLines` beside it are.
 //
 // eventplan.md § "Consolidation of the siblings": two very different
 // consumers need the same alignment, thus it lives here once. `GitPatch`

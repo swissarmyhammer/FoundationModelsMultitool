@@ -574,7 +574,7 @@ extension FilesGraphAPI {
                         + "and not the two.")
             InputField("find", at: \.find)
                 .description(
-                    "The find values: each one a literal text or an N:HH|text hashline anchor from a read.")
+                    "The find values: each one the exact text of the file, without line numbers.")
             InputField("replace", at: \.replace)
                 .description("The replace values: one for each find value, or one for all of them.")
             InputField("replacesAll", at: \.replacesAll)

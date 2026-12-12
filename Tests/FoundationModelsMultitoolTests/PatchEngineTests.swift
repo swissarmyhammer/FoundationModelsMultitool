@@ -113,14 +113,14 @@ import Testing
         #expect(add.action == .added)
         #expect(add.appliedPairs == 0)
         #expect(add.bytesWritten == Data("added\n".utf8).count)
-        #expect(add.hash == Hashline.wholeFileHash(bytes: Data("added\n".utf8)))
+        #expect(add.hash == FileLines.wholeFileHash(bytes: Data("added\n".utf8)))
 
         // Update
         #expect(Self.bytes(TestSupport.path("update.txt", in: root)) == Data("one\nTWO\nthree\n".utf8))
         let update = try #require(Self.outcome(in: outcomes, endingWith: "update.txt"))
         #expect(update.action == .modified)
         #expect(update.appliedPairs == 1)
-        #expect(update.hash == Hashline.wholeFileHash(bytes: Data("one\nTWO\nthree\n".utf8)))
+        #expect(update.hash == FileLines.wholeFileHash(bytes: Data("one\nTWO\nthree\n".utf8)))
 
         // Delete
         #expect(!Self.exists(TestSupport.path("delete.txt", in: root)))
@@ -135,7 +135,7 @@ import Testing
         let move = try #require(Self.outcome(in: outcomes, endingWith: "source.txt"))
         #expect(move.action == .moved)
         #expect(move.movedTo?.hasSuffix("dest.txt") == true)
-        #expect(move.hash == Hashline.wholeFileHash(bytes: Data("keep me\n".utf8)))
+        #expect(move.hash == FileLines.wholeFileHash(bytes: Data("keep me\n".utf8)))
 
         #expect(TestSupport.temporaryFileLeftovers(in: root).isEmpty)
     }
@@ -640,7 +640,7 @@ import Testing
         // The bytes the write produced are reported the same way a completed
         // change reports them — only where the change is named differs.
         #expect(landed.bytesWritten == payload.count)
-        #expect(landed.hash == Hashline.wholeFileHash(bytes: payload))
+        #expect(landed.hash == FileLines.wholeFileHash(bytes: payload))
     }
 
     @Test func strandedMoveOntoAnExistingFileIsReportedAsAModification() throws {

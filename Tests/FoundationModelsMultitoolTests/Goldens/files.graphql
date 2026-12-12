@@ -286,7 +286,7 @@ input UpdateFileInput {
   content: String
 
   """
-  The find values: each one a literal text or an N:HH|text hashline anchor from a read.
+  The find values: each one the exact text of the file, without line numbers.
   """
   find: [String!]
 

@@ -61,10 +61,6 @@ struct WriteResult {
     /// it. Empty on a correction.
     var hash: String
 
-    /// The written content tagged with absolute `N:HH|text` hashline
-    /// anchors, one entry per line, identical to a subsequent read's lines.
-    var taggedContent: [String]
-
     /// Why nothing was written, or `nil` when the envelope stands.
     var correction: String?
 }
@@ -77,12 +73,12 @@ extension Write {
     private static let writeFailureDescription = "The file could not be written"
 
     /// A result carrying only a correction: empty path, zero bytes, empty
-    /// hash, no tagged line.
+    /// hash.
     ///
     /// - Parameter message: the correction the model reads and acts on.
     /// - Returns: the corrective ``WriteResult``.
     private static func corrective(_ message: String) -> WriteResult {
-        WriteResult(path: "", bytesWritten: 0, hash: "", taggedContent: [], correction: message)
+        WriteResult(path: "", bytesWritten: 0, hash: "", correction: message)
     }
 
     // MARK: Change recording
@@ -185,8 +181,7 @@ extension Write {
                     WriteResult(
                         path: url.path,
                         bytesWritten: data.count,
-                        hash: Hashline.wholeFileHash(bytes: data),
-                        taggedContent: Hashline.taggedLines(of: arguments.content),
+                        hash: FileLines.wholeFileHash(bytes: data),
                         correction: nil
                     ))
             }
@@ -194,8 +189,7 @@ extension Write {
     }
 }
 
-/// Writes content to a file atomically, returning its freshness token and
-/// hashline-tagged content.
+/// Writes content to a file atomically, returning its freshness token.
 ///
 /// The contract: the write goes through ``AtomicWriter`` — the new bytes
 /// land in a sibling temporary file and an atomic rename replaces the
@@ -203,12 +197,10 @@ extension Write {
 /// stray temporary behind, and overwriting preserves the target's
 /// permission bits. The write is an unconditional clobber — there is no
 /// freshness precondition, matching the upstream `files` tool, where
-/// lost-update protection lives in anchored edits rather than in the
-/// write. The result's `hash` is the whole-file freshness token over the
-/// written bytes and `taggedContent` is those bytes tagged with absolute
-/// `N:HH|text` anchors, both exactly as a subsequent read of the same path
-/// computes them, thus a chained edit resolves anchors without an
-/// intervening read. The path is bounded through the session's
+/// lost-update protection lives in the exact text of an edit's `find` rather
+/// than in the write. The result's `hash` is the whole-file freshness token
+/// over the written bytes, exactly as a subsequent read of the same path
+/// computes it. The path is bounded through the session's
 /// ``PathGuard``, and the session's ``FileChangeJournal`` delivers the
 /// change to the session when it is recording. Under an ambient context, the
 /// journal also posts the display diff of the change to the client. A path
@@ -231,10 +223,7 @@ struct Write: Tool {
         moves a file or a whole directory to the Trash. It writes \
         content to a file atomically, \
         replacing any existing file whole. The result carries bytesWritten, the whole-file \
-        freshness hash over the written bytes, and taggedContent — the written lines tagged as \
-        N:HH|text, identical to what a subsequent read returns, thus a chained edit resolves \
-        anchors without an intervening \
-        read. A path outside the session root and a \
+        freshness hash over the written bytes. A path outside the session root and a \
         failed write each come back as a correction rather than as \
         an error — read it, correct the call, and ask again.
         """

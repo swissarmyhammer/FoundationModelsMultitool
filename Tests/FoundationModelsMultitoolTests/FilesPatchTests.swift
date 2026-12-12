@@ -145,15 +145,15 @@ import Testing
         #expect(add.contains("\"action\":\"added\""))
         #expect(add.contains("\"applied\":0"))
         #expect(add.contains("\"bytesWritten\":\(addedBytes.count)"))
-        #expect(add.contains("\"hash\":\"\(Hashline.wholeFileHash(bytes: addedBytes))\""))
+        #expect(add.contains("\"hash\":\"\(FileLines.wholeFileHash(bytes: addedBytes))\""))
         let addedRead = try await Self.readBack(path: TestSupport.path("added.txt", in: root), in: context)
-        #expect(addedRead.lines == Hashline.taggedLines(of: "added\n"))
+        #expect(addedRead.lines == ["1: added"])
 
         let update = try #require(Self.file(in: result.files, containing: "update.txt"))
         #expect(update.contains("\"action\":\"modified\""))
         #expect(update.contains("\"applied\":1"))
         let updatedRead = try await Self.readBack(path: TestSupport.path("update.txt", in: root), in: context)
-        #expect(updatedRead.lines == Hashline.taggedLines(of: "one\nTWO\nthree\n"))
+        #expect(updatedRead.lines == ["1: one", "2: TWO", "3: three"])
 
         let delete = try #require(Self.file(in: result.files, containing: "delete.txt"))
         #expect(delete.contains("\"action\":\"deleted\""))
@@ -169,7 +169,7 @@ import Testing
         #expect(move.contains("\"movedTo\":\""))
         #expect(move.contains("dest.txt\""))
         let movedRead = try await Self.readBack(path: TestSupport.path("dest.txt", in: root), in: context)
-        #expect(movedRead.lines == Hashline.taggedLines(of: "keep me\n"))
+        #expect(movedRead.lines == ["1: keep me"])
         #expect(Self.bytes(TestSupport.path("source.txt", in: root)) == nil)
     }
 

@@ -1134,7 +1134,7 @@ enum PatchEngine {
             movedTo: movedTo,
             appliedPairs: change.appliedPairs,
             bytesWritten: change.write?.data.count,
-            hash: change.write.map { Hashline.wholeFileHash(bytes: $0.data) },
+            hash: change.write.map { FileLines.wholeFileHash(bytes: $0.data) },
             oldContent: oldContent,
             newContent: change.newContent,
             overwrittenDestination: overwrittenDestination

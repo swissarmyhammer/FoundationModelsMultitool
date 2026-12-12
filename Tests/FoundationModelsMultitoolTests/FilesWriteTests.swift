@@ -31,8 +31,7 @@ import Testing
 /// failure and a rename failure, with a directory scan proving no `.tmp.*`
 /// files remain; unicode and empty content; permission preservation on
 /// overwrite; and the envelope fields — `bytesWritten`, the freshness `hash`
-/// matching a subsequent read, and `taggedContent` matching that read's
-/// hashline tagging. From this card's own criteria: the outside-the-root
+/// matching a subsequent read. From this card's own criteria: the outside-the-root
 /// correction, the read-only-context correction, and the journal recording
 /// an add and a modify.
 @Suite(.ownsTemporaryDirectories) struct FilesWriteTests {
@@ -70,7 +69,7 @@ import Testing
     }
 
     /// Read a file back through the `tools.files.read` verb, whole and in
-    /// the default hashline format.
+    /// the default numbered format.
     ///
     /// - Parameters:
     ///   - path: the file path to read.
@@ -201,7 +200,6 @@ import Testing
         let readResult = try await Self.readBack(path: url.path, in: context)
 
         #expect(result.hash == readResult.hash)
-        #expect(result.taggedContent == readResult.lines)
     }
 
     /// Empty content writes an empty file with the empty-bytes token, and
@@ -216,12 +214,11 @@ import Testing
         #expect(result.correction == nil)
         #expect(try TestSupport.readBytes(at: url.path).isEmpty)
         #expect(result.bytesWritten == 0)
-        #expect(result.taggedContent.isEmpty)
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data()))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data()))
 
         let readResult = try await Self.readBack(path: url.path, in: context)
 
-        #expect(readResult.lines == result.taggedContent)
+        #expect(readResult.lines.isEmpty)
         #expect(readResult.hash == result.hash)
     }
 
@@ -259,13 +256,11 @@ import Testing
         #expect(result.correction == nil)
         #expect(result.bytesWritten == Data(text.utf8).count)
         #expect(result.bytesWritten != text.count, "byte count must not be conflated with character count")
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data(text.utf8)))
-        #expect(result.taggedContent == Hashline.taggedLines(of: text))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data(text.utf8)))
 
         let readResult = try await Self.readBack(path: url.path, in: context)
 
         #expect(result.hash == readResult.hash)
-        #expect(result.taggedContent == readResult.lines)
     }
 
     /// The write's `hash` equals a subsequent read's freshness token.
@@ -281,23 +276,7 @@ import Testing
         let readResult = try await Self.readBack(path: url.path, in: context)
 
         #expect(writeResult.hash == readResult.hash)
-        #expect(writeResult.hash == Hashline.wholeFileHash(bytes: Data(text.utf8)))
-    }
-
-    /// The write's `taggedContent` equals a subsequent read's hashline lines.
-    @Test func envelopeTaggedContentEqualsSubsequentReadBackTagging() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let url = root.appendingPathComponent("tagged.txt", isDirectory: false)
-        let text = "first line\nsecond line\nthird line\n"
-        let context = FileContext(root: root)
-
-        let writeResult = try await Self.write(path: url.path, content: text, in: context)
-        #expect(writeResult.correction == nil)
-
-        let readResult = try await Self.readBack(path: url.path, in: context)
-
-        #expect(writeResult.taggedContent == readResult.lines)
-        #expect(writeResult.taggedContent.first?.hasPrefix("1:") == true)
+        #expect(writeResult.hash == FileLines.wholeFileHash(bytes: Data(text.utf8)))
     }
 
     // MARK: Corrective paths of this card

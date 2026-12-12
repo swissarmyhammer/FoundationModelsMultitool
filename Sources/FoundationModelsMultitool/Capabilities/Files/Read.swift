@@ -54,12 +54,12 @@ struct ReadArguments {
         .minimum(ReadArguments.minimumLimit))
     var limit: Int?
 
-    /// The output format name: `hashline` anchors (the default) or `plain`
+    /// The output format name: `numbered` lines (the default) or `plain`
     /// text, or `nil` for the default.
     @Guide(
         description:
-            "The output format. `hashline` (the default) tags each line as `N:HH|text` with its "
-            + "absolute line number and content hash; `plain` returns the raw text.")
+            "The output format. `numbered` (the default) gives each line as `N: text` with its "
+            + "absolute line number; `plain` returns the raw text.")
     var format: String?
 }
 
@@ -97,7 +97,7 @@ struct ReadResult {
     /// correction.
     var hash: String
 
-    /// The selected window of lines: `N:HH|text` anchors in the `hashline`
+    /// The selected window of lines: `N: text` in the `numbered`
     /// format, or the raw text in the `plain` format.
     var lines: [String]
 
@@ -130,14 +130,20 @@ extension Read {
 
     // MARK: Format names
 
-    /// The format name selecting hashline-anchored output.
-    private static let hashlineFormatName = "hashline"
+    /// The format name selecting numbered output.
+    private static let numberedFormatName = "numbered"
 
-    /// The format name selecting plain, untagged output.
+    /// The format name selecting plain output, with no line number.
     private static let plainFormatName = "plain"
 
     /// The format used when the `format` parameter is absent.
-    private static let defaultFormatName = hashlineFormatName
+    private static let defaultFormatName = numberedFormatName
+
+    // MARK: Line-number text
+
+    /// The text between a line number and the text of its line: `N: text`,
+    /// the form that the shell's lines have too.
+    private static let lineNumberSeparator = ": "
 
     // MARK: Window-note text
 
@@ -154,10 +160,10 @@ extension Read {
 
     /// The resolved output format of a read.
     private enum ReadFormat {
-        /// Each line carries an absolute `N:HH|text` hashline anchor.
-        case hashline
+        /// Each line carries its absolute line number: `N: text`.
+        case numbered
 
-        /// Each line is the raw text, with no anchor or per-line tag.
+        /// Each line is the raw text, with no line number.
         case plain
     }
 
@@ -167,12 +173,12 @@ extension Read {
     /// single place that enumerates the accepted names, thus
     /// ``resolveFormat(_:)`` is one lookup and the valid names in
     /// ``unknownFormatMessage`` cannot drift out of step with what the verb
-    /// actually accepts. The canonical names (`hashline`, `plain`) are
+    /// actually accepts. The canonical names (`numbered`, `plain`) are
     /// exactly what ``unknownFormatMessage`` shows the model;
     /// ``formatMapByFoldedName`` is the case-folded lookup derived from
     /// this table.
     private static let formatMap: [String: ReadFormat] = [
-        hashlineFormatName: .hashline,
+        numberedFormatName: .numbered,
         plainFormatName: .plain,
     ]
 
@@ -197,7 +203,7 @@ extension Read {
     ///
     /// Validates the `offset` / `limit` / `format` bounds, then the path
     /// via the context's ``PathGuard``, then reads and UTF-8-decodes the
-    /// full bytes (rejecting a binary file), and finally windows and tags
+    /// full bytes (rejecting a binary file), and finally windows and numbers
     /// the text. Each recoverable failure comes back as the `correction`
     /// field of the result; nothing here throws for a bad parameter, path,
     /// or file.
@@ -222,7 +228,7 @@ extension Read {
                                     description: Self.binaryDescription, path: arguments.path))
                         }
 
-                        let hash = Hashline.wholeFileHash(bytes: data)
+                        let hash = FileLines.wholeFileHash(bytes: data)
                         return Self.window(
                             content: content, hash: hash, offset: arguments.offset, limit: arguments.limit,
                             format: resolvedFormat)
@@ -234,7 +240,7 @@ extension Read {
 
     /// Resolves the requested format name to a ``ReadFormat``, or `nil` when unknown.
     ///
-    /// An absent name resolves to the default (`hashline`); each other name
+    /// An absent name resolves to the default (`numbered`); each other name
     /// is looked up in ``formatMapByFoldedName``, thus the accepted set
     /// lives in one place. The lookup ignores case.
     ///
@@ -270,7 +276,7 @@ extension Read {
     ///   - limit: the requested maximum line count, or `nil` for the whole tail.
     /// - Returns: the text, empty for a window past the end of the file.
     static func windowText(of content: String, offset: Int?, limit: Int?) -> String {
-        let lines = Hashline.splitLines(content)
+        let lines = FileLines.splitLines(content)
         return text(of: lines[windowRange(total: lines.count, offset: offset, limit: limit)])
     }
 
@@ -292,17 +298,16 @@ extension Read {
     ///
     /// - Parameter lines: the lines.
     /// - Returns: the text.
-    private static func text(of lines: ArraySlice<Hashline.Line>) -> String {
+    private static func text(of lines: ArraySlice<FileLines.Line>) -> String {
         lines.map { $0.text + $0.terminator }.joined()
     }
 
-    /// Windows the decoded content by line and tags it in the requested format.
+    /// Windows the decoded content by line and renders it in the requested format.
     ///
     /// Splits the content into physical lines, selects the `offset` /
     /// `limit` window (clamped to the file's bounds), and renders each
-    /// windowed line — as an absolute hashline anchor via
-    /// ``Hashline/tag(lines:startingAtLine:)`` for the `hashline` format,
-    /// or verbatim for `plain`. The result's `hash` is carried through
+    /// windowed line — with its absolute line number for the `numbered`
+    /// format, or verbatim for `plain`. The result's `hash` is carried through
     /// unchanged, thus it reflects the full file, not the window.
     ///
     /// - Parameters:
@@ -319,7 +324,7 @@ extension Read {
         limit: Int?,
         format: ReadFormat
     ) -> ReadResult {
-        let physicalLines = Hashline.splitLines(content)
+        let physicalLines = FileLines.splitLines(content)
         let total = physicalLines.count
         let range = windowRange(total: total, offset: offset, limit: limit)
         let windowSlice = physicalLines[range]
@@ -328,9 +333,10 @@ extension Read {
         switch format {
         case .plain:
             lines = windowSlice.map(\.text)
-        case .hashline:
-            let tagged = Hashline.tag(lines: text(of: windowSlice), startingAtLine: range.lowerBound + 1)
-            lines = Hashline.splitLines(tagged).map(\.text)
+        case .numbered:
+            lines = windowSlice.enumerated().map { offset, line in
+                "\(range.lowerBound + offset + 1)\(lineNumberSeparator)\(line.text)"
+            }
         }
 
         let note = windowNote(startIndex: range.lowerBound, endIndex: range.upperBound, total: total)
@@ -395,12 +401,11 @@ extension Read {
     }
 }
 
-/// Reads a file's contents, windowed by line and tagged with hashline anchors.
+/// Reads a file's contents, windowed by line and numbered.
 ///
-/// The contract: the default `hashline` format tags each windowed line
-/// with an absolute `N:HH|text` anchor — the line number and content hash
-/// the edit verb resolves against — and the `plain` format returns the raw
-/// text instead. `offset` (a 1-based line number) and `limit` (a line
+/// The contract: the default `numbered` format gives each windowed line
+/// with its absolute line number as `N: text`, and the `plain` format
+/// returns the raw text instead. `offset` (a 1-based line number) and `limit` (a line
 /// count) select a window, and the `note` reports the window when the
 /// lines are a strict subset of the file. The `hash` is the whole-file
 /// freshness token over the full on-disk bytes, thus it never changes with
@@ -424,8 +429,9 @@ struct Read: Tool {
         behind. What a command printed while it ran is not on disk: tools.shell.read reads \
         that. It reads a file's contents, windowed by line. offset is the 1-based line to start \
         from and limit is the maximum number of lines, thus a large file is read one window \
-        at a time. The default hashline format tags each line as N:HH|text with its absolute \
-        line number and content hash; format plain returns the raw text instead. The hash in \
+        at a time. The default numbered format gives each line as N: text with its absolute \
+        line number; format plain returns the raw text instead. The line number is not part of \
+        the text of the file: leave it out of an edit's find. The hash in \
         the result is the whole-file freshness token over the full bytes, identical across \
         windows. An out-of-range offset or limit, an unknown format, a path outside the \
         session root, a missing or unreadable file, and a binary file each come back as a \

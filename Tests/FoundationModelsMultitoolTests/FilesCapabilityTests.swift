@@ -177,7 +177,7 @@ struct FilesCapabilityTests {
 
     /// The shared-context proof in behavior: what `tools.files.write` writes,
     /// a following `tools.files.read` reads back — the same bytes, the same
-    /// freshness hash, and the same hashline-tagged lines.
+    /// freshness hash.
     @Test("a write result is visible to a following read")
     func aWriteResultIsVisibleToAFollowingRead() async throws {
         let root = makeRoot()
@@ -195,7 +195,6 @@ struct FilesCapabilityTests {
         #expect(writeResult.correction == nil)
         #expect(readResult.correction == nil)
         #expect(readResult.hash == writeResult.hash)
-        #expect(readResult.lines == writeResult.taggedContent)
     }
 
     /// The initializer's session settings reach the one context every verb

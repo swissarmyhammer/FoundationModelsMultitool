@@ -518,7 +518,7 @@ import Testing
         // the sibling's `JSONEncoder` omitted its `nil` fields.
         #expect(
             try Self.encodedKeys(of: output) == [
-                "bytesWritten", "hash", "path", "taggedContent",
+                "bytesWritten", "hash", "path",
             ]
         )
     }
@@ -536,7 +536,7 @@ import Testing
         #expect(
             try Self.encodedKeys(of: output) == [
                 "applied", "bytesWritten", "encoding", "hash", "lineEndings", "outcomes",
-                "path", "status", "taggedContent",
+                "path", "status",
             ]
         )
     }
