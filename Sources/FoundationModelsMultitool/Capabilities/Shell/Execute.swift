@@ -234,9 +234,8 @@ extension Execute: SnippetOutputShaping {
     /// Adds the texts of ALL stored lines of a run, without line numbers, as
     /// ``wholeOutputField``.
     ///
-    /// There is no limit on the number of lines here. The store is already
-    /// bounded (`ShellRunner.maxOutputSize`), and it marks its own cut with a
-    /// last line. The snippet can take all of a full store: a measurement on
+    /// There is no limit on the number of lines here, and the store has none
+    /// (the disk is the only bound). The snippet takes all of it: a measurement on
     /// 2026-12-06 gave 25 ms in JavaScriptCore for 10 MiB in lines of 80 bytes,
     /// and 0.8 s for the worst case, 5.2 million lines of one character.
     ///
@@ -713,8 +712,7 @@ extension Execute {
     }
 
     /// The name of the field that tells that a part of the output is not in the
-    /// stored lines: a write failed, the output is longer than the size limit,
-    /// or it has binary content. It is absent when each line is there, thus a
+    /// stored lines: a write failed, or it has binary content. It is absent when each line is there, thus a
     /// script can test it. Its text is `ShellOutputLoss.note`.
     ///
     /// The results of `getLines` and `grepHistory` have a field with the same
@@ -923,7 +921,7 @@ struct Execute: Tool {
         last lines that fit in your room, and r.outputNote names the lines it leaves out, so filter in \
         the snippet and return what you found. \
         When r.incompleteOutput is there, a part of the output is missing from these lines, for \
-        example because it is too long to store, and the text tells why; r.exitCode is still correct. \
+        example because a write failed, and the text tells why; r.exitCode is still correct. \
         When the output could not be read, r.output, r.lines, r.text and r.lineCount are null, and \
         r.outputNote tells why; the command did run. \
         A pending result is {pending: true, commandID}. \

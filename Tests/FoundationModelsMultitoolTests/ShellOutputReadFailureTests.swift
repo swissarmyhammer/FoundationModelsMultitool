@@ -59,12 +59,10 @@ struct ShellOutputReadFailureTests {
 
         /// Makes a setup with a new store.
         ///
-        /// - Parameter size: The most bytes of one command that the store keeps.
-        init(size: Int = ShellRunner.defaultMaxOutputSize) throws {
+        init() throws {
             root = TestSupport.makeTemporaryDirectory(named: "ShellOutputReadFailureTests")
             let state = try ShellState(preferredDirectory: root.appendingPathComponent(".shell"))
             var runner = ShellExecuteVerb.makeVerb(over: state).runner
-            runner.maxOutputSize = size
             runner.defaultWorkingDirectory = root.path
             execute = Execute(runner: runner)
             let registry = try MultiTool.Builder(mode: .open)
@@ -111,8 +109,15 @@ struct ShellOutputReadFailureTests {
     /// The text that each answer about an unread output of `execute` has.
     private static let doNotRepeat = "Do not run the command again"
 
-    /// The text that each note about a size limit has one time.
-    private static let limitText = "is longer than the limit"
+    /// The text that each note about binary content has one time. A null byte
+    /// is the loss of these tests: the store has no size limit.
+    private static let lossText = "has binary content"
+
+    /// A command that writes `count` null bytes.
+    ///
+    /// - Parameter count: How many bytes.
+    /// - Returns: The command line.
+    private static func nullBytes(_ count: Int) -> String { "head -c \(count) /dev/zero" }
 
     // MARK: - A read that failed is a correction
 
@@ -273,7 +278,8 @@ struct ShellOutputReadFailureTests {
     func aPolledCommandIsToldOneTime() async throws {
         let setup = try Setup()
         let id = ToolContext.makeCompletionToken()
-        try await setup.state.startCommand("echo", commandID: id, maxOutputSize: 5)
+        let started = try await setup.state.startCommand("echo", commandID: id)
+        try started.append([0], from: .stdout)
 
         let answer = try await setup.run(
             """
@@ -282,22 +288,22 @@ struct ShellOutputReadFailureTests {
             return 1;
             """, id: id)
 
-        #expect(answer.ranges(of: Self.limitText).count == 1, "the answer was: \(answer)")
-        #expect(answer.contains(" 15 bytes of the output"), "the answer was: \(answer)")
+        #expect(answer.ranges(of: Self.lossText).count == 1, "the answer was: \(answer)")
+        #expect(answer.contains(" 21 bytes of the output"), "the answer was: \(answer)")
     }
 
     @Test("a loss that two verbs tell is in the answer one time")
     func twoVerbsTellALossOneTime() async throws {
-        let setup = try Setup(size: 5)
+        let setup = try Setup()
 
         let answer = try await setup.run(
             """
-            await tools.shell.run({ command: 'printf aaaaaaaaaa' });
-            await tools.shell.run({ command: 'printf bbbbbbbbbbbbbbb' });
+            await tools.shell.run({ command: '\(Self.nullBytes(10))' });
+            await tools.shell.run({ command: '\(Self.nullBytes(15))' });
             return (await tools.shell.search({ pattern: 'needle' })).total;
             """)
 
-        #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
+        #expect(answer.ranges(of: Self.lossText).count == 2, "the answer was: \(answer)")
     }
 
     // MARK: - The report of a background run
@@ -335,9 +341,9 @@ struct ShellOutputReadFailureTests {
     /// With the budget, the report leaves out the lines that do not fit, thus it fits and has no mark.
     @Test("the report of a command in the background tells the loss", arguments: reportReads, [nil, 1_500])
     func theReportOfACommandTellsTheLoss(code: String, budget: Int?) async throws {
-        let setup = try Setup(size: 4_000)
+        let setup = try Setup()
         let runPlane = RunPlane(userPresence: .interactive)
-        let command = "head -c 3000 /dev/zero | tr '\\0' x; echo; head -c 3000 /dev/zero | tr '\\0' x"
+        let command = Self.nullBytes(3_000)
         let end = try await Self.settle(
             setup.execute, ExecuteArguments(command: command), on: runPlane, workingDirectory: setup.root,
             budget: budget.map { .units($0) })
@@ -348,7 +354,7 @@ struct ShellOutputReadFailureTests {
             try await setup.run(code, id: end.correlationID)
         }
 
-        #expect(answer.contains("is longer than the limit of 4000 bytes"), "the answer was: \(answer)")
+        #expect(answer.contains(Self.lossText), "the answer was: \(answer)")
     }
 
     @Test("the report of a command whose output did not read tells it", arguments: reportReads)
@@ -370,13 +376,13 @@ struct ShellOutputReadFailureTests {
     /// and its notice is at the end of its answer.
     @Test("the report of a snippet in the background tells the losses of that snippet", arguments: reportReads)
     func theReportOfASnippetTellsTheLosses(code: String) async throws {
-        let setup = try Setup(size: 5)
+        let setup = try Setup()
         let runPlane = RunPlane(userPresence: .interactive)
-        _ = try await setup.execute.call(arguments: ExecuteArguments(command: "printf aaaaaaaaaa"))
+        _ = try await setup.execute.call(arguments: ExecuteArguments(command: Self.nullBytes(10)))
         let read = try #require(await setup.state.listCommands().first).id
         let first = """
             const r = await tools.shell.read({ commandID: '\(read)' });
-            return (await tools.shell.run({ command: 'printf bbbbbbbbbbbbbbb' })).stdout + r.lines.join();
+            return (await tools.shell.run({ command: '\(Self.nullBytes(15))' })).stdout + r.lines.join();
             """
         let token = try await Self.settle(
             setup.tool, RunCodeArguments(code: first), on: runPlane, workingDirectory: setup.root
@@ -389,6 +395,6 @@ struct ShellOutputReadFailureTests {
         }
 
         #expect(commands.allSatisfy { answer.contains($0) }, "the answer was: \(answer)")
-        #expect(answer.ranges(of: Self.limitText).count == 2, "the answer was: \(answer)")
+        #expect(answer.ranges(of: Self.lossText).count == 2, "the answer was: \(answer)")
     }
 }

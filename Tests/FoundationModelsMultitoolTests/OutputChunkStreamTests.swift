@@ -45,18 +45,6 @@ struct OutputChunkStreamTests {
     /// The completion token no test sends output under.
     private static let unknownToken = "01M0NANN3Q94YTJRJN2WCNKM9B"
 
-    /// The cap of the snapshot store of a test that does not fill it. Thus the
-    /// test examines the stored bytes and not the cap.
-    private static let spaciousCaptureCapBytes = 1_000_000
-
-    /// The cap of the snapshot store of the test that fills it.
-    private static let tightCaptureCapBytes = 16
-
-    /// The cap of the snapshot store of the arrived-count test that makes a
-    /// hole. `OutputCap` cuts the first chunk of that test back to 9 bytes
-    /// and then stores 1 byte of the next chunk past the hole.
-    private static let holeCaptureCapBytes = 10
-
     /// The pending-byte budget of a test that must lose no chunk.
     private static let spaciousPendingCapBytes = 1_000_000
 
@@ -469,14 +457,13 @@ struct OutputChunkStreamTests {
     ///
     /// - Parameters:
     ///   - stream: The stream.
-    ///   - maxSize: The cap of the store.
     /// - Returns: The files of the run.
     /// - Throws: When the files cannot be made.
     private func followedOutput(
-        of stream: ShellOutputChunkStream, maxSize: Int = spaciousCaptureCapBytes
+        of stream: ShellOutputChunkStream
     ) throws -> ShellCommandOutput {
         let output = try ShellCommandOutput(
-            commandID: Self.firstToken, in: scratch.makeDirectory(prefix: "chunkstream-tests"), maxSize: maxSize)
+            commandID: Self.firstToken, in: scratch.makeDirectory(prefix: "chunkstream-tests"))
         stream.follow(output)
         return output
     }
@@ -555,39 +542,10 @@ struct OutputChunkStreamTests {
         #expect(snapshot?.stdout.bytes == firstChunk + droppedChunk)
     }
 
-    /// The snapshot store has a cap of its own, and it reports when it hits it.
-    @Test func aSnapshotReportsTheCapOfItsOwnStore() throws {
-        // The first chunk fills the cap exactly, thus `OutputCap` stores it
-        // whole and the count below is exact and not a bound. The second chunk
-        // finds no room, thus nothing of it goes into the store.
-        let fillingChunk = Array(
-            repeating: UInt8(ascii: "x"), count: Self.tightCaptureCapBytes)
-        let refusedChunk = Array("over\n".utf8)
-        let stream = ShellOutputChunkStream()
-        let output = try followedOutput(of: stream, maxSize: Self.tightCaptureCapBytes)
-
-        try store(fillingChunk, from: .stdout, in: output, and: stream)
-        try store(refusedChunk, from: .stdout, in: output, and: stream)
-
-        let snapshot = stream.snapshot(for: Self.firstToken)
-        #expect(snapshot?.stdout.truncated == true)
-        #expect(snapshot?.stdout.bytes == fillingChunk)
-        #expect(snapshot?.stdout.storedByteCount == Self.tightCaptureCapBytes)
-        stream.finish()
-    }
-
-    /// The arrived count of a truncated snapshot is the offset the events
-    /// state, also when the store holds a hole and `bytes.count` is smaller.
-    @Test func theArrivedCountOfATruncatedSnapshotIsTheEventOffset() async throws {
-        try await expectArrivedCountIsTheEventOffset(
-            captureCapBytes: Self.holeCaptureCapBytes, truncated: true)
-    }
-
-    /// The arrived count of a snapshot that is not truncated is the offset the
-    /// events state, and it is also `bytes.count`.
-    @Test func theArrivedCountOfAnUntruncatedSnapshotIsTheEventOffset() async throws {
-        try await expectArrivedCountIsTheEventOffset(
-            captureCapBytes: Self.spaciousCaptureCapBytes, truncated: false)
+    /// The arrived count of a snapshot is the offset the events state, and it
+    /// is also `bytes.count`: the store holds each byte.
+    @Test func theArrivedCountOfASnapshotIsTheEventOffset() async throws {
+        try await expectArrivedCountIsTheEventOffset()
     }
 
     /// Sends chunks on the two streams of one run with a budget of one chunk,
@@ -598,19 +556,13 @@ struct OutputChunkStreamTests {
     /// and the gap of the bytes before the snapshot are one event, which
     /// arrives after the snapshot. Thus the test also examines the case where
     /// one gap covers bytes on the two sides of the snapshot.
-    ///
-    /// - Parameters:
-    ///   - captureCapBytes: The cap of the snapshot store.
-    ///   - truncated: The expected `truncated` flag of the snapshot.
-    private func expectArrivedCountIsTheEventOffset(
-        captureCapBytes: Int, truncated: Bool
-    ) async throws {
+    private func expectArrivedCountIsTheEventOffset() async throws {
         let firstChunk = Array("abcdefghij\nk".utf8)
         let droppedChunk = Array("\nZZZ".utf8)
         let stderrChunk = Array("err\n".utf8)
         let lateChunk = Array("late\n".utf8)
         let stream = ShellOutputChunkStream(maxPendingBytes: firstChunk.count)
-        let output = try followedOutput(of: stream, maxSize: captureCapBytes)
+        let output = try followedOutput(of: stream)
 
         for (chunk, from) in [
             (firstChunk, ShellOutputStream.stdout), (droppedChunk, .stdout), (stderrChunk, .stderr),
@@ -623,7 +575,7 @@ struct OutputChunkStreamTests {
         stream.finish()
         let events = await collect(stream).value
 
-        #expect(snapshot.stdout.truncated == truncated)
+        #expect(!snapshot.stdout.truncated)
         #expect(snapshot.stdout.arrivedByteCount == firstChunk.count + droppedChunk.count)
         #expect(snapshot.stderr.arrivedByteCount == stderrChunk.count)
         #expect(
@@ -632,14 +584,8 @@ struct OutputChunkStreamTests {
         #expect(
             snapshot.stderr.arrivedByteCount
                 == eventOffset(events, commandID: Self.firstToken, from: .stderr))
-        if truncated {
-            // The case the field exists for: the store holds a hole, thus
-            // `bytes.count` is not the offset.
-            #expect(snapshot.stdout.bytes.count < snapshot.stdout.arrivedByteCount)
-        } else {
-            #expect(snapshot.stdout.bytes.count == snapshot.stdout.arrivedByteCount)
-            #expect(snapshot.stderr.bytes.count == snapshot.stderr.arrivedByteCount)
-        }
+        #expect(snapshot.stdout.bytes.count == snapshot.stdout.arrivedByteCount)
+        #expect(snapshot.stderr.bytes.count == snapshot.stderr.arrivedByteCount)
     }
 
     /// A snapshot of a token the stream never saw is `nil`. Thus a host tells
@@ -659,17 +605,17 @@ struct OutputChunkStreamTests {
     /// `readOutput` gives a part, and `outputInfo` gives where the parts end.
     @Test func aHostReadsThePartsOfTheStoredOutput() throws {
         let stream = ShellOutputChunkStream()
-        let output = try followedOutput(of: stream, maxSize: Self.holeCaptureCapBytes)
+        let output = try followedOutput(of: stream)
         #expect(stream.outputInfo(for: Self.firstToken) == nil)
         try store(Array("abcd\n".utf8), from: .stdout, in: output, and: stream)
         try store(Array("err\n".utf8), from: .stderr, in: output, and: stream)
-        try store(Array("past the cap".utf8), from: .stderr, in: output, and: stream)
+        try store(Array("more".utf8), from: .stderr, in: output, and: stream)
         stream.finish()
 
         let info = try #require(stream.outputInfo(for: Self.firstToken))
         #expect(info.stdout == .init(storedByteCount: 5, arrivedByteCount: 5))
-        #expect(info.stderr == .init(storedByteCount: 4, arrivedByteCount: 16))
-        #expect(info.truncated)
+        #expect(info.stderr == .init(storedByteCount: 8, arrivedByteCount: 8))
+        #expect(!info.truncated)
         func read(_ from: ShellOutputStream, _ offset: Int, _ count: Int) throws -> [UInt8]? {
             try stream.readOutput(for: Self.firstToken, stream: from, from: offset, count: count)
         }

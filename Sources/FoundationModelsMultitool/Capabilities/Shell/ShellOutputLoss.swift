@@ -28,9 +28,6 @@ public struct ShellOutputLoss: Sendable, Equatable {
         /// an exit code, by a signal, at its time limit or by a cancel.
         case failedWrite(reason: String, stoppedCommand: Bool)
 
-        /// The output is longer than the size limit of the store, in bytes.
-        case sizeLimit(byteCount: Int)
-
         /// The output has a null byte. The store keeps the bytes after it, but
         /// it makes no lines of them.
         case binaryContent
@@ -76,9 +73,6 @@ public struct ShellOutputLoss: Sendable, Equatable {
             case .failedWrite(let reason, stoppedCommand: false):
                 "A part of the output of this command is lost, because it could not be written: \(reason). "
                     + "The loss did not change how the command ended."
-            case .sizeLimit(let byteCount):
-                "The output of this command is longer than the limit of \(byteCount) bytes, thus a part of it "
-                    + "is not stored."
             case .binaryContent:
                 "The output of this command has binary content, thus the part from the line with the first null "
                     + "byte is not stored as lines."

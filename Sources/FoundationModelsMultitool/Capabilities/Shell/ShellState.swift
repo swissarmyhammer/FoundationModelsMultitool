@@ -473,16 +473,15 @@ actor ShellState {
     ///     output, or `nil` for the store directory. It belongs to one call, and
     ///     not to the store: several sessions can share the store, and each one
     ///     has its own folder.
-    ///   - maxOutputSize: The cap on the stored output, in bytes.
     /// - Returns: The files that get the output of the command.
     /// - Throws: `ShellStateError.outputNotMade` when the files cannot be made.
     @discardableResult
     func startCommand(
         _ command: String, commandID: String, owner: String? = nil, holdingRunToken: String? = nil,
-        hostFolder: URL? = nil, maxOutputSize: Int = ShellRunner.defaultMaxOutputSize
+        hostFolder: URL? = nil
     ) throws -> ShellCommandOutput {
         let output = try ShellCommandOutput(
-            commandID: commandID, in: outputFolder(in: hostFolder), maxSize: maxOutputSize)
+            commandID: commandID, in: outputFolder(in: hostFolder))
         commands.append(
             CommandRecord(
                 id: commandID,

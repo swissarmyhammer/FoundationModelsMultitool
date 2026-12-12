@@ -1384,8 +1384,8 @@ that a host mounts directly with a limit gets the last lines that fit in it, and
 `start` and `end`: no count of lines bounds the report. `r.lineCount` is the
 count of lines the command printed. `r.incompleteOutput` is there only when a part of
 the output is not in the stored lines: a write failed (for example on a full
-disk), the output is longer than the size limit of the store, or it has binary
-content. Its text tells the cause. This does not change `r.exitCode`.
+disk), or it has binary content. The output has no size limit: each byte goes
+to its file, and the disk is the only bound. Its text tells the cause. This does not change `r.exitCode`.
 `tools.shell.read` and `tools.shell.search` have the same field, and a host
 reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
 function gives `nil` also for an output whose files do not read;

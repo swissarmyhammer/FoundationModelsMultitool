@@ -73,10 +73,6 @@ import System
 /// files of the command, and applies the time limit of the request.
 struct ShellRunner {
 
-    /// The cap on the captured output, in bytes (10 MiB), which the standard
-    /// output and the standard error share.
-    static let defaultMaxOutputSize = 10_485_760
-
     /// The exit code the runner reports when a run has none to report: a death
     /// by signal, a time limit, a cancel, or a spawn that never happened.
     static let absentExitCode = -1
@@ -89,13 +85,6 @@ struct ShellRunner {
 
     /// The store this runner writes the record and the output of each run into.
     let state: ShellState
-
-    /// The cap on the captured output, in bytes, which the standard output and
-    /// the standard error share.
-    ///
-    /// It takes `defaultMaxOutputSize` by default. A test gives a small cap
-    /// here, thus it can prove the truncation with no 10 MiB of output.
-    var maxOutputSize: Int = ShellRunner.defaultMaxOutputSize
 
     /// The registry of process groups that each spawned child goes into for the
     /// length of its run, and that the teardown of the run takes it out of.
@@ -424,8 +413,8 @@ struct ShellRunner {
     /// belongs to the `Execute` engine, which examines each request
     /// before this call. The length of the command has no check before the
     /// spawn: the system owns that limit, and it refuses the spawn. See
-    /// `isArgumentListTooLong(_:)`. The one cap the runner owns itself is
-    /// `maxOutputSize`.
+    /// `isArgumentListTooLong(_:)`. The output has no size limit: the disk is
+    /// the only bound.
     ///
     /// - Parameter request: The command to run.
     /// - Returns: The status and the exit code of the run.
@@ -447,8 +436,7 @@ struct ShellRunner {
             // each cancel that waits for the process of this run.
             let output = try await state.startCommand(
                 request.command, commandID: commandID, owner: context?.sessionID.ulidString ?? sessionID(),
-                holdingRunToken: context?.holdingRunToken, hostFolder: context?.toolOutputFolder,
-                maxOutputSize: maxOutputSize)
+                holdingRunToken: context?.holdingRunToken, hostFolder: context?.toolOutputFolder)
 
             // Directly before the spawn, thus a run cannot start once this
             // process exits. A refusal goes to the `catch`, which removes the
@@ -818,9 +806,8 @@ struct ShellRunner {
     /// Drains one output stream of the child to its end, and puts each raw chunk
     /// into `continuation` with the stream it came from.
     ///
-    /// It keeps reading past the cap of the output, thus a child that writes
-    /// much never blocks on a full pipe. The `OutputCap` of the files simply
-    /// drops what goes past the cap.
+    /// It keeps reading, thus a child that writes much never blocks on a full
+    /// pipe. The files take each byte.
     ///
     /// - Parameters:
     ///   - sequence: The output stream of the child to read.
@@ -853,7 +840,7 @@ struct ShellRunner {
     /// reached the end of its own stream, it finishes the files.
     ///
     /// This is also the point of the tee for each live view of the output. The
-    /// bytes go on untouched: no cap, no marker of truncation and no placeholder
+    /// bytes go on untouched: no marker and no placeholder
     /// of binary content reach a live view.
     ///
     /// A write that fails kills the process group. The task goes on until the
