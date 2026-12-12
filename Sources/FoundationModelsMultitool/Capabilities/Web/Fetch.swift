@@ -254,16 +254,22 @@ extension Fetch {
     /// The 1-based line of the file where the reading goes on after a place of
     /// the content.
     ///
+    /// The lines are the lines of `read file`: ``FileLines/splitLines(_:)``,
+    /// which ends a line at `\n`, `\r\n` or a lone `\r`. A place between the
+    /// `\r` and the `\n` of one `\r\n` is inside that line end.
+    ///
     /// - Parameters:
     ///   - end: The place, in UTF-16 units of the content.
     ///   - content: The content, which is the start of the file.
-    /// - Returns: The number of line ends before the place, plus 1.
+    /// - Returns: The number of lines that end before the place, plus 1.
     private static func line(after end: Int, in content: String) -> Int {
-        content.utf16.prefix(end).count { $0 == newline } + 1
+        let utf16 = content.utf16
+        let place = utf16.index(utf16.startIndex, offsetBy: min(end, utf16.count))
+        let shown = String(content[..<place])
+        var ended = FileLines.splitLines(shown).count { !$0.terminator.isEmpty }
+        if shown.hasSuffix("\r"), content[place...].hasPrefix("\n") { ended -= 1 }
+        return ended + 1
     }
-
-    /// The UTF-16 unit of a line end.
-    private static let newline = UInt16(UnicodeScalar("\n").value)
 
     /// Checks the arguments and makes the request of the reader.
     ///

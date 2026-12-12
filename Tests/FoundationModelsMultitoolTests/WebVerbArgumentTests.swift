@@ -317,15 +317,18 @@ extension WebVerbArgumentTests {
         #expect(try String(contentsOfFile: result.path, encoding: .utf8) == body)
     }
 
-    /// The mark names the line where the reading goes on, thus a page of lines
-    /// continues at the line after the last line that the content shows.
-    @Test("the mark of a cut page of many lines names the line to read on from")
-    func markNamesTheNextLine() async throws {
+    /// The mark names the line where the reading goes on, in the lines of
+    /// `read file`: a line ends at a line feed, a carriage return and line
+    /// feed, or a lone carriage return.
+    @Test(
+        "the mark of a cut page of many lines names the line to read on from, for each line end",
+        arguments: ["\n", "\r\n", "\r"])
+    func markNamesTheNextLine(lineEnd: String) async throws {
         let lines = (1...200).map { "line \($0)" }
         let tokens = 900
         let fixture = try WebVerbFixture(routes: [
             WebVerbFixture.pageURL: WebVerbFixture.textReply(
-                contentType: "text/plain", body: lines.joined(separator: "\n"))
+                contentType: "text/plain", body: lines.joined(separator: lineEnd))
         ])
 
         let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
@@ -333,9 +336,11 @@ extension WebVerbArgumentTests {
         }
 
         let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
-        let shownLines = shown.split(separator: "\n", omittingEmptySubsequences: false).count
+        let lastWord = try #require(shown.split { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }.last)
+        let lastNumber = try #require(Int(lastWord.dropFirst("line ".count)))
+        let endsAtLineEnd = shown.hasSuffix("\n") || shown.hasSuffix("\r") || shown.hasSuffix("\r\n")
         #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
-        #expect(result.content.contains("read file \(result.path) from line \(shownLines)."))
+        #expect(result.content.contains("read file \(result.path) from line \(lastNumber + (endsAtLineEnd ? 1 : 0))."))
     }
 
     @Test("a direct call with no budget and no maxCharacters gives the full page")
