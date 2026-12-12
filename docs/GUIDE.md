@@ -235,7 +235,6 @@ same path guard and the same change journal:
   | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
   | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
-  | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. `tools.files.edit` gives the same code at the start of its `correction`. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
   | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
@@ -709,61 +708,17 @@ endpoint takes the name of each field alone:
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
-- A model never gives a secret value. The tool takes the NAMES of the secrets in
-  `secretHeaderNames` and `secretEnvNames`, and the host asks the user for the
-  values. The endpoint takes the VALUES from a person on a device of the user
-  (a viewer with the trust `.userDevice`) in `headerSecrets` and `envSecrets`,
-  and its `headers` hold only `keychain:` references. A call with no viewer (a
-  model), or with a viewer with the trust `.external` (a client that is not a
-  device of the user), that gives a value in `headerSecrets` or `envSecrets`
-  gets `SECRET_VALUE_REFUSED` at each door (the endpoint, the composed endpoint,
-  `graphql` and `tools.graphql`), before the gate, the checks of the host and
-  the engine read the document, so the value goes to no Keychain item, no
-  stored server, no notice and no error text (the user's D100 (d)). The
-  resolvers of `addMCPServer` and `updateMCPServer` apply the same rule. The
-  `mcpServers` tool has no input for a value, and it refuses `headerSecrets`
-  and `envSecrets` with the same code, also in another spelling
-  (`header_secrets`), in a wrapper object or in JSON text, before it asks the
-  user anything. A variable with the name of such a field, and a value that
-  `tools.graphql` or an `mcpServers` verb would drop, are refused too. A model
-  can still give a `keychain:` reference in `headers` or
-  `env`, or an empty or left-out secret input. The tool takes `env` as a list of
-  `NAME=value` texts, because the operation macro takes no list of objects; the
-  endpoint takes a list of `{name value}`.
-- The check has a limit that we accept. It guards only `headerSecrets` and
-  `envSecrets`. A token in a plain `env` value, in `url` or in `args` is not
-  guarded, because no rule can tell a token from a plain value by how it looks.
-  Such a value is then only a value that the model had already. The answers of
-  the `mcpServers` tool name each env variable and each header, and do not show
-  a value. A GraphQL read of `env` shows a plain value as it is; `headers` and
-  each secret show only the `keychain:` reference.
-- A host that records the arguments of a call, for example in a hook, a
-  transcript or telemetry, reads the paths of a secret value from
-  `SecretArgumentPaths.paths`, and removes their values with
-  `SecretArgumentPaths.redact(_:)`. The list and the check have one source, so
-  the host applies the rule of this package and keeps no copy of it. The paths
-  name the mutations of the `mcpServers` endpoint; the fields `add` and
-  `update` of the composed group `mcpServers` take the same input objects, and
-  `redact` finds a field of a secret value by its name at any depth, so it
-  covers both. The check of the host for each call inside a `runCode` snippet
-  (`InnerCall.argumentsJSON`) gets the arguments with each secret value
-  removed. `redact` cannot read a snippet that builds the name of a field of a
-  secret value in its code (for example `"header" + "Secrets"`): a host reads
-  the arguments of each call of the snippet from its inner call check, not
-  from the code of the snippet.
-- `redact` hides the place of each secret value. When it cannot find the place
-  in a text that names a field of a secret value (a snippet, a document that
-  does not parse), it replaces the whole text with the mark. A host whose rules
-  read the arguments uses `SecretArgumentPaths.redaction(of:)`, which gives the
-  redacted `value` and `hidesText`, so the host need not compare texts.
-  `hidesText` is false only when each mark is at secret settings (`{name,
-  value}` objects) under a key named exactly `headerSecrets` or `envSecrets`.
-  When it is true and a rule needs the text, the host refuses the call with a
-  code of its own (fail closed). The inner call check gets
-  `InnerCall.hidesText`, which is true for each mark, because a call inside a
-  snippet is a call of a model. No text of a built-in verb (a shell command, a
-  file) changes: such a verb takes no secret value of this package, so a rule
-  about `git push` sees `git push origin main # headerSecrets`.
+- A secret value goes to the Keychain only. The tool takes the NAMES of the
+  secrets in `secretHeaderNames` and `secretEnvNames`, and the host asks the
+  user for the values. The endpoint takes the VALUES in `headerSecrets` and
+  `envSecrets`, and its `headers` hold only `keychain:` references. A config
+  file names a Keychain item (`keychain:<name>`) and never holds a value
+  (`LITERAL_SECRET`). The `mcpServers` tool has no input for a value. The tool
+  takes `env` as a list of `NAME=value` texts, because the operation macro
+  takes no list of objects; the endpoint takes a list of `{name value}`. The
+  answers of the `mcpServers` tool name each env variable and each header, and
+  do not show a value. A GraphQL read of `env` shows a plain value as it is;
+  `headers` and each secret show only the `keychain:` reference.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -795,7 +750,6 @@ these codes:
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
 | `SECRET_DECLINED` | The user gave no secret. |
 | `NO_SECRET_STORE` | The host cannot store a secret. |
-| `SECRET_VALUE_REFUSED` | A call with no viewer (a model), or with an `.external` viewer, gave a value in `headerSecrets` or `envSecrets`. Only a person on a device of the user gives a secret value. A token in a plain `env` value, `url` or `args` is not guarded (see the limit above). The same code also refuses such a call with no secret value when an argument has a text that the redaction hides, for example a text that names `envSecrets`, because no check can read what is hidden: at the composed endpoint (`graphql`, `tools.graphql`) when the host has a field check, and for a call in a snippet of a GraphQL tool of the host that can take a secret value. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
@@ -1162,16 +1116,15 @@ whole snippet. With no check, each call runs as before.
 - A denied `status` or `cancel` rejects its promise. A denied notice does not
   reach the person, and the result of the run says so, because `notify()` and
   `progress()` do not wait. `fullText(id)` gives its text at once, so the check
-  runs before the snippet, for each id that the code states. With a check,
-  `fullText` of an id that the code does not state as one string gives no text.
+  runs before the snippet, for each id that the code states. An id that the
+  code does not state is not handed off, and gives its text.
 - A snippet that only stands by gets the list of the open runs only when the
   check allows `status`.
 - The check gets an `InnerCall`: the `path` (for example `shell.run`), the
   `op`, the arguments as JSON (`argumentsJSON`), `facts` (`OperationFact` of
-  Extras), `isReadOnly`, `isUnresolved`, `hidesText`, and `operation`
-  (`OperationDescriptor` of Extras). With `hidesText`, the arguments have a
-  mark that can hide a text that runs, and a rule that needs the text must deny
-  the call.
+  Extras), `isReadOnly`, `isUnresolved`, and `operation`
+  (`OperationDescriptor` of Extras). The arguments are the whole call as the
+  tool runs with it, one time: a `graphql` call has its document text in them.
   `operation` is the operation that the call runs: `edit file` for
   `tools.files.edit`. A check that classifies a call compares
   `operation.opString`, not `op`: `op` is the op of the binding,
@@ -1191,20 +1144,13 @@ whole snippet. With no check, each call runs as before.
   `send` and `delegate`, `add session` and `fork session` have `delegate`,
   `remove share` has `delete`, `add share` has `send`, `empty trash` has
   `change` and `delete`, each question of `ask` has `read` and `send`); an
-  operation that changes something and declares no facts has each fact; a
-  GraphQL document with only queries has the facts of its fields; each other
-  call has each fact. `isReadOnly` is true only for facts that are `read` or
+  operation that changes something and declares no facts has each fact; each
+  other call has each fact, a `graphql` call too: it is one call, whatever its
+  document says. `isReadOnly` is true only for facts that are `read` or
   `network`; a host that must stop each network call reads `facts`.
 - `add`, `edit`, `enable` and `restore mcp server` have each fact, at the tool
   and at the GraphQL field, because each one can start a program that the model
   names.
-- A GraphQL query has `read` and each fact of the operations of the marks of
-  the fields that it selects, for example `network` for the share of a session.
-  A root field of an endpoint of a host that no mark gives an operation adds
-  `network`, and an operation of a host that changes something and has `change`
-  alone gives the query each fact. A host gives each query field the mark of its
-  read operation, so that a local query has no `network`, and marks each nested
-  field that does work of its own.
 - A call that changes something and shows data in its answer has `read` too:
   `write`, `edit`, `patch` and `removeDirectory` of `files`, `take` and
   `rollback` of `snapshots`, the file operations, the snapshot operations, and
@@ -1221,29 +1167,10 @@ whole snippet. With no check, each call runs as before.
 - `isUnresolved` is true for a call that has each fact of `OperationFact`: a
   tool of an MCP server, a tool of no known kind (also a tool inside a
   wrapper), an operation that changes something and declares no facts, a
-  GraphQL document that is not only queries, and a shell command.
+  `graphql` call, and a shell command.
   A host with more facts than `OperationFact` gives them to such a call too:
   with FoundationModelsRules, it gives `RuleWork.unknownFacts`, which has
   `first-read`.
-- A call of `sessions` that gives the text of a message comes to the check one
-  more time for each read of that content, as the same content does through
-  `graphql` (the content decides, not the door). The `operation` and the `op` of
-  such a call are those of the read, and its `path` is the path of the call.
-  `read message` gets the session of the call as `sessionId`. The call runs only
-  when the check allows each one.
-
-  | Call | Also checked as |
-  |---|---|
-  | `read session` | `read message` |
-  | `export session` | `read session`, `read message` |
-  | `search sessions` | `read session`, `read message` |
-  | `read inbox` | `read message`, `read session` |
-
-- A direct call of the `sessions` tool does not go through the registry: the
-  host checks the call itself, and gives the tool the same check with
-  `SessionsTool.checkingContentReads(with:)`. The tool then asks it about each
-  read of the table. A denial is the answer of the call, and the call does not
-  run.
 - Give the check before you read `registrySource`: a copy that you read before
   it, for example for a refresher of the MCP servers, has no check.
 - A denied call does not run. Its promise rejects with `InnerCallDenied`, whose
@@ -1251,51 +1178,15 @@ whole snippet. With no check, each call runs as before.
   gives the same result. The log has one `tools invocation denied` record with
   the tool name and the code, and no argument.
 
-### The rules on a read through `graphql`
+### A `graphql` call is one event
 
-The gate of `graphql` gives a field to the checks of the host only when the
-field names an operation. Thus each field of the groups of this package that
-gives data names one, also in a document that only reads and when it selects no
-content. A root mutation field names the operation that does its work, and a
-field that gives the content of a file or of a transcript names its read
-(`read file`, `read session`, `read message`, `read external session`). The
-content decides, not the field: a transcript holds the messages to and from a
-session, so `Session.messages`, `Session.export` and the text of a search hit
-run `read session` and `read message`. These reads name an operation of a tool,
-or a verb of a snippet when no tool has the operation:
-
-| Group | Fields | Operation |
-|---|---|---|
-| `sessions` | `inbox` | `read inbox`, as a read |
-| `sessions` | `messages` | `read session`, and `read inbox` and `read message` as reads: its filter reads the text |
-| `sessions` | `message` | `read message` |
-| `sessions` | `addShare`, `updateShare` | their change, and `show share`: they give the link |
-| `sessions` | `importedFrom { sourceTitle }`, the external matches of a search | `read external session` |
-| `sessions` | `Session.share` | `show share` |
-| `sessions` | the feed of `changes` | `list sessions` |
-| `sessions` | the feed of `externalSessionChanges` | `list external sessions` |
-| `files` | `file`, `diffs`, `diff`, the feed of `changes` | `list files` |
-| `mcpServers` | `MCPServer.diagnostics` | `list diagnostics` |
-| `mcpServers` | the feed of `changes` | `list mcp servers` |
-| `snapshots` | `snapshots`, `snapshot`, the feed of `changes` | `list snapshots` |
-| `git` | `status`, `branches`, `branch`, `changes`, `blame`, `diff` | `status git`, `branches git`, `branches git`, `changes git`, `blame git`, `diff git` |
-| `git` | `commit`, `commits` | `commit git`, `log git` |
-| `git` | `GitCommit.blame`, `GitBranch.changes` | `blame git`, `changes git` |
-| `environment` | `now`, `os`, `variables` | `now environment`, `os environment`, `variables environment` |
-
-Thus one rule stops a verb in a snippet and the field of `graphql` that does the
-same work. Only `cursor` names no operation: it gives a position in a feed of
-changes. A test walks each schema and fails for a new field that names no
-operation and is not on its list of reasons (`GraphQLReadCoverageTests`).
-
-A check of a nested field gets the arguments of its root field, but an argument
-that names an item (`id`, `sessionId`, `session`) only when the document shows
-that the nested field is on that item, for example
-`session(id:) { messages }`. Below `parent`, `children`, `startedBy`, the
-sender of a message, or the result of `forkSession`, the check gets no id, so a
-rule that is scoped to one item selects the call (`NestedFieldProof`). The
-composed endpoint does this: a host that runs `GraphQLGate` on a package
-endpoint itself gets the arguments as the gate gives them.
+The model tool `graphql` and `tools.graphql` run one document on the one schema
+of the session. A rule of the host sees the whole call as one event, with its
+document text, one time: it does not see the fields of the document one by one,
+and no mark names the operation of a field. To limit a group, a host limits the
+call (`withInnerCallCheck(_:)` for a snippet, the check of the tool call for a
+direct call), or gives the session only the groups that it may select
+(`ComposedGraphQLGate.sessionGroups`, `UNKNOWN_GROUP`).
 
 ### Injected globals
 

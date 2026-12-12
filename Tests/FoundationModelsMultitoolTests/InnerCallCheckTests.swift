@@ -363,15 +363,12 @@ struct InnerCallCheckTests {
         #expect(Set(call.facts) == Set(OperationFact.allCases))
     }
 
-    @Test("the facts of a GraphQL document of an endpoint of this package: read for queries only, else each fact")
-    func theFactsOfAGraphQLDocument() {
+    @Test("a GraphQL tool has each fact: the call is one call, whatever its document says")
+    func aGraphQLToolHasEachFact() {
         let endpoint = SessionsGraph.endpoint(of: InMemorySessionDirectory())
         let tool = GraphQLTool(description: "The sessions.", endpoint: endpoint, checks: [], nameHints: [:])
-        let facts = { (arguments: String) in InnerCallFacts.facts(of: tool, argumentsJSON: arguments) }
 
-        #expect(facts(#"{"query": "{ sessions { items { id } } }"}"#) == [.read])
-        #expect(facts(#"{"query": "mutation { removeSession(input: {id: \"a\"}) { id } }"}"#) == OperationFact.allCases)
-        #expect(facts(#"{"query": "not a document"}"#) == OperationFact.allCases)
+        #expect(InnerCallFacts.facts(of: tool) == OperationFact.allCases)
     }
 
     // MARK: - Each path

@@ -19,7 +19,7 @@ import Testing
 @Suite("GroupNameHintsTests", .ownsTemporaryDirectories)
 struct GroupNameHintsTests {
     /// The decoded response of a call.
-    typealias Response = ComposedGraphQLPrePassTests.Response
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// The name of each temporary folder of a test.
     private static let testDirectoryName = "GroupNameHintsTests"
@@ -123,13 +123,10 @@ struct GroupNameHintsTests {
         HintCase(group: .files, key: "Query.cat", name: GraphQLCatalogGroup.Standard.show),
         HintCase(group: .files, key: "Query.readTextFile", name: GraphQLCatalogGroup.Standard.show),
         HintCase(group: .files, key: "Query.searchFiles", name: GraphQLCatalogGroup.Standard.search),
-        HintCase(group: .files, key: "Mutation.mkdir", name: "addFolder"),
         HintCase(group: .files, key: "Mutation.makeDirectory", name: "addFolder"),
-        HintCase(group: .files, key: "Mutation.rmdir", name: "removeFolder"),
         HintCase(group: .files, key: "Mutation.patch", name: "patchFiles"),
         HintCase(group: .files, key: "Query.find", name: GraphQLCatalogGroup.Standard.search),
         HintCase(group: .files, key: "Query.findFiles", name: GraphQLCatalogGroup.Standard.search),
-        HintCase(group: .snapshots, key: "Mutation.rewind", name: SnapshotsGraph.rollbackSnapshotField),
         HintCase(group: .snapshots, key: "Query.listSnapshots", name: GraphQLCatalogGroup.Standard.list),
         HintCase(group: .git, key: "Query.getCommit", name: "commit"),
         HintCase(group: .environment, key: "Query.listVariables", name: "variables"),
@@ -227,35 +224,6 @@ struct GroupNameHintsTests {
         #expect(
             response.firstCorrection?.contains(Self.didYouMean("trashSession")) == true,
             "errors: \(response.errors ?? [])")
-    }
-
-    @Test("the gate on the composed endpoint refuses a document that cannot run with GATE_CANNOT_CHECK")
-    func aDocumentThatCannotRunCannotBeChecked() async throws {
-        let setup = SessionsSetup()
-        let composed = try setup.composed()
-
-        let denial = await GraphQLGate.check(
-            query: #"mutation { sessions { trash(input: {id: "\#(setup.id)"}) { id } } }"#, variables: [:],
-            operationName: "Missing", endpoint: composed, schema: GraphQLGateSchema(endpoint: composed),
-            viewer: Self.clientViewer, checks: [],
-            isChildRun: false, refusesUnknownCaller: true,
-            nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
-
-        #expect(denial?.code == GraphQLFieldDenial.cannotCheckCode)
-    }
-
-    @Test("the gate on the composed endpoint refuses a document that does not parse with GRAPHQL_PARSE_FAILED")
-    func aDocumentThatDoesNotParseIsAParseFailure() async throws {
-        let setup = SessionsSetup()
-        let composed = try setup.composed()
-
-        let denial = await GraphQLGate.check(
-            query: "mutation { sessions { trash(", variables: [:], operationName: nil, endpoint: composed,
-            schema: GraphQLGateSchema(endpoint: composed),
-            viewer: Self.clientViewer, checks: [], isChildRun: false, refusesUnknownCaller: true,
-            nameHints: GraphQLCatalogGroup.composedNameHints(of: [setup.package.catalogGroup]))
-
-        #expect(denial?.code == GraphQLToolkitError.graphQLParseFailed(detail: "").code)
     }
 
     @Test("sah { sessions { trash } }, the exact name, runs with the hints of the group")

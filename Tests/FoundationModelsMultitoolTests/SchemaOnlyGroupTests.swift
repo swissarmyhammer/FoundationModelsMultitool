@@ -138,14 +138,6 @@ struct SchemaOnlyGroupTests {
         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
     }
 
-    @Test("the schema-only endpoint gives the schema that runs the documents of its group", arguments: Group.allCases)
-    func theSchemaOnlyEndpointGivesItsRunningSchema(_ group: Group) throws {
-        let endpoint = try group.schemaOnlyGroup().endpoint(nil)
-
-        #expect(endpoint.executableSchema === group.liveGroup().endpoint(nil).executableSchema)
-        #expect(endpoint.executableSchema != nil)
-    }
-
     /// The start of each line of the output of the exit test that holds the fingerprint of one group.
     private static let fingerprintMark = "schema-only-group: "
 

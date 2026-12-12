@@ -16,10 +16,7 @@ import Testing
 @Suite("UnifiedGraphQLToolTests", .ownsTemporaryDirectories)
 struct UnifiedGraphQLToolTests {
     /// The decoded response of a call.
-    typealias Response = ComposedGraphQLPrePassTests.Response
-
-    /// The check of the host that records the work of each field, and denies each field when it has a denial.
-    typealias RecordingCheck = ComposedGraphQLPrePassTests.RecordingCheck
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// A document that lists the first note.
     static let listQuery = "{ notes { list(first: 1) { items { id } } } }"
@@ -35,7 +32,7 @@ struct UnifiedGraphQLToolTests {
     /// - Throws: An error of the schema builder of a test package.
     private func groups() throws -> [GraphQLCatalogGroup] {
         [
-            try CompositionGroups.notes(probe: probe, fieldMarks: ComposedGraphQLPrePassTests.marks),
+            try CompositionGroups.notes(probe: probe),
             try CompositionGroups.tags(probe: probe),
         ]
     }
@@ -43,16 +40,12 @@ struct UnifiedGraphQLToolTests {
     /// Gives a registry with no tool and the groups of ``groups()``.
     ///
     /// - Parameters:
-    ///   - checks: The field checks of the host.
     ///   - innerCallCheck: The check of the host before each call inside a snippet.
     /// - Returns: The registry.
     /// - Throws: An error of the schema builder of a test package.
-    private func registry(
-        checks: [any GraphQLFieldCheck] = [], innerCallCheck: InnerCallCheck? = nil
-    ) throws -> MultiTool.Registry {
+    private func registry(innerCallCheck: InnerCallCheck? = nil) throws -> MultiTool.Registry {
         MultiTool.Registry(
-            surface: APISurface(entries: []), tools: [:], graphQLGroups: try groups(), graphQLFieldChecks: checks,
-            innerCallCheck: innerCallCheck)
+            surface: APISurface(entries: []), tools: [:], graphQLGroups: try groups(), innerCallCheck: innerCallCheck)
     }
 
     /// Gives the `graphql` tool that the mount of a registry vends.
@@ -77,11 +70,10 @@ struct UnifiedGraphQLToolTests {
     ///
     /// - Parameters:
     ///   - query: The document.
-    ///   - checks: The field checks of the host.
     /// - Returns: The response.
     /// - Throws: A fault of the call, or a response that does not decode.
-    private func call(_ query: String, checks: [any GraphQLFieldCheck] = []) async throws -> Response {
-        let tool = try Self.graphQLTool(of: try registry(checks: checks))
+    private func call(_ query: String) async throws -> Response {
+        let tool = try Self.graphQLTool(of: try registry())
         return try Self.decoded(try await asRootModel { try await tool.call(arguments: GraphQLArguments(query: query)) })
     }
 
@@ -115,35 +107,6 @@ struct UnifiedGraphQLToolTests {
         let response = try await call("subscription { notesChanged(after: null) { cursor } }")
 
         #expect(response.firstCode == GraphQLToolkitError.subscriptionNotInTool(hint: nil).code)
-    }
-
-    @Test("a field that only a person can select gives PERSON_ONLY: the tool has no viewer")
-    func personOnlyFieldGivesPersonOnly() async throws {
-        let response = try await call(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#)
-
-        #expect(response.firstCode == GraphQLFieldDenial.personOnlyCode)
-    }
-
-    @Test("a field that a child run cannot select gives CHILD_RUN in a child session")
-    func parentOnlyFieldInAChildSessionGivesChildRun() async throws {
-        let tool = try Self.graphQLTool(of: try registry())
-        // No folder: the GraphQL calls of these sessions have no root folder.
-        let child = try await LeasedSession(workingDirectory: nil).makeChild(workingDirectory: nil)
-
-        let json = try await ToolContext.$current.withValue(child.context) {
-            try await tool.call(arguments: GraphQLArguments(query: #"mutation { notes { add(input: {title: "a"}) { id } } }"#))
-        }
-
-        #expect(try Self.decoded(json).firstCode == GraphQLFieldDenial.childRunCode)
-    }
-
-    @Test("a field check of the host denies the field")
-    func fieldCheckOfTheHostDenies() async throws {
-        let check = RecordingCheck(denial: ComposedGraphQLPrePassTests.denial)
-
-        let response = try await call(#"mutation { notes { trash(input: {id: "n1"}) { id } } }"#, checks: [check])
-
-        #expect(response.firstCode == ComposedGraphQLPrePassTests.ruleDeniedCode)
     }
 
     @Test("the endpoint resolver of each group gets the session of the tool context")
@@ -247,15 +210,15 @@ struct UnifiedGraphQLToolTests {
     @Test("tools.graphql throws the coded error of a response with an error")
     func snippetCallThrowsTheCodedError() async throws {
         let runCode = try Self.runCode(of: try registry())
-        let pin = #"mutation { notes { pin(input: {id: \"n1\"}) { id } } }"#
+        let wrong = #"{ notes { noSuchField } }"#
 
         let output = try await asRootModel {
             try await runCode.call(
                 arguments: RunCodeArguments(
-                    code: "try { await tools.graphql(\"\(pin)\"); return \"ran\"; } catch (error) { return String(error); }"))
+                    code: "try { await tools.graphql(\"\(wrong)\"); return \"ran\"; } catch (error) { return String(error); }"))
         }
 
-        #expect(output.contains(GraphQLFieldDenial.personOnlyCode))
+        #expect(output.contains("GRAPHQL_VALIDATION_FAILED"))
     }
 
     @Test("tools.graphql passes the inner-call check of the host with the path graphql")
@@ -272,14 +235,11 @@ struct UnifiedGraphQLToolTests {
         #expect(seen.withLock { $0.map(\.path) } == [MultiTool.graphQLPath])
     }
 
-    /// The query field of the list has no mark in the test group, so nothing
-    /// says that it does not use the network.
-    @Test("a call of tools.graphql with only queries of a field with no mark has the facts read and network")
-    func snippetCallOfAQueryReads() throws {
+    @Test("a call of tools.graphql has each fact: it is one call, whatever its document says")
+    func snippetCallHasEachFact() throws {
         let tool = try Self.graphQLTool(of: try registry())
-        let arguments = try JSONSerialization.data(withJSONObject: ["query": Self.listQuery])
 
-        #expect(InnerCallFacts.facts(of: tool, argumentsJSON: String(decoding: arguments, as: UTF8.self)) == [.read, .network])
+        #expect(InnerCallFacts.facts(of: tool) == OperationFact.allCases)
     }
 
     @Test(
@@ -377,12 +337,4 @@ struct UnifiedGraphQLToolTests {
         #expect(mounted.map(\.name) == ["runCode", MultiTool.graphQLPath])
     }
 
-    @Test("the builder gives the field checks of the host to the registry")
-    func builderGivesTheFieldChecks() throws {
-        let check = RecordingCheck()
-
-        let registry = try MultiTool.Builder(mode: .open).withGraphQLFieldChecks([check]).buildRegistry()
-
-        #expect(registry.graphQLFieldChecks.count == 1)
-    }
 }

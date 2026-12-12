@@ -42,7 +42,8 @@ extension FilesGraph: SchemaOnlyGroupSource {
     /// - Returns: The hints.
     static func describedNameHints() -> GroupNameHints {
         GroupNameHints(
-            of: describedGroup(), fieldVerbs: FileNames.namedFieldVerbNames)
+            of: describedGroup(), operationVerbs: FileNames.toolOperationVerbs,
+            fieldVerbs: FileNames.namedFieldVerbNames)
     }
 
     /// The group of this endpoint, with the name hints of ``groupNameHints``.

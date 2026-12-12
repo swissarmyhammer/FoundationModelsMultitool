@@ -11,8 +11,7 @@
 // document.
 //
 // A feed gets the same scope check as a group selection (M3b), before the
-// package feed starts: the folder hook of the host, and the scope of its
-// group.
+// package feed starts: the scope of its group.
 
 import FoundationModelsExtras
 import GraphQL
@@ -28,9 +27,8 @@ extension ComposedGraphQLSchema {
     /// of the package, each message after "In the group `<group>`: ", in `extensions.warnings`. A response has no
     /// `extensions.notice`: a subscription changes no item, so a package feed of Extras gives no notice.
     ///
-    /// Before the package feed starts, the scope check runs the folder hook of the host for a call with a session,
-    /// then checks the scope of the group of the feed. A denial gives a stream of one response with the error, and no
-    /// package feed starts.
+    /// Before the package feed starts, the scope check checks the scope of the group of the feed. A refusal gives a
+    /// stream of one response with the error, and no package feed starts.
     ///
     /// A document that the parser or the engine cannot read without a crash (``GraphQLCrashGuard``) gives a stream of
     /// one response with the refusal, before any parse.
@@ -99,8 +97,8 @@ extension ComposedGraphQLSchema {
             feedUnderKey: feed.responseKey, named: feed.field.name.value, of: feed.group, document: packageDocument)
         let delegation: GroupDelegation?
         do {
-            let scopeCheck = GroupScopeCheck(viewer: viewer, session: session, gate: gate)
-            delegation = try await scopeCheck.delegations(of: [plan], searching: [])[feed.responseKey]
+            let scopeCheck = GroupScopeCheck(session: session, gate: gate)
+            delegation = try scopeCheck.delegations(of: [plan])[feed.responseKey]
         } catch let denial as any CodedError {
             return try refusal([GroupScopeCheck.responseError(of: denial)])
         }

@@ -196,11 +196,10 @@ struct SandboxGlobalGateTests {
         #expect(recorder.seen.first?.argumentsJSON == #"{"id":"\#(id)"}"#)
     }
 
-    /// The check of the host runs before the snippet, so it sees only an id
-    /// that the code of the snippet states. A text whose id the check did not
-    /// see stays closed.
-    @Test("fullText() of an id that the code does not state gives no text")
-    func aBuiltIDGivesNoText() async throws {
+    /// The check of the host runs before the snippet, so it sees only an id that the code of the snippet states. An
+    /// id that the code does not state is not handed off, and gives its text.
+    @Test("fullText() of an id that the code does not state is not handed off, and gives its text")
+    func aBuiltIDIsNotHandedOff() async throws {
         let recorder = Recorder()
         let runCode = try Self.runCode(checking: recorder.check)
         let id = try await Self.cutTextID(on: runCode)
@@ -210,8 +209,7 @@ struct SandboxGlobalGateTests {
             Self.lengthSnippet("\"\(id[..<split])\" + \"\(id[split...])\""), on: runCode,
             in: LeasedSession(workingDirectory: nil))
 
-        #expect(!output.contains(String(Self.longLength)), "output: \(output)")
-        #expect(output.contains("string literal"), "output: \(output)")
+        #expect(output.contains(String(Self.longLength)), "output: \(output)")
         #expect(recorder.seen.map(\.path) == [])
     }
 

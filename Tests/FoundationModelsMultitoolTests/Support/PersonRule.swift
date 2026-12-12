@@ -107,32 +107,6 @@ struct PersonRule: Sendable, CustomStringConvertible {
         return canBeOfItsSessions([call.argumentsJSON])
     }
 
-    /// The field check of the host with this rule: it denies each field that
-    /// the rule selects, and allows each other field.
-    var fieldCheck: any GraphQLFieldCheck {
-        FieldCheck(rule: self)
-    }
-
-    /// The rule as the field check of a host.
-    private struct FieldCheck: GraphQLFieldCheck {
-        /// The rule.
-        let rule: PersonRule
-
-        /// Denies a field that has one of the actions of the rule.
-        ///
-        /// - Parameter work: The field.
-        /// - Returns: The denial, or `nil`.
-        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            let facts = work.operations.flatMap(\.facts)
-            let isCommand = work.operations.contains { rule.commands.contains($0.op) }
-            let arguments = [work.fieldArgumentsJSON, work.rootArgumentsJSON]
-            guard isCommand || !rule.actions.isDisjoint(with: facts), rule.canBeOfItsSessions(arguments) else {
-                return nil
-            }
-            return GraphQLFieldDenial(code: PersonRule.deniedCode, message: PersonRule.deniedMessage)
-        }
-    }
-
     /// Tells whether arguments can be of the sessions of the rule.
     ///
     /// - Parameter argumentsJSON: Each argument text of the call or the field,

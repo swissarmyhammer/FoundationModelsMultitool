@@ -57,11 +57,14 @@ struct GroupNameHints: Sendable {
     ///   - group: The group.
     ///   - tables: The other noun tables of the tool of the group, for example the table of `share` of the `sessions`
     ///     tool. The table of the group can be among them: the hints read it one time, first. The default has none.
+    ///   - operationVerbs: The name of the field that does the work of a verb of a table, by the verb of the table, when
+    ///     the two are not the same, for example `remove` → `trash` of the `files` tool. The default has none.
     ///   - fieldVerbs: The verbs of the tool that name a field, by the name of the field, when the field does not
     ///     have the verb in its name, for example `addFolder` → `makeDirectory` of the `files` tool. The default has
     ///     none.
     init(
-        of group: GraphQLCatalogGroup, tables: [NounAliasTable] = [], fieldVerbs: [String: [String]] = [:]
+        of group: GraphQLCatalogGroup, tables: [NounAliasTable] = [], operationVerbs: [String: String] = [:],
+        fieldVerbs: [String: [String]] = [:]
     ) {
         let schema: GraphQLSchema
         do {
@@ -72,7 +75,7 @@ struct GroupNameHints: Sendable {
             return
         }
         let groupTables = group.noun.map { noun in [noun] + tables.filter { table in table != noun } } ?? tables
-        let naming = HintNaming(tables: groupTables, fieldVerbs: fieldVerbs)
+        let naming = HintNaming(tables: groupTables, operationVerbs: operationVerbs, fieldVerbs: fieldVerbs)
         var hints = Self.none
         for (root, isQuery) in [(schema.queryType, true), (schema.mutationType, false)] {
             guard let root else {
@@ -234,6 +237,9 @@ private struct HintNaming {
     /// The noun tables: the table of the group first.
     let tables: [NounAliasTable]
 
+    /// The name of the field of a verb of a table, when the two are not the same.
+    let operationVerbs: [String: String]
+
     /// The verbs of the tool that name a field, by the name of the field.
     let fieldVerbs: [String: [String]]
 
@@ -295,7 +301,9 @@ private struct HintNaming {
     ///   - fields: The fields of the noun of the table, in order.
     /// - Returns: The index of the field in `fields`, or `nil` when no field does the work of the verb.
     private func field(of verb: String, among fields: [HintField]) -> Int? {
-        fields.firstIndex { field in field.name == verb || fieldVerbs[field.name]?.contains(verb) == true }
+        fields.firstIndex { field in
+            field.name == verb || field.name == operationVerbs[verb] || fieldVerbs[field.name]?.contains(verb) == true
+        }
     }
 
     /// Gives the words of one verb of a table for its field: the verb, each synonym of the verb, each tool name of

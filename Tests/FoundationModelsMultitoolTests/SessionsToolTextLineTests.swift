@@ -156,7 +156,7 @@ struct SessionsToolTextLineTests {
         Answer("a reference with two sessions") {
             let match = summary($0)
             return SessionsToolText.ambiguousReference(
-                $0, matches: [match], showing: [match.id], outcome: "Nothing changed.")
+                $0, matches: [match], outcome: "Nothing changed.")
         },
         Answer("search sessions") { searchAnswer($0, messageNumber: nil) },
         Answer("search sessions, a hit with a number") { searchAnswer($0, messageNumber: 40) },

@@ -68,9 +68,6 @@ struct UnifiedSearchThingOptions: Sendable {
 
     /// The scope of the group.
     var scope = GraphQLEndpointScope.server
-
-    /// The marks of the package.
-    var fieldMarks = GraphQLFieldMarks.none
 }
 
 /// The resolver of a test search package: one row for each title, in the order of the titles, page by page.
@@ -208,13 +205,13 @@ enum UnifiedSearchGroups {
             engine: UnifiedSearchThingAPI(
                 resolver: UnifiedSearchThingResolver(noun: noun, titles: titles, options: options),
                 schema: try built.get()),
-            probe: probe, transaction: options.transaction, fieldMarks: options.fieldMarks)
+            probe: probe, transaction: options.transaction)
         return GraphQLCatalogGroup(
             name: name, noun: NounAliasTable(singular: noun, plural: name), scope: options.scope,
             sdl: endpoint.schema,
             standardFields: GraphQLCatalogGroup.Fields(
                 query: [GraphQLCatalogGroup.Standard.search: UnifiedSearchThingAPI.searchField]),
-            feeds: [:], fieldMarks: options.fieldMarks,
+            feeds: [:], fieldMarks: .none,
             descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name), endpoint: { _ in endpoint })
     }
 
@@ -246,23 +243,4 @@ enum UnifiedSearchGroups {
             feeds: [:], fieldMarks: .none, descriptions: ComposedGraphQLSchemaFixtures.descriptions(of: name),
             endpoint: { _ in endpoint })
     }
-
-    /// The read operation `search apple` of the search field of the `apples` package, for the cases that give the
-    /// field an operation, so that the gate runs its checks on it.
-    static let searchApples = GraphQLFieldOperation(
-        tool: "apples",
-        descriptor: OperationDescriptor(
-            verb: "search", noun: "apple", opString: "search apple", description: "Search the apples.",
-            parameters: [], isReadOnly: true))
-
-    /// The marks of the `apples` package of the cases where the gate checks its search field.
-    static let applesMarks = GraphQLFieldMarks([
-        "Query.\(UnifiedSearchThingAPI.searchField)": GraphQLFieldMark.query(operations: [searchApples])
-    ])
-
-    /// The marks of the `apples` package of the cases where only a person can select its search field.
-    static let applesPersonOnlyMarks = GraphQLFieldMarks([
-        "Query.\(UnifiedSearchThingAPI.searchField)": GraphQLFieldMark(
-            operations: [searchApples], parentOnly: false, personOnly: true)
-    ])
 }

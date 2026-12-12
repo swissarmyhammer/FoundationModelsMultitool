@@ -327,73 +327,41 @@ access. The host checks the token before a call gets to an endpoint.
 - Each client sees each session, and changes each session, as the agent does.
   The `sessions` and `snapshots` endpoints apply no rule of an owner or of the
   connection that started a session.
-- One difference: when the snapshots of the session that makes a call are not
-  available, the `snapshots` endpoint refuses each field of the call. A person
-  (a viewer with the trust `userDevice`) is not such a caller, and still reads
-  and rolls back each session whose snapshots are available. This rests on the
-  `userDevice` trust, which is an open question: a stdio connection with no
-  header gets it, and `GraphQLViewer` of Extras gives it to a viewer by
-  default.
 - Each client reads and changes the servers of the `mcpServers` endpoint, and
   each client sends each mutation of the `files` endpoint.
 - The viewer of a call still identifies its client. For example, a message from
   a client comes from the user of that client, and a session that a client
   starts opens a tab only on that client.
 
-## An edit of a file that the caller cannot read
+## What a rule sees
 
-An edit by content answers a question about the text of its file: a find
-applies, or it does not, or it has two matches. Each answer is one fact about
-the text, so many answers are the text. So before such an edit, the verb asks
-each check of the host about `read file`, with the `path` of the file. On a
-denial the call is refused with the code `FILE_EDIT_NEEDS_READ` before the verb
-looks at the file. The refusal is the same text for each file and each find, also for a file that
-is not there, is not text or is empty. Nothing changes. This holds for
-`tools.files.edit` in a snippet (a patch included), for `updateFile` and
-`patchFiles` of GraphQL (through the tool `graphql` and through
-`tools.graphql`), and for `edit file` of the `files` tool.
+The tools of this package run in the process of the host, for a local agent. A
+tool does not defend itself against its caller. A rule of the host is the place
+to limit a tool, and it works at the events of a session: a tool call is one
+such event.
 
-| Operation | With `read file` denied |
-|---|---|
-| `edit file`, `updateFile` with `find` and `replace`, also with `replacesAll` or `occurrence` | Refused |
-| `edit file`, `updateFile` with no `content`, or with `content` and an argument of the pairs | Refused |
-| `edit file` with a `patch`, `patchFiles`: with an Update section, a move with no find included | The whole patch is refused |
-| `edit file`, `updateFile` with only `content` | Runs |
-| `write file`, `addFile` | Runs |
-| `edit file` with a `patch`, `patchFiles`: with only Add and Delete sections | Runs |
-| `trash file`, `trashFile`, `removeFile`, `removeFolder` | Runs |
-
-Each one that runs still needs its own permission to change the file. Its answer
-comes from the input of the call, and not from the old content. There is no verb
-that appends to a file.
-
-An answer of a change also gives no old content as a side answer:
-
-- `updateFile` and `addFile` return a `File`. After a write of the whole
-  content, its `text` is the content of the call.
-- The diffs of a snapshot (`Snapshot.changes`, also in the answer of
-  `takeSnapshot` and `rollbackSnapshot`) hide the diff of each file that the
-  caller cannot read.
-- `removeFile` gives a null `file`. A patch gives its paths, counts and hashes
-  of what it wrote. A snapshot record gives the names of its files.
-
-A session that records changes also gives the model a progress event with the
-old and the new text of each change: of a write, an edit, a patch, a delete and
-a removed folder. The same question holds the text back from that event. The
-display diff and the attached record go only to the host, and keep it.
-
-- A host that calls the `files` tool directly gives it the check with
-  `FilesTool.checkingContentReads(with:)`. Without it the tool asks nothing.
-  `FilesTool.perform(_:)` asks nothing, and so does the tool of
-  `FilesCapability.tools` that a host mounts itself.
-- **An answer still tells if something is at a path.** An Add and `addFile`
-  refuse a path that has a file. A write of the whole content with `edit file`
-  or `updateFile`, and each delete, refuse a path that has none. The progress event
-  of a write says if it added or changed the file. A delete of a folder gives the
-  number of its files. To stop these, deny the change.
-- The question is about `read file`. A rule on that one operation does not stop
-  another read of the same text: `search files`, the diffs of the `files`
-  endpoint, `git show` or a shell command.
+- **A call is one event.** A `graphql` call, a direct call of a tool, and a call
+  inside a `runCode` snippet go to the host as one call, with its arguments and
+  its document text, one time. No code reads the fields of a GraphQL document
+  to decide for each field, and no code resolves the arguments of a call for
+  the rule.
+- **The hand-off of a snippet.** `MultiTool.Builder.withInnerCallCheck(_:)` gives
+  the host each call of a snippet before it runs: the path, the op, the
+  arguments as JSON, and the facts that the tool declares (`InnerCall`). A tool
+  of an MCP server, a shell command, a `graphql` call and a tool of no known
+  kind have each fact, because what they do is not known. The sandbox globals
+  `status()`, `cancel()`, `notify()`, `progress()` and `fullText()` go to the same
+  check. `fullText()` goes to it for each id that the code of the snippet states.
+- **Secrets stay in the Keychain.** A config file of an MCP server names a
+  Keychain item (`keychain:<name>`), and never holds a value. A header value
+  that is not such a name is refused (`LITERAL_SECRET`). This package does not
+  hide, refuse or redact a value that a caller gives: a value is in memory in
+  the process, as any text is.
+- **The GraphQL parser.** Some documents end the process, not only the call: a
+  deep nesting overflows the stack, a string that ends inside an escape traps
+  the lexer, and two definitions of one name trap the validation. Each door of
+  this package checks the text before it parses it (`GraphQLCrashGuard`). It
+  states no limit of policy.
 
 ## What is NOT guaranteed
 

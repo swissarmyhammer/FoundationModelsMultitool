@@ -17,7 +17,7 @@ import Testing
 @Suite("ComposedGraphQLReleaseTests")
 struct ComposedGraphQLReleaseTests {
     /// The decoded response of a call.
-    typealias Response = ComposedGraphQLPrePassTests.Response
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// A document that lists the first note.
     static let listQuery = UnifiedGraphQLToolTests.listQuery

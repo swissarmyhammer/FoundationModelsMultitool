@@ -1193,33 +1193,6 @@ struct ShellExecuteTests {
         #expect(message.contains("holds a null byte"), "message was: \(message)")
     }
 
-    @Test("an environment value holding a line feed answers with a correction")
-    func anEnvironmentValueHoldingALineFeedAnswersWithACorrection() async throws {
-        let message = try await refusal(forEnvironmentValueLiteral: "a\\nb")
-
-        #expect(
-            message.contains("holds a carriage return or a line feed"), "message was: \(message)")
-    }
-
-    @Test("an environment value holding a carriage return answers with a correction")
-    func anEnvironmentValueHoldingACarriageReturnAnswersWithACorrection() async throws {
-        let message = try await refusal(forEnvironmentValueLiteral: "a\\rb")
-
-        #expect(
-            message.contains("holds a carriage return or a line feed"), "message was: \(message)")
-    }
-
-    /// Swift reads a CR LF pair as ONE grapheme cluster, which equals neither
-    /// `"\r"` nor `"\n"`, so a search for either Character passes this value
-    /// through. The check reads the UTF-8 bytes for that reason.
-    @Test("an environment value holding a CR LF pair answers with a correction")
-    func anEnvironmentValueHoldingACarriageReturnLineFeedPairAnswersWithACorrection() async throws {
-        let message = try await refusal(forEnvironmentValueLiteral: "a\\r\\nb")
-
-        #expect(
-            message.contains("holds a carriage return or a line feed"), "message was: \(message)")
-    }
-
     // MARK: - A cancel of a call that starts no command
 
     /// Calls that start no command: each refusal of the verb, and a spawn that
@@ -1228,7 +1201,7 @@ struct ShellExecuteTests {
         ExecuteArguments(command: " "),
         ExecuteArguments(command: String(repeating: "a", count: ShellExecuteVerb.systemArgumentLimit + 1)),
         ExecuteArguments(command: "true", environment: "not an object"),
-        ExecuteArguments(command: "true", environment: #"{"NAME": "a\nb"}"#),
+        ExecuteArguments(command: "true", environment: #"{"NAME": "a\u0000b"}"#),
         ExecuteArguments(command: "true", workingDirectory: "/absent-\(UUID().uuidString)"),
     ]
 

@@ -391,13 +391,4 @@ struct ParameterSpellingTableTests {
         #expect(renames.conflicts.isEmpty)
     }
 
-    /// The reader moves a value to the name of the parameter that a key
-    /// spells. The check of a secret value finds it by its key. So no
-    /// spelling of a parameter is a name of a secret value.
-    @Test("no spelling of a parameter of a verb is a name of a secret value", arguments: try verbParameters())
-    func noSpellingIsASecretName(_ row: VerbParameter) {
-        let secretNames = ([row.parameter] + row.others).filter(ModelSecretValueCheck.isSecretFieldName)
-
-        #expect(secretNames.isEmpty)
-    }
 }

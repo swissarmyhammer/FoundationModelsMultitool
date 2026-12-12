@@ -20,7 +20,7 @@ import Testing
 @Suite("SessionsGroupCompositionTests", .ownsTemporaryDirectories)
 struct SessionsGroupCompositionTests {
     /// The decoded response of a call.
-    typealias Response = ComposedGraphQLPrePassTests.Response
+    typealias Response = ComposedGraphQLScopeTests.Response
 
     /// The session of the calls through a gate.
     private static let session = "s1"
@@ -66,26 +66,6 @@ struct SessionsGroupCompositionTests {
     }
 
     // MARK: - Helpers
-
-    /// Runs one document on an endpoint for ``session``, through a gate that
-    /// denies each field that runs `read session`.
-    ///
-    /// - Parameters:
-    ///   - query: The document.
-    ///   - endpoint: The endpoint.
-    /// - Returns: The response.
-    /// - Throws: A fault of the run, or a response that does not decode.
-    private static func runDenyingReadSession(_ query: String, on endpoint: ComposedGraphQLEndpoint) async throws
-        -> Response
-    {
-        let check = ComposedGraphQLPrePassTests.RecordingCheck(
-            denial: ComposedGraphQLPrePassTests.denial, deniedOp: ReadSession.opString)
-        return try await ComposedGraphQLReleaseTests.run(
-            query,
-            on: endpoint.with(
-                session: session,
-                gate: .rootRun(checks: [check])))
-    }
 
     /// The value of the field `sessions` of the `data` of a response.
     ///
@@ -224,28 +204,5 @@ struct SessionsGroupCompositionTests {
             #"mutation { sessions { delete(input: {id: "\#(setup.id)"}) { id } } }"#, on: try setup.composed())
 
         #expect(response.extensions?.dictionary?["rewrites"] == nil)
-    }
-
-    // MARK: - The gate
-
-    @Test("the gate denies the messages of a session when a rule denies read session")
-    func theGateDeniesTheMessages() async throws {
-        let setup = Setup()
-
-        let response = try await Self.runDenyingReadSession(
-            #"{ sessions { show(id: "\#(setup.id)") { messages { messages { text } } } } }"#,
-            on: try setup.composed())
-
-        #expect(response.firstCode == ComposedGraphQLPrePassTests.ruleDeniedCode)
-    }
-
-    @Test("the gate lets the id of a session run when a rule denies read session")
-    func theGateLetsTheIdRun() async throws {
-        let setup = Setup()
-
-        let response = try await Self.runDenyingReadSession(
-            #"{ sessions { show(id: "\#(setup.id)") { id } } }"#, on: try setup.composed())
-
-        #expect(Self.group(of: response)?.dictionary?["show"]?.dictionary?["id"]?.string == setup.id)
     }
 }

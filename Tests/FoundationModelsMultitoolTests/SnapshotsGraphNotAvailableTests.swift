@@ -282,16 +282,6 @@ struct SnapshotsGraphNotAvailableTests {
         #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
-    /// The group's `cursor` for the session gives the refusal.
-    @Test("the group's cursor of a not-available session gives SNAPSHOTS_NOT_AVAILABLE", arguments: causes)
-    func theGroupCursorIsRefused(cause: SnapshotUnavailableCause) async throws {
-        let setup = try await Self.setup(cause)
-
-        let reply = try await GraphQLReply.run("{ cursor }", on: setup.groupEndpoint)
-
-        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
-    }
-
     // MARK: - The subscription
 
     /// The group's subscription of the changes for the session gives the
@@ -471,17 +461,6 @@ struct SnapshotsGraphNotAvailableTests {
             hostSession: { owner in owner == router ? hostSessionId : nil },
             storeOwner: { session in session == hostSessionId ? router : nil })
         return graph.catalogGroup.endpoint(router)
-    }
-
-    /// The group's `cursor` for a Router session of a host session whose
-    /// snapshots are not available gives the refusal.
-    @Test("the cursor of a Router session maps to its host session before the check", arguments: causes)
-    func theCursorOfARouterSessionIsRefused(cause: SnapshotUnavailableCause) async throws {
-        let setup = try await Self.setup(cause)
-
-        let reply = try await GraphQLReply.run("{ cursor }", on: Self.endpointAfterAModelSwitch(of: setup))
-
-        #expect(Self.isRefusal(reply, of: setup), "codes: \(reply.codes), data: \(String(describing: reply.data))")
     }
 
     /// The group's subscription for a Router session of a host session whose

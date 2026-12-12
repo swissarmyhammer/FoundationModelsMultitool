@@ -593,8 +593,8 @@ struct ComposedGraphQLDelegationTests {
     func endpointResolverGetsTheSession() async throws {
         _ = try await run("{ notes { cursor } }", session: "s1")
 
-        // The composition asks each of the two groups one time with no session, for the schema of its gate; the call
-        // asks the group that it selects with its session.
+        // The composition asks each of the two groups one time with no session, for its version; the call asks the
+        // group that it selects with its session.
         #expect(probe.current.sessions == [nil, nil, "s1"])
     }
 

@@ -68,9 +68,8 @@ extension ComposedGraphQLSchema {
     /// A document that the parser or the engine cannot read without a crash (``GraphQLCrashGuard``) gets a refusal
     /// before any parse, and no group runs.
     ///
-    /// All or nothing: before any group runs, the scope check runs the folder hook of the host for a call that has a
-    /// session, then checks the scope of each group selection. The first denial is the response, with no `data`, and
-    /// no group runs. An error of the planning run, for example a package document that the composer cannot write,
+    /// All or nothing: before any group runs, the scope check checks the scope of each group selection. The first
+    /// refusal is the response, with no `data`, and no group runs. An error of the planning run, for example a package document that the composer cannot write,
     /// also refuses the whole call: no group runs, also when the other groups have no error.
     ///
     /// - Parameters:
@@ -80,8 +79,8 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. Each package
     ///     document runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of each group gets it.
-    ///   - gate: The gate of the call: the groups of the session and the folder hook that the scope check reads. It has
-    ///     no default: the caller states it.
+    ///   - gate: The gate of the call: the groups of the session that the scope check reads. It has no default: the
+    ///     caller states it.
     ///   - formatting: The formatting of the JSON text, for example `.sortedKeys`. Slashes are never escaped.
     /// - Returns: The response as JSON text.
     /// - Throws: An error that is not a GraphQL error, for example an error from the JSON encoder.
@@ -123,10 +122,8 @@ extension ComposedGraphQLSchema {
         let searchRequests = planningRun.searchRequests(inOrderOf: planningKeys)
         let delegations: [String: GroupDelegation]
         do {
-            let scopeCheck = GroupScopeCheck(viewer: viewer, session: session, gate: gate)
-            delegations = try await scopeCheck.delegations(
-                of: planningRun.plans(inOrderOf: planningKeys),
-                searching: searchRequests.isEmpty ? [] : unifiedSearch.groups)
+            let scopeCheck = GroupScopeCheck(session: session, gate: gate)
+            delegations = try scopeCheck.delegations(of: planningRun.plans(inOrderOf: planningKeys))
         } catch let denial as any CodedError {
             return try refusal([GroupScopeCheck.responseError(of: denial)])
         }

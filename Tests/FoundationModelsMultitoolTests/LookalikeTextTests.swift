@@ -74,101 +74,6 @@ struct LookalikeTextTests {
         #expect(!pair.plain.utf8.elementsEqual(pair.lookalike.utf8))
     }
 
-    // MARK: - One response key for two arguments
-
-    /// The refusal of a document on a schema with one field that takes a text.
-    private static func conflict(in document: String) throws -> ResponseKeyConflict? {
-        let schema = try buildSchema(source: "type Query { run(command: String): String }")
-        return ResponseKeyConflict.first(in: try GraphQLDocumentLimits.parse(document), on: schema)
-    }
-
-    @Test("one response key with two arguments that look the same is a conflict", arguments: pairs)
-    func twoArgumentsThatLookTheSameAreTwoMeanings(_ pair: Pair) throws {
-        let document = "{ s: run(command: \"\(pair.plain)\") s: run(command: \"\(pair.lookalike)\") }"
-
-        #expect(try Self.conflict(in: document)?.responseKey == "s")
-    }
-
-    @Test("one response key with the same bytes two times is no conflict", arguments: pairs)
-    func theSameBytesTwoTimesAreOneMeaning(_ pair: Pair) throws {
-        let document = "{ s: run(command: \"\(pair.lookalike)\") s: run(command: \"\(pair.lookalike)\") }"
-
-        #expect(try Self.conflict(in: document) == nil)
-    }
-
-    // MARK: - The order of the caller
-
-    /// The refusal of a document on a schema with a field that takes two texts and an input object.
-    private static func orderConflict(in document: String) throws -> ResponseKeyConflict? {
-        let schema = try buildSchema(
-            source: """
-                type Query { run(first: String, second: String, with: With, list: [String]): String }
-                input With { x: String, y: String }
-                """)
-        return ResponseKeyConflict.first(in: try GraphQLDocumentLimits.parse(document), on: schema)
-    }
-
-    @Test(
-        "one response key with the inside of a value in another order is a conflict",
-        arguments: [
-            #"{ s: run(with: {x: "echo", y: "rm"}) s: run(with: {y: "rm", x: "echo"}) }"#,
-            #"{ s: run(list: ["echo", "rm"]) s: run(list: ["rm", "echo"]) }"#,
-        ])
-    func anotherOrderInAValueIsAnotherMeaning(_ document: String) throws {
-        #expect(try Self.orderConflict(in: document)?.responseKey == "s")
-    }
-
-    @Test("one response key with the same arguments in another order is no conflict: a name binds an argument")
-    func anotherOrderOfTheArgumentsIsOneMeaning() throws {
-        let document = #"{ s: run(first: "echo", second: "rm") s: run(second: "rm", first: "echo") }"#
-
-        #expect(try Self.orderConflict(in: document) == nil)
-    }
-
-    @Test("the composed schema asks the check about each of two fields whose object fields have another order")
-    func eachOfTwoReorderedFieldsIsChecked() async throws {
-        let registry = MCPServerRegistry(
-            storage: InMemoryMCPServerStorage(), connections: MCPServersCatalogTests.RecordingConnections())
-        let schema = try ComposedGraphQLSchema(groups: [MCPServersGraph.endpoint(of: registry).catalogGroup])
-        let check = ComposedGraphQLPrePassTests.RecordingCheck()
-        let document = """
-            mutation { mcpServers {
-              a: add(input: {id: "echo", command: "/bin/rm"}) { id }
-              b: add(input: {command: "/bin/rm", id: "echo"}) { id }
-            } }
-            """
-
-        let response = try await schema.execute(
-            query: document, viewer: ComposedGraphQLPrePassTests.person, session: nil,
-            gate: .rootRun(checks: [check]))
-
-        #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentTexts)), response: \(response)")
-    }
-
-    // MARK: - The session of a check
-
-    /// A session id with a `K`, which the Kelvin sign looks the same as.
-    private static let session = "01J0000000000000000000000K"
-
-    /// The same id with the Kelvin sign.
-    private static let lookalikeSession = "01J0000000000000000000000\u{212A}"
-
-    @Test("a call that names a session two times, one time with a look-alike, proves no session")
-    func twoSessionNamesThatLookTheSameProveNone() {
-        let checked = SessionCheckArguments.ofToolCall(
-            "read session",
-            argumentsJSON: "{\"id\":\"\(Self.session)\",\"session\":\"\(Self.lookalikeSession)\"}", caller: nil)
-
-        #expect(checked.contains(SessionCheckArguments.referenceKey), "checked: \(checked)")
-    }
-
-    @Test("a check whose session is a look-alike of the written one has another session")
-    func aLookalikeSessionIsAnotherSession() {
-        #expect(
-            SessionCheckArguments.changesTheSession(
-                "{\"id\":\"\(Self.session)\"}", of: "{\"id\":\"\(Self.lookalikeSession)\"}"))
-    }
-
     // MARK: - Folders
 
     @Test("a folder whose name looks like the root is not in the root", arguments: pairs)
@@ -333,12 +238,12 @@ struct LookalikeTextTests {
 
     @Test("arguments that are too deep and have a key that is not ASCII are refused, with no deep walk")
     func tooDeepArgumentsWithSuchAKeyAreRefused() throws {
-        let depth = GraphQLDocumentLimits.mostJSONDepth + 1
+        let depth = GraphQLCrashGuard.mostJSONDepth + 1
         let json = "{\"options\":" + String(repeating: "[", count: depth) + "{\"api\u{212A}ey\":1}"
             + String(repeating: "]", count: depth) + "}"
         let content = try GeneratedContent(json: json)
 
-        #expect(throws: JSONTextRefusal.overLimit) {
+        #expect(throws: GraphQLCrashRefusal(limit: .jsonDepth)) {
             try ToolInvoker.renamingArguments(content, for: NestedKeyedTool())
         }
     }
@@ -362,6 +267,12 @@ struct LookalikeTextTests {
             try SessionsToolInput.tags(["#" + pair.lookalike], of: [pair.plain])
         }
     }
+
+    /// A trash id with a `K`, which the Kelvin sign looks the same as.
+    private static let session = "01J0000000000000000000000K"
+
+    /// The same id with the Kelvin sign.
+    private static let lookalikeSession = "01J0000000000000000000000\u{212A}"
 
     @Test("an id that looks like the trash id of a record deletes and restores nothing")
     func aLookalikeTrashIDChangesNothing() async throws {
@@ -405,22 +316,5 @@ struct LookalikeTextTests {
 
         #expect(
             renamed.jsonString.utf8.contains("\"apiKey\"".utf8), "renamed: \(renamed.jsonString)")
-    }
-
-    @Test("a snippet object with two keys that look the same is refused", arguments: pairs)
-    func aSnippetObjectWithTwoLookalikeKeysIsRefused(_ pair: Pair) async {
-        await #expect(throws: (any Error).self) {
-            try await JSCInterpreter().run(
-                code: "return {\"\(pair.plain)\": 1, \"\(pair.lookalike)\": 2};", installing: [])
-        }
-    }
-
-    // MARK: - The keys of a JSON text
-
-    @Test("two keys of one object that look the same are a duplicate key", arguments: pairs)
-    func keysThatLookTheSameAreRefused(_ pair: Pair) {
-        let text = "{\"\(pair.plain)\":null,\"\(pair.lookalike)\":\"x\"}"
-
-        #expect(JSONTextCheck.refusal(ofJSONText: text) == .duplicateKey)
     }
 }

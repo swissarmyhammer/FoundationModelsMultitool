@@ -511,23 +511,12 @@ struct CompositionEndpoint<Engine: API & Sendable>: GraphQLEndpoint where Engine
     /// The transaction of each call in `extensions.txn`, or `nil` for none.
     var transaction: String?
 
-    /// The marks of the root fields of the package, which the gate reads.
-    var fieldMarks = GraphQLFieldMarks.none
-
     /// The name hints of the package: none. The engine gets `[:]` too.
     let nameHints: [String: String] = [:]
-
-    /// `true` when the endpoint gives its schema that runs the documents (``executableSchema``).
-    var givesExecutableSchema = false
 
     /// The schema in SDL.
     var schema: String {
         engine.sdl
-    }
-
-    /// The schema that runs the documents, or `nil` for an endpoint with only the SDL.
-    var executableSchema: GraphQLSchema? {
-        givesExecutableSchema ? engine.schema.schema : nil
     }
 
     /// Runs one document, and records it.
@@ -566,22 +555,19 @@ enum CompositionGroups {
     /// - Parameters:
     ///   - probe: The probe of the case.
     ///   - transaction: The transaction of each call of the package in `extensions.txn`, or `nil` for none.
-    ///   - fieldMarks: The marks of the root fields of the package. The default is ``CompositionMarks/notes``: the
-    ///     gate refuses a mutation with no operation mark (`UNMARKED_MUTATION`).
     ///   - declaresPin: `true` when the group declares `pin` as an extra field with its verb and its noun
     ///     (`GraphQLCatalogGroup.ExtraField`), and `false` when the hand map of extra fields holds it. The default is
     ///     `false`.
     /// - Returns: The group.
     /// - Throws: An error of the schema builder of the package.
     static func notes(
-        probe: CompositionProbe, transaction: String? = nil, fieldMarks: GraphQLFieldMarks = CompositionMarks.notes,
-        declaresPin: Bool = false
+        probe: CompositionProbe, transaction: String? = nil, declaresPin: Bool = false
     ) throws -> GraphQLCatalogGroup {
         let endpoint = CompositionEndpoint(
             name: "notes",
             engine: CompositionNotesAPI(
                 resolver: CompositionNotesResolver(probe: probe), schema: try CompositionNotesAPI.builtSchema.get()),
-            probe: probe, transaction: transaction, fieldMarks: fieldMarks)
+            probe: probe, transaction: transaction)
         return group(
             "notes", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -621,7 +607,7 @@ enum CompositionGroups {
             name: "tags",
             engine: CompositionTagsAPI(
                 resolver: CompositionTagsResolver(probe: probe), schema: try CompositionTagsAPI.builtSchema.get()),
-            probe: probe, transaction: nil, fieldMarks: CompositionMarks.tags)
+            probe: probe, transaction: nil)
         return group(
             "tags", over: endpoint, probe: probe,
             fields: GraphQLCatalogGroup.Fields(
@@ -770,97 +756,18 @@ final class RecordedTexts: Sendable {
     }
 }
 
-// MARK: - The marks of the packages
-
-/// The marks of the mutations of the test packages. The gate refuses a mutation with no operation mark
-/// (`UNMARKED_MUTATION`), so each mutation of a package runs one test operation.
-enum CompositionMarks {
-    /// The name of the tool of the `notes` package.
-    static let notesTool = "notes"
-
-    /// The name of the tool of the `tags` package.
-    static let tagsTool = "tags"
-
-    /// Gives the operation `<verb> <noun>` of a test package, a change.
-    ///
-    /// - Parameters:
-    ///   - verb: The verb.
-    ///   - noun: The noun.
-    ///   - tool: The name of the tool: the name of the package, for example `notes`.
-    /// - Returns: The operation.
-    static func operation(_ verb: String, _ noun: String, tool: String) -> GraphQLFieldOperation {
-        GraphQLFieldOperation(
-            tool: tool,
-            descriptor: OperationDescriptor(
-                verb: verb, noun: noun, opString: "\(verb) \(noun)", description: "\(verb) a \(noun).", parameters: [],
-                facts: [.change]))
-    }
-
-    /// The operation `add note` of `Mutation.addNote`.
-    static let addNote = operation("add", "note", tool: notesTool)
-
-    /// The operation `trash note` of `Mutation.trashNote`.
-    static let trashNote = operation("trash", "note", tool: notesTool)
-
-    /// The operation `pin note` of `Mutation.pinNote`.
-    static let pinNote = operation("pin", "note", tool: notesTool)
-
-    /// The read operation `watch note` of the feed `Subscription.changes` of the `notes` package, for the cases
-    /// that give the feed an operation.
-    static let watchNotes = GraphQLFieldOperation(
-        tool: notesTool,
-        descriptor: OperationDescriptor(
-            verb: "watch", noun: "note", opString: "watch note", description: "Watch the notes.", parameters: [],
-            isReadOnly: true))
-
-    /// The marks of the `notes` package: each mutation runs its operation.
-    static let notes = GraphQLFieldMarks([
-        "Mutation.addNote": GraphQLFieldMark(operations: [addNote], parentOnly: false, personOnly: false),
-        "Mutation.trashNote": GraphQLFieldMark(operations: [trashNote], parentOnly: false, personOnly: false),
-        "Mutation.pinNote": GraphQLFieldMark(operations: [pinNote], parentOnly: false, personOnly: false),
-    ])
-
-    /// The marks of the `tags` package: `addTag` runs `add tag`.
-    static let tags = GraphQLFieldMarks([
-        "Mutation.addTag": GraphQLFieldMark(
-            operations: [operation("add", "tag", tool: tagsTool)], parentOnly: false, personOnly: false)
-    ])
-}
-
-// MARK: - The gate of a root run
+// MARK: - The gate of a run
 
 extension ComposedGraphQLGate {
-    /// The gate of a test call in a root run with no rule of a host: no check, not a child run, each group of the
-    /// schema, and no folder hook. The gate has no default, so a test states this one by its name.
-    static let rootRunWithNoHostRule = ComposedGraphQLGate(
-        checks: [], isChildRun: false, sessionGroups: nil, folderCheck: nil)
+    /// The gate of a test call of a session that has each group of the schema. The gate has no default, so a test
+    /// states this one by its name.
+    static let rootRunWithNoHostRule = ComposedGraphQLGate(sessionGroups: nil)
 
-    /// The gate of a test call in a child run with no rule of a host: no check, each group of the schema, and no
-    /// folder hook.
-    static let childRunWithNoHostRule = ComposedGraphQLGate(
-        checks: [], isChildRun: true, sessionGroups: nil, folderCheck: nil)
-
-    /// Gives the gate of a test call in a root run with some checks: each group of the schema, and no folder hook.
-    ///
-    /// - Parameter checks: The checks of the gate.
-    /// - Returns: The gate.
-    static func rootRun(checks: [any GraphQLFieldCheck]) -> ComposedGraphQLGate {
-        ComposedGraphQLGate(checks: checks, isChildRun: false, sessionGroups: nil, folderCheck: nil)
-    }
-
-    /// Gives the gate of a test call in a root run of a session with some groups: no check, and no folder hook.
+    /// Gives the gate of a test call of a session with some groups.
     ///
     /// - Parameter sessionGroups: The groups of the session.
     /// - Returns: The gate.
     static func rootRun(sessionGroups: Set<String>) -> ComposedGraphQLGate {
-        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: sessionGroups, folderCheck: nil)
-    }
-
-    /// Gives the gate of a test call in a root run with a folder hook: no check, and each group of the schema.
-    ///
-    /// - Parameter folderCheck: The folder hook.
-    /// - Returns: The gate.
-    static func rootRun(folderCheck: any GroupFolderCheck) -> ComposedGraphQLGate {
-        ComposedGraphQLGate(checks: [], isChildRun: false, sessionGroups: nil, folderCheck: folderCheck)
+        ComposedGraphQLGate(sessionGroups: sessionGroups)
     }
 }

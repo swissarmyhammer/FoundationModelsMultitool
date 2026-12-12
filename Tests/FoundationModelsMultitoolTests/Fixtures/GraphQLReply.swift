@@ -12,9 +12,7 @@ struct GraphQLReply {
     /// Each GraphQL endpoint test runs its documents through this one helper.
     /// A mutation of the agent (no viewer) runs as the root model
     /// (``asRootModel(viewer:_:)``): in the `ToolContext` that is bound, or
-    /// else in the context of a new root session. A mutation with no viewer
-    /// and no `ToolContext` has no known origin (``runAsUnknownCaller(_:on:)``).
-    /// A query runs as it is, because the origin rule refuses only a change.
+    /// else in the context of a new root session. A query runs as it is.
     ///
     /// - Parameters:
     ///   - document: The GraphQL document.
@@ -44,19 +42,6 @@ struct GraphQLReply {
     private static func isMutation(_ document: String) -> Bool {
         let definitions = (try? parse(source: Source(body: document)))?.definitions ?? []
         return definitions.contains { definition in (definition as? OperationDefinition)?.operation == .mutation }
-    }
-
-    /// Runs one GraphQL document on an endpoint as an unknown caller: with no
-    /// viewer and no `ToolContext`.
-    ///
-    /// - Parameters:
-    ///   - document: The GraphQL document.
-    ///   - endpoint: The endpoint that runs the document.
-    /// - Returns: The response.
-    /// - Throws: What the endpoint throws, or an error when the response is
-    ///   not a JSON object.
-    static func runAsUnknownCaller(_ document: String, on endpoint: some GraphQLEndpoint) async throws -> GraphQLReply {
-        try GraphQLReply(json: await endpoint.execute(query: document, variables: [:], operationName: nil, viewer: nil))
     }
 
     /// Reads the newest cursor of an endpoint from the root query `cursor`.

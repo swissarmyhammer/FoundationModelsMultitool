@@ -182,7 +182,7 @@ struct PersonNoticeTests {
         MultiTool.Registry(
             surface: APISurface(entries: []), tools: [:],
             graphQLGroups: [
-                try CompositionGroups.notes(probe: probe, fieldMarks: ComposedGraphQLPrePassTests.marks),
+                try CompositionGroups.notes(probe: probe),
                 try CompositionGroups.tags(probe: probe),
             ])
     }

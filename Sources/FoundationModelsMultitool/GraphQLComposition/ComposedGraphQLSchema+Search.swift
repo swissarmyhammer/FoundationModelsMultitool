@@ -1,19 +1,14 @@
 // The fan-out of the unified search (the coordinator, DECISIONS 2026-12-08
 // 11:08; Extras SHARED-SURFACES, "The unified search").
 //
-// - Before the root, the gate pre-pass of the call asks the folder hook for
-//   each search group, when the call has a session. A denial is the whole
-//   response, because the answers of the root name the groups of the session.
 // - The root checks the arguments one time: the page size, the cursor, the
 //   parse of the query, and a query that asks for the Trash. A refusal is the
 //   whole response, and no group runs.
 // - The root then runs the standard `search` of each group AT THE SAME TIME.
 //   Each one is ONE call on this composed schema, with the viewer, the
-//   session and the gate of the call. So each section gets the door check of
-//   a secret value, the folder hook, the scope check and the gate as any call
-//   does. A denial of the scope check or of the gate for one group goes in the
-//   error of its section; a denial of the folder hook already refused the
-//   whole call before the root. After a
+//   session and the gate of the call. So each section gets the scope check as
+//   any call does. A refusal of the scope check for one group goes in the
+//   error of its section. After a
 //   close of the schema, each section gets ENDPOINT_CLOSED, as each group
 //   selection of the call does.
 // - The sections come in the order of the names of the groups, then the

@@ -39,9 +39,9 @@ struct GraphQLRepeatedNameDoorTests {
 
     @Test(
         "a document with equal definitions is refused, and the process lives",
-        arguments: GraphQLDocumentLimitDoorTests.Door.allCases, documents)
-    func equalDefinitionsAreRefused(_ door: GraphQLDocumentLimitDoorTests.Door, _ document: String) async throws {
-        let answer = try await GraphQLDocumentLimitDoorTests.answer(of: door, to: document)
+        arguments: GraphQLCrashGuardDoorTests.Door.allCases, documents)
+    func equalDefinitionsAreRefused(_ door: GraphQLCrashGuardDoorTests.Door, _ document: String) async throws {
+        let answer = try await GraphQLCrashGuardDoorTests.answer(of: door, to: document)
 
         #expect(answer.contains(Self.code), "answer: \(answer.prefix(500))")
     }
