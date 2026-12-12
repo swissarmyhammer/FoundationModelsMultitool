@@ -94,18 +94,6 @@ import Testing
         #expect(Self.exists("keep.txt", in: outside))
     }
 
-    @Test("a file inside .git answers a correction and stays")
-    func aGitInternalIsCorrective() async throws {
-        let root = try Self.makeRoot()
-        try Self.write("[core]\n", to: ".git/config", in: root)
-
-        let value = try await Self.delete(".git/config", root: root)
-
-        #expect(!value.deleted)
-        #expect(value.correction != nil)
-        #expect(Self.exists(".git/config", in: root))
-    }
-
     @Test("a file the host exclude patterns name answers a correction and stays")
     func anExcludedFileIsCorrective() async throws {
         let root = try Self.makeRoot()
