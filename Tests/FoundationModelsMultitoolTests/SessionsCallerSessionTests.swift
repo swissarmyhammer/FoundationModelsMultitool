@@ -2,21 +2,18 @@
 // `updateShare` and `removeShare` means the caller session (card ^abn6mmm).
 //
 // A model cannot name its own session, so a call with no `id` acts on the
-// caller session; `fork` with no `id` cuts the caller session at the calling
-// tool call. The caller session is the session of the call for each rule: the
-// field checks see it before the first check runs, so a rule that is limited to
-// one session still selects the call that acts on that session, and still lets
-// pass a call that acts on the caller session when the rule is about another
-// one.
+// caller session, and `fork` with no `id` cuts it at the calling tool call. A
+// client has no session of its own: a call with a viewer and no `id` is
+// refused with `MISSING_CALLER`. A blank `id` is an `id`, which the endpoint
+// refuses.
 //
-// The cases run the mutations through the `graphql` tool and through
+// The cases call the mutations through the `graphql` tool and through
 // `tools.graphql` in a snippet, over the real group `sessions`, and through the
-// endpoint for a client with no caller session.
+// endpoint for a client.
 
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
-import Synchronization
 import Testing
 import ULID
 
@@ -28,7 +25,7 @@ import ULID
 struct SessionsCallerSessionTests {
     // MARK: - The mutations
 
-    /// One mutation that takes an optional `id`, with no `id`.
+    /// One mutation that takes an optional `id`.
     enum Change: String, CaseIterable, Sendable, CustomTestStringConvertible {
         /// `fork`.
         case fork
@@ -48,28 +45,14 @@ struct SessionsCallerSessionTests {
         /// The name of the field of the endpoint.
         var endpointField: String { self == .fork ? "forkSession" : rawValue }
 
-        /// The selection of the field: the id of the result.
-        private var selection: String { "(input: {}) { id }" }
+        /// The document of the mutation below the group `sessions`, with no id.
+        var document: String { "mutation { sessions { \(groupField)(input: {}) { id } } }" }
 
-        /// The document of the mutation below the group `sessions`.
-        var document: String { "mutation { sessions { \(groupField)\(selection) } }" }
-
-        /// The document of the mutation on the endpoint.
-        var endpointDocument: String { "mutation { \(endpointField)\(selection) }" }
-
-        /// The operations whose rule must stop the mutation: its own, and each
-        /// read that it also does.
-        var guardedOps: [String] {
-            switch self {
-            case .fork: ["fork session", "read session", "read message"]
-            case .addShare: ["add share", "show share", "read session", "read message"]
-            case .updateShare: ["edit share", "show share"]
-            case .removeShare: ["remove share"]
-            }
-        }
+        /// The document of the mutation on the endpoint, with no id.
+        var endpointDocument: String { "mutation { \(endpointField)(input: {}) { id } }" }
 
         /// True when the caller session has a share before the call.
-        var callerHasShare: Bool { self != .addShare && self != .fork }
+        var callerHasShare: Bool { self == .updateShare || self == .removeShare }
     }
 
     /// A way to call the mutation as a model.
@@ -113,37 +96,32 @@ struct SessionsCallerSessionTests {
         directory.register(other)
         try await SessionsToolFixtures.asCaller(in: directory) { caller in
             try directory.startUserTurn(of: caller)
-            let shares = change.callerHasShare ? [caller: RecordingSessionSharer.share(of: caller, options: .defaults)] : [:]
+            let shares =
+                change.callerHasShare ? [caller: RecordingSessionSharer.share(of: caller, options: .defaults)] : [:]
             let sharer = RecordingSessionSharer(shares: shares)
             let tool = try SessionsTool(directory: directory, sharer: sharer)
             try await body(World(tool: tool, directory: directory, sharer: sharer, caller: caller, other: other))
         }
     }
 
-    /// Calls the mutation as a model.
+    /// Calls a document as a model.
     ///
     /// - Parameters:
-    ///   - change: The mutation.
+    ///   - document: The document, with the group `sessions`.
     ///   - door: The way to call it.
-    ///   - checks: The field checks of the host.
     ///   - world: The sessions.
     /// - Returns: The answer of the tool.
     /// - Throws: A fault of the mount or of the call.
-    private static func answer(
-        of change: Change, through door: Door, checks: [any GraphQLFieldCheck], in world: World
-    ) async throws -> String {
-        let registry = try MultiTool.Builder(mode: .open)
-            .withSessions(world.tool)
-            .withGraphQLFieldChecks(checks)
-            .buildRegistry()
+    private static func answer(document: String, through door: Door, in world: World) async throws -> String {
+        let registry = try MultiTool.Builder(mode: .open).withSessions(world.tool).buildRegistry()
         switch door {
         case .graphqlTool:
             let tool = try #require(
                 try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
-            return try await tool.call(arguments: GraphQLArguments(query: change.document))
+            return try await tool.call(arguments: GraphQLArguments(query: document))
         case .snippet:
             let code = """
-                try { return JSON.stringify(await tools.graphql("\(change.document)")); } \
+                try { return JSON.stringify(await tools.graphql("\(document)")); } \
                 catch (error) { return "refused: " + String(error); }
                 """
             return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -162,7 +140,7 @@ struct SessionsCallerSessionTests {
         }
     }
 
-    /// Tells the sessions that a mutation acted on.
+    /// The sessions that a mutation acted on.
     ///
     /// - Parameters:
     ///   - change: The mutation.
@@ -177,12 +155,12 @@ struct SessionsCallerSessionTests {
         return forks.compactMap(\.parentID)
     }
 
-    // MARK: - The caller session is the session
+    // MARK: - No id: the caller session
 
     @Test("a mutation with no id acts on the caller session", arguments: Change.allCases, Door.allCases)
     func aMutationWithNoIDActsOnTheCaller(_ change: Change, through door: Door) async throws {
         try await Self.inWorld(change) { world in
-            let answer = try await Self.answer(of: change, through: door, checks: [], in: world)
+            let answer = try await Self.answer(document: change.document, through: door, in: world)
 
             #expect(try await Self.actedOn(change, in: world) == [world.caller], "answer: \(answer)")
         }
@@ -191,7 +169,7 @@ struct SessionsCallerSessionTests {
     @Test("fork with no id cuts the caller session at the calling tool call", arguments: Door.allCases)
     func forkWithNoIDCutsAtTheCallingToolCall(through door: Door) async throws {
         try await Self.inWorld(.fork) { world in
-            _ = try await Self.answer(of: .fork, through: door, checks: [], in: world)
+            _ = try await Self.answer(document: Change.fork.document, through: door, in: world)
 
             let fork = try #require(try await world.directory.sessions(matching: SessionQuery(kind: .fork)).first)
             let request = try #require(world.directory.forkRequest(of: fork.id))
@@ -204,11 +182,8 @@ struct SessionsCallerSessionTests {
     func forkWithAnIDCutsAtTheLastCompletedTurn() async throws {
         try await Self.inWorld(.fork) { world in
             let document = #"mutation { sessions { fork(input: { id: "\#(world.other.id.ulidString)" }) { id } } }"#
-            let registry = try MultiTool.Builder(mode: .open).withSessions(world.tool).buildRegistry()
-            let tool = try #require(
-                try registry.makeSessionTools(selection: nil).compactMap { $0 as? UnifiedGraphQLTool }.first)
 
-            _ = try await tool.call(arguments: GraphQLArguments(query: document))
+            _ = try await Self.answer(document: document, through: .graphqlTool, in: world)
 
             let fork = try #require(try await world.directory.sessions(matching: SessionQuery(kind: .fork)).first)
             let request = try #require(world.directory.forkRequest(of: fork.id))
@@ -217,140 +192,90 @@ struct SessionsCallerSessionTests {
         }
     }
 
-    // MARK: - The rules see the caller session
+    // MARK: - Other ways to write the call
 
-    @Test(
-        "a rule of the caller session refuses a mutation with no id", arguments: Change.allCases, Door.allCases)
-    func aRuleOfTheCallerRefusesTheMutation(_ change: Change, through door: Door) async throws {
-        for op in change.guardedOps {
-            try await Self.inWorld(change) { world in
-                let rule = PersonRule(commands: [op], sessions: [world.caller.ulidString])
-
-                let answer = try await Self.answer(of: change, through: door, checks: [rule.fieldCheck], in: world)
-
-                #expect(answer.contains(PersonRule.deniedCode), "\(op): \(answer)")
-                #expect(try await Self.actedOn(change, in: world).isEmpty, "\(op): the call ran")
-            }
-        }
-    }
-
-    @Test(
-        "a rule of another session lets a mutation with no id run on the caller session",
-        arguments: Change.allCases, Door.allCases)
-    func aRuleOfAnotherSessionLetsTheMutationRun(_ change: Change, through door: Door) async throws {
-        for op in change.guardedOps {
-            try await Self.inWorld(change) { world in
-                let rule = PersonRule(commands: [op], sessions: [world.other.id.ulidString])
-
-                let answer = try await Self.answer(of: change, through: door, checks: [rule.fieldCheck], in: world)
-
-                #expect(!answer.contains(PersonRule.deniedCode), "\(op): \(answer)")
-                #expect(try await Self.actedOn(change, in: world) == [world.caller], "\(op): \(answer)")
-            }
-        }
-    }
-
-    /// A field check that keeps the work that the gate gives it.
-    private final class RecordingFieldCheck: GraphQLFieldCheck, @unchecked Sendable {
-        /// The arguments of each work, as JSON.
-        private let seen = Mutex<[String]>([])
-
-        /// The arguments of each work that the check got.
-        var arguments: [String] { seen.withLock { $0 } }
-
-        /// Keeps the arguments, and allows the work.
-        ///
-        /// - Parameter work: The work of the field.
-        /// - Returns: `nil`: no denial.
-        func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-            seen.withLock { $0.append(work.fieldArgumentsJSON) }
-            return nil
-        }
-    }
-
-    @Test("each field check of a mutation with no id gets the caller session", arguments: Change.allCases)
-    func eachCheckGetsTheCaller(_ change: Change) async throws {
+    @Test("an id that a variable leaves out is no id", arguments: Change.allCases)
+    func anUnsetVariableIsNoID(_ change: Change) async throws {
         try await Self.inWorld(change) { world in
-            let recorder = RecordingFieldCheck()
+            let document = "mutation($i: ID) { sessions { \(change.groupField)(input: { id: $i }) { id } } }"
 
-            _ = try await Self.answer(of: change, through: .graphqlTool, checks: [recorder], in: world)
+            let answer = try await Self.answer(document: document, through: .graphqlTool, in: world)
 
-            let seen = recorder.arguments
-            #expect(!seen.isEmpty)
-            for arguments in seen {
-                #expect(arguments.contains(world.caller.ulidString), "arguments: \(arguments)")
-            }
+            #expect(try await Self.actedOn(change, in: world) == [world.caller], "answer: \(answer)")
+        }
+    }
+
+    @Test("a null id is no id", arguments: Change.allCases)
+    func aNullIDIsNoID(_ change: Change) async throws {
+        try await Self.inWorld(change) { world in
+            let document = "mutation { sessions { \(change.groupField)(input: { id: null }) { id } } }"
+
+            let answer = try await Self.answer(document: document, through: .graphqlTool, in: world)
+
+            #expect(try await Self.actedOn(change, in: world) == [world.caller], "answer: \(answer)")
+        }
+    }
+
+    @Test("an alias of the field acts on the caller session", arguments: Change.allCases, Door.allCases)
+    func anAliasActsOnTheCaller(_ change: Change, through door: Door) async throws {
+        try await Self.inWorld(change) { world in
+            let document = "mutation { sessions { renamed: \(change.groupField)(input: {}) { id } } }"
+
+            let answer = try await Self.answer(document: document, through: door, in: world)
+
+            #expect(try await Self.actedOn(change, in: world) == [world.caller], "answer: \(answer)")
+        }
+    }
+
+    @Test("two mutations with no id in one document both act on the caller session", arguments: Door.allCases)
+    func twoMutationsActOnTheCaller(through door: Door) async throws {
+        try await Self.inWorld(.fork) { world in
+            let document =
+                "mutation { sessions { first: fork(input: {}) { id } second: addShare(input: {}) { id } } }"
+
+            let answer = try await Self.answer(document: document, through: door, in: world)
+
+            #expect(try await Self.actedOn(.fork, in: world) == [world.caller], "answer: \(answer)")
+            #expect(await Self.sharedSessions(of: world.sharer) == [world.caller], "answer: \(answer)")
+        }
+    }
+
+    @Test("a blank id is an id that is refused, and the caller session is not used", arguments: Change.allCases)
+    func aBlankIDIsRefused(_ change: Change) async throws {
+        try await Self.inWorld(change) { world in
+            let document = #"mutation { sessions { \#(change.groupField)(input: { id: "  " }) { id } } }"#
+
+            let answer = try await Self.answer(document: document, through: .graphqlTool, in: world)
+
+            #expect(answer.contains("errors"), "answer: \(answer)")
+            #expect(try await Self.actedOn(change, in: world).isEmpty)
         }
     }
 
     // MARK: - No caller session
 
-    @Test("a mutation with no id and no caller session is refused with MISSING_CALLER", arguments: Change.allCases)
+    @Test("a client with no session gets MISSING_CALLER for no id", arguments: Change.allCases)
     func noIDAndNoCallerIsRefused(_ change: Change) async throws {
         let directory = SessionsToolFixtures.directoryWithLauncher()
         let sharer = RecordingSessionSharer()
         let graph = SessionsGraph.endpoint(of: directory, sharer: sharer)
 
-        let reply = try await GraphQLReply.run(
-            change.endpointDocument, viewer: GraphQLViewer.testClient, on: graph)
+        let reply = try await GraphQLReply.run(change.endpointDocument, viewer: GraphQLViewer.testClient, on: graph)
 
         #expect(reply.codes == ["MISSING_CALLER"], "errors: \(reply.messages)")
         #expect(await sharer.calls.isEmpty)
     }
 
-    // MARK: - The check gets the caller session
+    @Test("a client has no own session, also inside a session: no id gives MISSING_CALLER", arguments: Change.allCases)
+    func aClientHasNoOwnSession(_ change: Change) async throws {
+        try await Self.inWorld(change) { world in
+            let graph = SessionsGraph.endpoint(of: world.directory, sharer: world.sharer)
 
-    @Test("the check of a field gives the caller session as the id of a mutation that names none", arguments: Change.allCases)
-    func theFieldCheckGivesTheCallerAsTheID(_ change: Change) throws {
-        let caller = ULID()
-        let operation = try #require(Self.operation(of: change))
+            let reply = try await GraphQLReply.run(
+                change.endpointDocument, viewer: GraphQLViewer.testClient, on: graph)
 
-        let arguments = SessionCheckArguments.ofCallerMutation(operation, argumentsJSON: "{}", caller: caller)
-
-        #expect(arguments.contains(caller.ulidString), "arguments: \(arguments)")
-    }
-
-    @Test("the check of a field takes a null id as no id", arguments: Change.allCases)
-    func theFieldCheckTakesANullIDAsNoID(_ change: Change) throws {
-        let caller = ULID()
-        let operation = try #require(Self.operation(of: change))
-
-        let arguments = SessionCheckArguments.ofCallerMutation(
-            operation, argumentsJSON: #"{"id":null}"#, caller: caller)
-
-        #expect(arguments.contains(caller.ulidString), "arguments: \(arguments)")
-    }
-
-    @Test("the check of a field keeps the id that a mutation names", arguments: Change.allCases)
-    func theFieldCheckKeepsTheNamedID(_ change: Change) throws {
-        let named = ULID()
-        let operation = try #require(Self.operation(of: change))
-
-        let arguments = SessionCheckArguments.ofCallerMutation(
-            operation, argumentsJSON: #"{"id":"\#(named.ulidString)"}"#, caller: ULID())
-
-        #expect(arguments.contains(named.ulidString), "arguments: \(arguments)")
-    }
-
-    @Test("the check of a field gives no id to a mutation with no caller session", arguments: Change.allCases)
-    func theFieldCheckGivesNoIDWithNoCaller(_ change: Change) throws {
-        let operation = try #require(Self.operation(of: change))
-
-        let arguments = SessionCheckArguments.ofCallerMutation(operation, argumentsJSON: "{}", caller: nil)
-
-        #expect(!arguments.contains("\"id\""), "arguments: \(arguments)")
-    }
-
-    /// The op string of the first operation of a mutation.
-    ///
-    /// - Parameter change: The mutation.
-    /// - Returns: The op string.
-    private static func operation(of change: Change) -> String? {
-        switch change {
-        case .fork: ForkSession.opString
-        case .addShare: AddShare.opString
-        case .updateShare: EditShare.opString
-        case .removeShare: RemoveShare.opString
+            #expect(reply.codes == ["MISSING_CALLER"], "errors: \(reply.messages)")
+            #expect(try await Self.actedOn(change, in: world).isEmpty)
         }
     }
 }

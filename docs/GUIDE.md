@@ -1060,15 +1060,13 @@ These are the operations that only a session has:
   tool call, so the fork has the history up to the call and not the call
   (`SessionForkCut.callingToolCall`); the launcher of the host does that cut,
   as it does for `fork session` of the tool. With an `id`, also the id of the
-  caller session, `forkSession` cuts at the last completed turn. A call with no
-  `id` that runs in no session is refused with `MISSING_CALLER`, also from a
-  client. Each rule sees the caller session as the session of the call, before
-  the first check runs: the check of the field, and the checks of the reads that
-  the mutation also does (`read session` and `read message` of `forkSession` and
-  `addShare`, `show share`), get its id as the `id` (`SessionCheckArguments`), so
-  a rule that is limited to one session selects the call that acts on that
-  session, and a rule of another session lets it run. A null `id` is no `id`.
-  `tools.graphql`, the tool `graphql` and a direct call do the same.
+  caller session, `forkSession` cuts at the last completed turn. The caller
+  session is read in one place (`SessionsToolContext.callerSession(of:)`): a
+  client has no session of its own, so a call with a viewer and no `id` gives
+  `MISSING_CALLER`, also when it runs inside a session, and so does a call that
+  runs in no session. A blank `id` is an `id`, which the endpoint refuses; only
+  a missing or a null `id` is no `id`. A subagent is its own session: a call
+  from a subagent with no `id` acts on the subagent session, not on its parent.
 - The share is a noun whose key is the id of its session. `add share` of a
   session that has a share gives `SHARE_EXISTS` with its link. `edit share`
   changes the options that it gives and takes a new snapshot; with only the
@@ -1399,10 +1397,7 @@ that names an item (`id`, `sessionId`, `session`) only when the document shows
 that the nested field is on that item, for example
 `session(id:) { messages }`. Below `parent`, `children`, `startedBy`, the
 sender of a message, or the result of `forkSession`, the check gets no id, so a
-rule that is scoped to one item selects the call (`NestedFieldProof`). The root
-field of a mutation with no `id` (`forkSession`, `addShare`, `updateShare`,
-`removeShare`) gets the caller session as its `id`, but a nested field below it
-does not: its item is not the caller session. The
+rule that is scoped to one item selects the call (`NestedFieldProof`). The
 composed endpoint does this: a host that runs `GraphQLGate` on a package
 endpoint itself gets the arguments as the gate gives them.
 

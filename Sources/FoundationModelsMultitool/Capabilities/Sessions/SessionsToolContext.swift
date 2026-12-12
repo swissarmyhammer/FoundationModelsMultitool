@@ -82,6 +82,17 @@ struct SessionsToolContext: Sendable {
         ToolContext.current?.sessionID
     }
 
+    /// The caller session of a call of the endpoint: the session of the current
+    /// call for a call with no viewer. A client has no session of its own, so
+    /// a call with a viewer has none. The check of a rule and the resolver of a
+    /// mutation both read the caller session here, so they agree on it.
+    ///
+    /// - Parameter viewer: The viewer of the call, or `nil` for the agent.
+    /// - Returns: The caller session, or `nil`.
+    static func callerSession(of viewer: GraphQLViewer?) -> ULID? {
+        viewer == nil ? ToolContext.current?.sessionID : nil
+    }
+
     /// The caller session of an operation that acts for it.
     ///
     /// - Parameter opString: The op string of the operation, for the

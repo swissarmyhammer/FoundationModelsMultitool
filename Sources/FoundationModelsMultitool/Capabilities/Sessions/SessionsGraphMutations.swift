@@ -262,9 +262,10 @@ extension SessionsGraphContext {
 
     /// The caller session whose folder a short id and a slug look at first:
     /// the caller session of a call of the agent, and `nil` for a client,
-    /// which looks in all the sessions at once.
+    /// which looks in all the sessions at once. A client has no own session, so
+    /// a mutation of a client with no `id` has no caller session either.
     private var lookupCallerID: ULID? {
-        sessions.viewer == nil ? actions.callerID : nil
+        SessionsToolContext.callerSession(of: sessions.viewer)
     }
 
     /// The session that a mutation with an optional `id` acts on: the session
@@ -285,7 +286,11 @@ extension SessionsGraphContext {
     ///   ``referencedSession(_:scope:)`` throws.
     func targetSession(_ id: ToolkitID?, of mutation: SessionsGraphMutation) async throws -> ULID {
         guard let id else {
-            return try actions.callerID(for: mutation.toolOpString ?? mutation.name)
+            guard let caller = lookupCallerID else {
+                throw SessionsRefusal(
+                    .missingCaller, SessionsToolText.noCallerSession(mutation.toolOpString ?? mutation.name))
+            }
+            return caller
         }
         return try await referencedSession(id)
     }
