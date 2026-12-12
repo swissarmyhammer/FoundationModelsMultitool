@@ -11,9 +11,10 @@
 // tool only, thus it has no verb here.
 //
 // Four changes are intended. A tool with no alias table, for example a tool
-// of the host, takes no alias now: only its own names in another case or
-// separator. A name that is an alias of two parameters stands for none. Two
-// names of one parameter with different values give the conflict. And a name
+// of the host, takes only the shared names (``SharedArgumentNames``) and its
+// own names in another case or separator (``HostToolArgumentAliasTests``). A
+// name that is an alias of two parameters stands for none. Two names of one
+// parameter with different values give the conflict. And a name
 // of a folder (`folder`, `dir`, `directory`, `dirpath`) is no longer the
 // `path` of `sessions.export`: a folder is not the file of an export
 // (``changedPairs``).
@@ -333,15 +334,15 @@ struct SharedArgumentAliasTests {
         #expect(output == "\(fields["path"] ?? fields["file"] ?? "none") none")
     }
 
-    @Test("a tool with no alias table takes no alias: file is not its path")
-    func aToolWithNoTableTakesNoAlias() throws {
+    @Test("a tool with no alias table takes a shared name: file is its path")
+    func aToolWithNoTableTakesASharedName() throws {
         let renamed = try ToolInvoker.renamingArguments(Self.arguments(["file": "a.txt"]), for: HostPathTool())
 
         guard case .structure(let properties, _) = renamed.kind else {
             Issue.record("the arguments are no structure")
             return
         }
-        #expect(Set(properties.keys) == ["file"])
+        #expect(Set(properties.keys) == ["path"])
     }
 
     @Test("a tool with no alias table takes its own name in another case")

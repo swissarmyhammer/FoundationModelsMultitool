@@ -126,7 +126,7 @@ enum FileNames {
     static let searchNames = [searchField, contractSearchField]
 
     /// The parameter of the pattern of a search.
-    private static let patternParameter = "pattern"
+    static let patternParameter = "pattern"
 
     /// The parameter of the text that an edit finds.
     static let findParameter = "find"

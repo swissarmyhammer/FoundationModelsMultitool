@@ -22,6 +22,9 @@ enum ShellNames {
     /// an MCP server read this list.
     static let commandAliases = ["cmd", "script", "commandline"]
 
+    /// The parameter of the folder that a command runs in.
+    static let workingDirectoryParameter = "workingDirectory"
+
     /// The table of the noun `command`.
     ///
     /// The evidence of the verbs: the SWE-bench run of 2026-10-05 called
@@ -40,10 +43,13 @@ enum ShellNames {
         parameters: [
             "command": commandAliases,
             // django__django-14534: `shell.execute({ command, cwd: "." })`.
-            "workingDirectory": ["cwd", "dir", "directory", "workdir", "workingdir", "cd"],
+            workingDirectoryParameter: workingDirectoryAliases,
             // `search shell` takes the names of the pattern of `search files`.
             "pattern": FileNames.patternAliases,
         ])
+
+    /// The names of the folder that a command runs in.
+    static let workingDirectoryAliases = ["cwd", "dir", "directory", "workdir", "workingdir", "cd"]
 
     /// The verb of the operation of ``ShellTool`` that runs a command.
     static let runVerb = "run"

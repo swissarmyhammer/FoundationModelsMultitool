@@ -12,7 +12,8 @@ import Operations
 /// gives it. An alias of two parameters stands for none.
 ///
 /// ``ToolInvoker/renamingArguments(_:for:)`` reads it. A tool with no alias
-/// table (``NounAliasedTool``) has no alias.
+/// table (``NounAliasedTool``), a tool of the host or of an MCP server, takes
+/// the shared names (``SharedArgumentNames``).
 enum ArgumentSpellings {
     /// The spellings of each parameter of a tool.
     ///
@@ -24,7 +25,7 @@ enum ArgumentSpellings {
     /// - Returns: One value for each parameter.
     static func of(_ tool: any Tool, parameters: [String], keys: Set<String>) -> [ParameterSpellings] {
         guard let aliased = tool as? any NounAliasedTool else {
-            return parameters.map { ParameterSpellings(name: $0) }
+            return SharedArgumentNames.spellings(ofTool: tool.name, parameters: parameters)
         }
         let allRenames = renames(of: parameters, for: aliased)
         let named = parametersNamed(by: keys, among: parameters, renames: allRenames)
@@ -37,6 +38,29 @@ enum ArgumentSpellings {
             ParameterSpellings(
                 name: parameter, aliases: aliases[parameter] ?? [], acceptsEmptyText: emptyTexts.contains(parameter))
         }
+    }
+
+    /// The notes about the names that a call gives and that two parameters of
+    /// a tool of no noun claim. Such a name names none of them, and the call
+    /// keeps it as it wrote it. A tool of a noun has no note: its table has
+    /// no such name to report.
+    ///
+    /// - Parameters:
+    ///   - tool: The tool that the call goes to.
+    ///   - spellings: The spellings of the parameters of the tool (``of(_:parameters:keys:)``).
+    ///   - keys: The names that the call gives.
+    /// - Returns: One note for each such name that the call gives.
+    static func notesOnRepeatedNames(
+        of tool: any Tool, spellings: [ParameterSpellings], keys: Set<String>
+    ) -> [String] {
+        guard !(tool is any NounAliasedTool) else { return [] }
+        let forms = Set(keys.map(OperationKeys.normalized))
+        return ArgumentAliasTable.repeatedAliases(among: spellings)
+            .filter { forms.contains(OperationKeys.normalized($0.alias)) }
+            .map { conflict in
+                "\"\(conflict.alias)\" names each of \(conflict.parameters.joined(separator: ", ")), "
+                    + "thus it names none of them, and stays as the call wrote it."
+            }
     }
 
     /// The renames of the aliases of some parameters of a tool.

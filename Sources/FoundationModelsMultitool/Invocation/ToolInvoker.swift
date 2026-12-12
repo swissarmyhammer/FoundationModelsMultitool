@@ -320,13 +320,13 @@ public enum ToolInvoker {
         _ content: GeneratedContent, for tool: T
     ) throws -> (normalized: GeneratedContent, notes: [String]) {
         let schema = try decodeArgumentsSchema(tool.parameters, toolName: tool.name)
-        let renamed = try renamingArguments(content, against: schema, for: tool)
+        let (renamed, renameNotes) = try renamingArguments(content, against: schema, for: tool)
         let resolved = resolvedField(of: tool)
-        let (normalized, notes) = mappingEnumValueSynonyms(
+        let (normalized, mappingNotes) = mappingEnumValueSynonyms(
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema, except: resolved)
         try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
-        return (normalized, notes)
+        return (normalized, renameNotes + mappingNotes)
     }
 
     /// The property of `tool` whose value the resolver of the tool reads,
@@ -687,7 +687,8 @@ public enum ToolInvoker {
     ///   values.
     static func renamingArguments(_ content: GeneratedContent, for tool: any Tool) throws -> GeneratedContent {
         try renamingArguments(
-            content, against: decodeArgumentsSchema(tool.parameters, toolName: tool.name), for: tool)
+            content, against: decodeArgumentsSchema(tool.parameters, toolName: tool.name), for: tool
+        ).arguments
     }
 
     /// ``renamingArguments(_:for:)`` with the schema of the tool decoded
@@ -697,21 +698,27 @@ public enum ToolInvoker {
     ///   - content: The marshaled call arguments.
     ///   - schema: The decoded schema of `tool`.
     ///   - tool: The tool that the call goes to.
-    /// - Returns: The arguments with the names of the schema.
+    /// - Returns: The arguments with the names of the schema, and one note
+    ///   for each name that the call gives and that two parameters claim
+    ///   (``ArgumentSpellings/notesOnRepeatedNames(of:spellings:keys:)``).
     /// - Throws: `ToolInvokerError` when two names of the call give one
     ///   parameter different values.
     private static func renamingArguments(
         _ content: GeneratedContent, against schema: ArgumentsSchema, for tool: any Tool
-    ) throws -> GeneratedContent {
-        guard let properties = schema.properties else { return content }
+    ) throws -> (arguments: GeneratedContent, notes: [String]) {
+        guard let properties = schema.properties else { return (content, []) }
         let content = spelledAsDeclared(content, for: tool)
         guard case .structure(let fields, let orderedKeys) = content.kind,
             !Set(fields.keys).isSubset(of: properties.keys)
-        else { return content }
-        let spellings = ArgumentSpellings.of(tool, parameters: properties.keys.sorted(), keys: Set(fields.keys))
+        else { return (content, []) }
+        let keys = Set(fields.keys)
+        let spellings = ArgumentSpellings.of(tool, parameters: properties.keys.sorted(), keys: keys)
         do throws(ParameterConflict) {
             let reading = try ParameterReader.read(fields, for: spellings)
-            return object(of: reading, from: fields, orderedKeys: orderedKeys, for: spellings)
+            return (
+                object(of: reading, from: fields, orderedKeys: orderedKeys, for: spellings),
+                ArgumentSpellings.notesOnRepeatedNames(of: tool, spellings: spellings, keys: keys)
+            )
         } catch {
             throw ToolInvokerError(
                 kind: .conflictingParameter, field: error.parameter,

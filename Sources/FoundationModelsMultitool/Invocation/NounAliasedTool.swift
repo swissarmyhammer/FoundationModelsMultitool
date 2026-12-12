@@ -12,7 +12,9 @@ import FoundationModelsExtras
 /// `OperationResolver.argumentRenames(verb:parameters:declaredAliases:in:)`:
 /// the declared aliases of the tool, then the `parameters` of the table, then
 /// the `operationParameters` of the verb of the tool. A tool with no table
-/// takes no alias, only another case or separator of a name of its schema.
+/// (a tool of the host, a tool of an MCP server) takes the shared names
+/// (``SharedArgumentNames``), and another case or separator of a name of its
+/// schema.
 ///
 /// For example, `file` is the `path` of a verb of `tools.files`, and `cwd`
 /// is the `workingDirectory` of `tools.shell.run`.

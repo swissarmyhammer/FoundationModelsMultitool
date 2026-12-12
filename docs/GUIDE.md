@@ -1673,6 +1673,17 @@ These are the rules of the surface:
   `command`. The verbs of the package read their tables too: `tools.shell.run`
   takes `cwd`, `dir`, `directory`, `workdir`, `workingdir` and `cd` for
   `workingDirectory`, and `cmd`, `script` and `commandline` for `command`.
+- A tool that has no table of a noun, a tool of the host or a tool of a
+  connected MCP server, takes the names that the tables of the nouns share, with
+  the `ArgumentAliasTable` of Extras: `file`, `filePath`, `filename`, `pathname`,
+  `dir`, `directory`, `folder` and `dirpath` for a `path`, `cwd` and the other
+  names of a folder for a `workingDirectory`, and the names of a pattern for a
+  `pattern`. Only a parameter that the tool declares gets a name. A tool that
+  declares `file` keeps it. Two names of one parameter with different values are
+  refused with `CONFLICTING_PARAMETER`, and an argument that no table knows stays
+  as the call wrote it. A name that two parameters of the tool claim, for example
+  `dir` for a tool with a `path` and a `workingDirectory`, stands for none, and
+  the call gets a note about it.
 - A name that is an alias of two parameters that the call does not give
   stops the call before the tool runs, with a corrective that names them:
   "dir can mean path or workingDirectory; give one of them." When the call
