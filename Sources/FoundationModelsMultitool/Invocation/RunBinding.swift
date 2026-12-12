@@ -91,14 +91,14 @@ struct RunBinding: Sendable {
     /// top of `MultiTool.call(arguments:)`, never from inside a `tools.*`
     /// call's own `Task`.
     ///
-    /// - Parameter grace: The settle period, in seconds, of each background
-    ///   call that a tool mounts on the context from inside an inner call:
-    ///   `MultiToolConfiguration.inlineSettleGrace` of the enclosing
-    ///   `runCode`. The inner `tools.*` call itself runs to completion (see
-    ///   `RunToCompletionInnerTool`).
+    /// The settle period of each background call that a tool mounts on the
+    /// context from inside an inner call is the one that the host states for
+    /// its session. The inner `tools.*` call itself runs to completion (see
+    /// `RunToCompletionInnerTool`).
+    ///
     /// - Returns: The binding, or `nil` outside a session.
-    static func ambient(settlingWithin grace: TimeInterval) -> RunBinding? {
-        ToolContext.current.map { RunBinding(context: $0.settling(within: grace)) }
+    static func ambient() -> RunBinding? {
+        ToolContext.current.map { RunBinding(context: $0) }
     }
 
     /// Creates a binding over a captured ambient context.

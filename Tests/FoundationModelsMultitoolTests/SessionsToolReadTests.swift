@@ -7,13 +7,11 @@ import ULID
 @testable import FoundationModelsMultitool
 @testable import MultitoolTestSupport
 
-/// Coverage for the read operations of ``SessionsTool`` — `list sessions`,
-/// `show session` and `read inbox` — over an `InMemorySessionDirectory`.
+/// Coverage for the read operations of ``SessionsTool`` — `list sessions`
+/// and `show session` — over an `InMemorySessionDirectory`.
 ///
 /// The direct cases call ``SessionsTool/call(arguments:)`` with an `op`
-/// payload, as a model does. The snippet case mounts the tool with
-/// `MultiTool.Builder.withSessions(_:)` and calls each verb as
-/// `tools.sessions.<verb>` in one `runCode` snippet.
+/// payload, as a model does.
 ///
 /// A case that needs a caller session binds the context of a stub run, and
 /// registers a session with the id of that run in the directory, so the
@@ -34,18 +32,8 @@ struct SessionsToolReadTests {
     /// The last summary of the checked session.
     private static let lastSummary = "The parser handles empty input now."
 
-    /// The text of the message of the inbox cases.
+    /// The text of the message of the cases of `read inbox`.
     private static let messageText = "Please look at the failing test."
-
-    /// A message text that holds a fence of its own, so the output fence must
-    /// be longer than it.
-    private static let fencedMessageText = "Run this:\n```\nswift test\n```"
-
-    /// The label of the fence around each message text.
-    private static let untrustedLabel = "untrusted message"
-
-    /// The text that an empty inbox gives.
-    private static let emptyInboxText = "No unread messages."
 
     /// The call of the code-mode verb `list` that the corrective about a
     /// session id names. `listSessions` is no name of the verb.
@@ -295,86 +283,53 @@ struct SessionsToolReadTests {
         }
     }
 
-    // MARK: - read inbox
+    // MARK: - read inbox, an operation that the tool had
 
-    @Test("read inbox gives each unread message in an untrusted fence, and a second read gives none")
-    func readInboxMarksTheMessagesRead() async throws {
+    /// The words of the corrective of a `read inbox` call: the field that reads the messages with its filter, and
+    /// the mark with its `upTo`.
+    private static let readInboxCorrectiveWords = ["messages", "not:read", "edit message", "upTo"]
+
+    @Test("read inbox gives a corrective that names messages with not:read and edit message with upTo, and marks nothing")
+    func readInboxGivesACorrective() async throws {
         let directory = InMemorySessionDirectory()
         let sender = Fixtures.summary(title: Self.reviewTitle)
         directory.register(sender)
         let tool = try SessionsTool(directory: directory)
+        let payload = Fixtures.payload("read inbox")
 
-        let (first, second) = try await Fixtures.asCaller(in: directory) { callerID in
+        let (called, performed, unread) = try await Fixtures.asCaller(in: directory) { callerID in
             try await Self.send(from: sender.id, to: callerID, in: directory)
-            let first = try await tool.run(Fixtures.payload("read inbox"))
-            let second = try await tool.run(Fixtures.payload("read inbox"))
-            return (first, second)
+            let called = try await tool.call(arguments: payload)
+            let performed = try await tool.perform(payload)
+            return (called, performed, try await directory.inbox(of: callerID, markRead: false))
         }
 
-        #expect(first.contains(Self.messageText), "output was: \(first)")
-        #expect(first.contains(Self.untrustedLabel))
-        #expect(first.contains(sender.id.ulidString))
-        #expect(first.contains(Self.reviewTitle))
-        #expect(second == Self.emptyInboxText)
+        #expect(called == performed)
+        for word in Self.readInboxCorrectiveWords {
+            #expect(called.contains(word), "answer: \(called)")
+        }
+        #expect(!called.contains(Self.messageText), "answer: \(called)")
+        #expect(unread.map(\.text) == [Self.messageText])
     }
 
-    @Test("read inbox fences a message that holds a fence of its own with a longer fence")
-    func readInboxFenceOutlastsTheFenceOfTheMessage() async throws {
-        let directory = InMemorySessionDirectory()
+    // MARK: - The text of a message
+
+    /// A message text that holds a fence of its own, so the output fence must
+    /// be longer than it.
+    private static let fencedMessageText = "Run this:\n```\nswift test\n```"
+
+    /// The label of the fence around each message text.
+    private static let untrustedLabel = "untrusted message"
+
+    @Test("the text of a message that holds a fence of its own has a longer fence")
+    func messageFenceOutlastsTheFenceOfTheMessage() {
         let sender = Fixtures.summary()
-        directory.register(sender)
-        let tool = try SessionsTool(directory: directory)
+        let message = SessionMessage(
+            id: MailID(), from: .session(sender.id), to: ULID(), text: Self.fencedMessageText,
+            sentAt: Fixtures.fixedDate, deliveryNumber: 1, chainDepth: 0)
 
-        let output = try await Fixtures.asCaller(in: directory) { callerID in
-            try await Self.send(Self.fencedMessageText, from: sender.id, to: callerID, in: directory)
-            return try await tool.run(Fixtures.payload("read inbox"))
-        }
+        let text = SessionsToolText.messages(of: [message], senders: [sender.id: sender])
 
-        #expect(output.contains("````\(Self.untrustedLabel)\n\(Self.fencedMessageText)\n````"), "output was: \(output)")
-    }
-
-    @Test("read inbox with no ToolContext gives a corrective, because it has no caller session")
-    func readInboxWithNoCallerIsACorrective() async throws {
-        let tool = try SessionsTool(directory: InMemorySessionDirectory())
-
-        let output = try await tool.run(Fixtures.payload("read inbox"))
-
-        #expect(output != Self.emptyInboxText)
-        #expect(output.contains("session"), "output was: \(output)")
-    }
-
-    // MARK: - The snippet through withSessions
-
-    /// What the snippet reports about the two reads of the inbox.
-    private struct SnippetReport: Decodable {
-        /// What the first `readInbox` gave.
-        let firstRead: String
-
-        /// What the second `readInbox` gave.
-        let secondRead: String
-    }
-
-    @Test("tools.sessions.readInbox works in a runCode snippet through withSessions")
-    func theReadVerbsWorkInASnippet() async throws {
-        let directory = InMemorySessionDirectory()
-        let sender = Fixtures.summary(title: Self.reviewTitle)
-        directory.register(sender)
-        let tool = try SessionsTool(directory: directory)
-        let multiTool = MultiTool(registry: try MultiTool.Builder(mode: .open).withSessions(tool).buildRegistry())
-
-        let output = try await Fixtures.asCaller(in: directory) { callerID in
-            try await Self.send(from: sender.id, to: callerID, in: directory)
-            return try await multiTool.call(
-                arguments: RunCodeArguments(
-                    code: """
-                        const firstRead = await tools.sessions.readInbox({});
-                        const secondRead = await tools.sessions.readInbox({});
-                        return { firstRead, secondRead };
-                        """))
-        }
-
-        let report = try RunOutput.decoded(SnippetReport.self, from: output)
-        #expect(report.firstRead.contains(Self.messageText), "firstRead was: \(report.firstRead)")
-        #expect(report.secondRead == Self.emptyInboxText)
+        #expect(text.contains("````\(Self.untrustedLabel)\n\(Self.fencedMessageText)\n````"), "text was: \(text)")
     }
 }

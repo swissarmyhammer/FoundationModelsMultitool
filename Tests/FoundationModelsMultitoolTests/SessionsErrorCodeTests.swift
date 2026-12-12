@@ -64,7 +64,7 @@ struct SessionsErrorCodeTests {
             document: #"mutation { updateSession(input: {id: "@no-session", pinned: true}) { id } }"#),
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["sessionId", "ULID of 26 characters"],
-            payload: nil, document: #"{ inbox(sessionId: "wrong") { id } }"#),
+            payload: nil, document: #"{ messages(sessionId: "wrong") { items { id } } }"#),
         CodeCase(
             oldCode: "INVALID_SESSION_ID", code: "INVALID_SESSION", words: ["fromSession", "ULID of 26 characters"],
             payload: nil,

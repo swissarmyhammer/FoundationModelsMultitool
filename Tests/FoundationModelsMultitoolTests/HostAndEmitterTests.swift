@@ -5,6 +5,7 @@ import FoundationModelsRouter
 import Testing
 
 @testable import FoundationModelsMultitool
+@testable import MultitoolTestSupport
 
 /// The progress detail `AmbientRecordingTool(name: "recorder")` posts.
 ///
@@ -74,7 +75,7 @@ struct HostAndEmitterTests {
             // clock moves past the settle period. The default configuration sets
             // no run timeout, so the settle period is the one timer on the clock.
             let rendered = try await callPastSettlePeriod(
-                on: clock, grace: MultiToolConfiguration.default.inlineSettleGrace, timers: settlePeriodTimers
+                on: clock, grace: FormerDefaults.inlineSettleGrace, timers: settlePeriodTimers
             ) {
                 try await mounted.call(
                     arguments: RunCodeArguments(code: "await tools.gated(); return await tools.recorder();")

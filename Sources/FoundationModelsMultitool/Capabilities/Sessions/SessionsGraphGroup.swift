@@ -7,7 +7,7 @@
 // come from the noun table of a session and its columns. Each other root field
 // of the endpoint is a declared field of the group: a field on a session has
 // its verb as its name (`sessions { fork }`), and each other field keeps its
-// name (`sessions { sendMessage }`, `sessions { inbox }`). The feeds are
+// name (`sessions { sendMessage }`, `sessions { messages }`). The feeds are
 // `sessionsChanged` and the two feeds of the external sessions.
 
 import FoundationModelsExtras
@@ -24,10 +24,9 @@ extension SessionsGraph: SchemaOnlyGroupSource {
     /// The root query fields of the endpoint that are not standard. A field
     /// with a verb and a noun declares the operation of the tool that does
     /// its work. Each other field is not a verb and a noun, and keeps its
-    /// name: `inbox`, `message` and `messages` read messages and mark none read.
+    /// name: `messages` reads messages and marks none read.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
-        GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox", verb: ReadInbox.verb, noun: ReadInbox.noun),
         GraphQLCatalogGroup.ExtraField(
             root: .query, packageField: "message", verb: ReadMessage.verb, noun: ReadMessage.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "messages"),

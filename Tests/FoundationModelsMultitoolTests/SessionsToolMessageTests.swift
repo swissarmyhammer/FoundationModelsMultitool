@@ -79,8 +79,9 @@ struct SessionsToolMessageTests {
     /// session id names. `listSessions` is no name of the verb.
     private static let listSessionsVerb = "Call list (op `list sessions`)"
 
-    /// The code-mode verb name that each unknown-message corrective names.
-    private static let readInboxVerb = "readInbox"
+    /// The words that each unknown-message corrective names: the field that reads the messages to the caller, and
+    /// its filter for the messages that the caller did not read.
+    private static let findMessageWords = ["`messages`", "`not:read`"]
 
     /// The words of the corrective of a reply to a message from the user.
     private static let userReplyWords = "from the user"
@@ -547,37 +548,17 @@ struct SessionsToolMessageTests {
 
     // MARK: - reply message
 
-    @Test("reply message to a message that read inbox gave goes to its sender, whose readInbox shows inReplyTo")
-    func replyMessageRecordsInReplyToForTheSender() async throws {
-        let directory = InMemorySessionDirectory()
-        let tool = try SessionsTool(directory: directory)
-
-        let (questionID, senderInbox) = try await Fixtures.asCaller(in: directory) { senderID in
-            let questionID = try await Fixtures.asCaller(in: directory) { callerID in
-                let questionID = try await Self.ask(from: .session(senderID), to: callerID, in: directory)
-                _ = try await tool.run(Fixtures.payload("read inbox"))
-                _ = try await Self.replyMessage(to: questionID.description, with: tool)
-                return questionID
-            }
-            return (questionID, try await tool.run(Fixtures.payload("read inbox")))
-        }
-
-        #expect(senderInbox.contains(Self.replyText), "inbox was: \(senderInbox)")
-        #expect(senderInbox.contains("in reply to \(questionID)"), "inbox was: \(senderInbox)")
-    }
-
-    @Test("reply message from a new SessionsTool to a message that an earlier one's read inbox gave reaches its sender")
-    func replyMessageFromANewToolToAReadMessageReachesTheSender() async throws {
+    @Test("reply message to a message that the caller marked read goes to its sender with inReplyTo")
+    func replyMessageToAReadMessageReachesTheSender() async throws {
         let directory = InMemorySessionDirectory()
         let sender = Fixtures.summary()
         directory.register(sender)
-        let readingTool = try SessionsTool(directory: directory)
-        let replyingTool = try SessionsTool(directory: directory)
+        let tool = try SessionsTool(directory: directory)
 
         let (questionID, output) = try await Fixtures.asCaller(in: directory) { callerID in
             let questionID = try await Self.ask(from: .session(sender.id), to: callerID, in: directory)
-            _ = try await readingTool.run(Fixtures.payload("read inbox"))
-            return (questionID, try await Self.replyMessage(to: questionID.description, with: replyingTool))
+            _ = try await directory.inbox(of: callerID, markRead: true)
+            return (questionID, try await Self.replyMessage(to: questionID.description, with: tool))
         }
 
         let reply = try #require(try await Self.unread(to: sender.id, in: directory).first, "output was: \(output)")
@@ -619,8 +600,8 @@ struct SessionsToolMessageTests {
         #expect(!output.contains(Self.deliveredWord), "output was: \(output)")
     }
 
-    @Test("reply message to an id that no message to the caller has gives a corrective that names readInbox")
-    func replyMessageToAnUnknownMessageNamesReadInbox() async throws {
+    @Test("reply message to an id that no message to the caller has gives a corrective that names messages with not:read")
+    func replyMessageToAnUnknownMessageNamesMessages() async throws {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
@@ -629,11 +610,13 @@ struct SessionsToolMessageTests {
         }
 
         #expect(output.contains(Self.absentID.ulidString), "output was: \(output)")
-        #expect(output.contains(Self.readInboxVerb), "output was: \(output)")
+        for word in Self.findMessageWords {
+            #expect(output.contains(word), "output was: \(output)")
+        }
     }
 
-    @Test("reply message to a text that is not a message id gives a corrective that names readInbox")
-    func replyMessageToAMalformedIDNamesReadInbox() async throws {
+    @Test("reply message to a text that is not a message id gives a corrective that names messages with not:read")
+    func replyMessageToAMalformedIDNamesMessages() async throws {
         let directory = InMemorySessionDirectory()
         let tool = try SessionsTool(directory: directory)
 
@@ -642,7 +625,9 @@ struct SessionsToolMessageTests {
         }
 
         #expect(output.contains(Self.malformedID), "output was: \(output)")
-        #expect(output.contains(Self.readInboxVerb), "output was: \(output)")
+        for word in Self.findMessageWords {
+            #expect(output.contains(word), "output was: \(output)")
+        }
     }
 
     @Test("reply message with no ToolContext gives a corrective")

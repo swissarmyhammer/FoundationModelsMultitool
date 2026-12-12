@@ -29,7 +29,7 @@ import FoundationModelsExtras
 //
 // **There is no `wait()` global.** A `wait()` in a snippet held the `runCode`
 // body until a background run settled. While the body runs in-band, which
-// includes the `inlineSettleGrace` window, that hold stops the model for every
+// includes the settle period of the session, that hold stops the model for every
 // session on it (`../FoundationModelsRouter/generation-queue.md` §5.5). A
 // settled run comes back to the session as mail. The name `wait` still has a
 // function in the sandbox, but only to tell a snippet that calls it how to

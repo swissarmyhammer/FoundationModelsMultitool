@@ -94,7 +94,7 @@ enum SessionsToolInput {
     ///   around it.
     /// - Returns: The id.
     /// - Throws: ``SessionsRefusal`` when `text` is not a ULID. The text
-    ///   names `readInbox`.
+    ///   names the field `messages` of the group `sessions`.
     static func messageID(_ text: String) throws(SessionsRefusal) -> MailID {
         MailID(try requiredULID(text, kind: .invalidMessageID, corrective: SessionsToolText.notAMessageID))
     }

@@ -67,8 +67,7 @@ struct ShellOutputReadFailureTests {
             execute = Execute(runner: runner)
             let registry = try MultiTool.Builder(mode: .open)
                 .withCapability(try ShellCapability(runner: runner)).addTool(Grow(state: state)).buildRegistry()
-            // A settle period of 0 sends a mounted run to the background at once.
-            tool = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+            tool = MultiTool(registry: registry)
         }
 
         /// Runs a snippet.

@@ -30,7 +30,7 @@ enum MountedRunCode {
     /// Mounts a `runCode` tool the way a Router session mounts every tool.
     ///
     /// The sandbox of its interpreter has no clock, thus only the engine clock
-    /// can end a run. A settle period of `0` sends each run to the background
+    /// can end a run. A settle period of `0` on the mount sends each run to the background
     /// at once, so that the terminal event of the run plane holds the outcome
     /// of the clock.
     ///
@@ -48,13 +48,14 @@ enum MountedRunCode {
     ) throws -> any Tool<RunCodeArguments, String> {
         let runCode = MultiTool(
             registry: registry,
-            configuration: MultiToolConfiguration(executionTimeLimit: window, inlineSettleGrace: 0),
+            configuration: MultiToolConfiguration(executionTimeLimit: window),
             interpreter: JSCInterpreter()
         )
+        let immediate = context.settling(within: 0)
         guard let sink else {
-            return try #require(context.mount(runCode, as: .synchronous) as? any Tool<RunCodeArguments, String>)
+            return try #require(immediate.mount(runCode, as: .synchronous) as? any Tool<RunCodeArguments, String>)
         }
         return try #require(
-            context.mount(runCode, as: .synchronous, postingTo: sink) as? any Tool<RunCodeArguments, String>)
+            immediate.mount(runCode, as: .synchronous, postingTo: sink) as? any Tool<RunCodeArguments, String>)
     }
 }
