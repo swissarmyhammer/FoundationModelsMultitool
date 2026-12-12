@@ -56,9 +56,6 @@ import Synchronization
 /// - `Query.externalSessionCounts(source:folder:)` gives the numbers of the
 ///   typed and the automated external sessions of the index, with no pages,
 ///   and the `indexState` of the scope (D212).
-/// - `Query.inbox(sessionId:limit:)` gives the unread messages to a session,
-///   the oldest first. It marks none read (D72): only the `read inbox` op of
-///   the tool and the `updateMessage` mutation do.
 /// - `Query.messages(sessionId:filter:first:after:)` gives the read and
 ///   unread messages to a session in pages, in the order of their delivery
 ///   numbers, and marks none read. Its `total` is null. Its cursor is a

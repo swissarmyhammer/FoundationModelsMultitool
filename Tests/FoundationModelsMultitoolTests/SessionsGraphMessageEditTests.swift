@@ -115,7 +115,7 @@ struct SessionsGraphMessageEditTests {
         #expect(unread == Array(sent.dropFirst(Self.markedIndex + 1)))
     }
 
-    @Test("a message that one device marks read is read on each device: the inbox of another device omits it")
+    @Test("a message that one device marks read is read on each device: the unread messages of another device omit it")
     func aMarkOfOneDeviceIsReadOnEachDevice() async throws {
         let directory = InMemorySessionDirectory()
         let target = Fixtures.summary()
@@ -126,12 +126,13 @@ struct SessionsGraphMessageEditTests {
         _ = try await Self.mark(
             Self.input(of: sent[Self.markedIndex], in: target.id), viewer: Self.deviceViewer, in: directory)
         let reply = try await GraphQLReply.run(
-            "{ inbox(sessionId: \"\(target.id.ulidString)\") { id } }", viewer: otherDevice,
+            "{ messages(sessionId: \"\(target.id.ulidString)\", filter: \"not:read\") { items { id } } }",
+            viewer: otherDevice,
             on: SessionsGraph.endpoint(of: directory))
 
         #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
         #expect(
-            try reply.list("inbox").map { $0["id"] as? String }
+            try (reply.object("messages")["items"] as? [[String: Any]] ?? []).map { $0["id"] as? String }
                 == (sent[..<Self.markedIndex] + sent[(Self.markedIndex + 1)...]).map { $0.description })
     }
 

@@ -340,7 +340,7 @@ extension MultiTool.Builder {
 
     /// Queues the `sessions` tool of the session under the noun `sessions`:
     /// each operation of `tool` becomes one verb, `tools.sessions.list`,
-    /// `tools.sessions.show` and `tools.sessions.readInbox`.
+    /// `tools.sessions.show` and `tools.sessions.sendMessage`.
     ///
     /// **Sessions is OFF by default.** A builder that never calls this
     /// renders no `tools.sessions` namespace.

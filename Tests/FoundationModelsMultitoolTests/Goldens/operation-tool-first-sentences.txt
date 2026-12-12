@@ -28,8 +28,6 @@ mcpServers: tag mcp server
   Add tags to one MCP server.
 mcpServers: untag mcp server
   Remove only the named tags from one MCP server.
-sessions: read inbox
-  Read the unread messages to your session and mark them read, after which they never start a turn.
 sessions: send message
   Send a message that cannot be taken back, which can start a turn of each target, or a new session of an agent.
 sessions: reply message

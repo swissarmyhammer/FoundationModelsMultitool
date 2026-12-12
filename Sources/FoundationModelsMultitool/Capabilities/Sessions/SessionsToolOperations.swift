@@ -1,5 +1,5 @@
-// The read operations of the `sessions` tool: `list sessions`,
-// `show session` and `read inbox` (session.md section 8).
+// The read operations of the `sessions` tool: `list sessions`
+// and `show session` (session.md section 8).
 //
 // Each operation is an `@Operation` over ``SessionsToolContext``, in the
 // style of the `agents` tool. Each answer is plain text, and each error is a
@@ -137,71 +137,5 @@ extension ShowSession {
         } catch SessionDirectoryError.unknownSession(let missing) where missing == caller {
             return nil
         }
-    }
-}
-
-/// Reads the unread messages to the caller session, and marks them read
-/// (`read inbox`, D72).
-@Generable
-@Operation(
-    verb: "read", noun: "inbox",
-    description: "Read the unread messages to your session and mark them read, after which they never start a turn.",
-    exposure: .both)
-struct ReadInbox {}
-
-extension ReadInbox {
-    /// Gives each unread message to the caller, the oldest first, and marks
-    /// each one read. Each text stands in a fence with the label
-    /// "untrusted message".
-    ///
-    /// The directory marks each unread message read in one call, thus the
-    /// answer holds each of them. The directory still gives each one by its
-    /// id, read or not, thus `reply message` can answer it.
-    ///
-    /// - Parameter context: The shared context of the tool.
-    /// - Returns: The messages, or "No unread messages." A corrective for a
-    ///   call with no caller session, or for an error of the directory.
-    func execute(in context: SessionsToolContext) async throws -> String {
-        await context.answer(asCallerOf: Self.opString) { callerID in
-            let messages = try await context.directory.inbox(of: callerID, markRead: true)
-            let senders = try await Self.senderSummaries(of: messages, in: context.directory)
-            return SessionsToolText.inbox(of: messages, senders: senders)
-        }
-    }
-
-    /// The summary of each session that sent one of `messages`.
-    ///
-    /// - Parameters:
-    ///   - messages: The messages.
-    ///   - directory: The session directory.
-    /// - Returns: The summary of each sending session that the directory
-    ///   knows, by its id.
-    /// - Throws: The error of `summary(of:)`.
-    static func senderSummaries(
-        of messages: [SessionMessage], in directory: any SessionDirectory
-    ) async throws -> [ULID: SessionSummary] {
-        try await senderSummaries(of: messages) { sender in try await directory.summary(of: sender) }
-    }
-
-    /// The summary of each session that sent one of `messages`, from a
-    /// lookup that can see only some sessions, for example the sessions that
-    /// the viewer of an endpoint call can see.
-    ///
-    /// - Parameters:
-    ///   - messages: The messages.
-    ///   - summary: Gives the summary of a session, or `nil` for a session
-    ///     that the lookup does not give.
-    /// - Returns: The summary of each sending session that the lookup gives,
-    ///   by its id.
-    /// - Throws: The error of `summary`.
-    static func senderSummaries(
-        of messages: [SessionMessage], lookingUp summary: (ULID) async throws -> SessionSummary?
-    ) async throws -> [ULID: SessionSummary] {
-        var summaries: [ULID: SessionSummary] = [:]
-        // A loop and not a `map`: each lookup awaits the directory.
-        for case .session(let sender) in messages.map(\.from) where summaries[sender] == nil {
-            summaries[sender] = try await summary(sender)
-        }
-        return summaries
     }
 }

@@ -248,7 +248,7 @@ private struct SessionMessageSource {
         guard let target else {
             return []
         }
-        let senders = try await ReadInbox.senderSummaries(of: messages) { sender in
+        let senders = try await ReadMessage.senderSummaries(of: messages) { sender in
             try await context.sessions.summary(of: sender)
         }
         let visibleSenders = Set(senders.keys)

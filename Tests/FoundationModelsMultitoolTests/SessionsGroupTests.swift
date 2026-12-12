@@ -30,7 +30,7 @@ struct SessionsGroupTests {
     /// verb as its name, and each other field keeps its name.
     private static let extraFields = GraphQLCatalogGroup.Fields(
         query: [
-            "share": "share", "inbox": "inbox", "message": "message",
+            "share": "share", "message": "message",
             "messages": "messages",
             "pinnedSessions": "pinnedSessions", "recentSessions": "recentSessions",
             "unreadableFolders": "unreadableFolders", "externalSessions": "externalSessions",
