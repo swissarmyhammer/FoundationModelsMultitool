@@ -8,8 +8,8 @@
 //
 // **The capability makes the two operations one session.** The initializer
 // makes one `WebContext` and gives it to the tool. Thus the two operations
-// send each request through one session and one address guard, and they
-// share the page files of the session.
+// send each request through one session, and they share the page files of
+// the session.
 //
 // **The capability is off by default.** A host that never calls
 // `MultiTool.Builder.withWeb(configuration:sessionConfiguration:)` renders no
@@ -76,33 +76,9 @@ public struct WebCapability: Capability {
         configuration: WebConfiguration = .fromEnvironment(),
         sessionConfiguration: URLSessionConfiguration = .ephemeral
     ) throws {
-        try self.init(
-            configuration: configuration, sessionConfiguration: sessionConfiguration,
-            resolver: SystemHostResolver())
-    }
-
-    /// Makes the web capability over one session context, with the resolver
-    /// of its address guard.
-    ///
-    /// - Parameters:
-    ///   - configuration: The search providers in the order to try, the fetch
-    ///     policy, and the environment that the API keys come from.
-    ///   - sessionConfiguration: The configuration of the one `URLSession` of
-    ///     the capability.
-    ///   - resolver: The resolver of the address guard. A test gives a stub,
-    ///     thus no lookup goes to the network.
-    /// - Throws: The error of `OperationTool.init` when the schema of the
-    ///   operations of ``WebTool`` cannot be fused.
-    init(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver
-    ) throws {
         // The one context of the session. The tool holds it, thus the two
-        // operations share one session, one guard and the page files of the
-        // session.
-        let context = WebContext(
-            configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
+        // operations share one session and the page files of the session.
+        let context = WebContext(configuration: configuration, sessionConfiguration: sessionConfiguration)
 
         self.tools = [try WebTool(context: context)]
     }

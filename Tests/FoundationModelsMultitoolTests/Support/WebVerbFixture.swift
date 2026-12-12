@@ -2,8 +2,7 @@
 // `search` and `fetch`.
 //
 // Each test makes one `WebStub` and one `WebContext` over it. The context
-// uses the stub session and a resolver that gives a public address for each
-// host, thus no request and no lookup goes to the network. Each verb call goes
+// uses the stub session, thus no request goes to the network. Each verb call goes
 // through `WebVerbCall` of `MultitoolTestSupport`, the call that the live
 // web suites of `IntegrationTests/` make too.
 
@@ -51,8 +50,7 @@ struct WebVerbFixture {
         stub = WebStub(routes: routes)
         let configuration = try WebConfiguration(providers: providers ?? [Self.searxngProvider()], fetch: policy)
         context = WebContext(
-            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
-            resolver: PublicHostResolver())
+            configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// The SearXNG provider of the suite, at the base URL of

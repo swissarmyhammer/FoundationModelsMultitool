@@ -19,12 +19,12 @@ import Operations
 /// The `web` tool: find pages on the web, and read one page in parts.
 ///
 /// The operations are ``operations``. Each answer is the JSON text of a page:
-/// a ``WebSearchPage`` or a ``WebReadPage``. A bad argument, a refused
-/// address and a failed request each give a page with a `correction`, never
-/// a thrown error.
+/// a ``WebSearchPage`` or a ``WebReadPage``. A bad argument and a
+/// failed request each give a page with a `correction`, never a thrown
+/// error.
 ///
 /// **The tool is a value type.** Each copy shares the one `WebContext` of the
-/// tool: one session, one address guard and the page files of the session.
+/// tool: one session and the page files of the session.
 public struct WebTool: Tool, OperationDescribing {
     /// The raw payload: an `op` and the fields of one operation.
     public typealias Arguments = GeneratedContent

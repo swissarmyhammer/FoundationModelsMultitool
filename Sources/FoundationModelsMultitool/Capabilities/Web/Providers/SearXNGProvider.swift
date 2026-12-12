@@ -1,14 +1,11 @@
 // `SearXNGProvider` — the search provider of a SearXNG instance that the host
-// runs (web.md § "The provider list" and § "Security").
+// runs (web.md § "The provider list").
 //
-// The provider sends `GET <base>/search?q=…&format=json` and no key. The base
-// URL is host configuration, thus the chain sends the search request with no
-// guard check. The guard still checks each redirect hop of that request, and
-// each result URL that a snippet fetches. The request has no count field, thus
-// the count is the limit of the parse. A site adds a `site:<host>` term to
-// `q`. The provider reads `results`, and the snippet of a hit is the `content`
-// field of its result. It does not read `answers`, `infoboxes`, or
-// `suggestions`.
+// The provider sends `GET <base>/search?q=…&format=json` and no key. The
+// request has no count field, thus the count is the limit of the parse. A site
+// adds a `site:<host>` term to `q`. The provider reads `results`, and the
+// snippet of a hit is the `content` field of its result. It does not read
+// `answers`, `infoboxes`, or `suggestions`.
 
 import Foundation
 
@@ -52,10 +49,6 @@ struct SearXNGProvider: SearchProviderAdapter {
 
     /// `false`: the provider reads one results page.
     let sendsCount = false
-
-    /// `true`: the base URL of the instance is host configuration, thus the
-    /// guard does not check the search request.
-    let isHostConfiguration = true
 
     /// The base URL of the instance, for example `http://127.0.0.1:8888`.
     private let base: URL

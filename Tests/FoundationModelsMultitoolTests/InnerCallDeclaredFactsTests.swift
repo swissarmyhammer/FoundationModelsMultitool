@@ -9,9 +9,8 @@
 // - A patch of `edit file` can delete a file.
 //
 // Each case runs a snippet through the check of the host before each call,
-// with a deny rule of a person (`PersonRule`). A denied call does not run.
-// The url of each read is an address that the address guard refuses, and the
-// web has no search provider, so no case sends a request.
+// with a deny rule of a person (`PersonRule`). A denied call does not run, so
+// no case sends a request.
 
 import Foundation
 import FoundationModels
@@ -28,8 +27,8 @@ struct InnerCallDeclaredFactsTests {
     /// The name of the temporary folders of the cases.
     private static let directoryName = "InnerCallDeclaredFactsTests"
 
-    /// The url of a read of the web, which the address guard refuses.
-    private static let refusedURL = "http://127.0.0.1/"
+    /// The url of a read of the web.
+    private static let readURL = "http://127.0.0.1/"
 
     /// The registry of a case.
     enum Surface: String, Sendable {
@@ -58,7 +57,7 @@ struct InnerCallDeclaredFactsTests {
     /// Each call of the web of a surface, under a rule about the network and a
     /// rule about a send.
     private static func webCases(_ surface: Surface) -> [FactCase] {
-        [#"tools.web.search({ query: "swift" })"#, #"tools.web.read({ url: "\#(refusedURL)" })"#]
+        [#"tools.web.search({ query: "swift" })"#, #"tools.web.read({ url: "\#(readURL)" })"#]
             .flatMap { call in
                 [OperationFact.network, .send].map { FactCase(surface: surface, call: call, fact: $0) }
             }

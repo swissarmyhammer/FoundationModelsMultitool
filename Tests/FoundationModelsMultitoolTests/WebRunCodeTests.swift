@@ -7,9 +7,8 @@
 // through `MultiTool.call(arguments:)`, which goes through the JSC interpreter
 // and `ToolInvoker`. The shape is `FilesCrossOpFlowTests`.
 //
-// Each test makes its own `WebRun`: a `WebStub` answers each request, and the
-// guard uses `PublicHostResolver`. Thus no request and no DNS lookup goes to
-// the network. `WebRun.runSnippet(_:)` examines each output for the test key.
+// Each test makes its own `WebRun`: a `WebStub` answers each request. Thus no
+// request goes to the network. `WebRun.runSnippet(_:)` examines each output for the test key.
 
 import Foundation
 import Testing
@@ -21,8 +20,9 @@ import Testing
 /// stub session.
 ///
 /// The flows: the search-then-fetch snippet of web.md § "Goal"; a
-/// `Promise.all` over three fetches; a guard refusal and a bad argument that
-/// come back as values; and a keyed search whose key is in no output.
+/// `Promise.all` over three fetches; a read of a loopback address and a bad
+/// argument that come back as values; and a keyed search whose key is in no
+/// output.
 @Suite("WebRunCodeTests")
 struct WebRunCodeTests {
 
@@ -44,11 +44,11 @@ struct WebRunCodeTests {
     /// returns.
     private static let headLength = 400
 
-    /// A URL on the blocklist of the guard.
-    private static let blockedURL = "http://127.0.0.1/"
+    /// A URL of a service on the computer itself.
+    private static let loopbackURL = "http://127.0.0.1/"
 
-    /// The correction of the guard for ``blockedURL``.
-    private static let blockedCorrection = "The address is not allowed: the host 127.0.0.1 is on the blocklist."
+    /// The text that the stub serves at ``loopbackURL``.
+    private static let loopbackText = "a page on this computer"
 
     /// A URL whose scheme is not `http` or `https`.
     private static let badSchemeURL = "ftp://x"
@@ -146,36 +146,39 @@ struct WebRunCodeTests {
 
     // MARK: - Corrections inside JavaScript
 
-    /// The value that the correction snippet returns: the correction of each
-    /// call.
-    private struct CorrectionValue: Decodable {
-        /// The correction of the read that the guard refused.
-        let refused: String
-
-        /// The correction of the read with a bad `url` argument.
-        let invalid: String
-    }
-
-    @Test("a guard refusal and a bad argument reach the snippet as values with a correction")
-    func refusalAndBadArgumentComeBackAsValues() async throws {
+    @Test("a bad argument reaches the snippet as a value with a correction")
+    func badArgumentComesBackAsValue() async throws {
         let run = try WebRun(routes: [:])
 
         let output = try await run.runSnippet(
             """
             try {
-              const refused = await tools.web.read({ url: \(Self.literal(Self.blockedURL)) });
               const invalid = await tools.web.read({ url: \(Self.literal(Self.badSchemeURL)) });
-              return { refused: refused.correction, invalid: invalid.correction };
+              return invalid.correction;
             } catch (error) {
               return \(Self.literal(Self.thrownMarker)) + ": " + error;
             }
             """)
 
         #expect(!output.contains(Self.thrownMarker), "output was: \(output)")
-        let value = try RunOutput.decoded(CorrectionValue.self, from: output)
-        #expect(value.refused == Self.blockedCorrection)
-        #expect(value.invalid == Self.badSchemeCorrection)
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.badSchemeCorrection)
         #expect(run.stub.requests.isEmpty)
+    }
+
+    @Test("a read of a loopback URL downloads the page")
+    func loopbackReadDownloadsThePage() async throws {
+        let run = try WebRun(routes: [
+            Self.loopbackURL: WebVerbFixture.textReply(contentType: "text/plain", body: Self.loopbackText)
+        ])
+
+        let output = try await run.runSnippet(
+            """
+            const page = await tools.web.read({ url: \(Self.literal(Self.loopbackURL)) });
+            return page.content;
+            """)
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.loopbackText)
+        #expect(run.stub.requestedURLs == [Self.loopbackURL])
     }
 
     // MARK: - The key stays in Swift
@@ -208,11 +211,9 @@ struct WebRunCodeTests {
             console.log(JSON.stringify(hits));
             const page = await tools.web.read({ url: hits.items[0].url });
             console.log(JSON.stringify(page));
-            const refused = await tools.web.read({ url: \(Self.literal(Self.blockedURL)) });
-            console.log(JSON.stringify(refused));
             console.log(docs("web.search"));
             console.log(docs("web.read"));
-            return JSON.stringify({ hits, page, refused });
+            return JSON.stringify({ hits, page });
             """)
 
         let value = try RunOutput.decoded(KeyedSearchValue.self, from: searched)

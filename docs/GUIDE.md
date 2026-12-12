@@ -420,6 +420,11 @@ under `tools.web`:
 
 The web has no GraphQL group: each operation has tool exposure only.
 
+A read goes where the model asks. The capability checks no address: a URL on
+the computer itself or on a private network is fetched like any other. A host
+that must restrict a read does it with a rule at the lifecycle event of the
+call of the web tool.
+
 The page files stay, as the output of the shell does. No code removes them:
 not at the end of a session, and not after a crash. The user removes them by
 hand. Each response body and each converted page is one file in
@@ -463,8 +468,8 @@ only in that one search, also in its relaxed run. The next search asks it
 again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
-replaces the first: the last call wins. A key stays in Swift. The sandbox, the
-rendered surface, and each result never show a key value.
+replaces the first: the last call wins. A key stays in Swift: no parameter of
+`tools.web.*` takes one.
 
 ### Git
 

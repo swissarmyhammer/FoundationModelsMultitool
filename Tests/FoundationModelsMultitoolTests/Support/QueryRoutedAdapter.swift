@@ -54,7 +54,6 @@ struct QueryRoutedAdapter: SearchProviderAdapter {
     var sendsCount: Bool { wrapped.sendsCount }
 
     /// `true` when the endpoint of the wrapped adapter is host configuration.
-    var isHostConfiguration: Bool { wrapped.isHostConfiguration }
 
     /// Makes the request of the wrapped adapter, with the URL of the query
     /// text.

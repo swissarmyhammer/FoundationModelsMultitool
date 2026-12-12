@@ -68,10 +68,6 @@ struct DuckDuckGoHTMLProvider: SearchProviderAdapter {
     /// `false`: the provider reads one results page.
     let sendsCount = false
 
-    /// `false`: the endpoint is fixed, thus the guard checks the search
-    /// request.
-    let isHostConfiguration = false
-
     /// Makes a `POST` request with the query as a form body. The provider has
     /// no key and does not read the key value.
     ///

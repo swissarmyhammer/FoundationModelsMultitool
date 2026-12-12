@@ -245,31 +245,8 @@ extension MultiTool.Builder {
         configuration: WebConfiguration = .fromEnvironment(),
         sessionConfiguration: URLSessionConfiguration = .ephemeral
     ) throws -> Self {
-        try withWeb(
-            configuration: configuration, sessionConfiguration: sessionConfiguration,
-            resolver: SystemHostResolver())
-    }
-
-    /// Queues the web capability, with the resolver of its address guard.
-    /// The rules of `withWeb(configuration:sessionConfiguration:)` apply.
-    ///
-    /// - Parameters:
-    ///   - configuration: the search providers, the fetch policy, and the
-    ///     environment that the API keys come from.
-    ///   - sessionConfiguration: the configuration of the one `URLSession`
-    ///     of the capability.
-    ///   - resolver: the resolver of the address guard. A test gives a
-    ///     stub, thus no lookup goes to the network.
-    /// - Throws: the error of `OperationTool.init` when the schema of the
-    ///   operations of `WebTool` cannot be fused.
-    @discardableResult
-    func withWeb(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver
-    ) throws -> Self {
         let capability = try WebCapability(
-            configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
+            configuration: configuration, sessionConfiguration: sessionConfiguration)
         return withCapability(capability, replacing: { $0 is WebCapability })
     }
 

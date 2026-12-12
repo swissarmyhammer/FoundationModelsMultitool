@@ -33,12 +33,6 @@ struct WebContextTests {
         }
     }
 
-    @Test("only the searxng provider maps to an adapter of host configuration")
-    func onlySearXNGIsHostConfiguration() throws {
-        let hostConfigured = try Self.everyProvider.filter { $0.searchAdapter.isHostConfiguration }.map(\.name)
-        #expect(hostConfigured == ["searxng"])
-    }
-
     @Test("the searxng adapter sends its request to the base URL of the provider")
     func searxngAdapterUsesTheBaseURL() throws {
         let base = try #require(URL(string: Self.searxngBase))
@@ -56,7 +50,7 @@ struct WebContextTests {
         let stub = WebStub(routes: [Self.searxngSearchURL: reply])
         let context = WebContext(
             configuration: stub.inPageDirectory(WebConfiguration(providers: [.searxng(base)])),
-            sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
+            sessionConfiguration: stub.sessionConfiguration)
         let outcome = await context.searchChain.search(WebSearchQuery(text: "swift"))
         let expectedHits = try KeyedProviderCase.searxng.parse(body)
         #expect(outcome == .hits(provider: "searxng", hits: expectedHits, notes: []))
@@ -68,7 +62,7 @@ struct WebContextTests {
         let policy = WebFetchPolicy(userAgent: "WebContextTests")
         let context = WebContext(
             configuration: WebConfiguration(providers: [], fetch: policy),
-            sessionConfiguration: .ephemeral, resolver: PublicHostResolver())
+            sessionConfiguration: .ephemeral)
         #expect(context.fetcher.policy == policy)
     }
 }
