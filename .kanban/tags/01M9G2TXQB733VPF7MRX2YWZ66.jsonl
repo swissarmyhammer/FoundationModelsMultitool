@@ -1,0 +1,1 @@
+{"id":"01M9G2TXQC6ZW88C75DKSNQMXQ","timestamp":"2026-12-10T13:38:42.028262Z","op":"create","item_id":"01M9G2TXQB733VPF7MRX2YWZ66","forward_patch":"--- original\n+++ modified\n@@ -0,0 +1,2 @@\n+color: fbca04\n+tag_name: warning\n","reverse_patch":"--- original\n+++ modified\n@@ -1,2 +0,0 @@\n-color: fbca04\n-tag_name: warning\n","transaction_id":null}

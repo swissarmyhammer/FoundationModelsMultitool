@@ -1,6 +1,15 @@
 ---
 assignees:
 - claude-code
+comments:
+- actor: claude-code
+  id: 01m99etbjg794srx311kfeesnh
+  text: |-
+    ### Lane E: the pages AND the filter of Query.files in one lane (coordinator, 2026-12-07)
+    - The filter is a part of the page identity, so the pages and `filter` of `Query.files` and of `list files` go together in lane E.
+    - The file item becomes a `SearchableMetadata` with exactly the keys `name`, `path`, `kind` (file/folder), `ext`, `modified`; the tool text states them.
+    - Use `ListPaging` / `PageList` with the filter in the list parts; the shared pieces (a coded INVALID_QUERY, a list-filter helper of the registry, a public filter part format and `PageRequest.after(in:)` of Extras) come; until then each own piece is ONE function, so the change is one line.
+  timestamp: 2026-12-07T23:53:25.328271+00:00
 position_column: todo
 position_ordinal: a580
 title: The list of files gives pages of 10 with a cursor

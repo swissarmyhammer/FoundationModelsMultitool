@@ -23,6 +23,10 @@ comments:
     - Places that break the rule on main 7c6a378f: Log.defaultLimit and Commit.defaultLimit (own 10s, no alias first, a correction in place of INVALID_PAGE_SIZE); git.branches, git.status, git.changes and git.diff (no pages); shell grepHistory defaultGrepResultLimit (own 10, no cursor); listCommands (to verify); the endpoint searchSessions default 20 (SessionsGraphSearch.swift:299) and SessionTranscriptSearcher.maximumCount 20 (a clamp, public); searchTools with no limit gives each entry (SearchToolsTool.swift:183, :235); files glob cap 10000, grep and list with no page.
     - In work: git and shell on shell-pages. Next: the endpoint search and maximumCount, searchTools, then files.
   timestamp: 2026-12-07T14:26:50.963143+00:00
+- actor: claude-code
+  id: 01m9dyk224s02n6eecrdkmtsqt
+  text: Extras step 4 (our branch `extras-step4` 0d7d35bd) removes `GraphQLCatalogConformance.problems(tool:endpoint:)`, so the known issue "limit takes no first" is no longer in a test after the step-4 window. This card stays open; the fix needs its own test.
+  timestamp: 2026-12-09T17:46:01.156211+00:00
 position_column: todo
 position_ordinal: '9480'
 title: Each list gives pages of 10 with a cursor

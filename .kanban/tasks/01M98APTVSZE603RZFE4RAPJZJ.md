@@ -37,8 +37,16 @@ comments:
     Decided by the coordinator (2026-12-07, option A): list messages, show message and add message can go first; read inbox STAYS until the Router and Extras call markRead(_:of:) exists; then edit message comes and read inbox goes in one step. Until then read inbox is a stated name that the contract does not have (reason: no mark of some messages; Router card of markRead).
     Open: the message noun, the entry rename; the review of step 1.
   timestamp: 2026-12-07T16:31:38.722540+00:00
-position_column: doing
-position_ordinal: a580
+- actor: wballard
+  id: 01m9fvqpfkpjv95fk8wcz4n582
+  text: 'On main: the share noun and the five edits in edit session (55cc8306, 2acf280e, b0b3384d). The messages part is overtaken by the surface of 2026-12-08 (send message, reply message, read inbox stay tool operations; edit message is on branch message-edit-read). QUESTION FOR THE USER: does the entry rename still go (TranscriptMessage to TranscriptEntry, Session.messages to entries, messageNumber to entryNumber, MISSING_MESSAGE_SOURCE to MISSING_ENTRY_SOURCE, SessionTranscriptMessageSource to SessionTranscriptEntrySource), or does this card close?'
+  timestamp: 2026-12-10T11:34:36.275458+00:00
+- actor: wballard
+  id: 01m9fxrj01acdjb275mmcbe9c4
+  text: 'CLOSED with no rename (coordinator, 2026-12-10): the user''s decision ''The unit of a transcript is the message'' (2026-12-06, contract line 240) wins over line 58''s last sentence (a session''s docs commit 3fa31c54 with no quote of the user). TestudoApp removes that sentence. The share and edit-session parts are on main.'
+  timestamp: 2026-12-10T12:10:01.601812+00:00
+position_column: done
+position_ordinal: ffffffffffb380
 title: Each operation name is a verb and a noun of the contract
 ---
 ## Why

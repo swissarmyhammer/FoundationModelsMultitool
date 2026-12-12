@@ -224,8 +224,37 @@ comments:
   id: 01m98a9j96qefrehejrn05b6j7
   text: 'Order of the user (2026-12-07, contract TestudoApp f06aadeb, rule 5): each verb of each tool has a GraphQL field with the same parameter names and aliases. New endpoints come for git (01M98A3KTCYXXTF03860W0TJ81), shell (01M98A4AH77WS3VATNHZ36S2CR), web (01M98A4N37WCJ03QF9BYTTFSW1), environment (01M98A50TKEVK15XPJF2TVP20W) and the MCP server tools (01M98A5B5Y65BZ9A2N2EWGGPCZ). Each reads one alias table for the tool and the endpoint. The one function of this card must cover these new tools and fields, also the arguments of an MCP server tool, which come from the schema of the server. The alias `find` of `search` is card 01M98A8VK8FJCHQJPRNJDXGEKT. The mcpServers names `secretHeaders` and `headerSecrets` are card 01M98A6J7NZ3YBHAP4D2CMPH0N.'
   timestamp: 2026-12-07T13:15:06.407+00:00
-position_column: todo
-position_ordinal: 8c80
+- actor: wballard
+  id: 01m9fvqmra655dq8ks4kpebvt4
+  text: 'Waits for the step 5 lane: the work changes ToolInvoker and the files verbs (files.write.content, files.edit.content, git.diff.leftText/rightText) and FilesAliasTests; step5-old-surface edits FilesCapability.swift, FileNames.swift, the git verbs and the Invocation files. Still real on origin/main a7a795e6: Extras ParameterReader exists and SessionsPayloadReader uses it, but ToolInvoker.renamingArguments does not, and no parameter has acceptsEmptyText.'
+  timestamp: 2026-12-10T11:34:34.506826+00:00
+- actor: claude-code
+  id: 01m9gspp25nh8m39fp7qwzz14m
+  text: |-
+    ### implement — stuck
+    - evidence: no files changed. The one function is Extras ParameterReader (at our pin 6614ca1 only the op inference uses it). The named-op path, OperationError.conflictingParameter and acceptsEmptyText are uncommitted on Extras branch parameter-reader (Extras card 01M978J57400RCHFR1ATB4XPCA).
+    - open here after Extras pushes: ToolInvoker.swift:697 renamingArguments uses the reader; SessionsPayloadReader.swift:181 and :190 no longer take the first value; declare acceptsEmptyText for files write/edit and git diff texts; the table test.
+    - decided by the lead: remove ArgumentAliases.swift:163 ambiguousClaim (an alias of two parameters stands for none, as the card's accepted design says).
+    - GraphQL needs no change: it is strict.
+    - next: waits for the Extras commit id
+  timestamp: 2026-12-10T20:18:20.357836+00:00
+- actor: claude-code
+  id: 01m9gw6r7v6xk8hbqka0gcphcj
+  text: |-
+    ### unblocked
+    - evidence: Extras main bfb4348 has the reader: ParameterReader.read/payload (unchanged), ParameterSpellings(name:aliases:acceptsEmptyText:), OperationError.conflictingParameter, acceptsEmptyText on @OperationParam/ParamMeta/OperationParameterDescriptor
+    - next: pin bfb4348; ToolInvoker and SessionsPayloadReader use the reader; mark acceptsEmptyText on files.write.content, files.edit.content, files.edit.replace, git.diff.leftText, git.diff.rightText; change the twoNameCalls/twoNameWrites cases in FilesAliasTests; remove ArgumentAliases.ambiguousClaim; look at GitNames.commit giving sha/commit/revision to both ref and rev. Starts when a lane slot frees.
+  timestamp: 2026-12-10T21:02:04.027844+00:00
+- actor: claude-code
+  id: 01m9h86s62edh3q5a9wyh08nst
+  text: |-
+    ### review — clean
+    - evidence: main c0054a0e (5553 passed, 1 known issue); pin Extras 076bc6ae; sah review: 7 then 2 findings fixed, last pass 0
+    - one Extras reader everywhere, also in the JavaScript preamble; two different values are refused (CONFLICTING_PARAMETER); ambiguousClaim removed; the host check sees the arguments after the reader
+    - next: Extras can be told that this package no longer uses OperationResolver.unwrappingArguments
+  timestamp: 2026-12-11T00:31:47.906228+00:00
+position_column: done
+position_ordinal: ffffffffffd880
 title: One function reads the spellings of a parameter, in code mode and in each tool
 ---
 ## Why

@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: 9a80
+comments:
+- actor: wballard
+  id: 01m9fvqr2qab770ctjgqwgscq5
+  text: 'STALE: the surface of 2026-12-08 decides that MCP server tools are FOUND only (searchTools, then runCode), with no GraphQL field.'
+  timestamp: 2026-12-10T11:34:37.911940+00:00
+position_column: done
+position_ordinal: ffffffffffae80
 title: The tools of a connected MCP server are available through GraphQL
 ---
 ## Why

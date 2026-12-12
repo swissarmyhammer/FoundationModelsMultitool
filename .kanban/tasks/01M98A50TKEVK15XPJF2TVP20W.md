@@ -22,8 +22,12 @@ comments:
 
     What the host must give: nothing new; the environment context of the tool. The host rule of ACPAgent reads one mark on each field: "safe for an external viewer" or "not safe". No field with the mark "not safe" goes to main before the id of that rule.
   timestamp: 2026-12-07T14:16:37.926794+00:00
-position_column: todo
-position_ordinal: '9980'
+- actor: wballard
+  id: 01m9fvqbvy7gr3psjnr7cwyeeg
+  text: 'STALE: overtaken by card gn6mxr2 (done at e8b1bdd4): the environment group with now, os and variables, the same filter and secret handling as the verb, and the field marks of 394778ce.'
+  timestamp: 2026-12-10T11:34:25.406007+00:00
+position_column: done
+position_ordinal: ffffffffffac80
 title: The environment verbs have a GraphQL endpoint
 ---
 ## Why

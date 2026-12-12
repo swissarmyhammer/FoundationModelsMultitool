@@ -12,8 +12,8 @@ comments:
     The rest that this card now holds: when a hidden session continues a row, the host sends the row again, and an external client gets the row with no different field. The client can thus learn that something that it cannot see changed the row, for example a hidden continue. It never gets the id of the hidden session, and it loses no row.
     The two failures of the fifth review (a row that goes back to an earlier value, with a combining host or between the two reads of the start) and the missing first event cannot occur any more: there is no compare and no read at the start. docs/SECURITY.md says this in the section "What the feed of the external sessions does not hide". The known issue test and the program of 1850 sequences are gone with the filter.
   timestamp: 2026-12-07T12:43:00.412960+00:00
-position_column: todo
-position_ordinal: '9180'
+position_column: done
+position_ordinal: ffffffffe580
 title: An external client learns that something hidden changed an external session row
 ---
 ## What stays open

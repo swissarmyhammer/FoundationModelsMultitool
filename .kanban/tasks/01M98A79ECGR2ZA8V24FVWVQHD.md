@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: '9e80'
+comments:
+- actor: wballard
+  id: 01m9fvqv5cbhdwdjm8xq2vkwxf
+  text: 'STALE: overtaken by the snapshots group and noun tool on main: Mutation.takeSnapshot and rollbackSnapshot, take snapshot with exposure .both, rollback snapshot .graphQL; the old verbs go with step 5.'
+  timestamp: 2026-12-10T11:34:41.068573+00:00
+position_column: done
+position_ordinal: ffffffffffaf80
 title: 'The snapshots verbs and the snapshots endpoint: take snapshot has no field, and the differences'
 ---
 ## Why

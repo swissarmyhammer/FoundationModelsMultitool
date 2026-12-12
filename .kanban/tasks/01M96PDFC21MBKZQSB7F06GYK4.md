@@ -580,8 +580,14 @@ comments:
     - Engine: `review sha b0b3384d..6c541dcc`: 0 findings (7 attempted). The tool rule code-hygiene/dead-code-swift failed: its fresh build of main fails at SessionsToolText.swift (Extras main has SessionDirectoryError.unknownMessage). The pin step (branch extras-mark-read: Extras dec6769, Router 70db1e65) corrects that build; then the engine runs again on the range.
     - next: the engine again after the pin step, then done.
   timestamp: 2026-12-07T17:01:55.238276+00:00
-position_column: review
-position_ordinal: '8e80'
+- actor: claude-code
+  id: 01m98sxm5dwgc3sjr6r1txbb98
+  text: |-
+    ### review — clean, done
+    - Engine: `review sha b0b3384d..6c541dcc` on the main checkout at main 8fce391e (pins of cb801b60, clean tree, built first): 0 findings, 7 attempted, 0 failed, each tool rule ran. With the review by hand of the earlier comments, no finding is open. The code is on main.
+  timestamp: 2026-12-07T17:48:12.333450+00:00
+position_column: done
+position_ordinal: ffffffffc480
 title: Limits with no source that cut what a model reads or refuse a correct call
 ---
 ## Why

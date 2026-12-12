@@ -6,8 +6,34 @@ comments:
   id: 01m98ad3nd2kv4jgvv56k9mawb
   text: 'The git lists are one of the places for the Extras cursor form and INVALID_CURSOR: tools.git.log (commits) and tools.git.commit (files) give `nextCursor` and take `cursor` (branch log-skip, card 01M977X9QNC5DKNCXR9WR2QBRD). Today the cursor text is `<sha>:<skip>` (Capabilities/Git/GitPageCursor.swift), and a bad cursor or a limit below 1 is a `correction` text in the result.'
   timestamp: 2026-12-07T13:17:02.509618+00:00
-position_column: todo
-position_ordinal: 9f80
+- actor: claude-code
+  id: 01m9cv1g9shz7cddab1t8y56yv
+  text: 'The sessions group check (^1ez7eqn) names three known issues of this card for `list` → `Query.sessions`: it has no `first`, no `after`, and it does not give a non-null SessionPage. Fixing them breaks TestudoApp. In the same break, the search''s `first` default goes from 20 to 10 (the page standard), and `SessionSearchConnection.items` becomes a non-null list. Those two wait for ^tkp74wr Part B.'
+  timestamp: 2026-12-09T07:24:45.753959+00:00
+- actor: claude-code
+  id: 01m9dd2em75gzxx8cx1jgbee1d
+  text: |-
+    The sessions LIST part is on BRANCH `sessions-list-page` at 797b1cc5. Its full run on 07f37273 passed 4890 tests; the two review commits after it had filtered runs. It is HELD until TestudoApp says "ready", and merges with Part B of ^tkp74wr.
+    - `Query.sessions(first: Int = 10, after, filter: String): SessionPage!` (items, nextCursor, unknownKeys, total).
+    - `SessionFilter` and `sessionPage` are gone, with no alias.
+    - At the merge: raise the sessions endpoint `version` (a break), and make one full run on the merged head with Part B.
+    - Open: a filter for live sessions only (no registry key yet); asked of TestudoApp.
+    - The known issue "limit of list sessions has no alias first" stays, because `first` alone is the rule for `list external sessions`.
+  timestamp: 2026-12-09T12:39:51.175842+00:00
+- actor: claude-code
+  id: 01m9dxmb2a291mhqr0y1xrj6fm
+  text: 'Step B1 is on main c4387c7a: sessions endpoint version 5; `sessions(first:after:filter:)` and `recentSessions(first:after:)` give SessionPage (full run 5002 tests). It stays OPEN for `searchSessions` (Part B of ^tkp74wr), which waits for ACPAgent step (a).'
+  timestamp: 2026-12-09T17:29:14.570954+00:00
+- actor: wballard
+  id: 01m9e6pjwf25hq7vv36ska52re
+  text: The lists are on main c4387c7a. The search part is branch sessions-search-b2 672b8cc1 (ready; waits for ACPAgent's matching commit, its card v0rqqsr).
+  timestamp: 2026-12-09T20:07:45.295099+00:00
+- actor: wballard
+  id: 01m9g4r3fb90ngtfeac3xsfd9j
+  text: 'Done on main f516027b (full run 5301 tests; reviews PASS): searchSessions(query:, filter:, folder:, session:, trashed: Boolean = false, first: Int = 10, after:) with items, total (counts sessions) and matchedKeys; the first search port, its parser and its date order are gone; no GraphQL aliases; sessions endpoint version 6. ACPAgent''s side: lane/cursor-b2 8bec4e69.'
+  timestamp: 2026-12-10T14:12:06.763146+00:00
+position_column: done
+position_ordinal: ffffffffffbb80
 title: Each list and search of the Multitool endpoints gives a Page of 10 with first and after
 ---
 ## Why

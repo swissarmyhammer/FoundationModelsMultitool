@@ -53,8 +53,16 @@ comments:
     - review: not run
     - next: fix the stale-pid kill race in card ^sg5c7fw (ShellCommandGateTests.withChild) and the fd leak in card ^bbteafx. A person decides if this card stays open.
   timestamp: 2026-12-06T13:16:40.807072+00:00
-position_column: doing
-position_ordinal: '80'
+- actor: wballard
+  id: 01m9fvqkhefxrtsnatpe7rh2vq
+  text: 'QUESTION FOR THE USER: no cause is in this repository (research comment of 2026-12-06), and the stale-pid kill race ^sg5c7fw is fixed on main at c922e2d2. Do we keep this card open to catch the next full run that ends with exit 1 and no summary (stderr kept), or close it?'
+  timestamp: 2026-12-10T11:34:33.262159+00:00
+- actor: wballard
+  id: 01m9fxqzyjypcwnf411b3tf6km
+  text: 'CLOSED (coordinator, with the user''s rule): no cause in this repository; the stale-pid race is fixed (c922e2d2). A new case gets a new card with its kept stderr.'
+  timestamp: 2026-12-10T12:09:43.122163+00:00
+position_column: done
+position_ordinal: ffffffffffb280
 title: Full swift test run ended with exit 1 and no summary
 ---
 During /finish of ^3m46tyv (2026-12-06), one full `swift test` run ended with exit 1. It gave no Swift Testing summary. Its log showed no failed test, no issue and no warning in package code. A second full run with the same code passed (3414 tests in 291 suites).

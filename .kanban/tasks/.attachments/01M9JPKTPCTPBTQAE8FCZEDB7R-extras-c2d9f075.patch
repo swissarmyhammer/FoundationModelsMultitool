@@ -1,0 +1,306 @@
+diff --git a/Package.resolved b/Package.resolved
+index d1487e02..0058c636 100644
+--- a/Package.resolved
++++ b/Package.resolved
+@@ -52,7 +52,7 @@
+       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
+       "state" : {
+         "branch" : "main",
+-        "revision" : "2c23d2006987e871c00cb588a2efa89b07745b4a"
++        "revision" : "c2d9f075c203922c78cb608a37266e8e04229e5a"
+       }
+     },
+     {
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/Environment/EnvironmentGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/Environment/EnvironmentGraph.swift
+index fe3ced44..5520bc14 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/Environment/EnvironmentGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/Environment/EnvironmentGraph.swift
+@@ -138,7 +138,7 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? EnvironmentGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The schema of the endpoint in SDL. The schema is built once for each
+@@ -148,9 +148,10 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
+         Self.schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``EnvironmentGraphAPI/builtSchema``), or the error of that build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: EnvironmentGraphAPI.builtSchema)
++    /// The schema that the process built one time in Swift (``EnvironmentGraphAPI/builtSchema``), or the error of that
++    /// build.
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        EnvironmentGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs one GraphQL document.
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraph.swift
+index 55db2178..f494fc93 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/Files/FilesGraph.swift
+@@ -130,7 +130,7 @@ public struct FilesGraph: GraphQLEndpoint {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? FilesGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The schema of the endpoint in SDL. The schema is built once for each
+@@ -140,10 +140,10 @@ public struct FilesGraph: GraphQLEndpoint {
+         Self.schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``FilesGraphAPI/builtSchema``), or the error of that
++    /// The schema that the process built one time in Swift (``FilesGraphAPI/builtSchema``), or the error of that
+     /// build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: FilesGraphAPI.builtSchema)
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        FilesGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs one GraphQL document.
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/Git/GitGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/Git/GitGraph.swift
+index 98a55d5b..6046aa1b 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/Git/GitGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/Git/GitGraph.swift
+@@ -179,7 +179,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? GitGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The schema of the endpoint in SDL. The schema is built once for each
+@@ -189,9 +189,10 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
+         Self.schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``GitGraphAPI/builtSchema``), or the error of that build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: GitGraphAPI.builtSchema)
++    /// The schema that the process built one time in Swift (``GitGraphAPI/builtSchema``), or the error of that
++    /// build.
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        GitGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs one GraphQL document.
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/GraphQLSchemaOnlyGroup.swift b/Sources/FoundationModelsMultitool/Capabilities/GraphQLSchemaOnlyGroup.swift
+index d98ae286..9ee6d96d 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/GraphQLSchemaOnlyGroup.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/GraphQLSchemaOnlyGroup.swift
+@@ -13,7 +13,6 @@
+ 
+ import FoundationModelsExtras
+ import GraphQL
+-import Graphiti
+ 
+ /// An endpoint of this package whose group has static values only: its name, its version, its scope, its SDL, its
+ /// marks and its name hints need no store. Both its live group and its schema-only group come from these values.
+@@ -27,8 +26,9 @@ protocol SchemaOnlyGroupSource {
+     /// The scope of the endpoint.
+     static var endpointScope: GraphQLEndpointScope { get }
+ 
+-    /// The SDL of the schema that the process built one time, or the error of that build.
+-    static var builtSDL: Result<String, any Error> { get }
++    /// The schema that the process built one time in Swift, which runs the documents of the endpoint, or the error of
++    /// that build.
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> { get }
+ 
+     /// Gives the marks of the group. They read only static values.
+     ///
+@@ -54,6 +54,18 @@ protocol SchemaOnlyGroupSource {
+ }
+ 
+ extension SchemaOnlyGroupSource {
++    /// The schema that runs the documents of the endpoint (``GraphQLEndpoint/executableSchema``), or `nil` when it did
++    /// not build. The live endpoint and the schema-only endpoint give this one schema, so the gate reads each default
++    /// as the resolver gets it. A schema from the SDL is not that schema.
++    static var runningSchema: GraphQLSchema? {
++        try? builtGraphQLSchema.get()
++    }
++
++    /// The SDL of ``runningSchema``, or the error of its build.
++    static var builtSDL: Result<String, any Error> {
++        builtGraphQLSchema.map { schema in printSchema(schema: schema) }
++    }
++
+     /// The SDL of the endpoint. When the build of the schema failed, the text is empty, and each call of the live
+     /// endpoint throws the error of the build.
+     static var schemaText: String {
+@@ -81,8 +93,8 @@ extension SchemaOnlyGroupSource {
+     /// - Returns: The group.
+     static func describedGroup(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
+         let endpoint = SchemaOnlyGraphQLEndpoint(
+-            name: endpointName, version: schemaVersion, scope: endpointScope, schema: schemaText, fieldMarks: marks,
+-            nameHints: [:])
++            name: endpointName, version: schemaVersion, scope: endpointScope, schema: schemaText,
++            executableSchema: runningSchema, fieldMarks: marks, nameHints: [:])
+         return group(marks: marks, endpoint: { _ in endpoint })
+     }
+ 
+@@ -97,7 +109,7 @@ extension SchemaOnlyGroupSource {
+         let marks = describedMarks()
+         let hints = describedNameHints(marks: marks)
+         return hints.applied(to: describedGroup(marks: marks))
+-            .schemaOnly(version: schemaVersion, endpointNameHints: hints.package)
++            .schemaOnly(version: schemaVersion, executableSchema: runningSchema, endpointNameHints: hints.package)
+     }
+ }
+ 
+@@ -119,27 +131,21 @@ extension StaticallyMarkedGroupSource {
+ 
+ extension GraphQLCatalogGroup {
+     /// Gives the schema-only form of this group: the same group, with a `SchemaOnlyGraphQLEndpoint` of its name, its
+-    /// scope, its SDL and its marks for each session.
++    /// scope, its SDL, its running schema and its marks for each session.
+     ///
+     /// - Parameters:
+     ///   - version: The version of the schema of the endpoint of the group.
++    ///   - executableSchema: The schema that runs the documents of the live endpoint, built in Swift, or `nil` for
++    ///     none.
+     ///   - endpointNameHints: The name hints of the live endpoint, in the names of its own SDL
+     ///     (``GroupNameHints/package``). They are not the hints of the group when the group renames its fields.
+     /// - Returns: The group, with each other value the same.
+-    func schemaOnly(version: String, endpointNameHints: [String: String]) -> GraphQLCatalogGroup {
++    func schemaOnly(
++        version: String, executableSchema: GraphQLSchema?, endpointNameHints: [String: String]
++    ) -> GraphQLCatalogGroup {
+         let endpoint = SchemaOnlyGraphQLEndpoint(
+-            name: name, version: version, scope: scope, schema: sdl, fieldMarks: fieldMarks,
+-            nameHints: endpointNameHints)
++            name: name, version: version, scope: scope, schema: sdl, executableSchema: executableSchema,
++            fieldMarks: fieldMarks, nameHints: endpointNameHints)
+         return with(endpoint: { _ in endpoint })
+     }
+-
+-    /// Gives the SDL of a schema that the process built one time.
+-    ///
+-    /// - Parameter built: The schema, or the error of its build.
+-    /// - Returns: The SDL, or the error of the build.
+-    static func sdl<Resolver, Context>(
+-        of built: Result<Schema<Resolver, Context>, any Error>
+-    ) -> Result<String, any Error> {
+-        built.map { schema in printSchema(schema: schema.schema) }
+-    }
+ }
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersGraph.swift
+index 2e3fc11e..9055ba09 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersGraph.swift
+@@ -146,7 +146,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? MCPServersGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The SDL of the schema: ``sdl``.
+@@ -160,10 +160,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
+         schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``MCPServersGraphAPI/builtSchema``), or the error of
+-    /// that build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: MCPServersGraphAPI.builtSchema)
++    /// The schema that the process built one time in Swift (``MCPServersGraphAPI/builtSchema``), or the error of that
++    /// build.
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        MCPServersGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs a query or a mutation.
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraph.swift
+index a4037086..5090a704 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionsGraph.swift
+@@ -404,7 +404,7 @@ public final class SessionsGraph: GraphQLEndpoint {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? SessionsGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The schema of the endpoint in SDL. The schema is built once for each
+@@ -414,10 +414,10 @@ public final class SessionsGraph: GraphQLEndpoint {
+         Self.schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``SessionsGraphAPI/builtSchema``), or the error of that
++    /// The schema that the process built one time in Swift (``SessionsGraphAPI/builtSchema``), or the error of that
+     /// build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: SessionsGraphAPI.builtSchema)
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        SessionsGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs one GraphQL document.
+diff --git a/Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraph.swift b/Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraph.swift
+index e03b456e..b55118e3 100644
+--- a/Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraph.swift
++++ b/Sources/FoundationModelsMultitool/Capabilities/Snapshots/SnapshotsGraph.swift
+@@ -217,7 +217,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
+ 
+     /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
+     public var executableSchema: GraphQLSchema? {
+-        try? SnapshotsGraphAPI.builtSchema.get().schema
++        Self.runningSchema
+     }
+ 
+     /// The schema of the endpoint in SDL. The schema is built once for each
+@@ -227,10 +227,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
+         Self.schemaText
+     }
+ 
+-    /// The SDL of the schema that the process built one time (``SnapshotsGraphAPI/builtSchema``), or the error of
+-    /// that build.
+-    static var builtSDL: Result<String, any Error> {
+-        GraphQLCatalogGroup.sdl(of: SnapshotsGraphAPI.builtSchema)
++    /// The schema that the process built one time in Swift (``SnapshotsGraphAPI/builtSchema``), or the error of that
++    /// build.
++    static var builtGraphQLSchema: Result<GraphQLSchema, any Error> {
++        SnapshotsGraphAPI.builtSchema.map(\.schema)
+     }
+ 
+     /// Runs one GraphQL document.
+diff --git a/Tests/FoundationModelsMultitoolTests/SchemaOnlyGroupTests.swift b/Tests/FoundationModelsMultitoolTests/SchemaOnlyGroupTests.swift
+index a71ca06a..9edf3093 100644
+--- a/Tests/FoundationModelsMultitoolTests/SchemaOnlyGroupTests.swift
++++ b/Tests/FoundationModelsMultitoolTests/SchemaOnlyGroupTests.swift
+@@ -138,6 +138,14 @@ struct SchemaOnlyGroupTests {
+         #expect(try Self.decode(json).firstCode == SchemaOnlyGraphQLEndpoint.StoreNotBound.code)
+     }
+ 
++    @Test("the schema-only endpoint gives the schema that runs the documents of its group", arguments: Group.allCases)
++    func theSchemaOnlyEndpointGivesItsRunningSchema(_ group: Group) throws {
++        let endpoint = try group.schemaOnlyGroup().endpoint(nil)
++
++        #expect(endpoint.executableSchema === group.liveGroup().endpoint(nil).executableSchema)
++        #expect(endpoint.executableSchema != nil)
++    }
++
+     /// The start of each line of the output of the exit test that holds the fingerprint of one group.
+     private static let fingerprintMark = "schema-only-group: "
+ 
+@@ -273,6 +281,10 @@ enum GroupFingerprint {
+     /// - Parameter value: The value.
+     /// - Returns: The text.
+     private static func text(ofValue value: Any) -> String {
++        // A schema is a graph of objects with cycles, which a walk of its children does not end: its SDL says it.
++        if let schema = value as? GraphQLSchema {
++            return printSchema(schema: schema)
++        }
+         let mirror = Mirror(reflecting: value)
+         let parts = mirror.children.map { child in "\(child.label ?? ""):\(text(ofValue: child.value))" }
+         guard !parts.isEmpty else {
