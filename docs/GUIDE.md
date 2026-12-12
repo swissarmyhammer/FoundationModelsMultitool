@@ -1053,6 +1053,20 @@ These are the operations that only a session has:
 | none | none | `Query.unreadableFolders` |
 
 - `tag` and `untag` each do a part of the work of `edit session`.
+- An absent `id` means the caller session, for `forkSession`, `addShare`,
+  `updateShare` and `removeShare` (`ForkSessionInput.id` and the `id` of the
+  three share inputs are optional): a model has no other way to name its own
+  session. `forkSession` with no `id` cuts the caller session at the calling
+  tool call, so the fork has the history up to the call and not the call
+  (`SessionForkCut.callingToolCall`); the launcher of the host does that cut,
+  as it does for `fork session` of the tool. With an `id`, also the id of the
+  caller session, `forkSession` cuts at the last completed turn. The caller
+  session is read in one place (`SessionsToolContext.callerSession(of:)`): a
+  client has no session of its own, so a call with a viewer and no `id` gives
+  `MISSING_CALLER`, also when it runs inside a session, and so does a call that
+  runs in no session. A blank `id` is an `id`, which the endpoint refuses; only
+  a missing or a null `id` is no `id`. A subagent is its own session: a call
+  from a subagent with no `id` acts on the subagent session, not on its parent.
 - The share is a noun whose key is the id of its session. `add share` of a
   session that has a share gives `SHARE_EXISTS` with its link. `edit share`
   changes the options that it gives and takes a new snapshot; with only the
