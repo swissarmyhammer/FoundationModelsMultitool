@@ -336,11 +336,13 @@ extension WebVerbArgumentTests {
         }
 
         let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
-        let lastWord = try #require(shown.split { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }.last)
-        let lastNumber = try #require(Int(lastWord.dropFirst("line ".count)))
-        let endsAtLineEnd = shown.hasSuffix("\n") || shown.hasSuffix("\r") || shown.hasSuffix("\r\n")
+        // The oracle: the line ends of the shown text, with a CRLF counted once,
+        // and a cut between the CR and the LF of one CRLF not counted.
+        let normalized = shown.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let cutInsideCRLF = lineEnd == "\r\n" && shown.hasSuffix("\r")
+        let ended = normalized.filter { $0 == "\n" }.count - (cutInsideCRLF ? 1 : 0)
         #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
-        #expect(result.content.contains("read file \(result.path) from line \(lastNumber + (endsAtLineEnd ? 1 : 0))."))
+        #expect(result.content.contains("read file \(result.path) from line \(ended + 1)."))
     }
 
     @Test("a direct call with no budget and no maxCharacters gives the full page")
