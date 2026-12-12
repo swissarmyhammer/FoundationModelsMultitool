@@ -41,6 +41,11 @@ extension SnapshotsGraph: SchemaOnlyGroupSource {
         groupNameHints.applied(to: group())
     }
 
+    /// The name hints of the group and of each endpoint, from the static SDL and tables of the `snapshots` tool
+    /// (``GroupNameHints``). They are the same for each endpoint, and the process makes them one time: the build of
+    /// the schema of the hints is never freed.
+    static let endpointNameHints = describedNameHints()
+
     /// The schema-only form of the group `snapshots`: the same group as
     /// ``catalogGroup``, with an endpoint that refuses each call with
     /// `STORE_NOT_BOUND`. It opens no snapshot store and starts no change

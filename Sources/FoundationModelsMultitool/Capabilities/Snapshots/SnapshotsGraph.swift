@@ -185,7 +185,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
-        groupNameHints = Self.describedNameHints()
+        groupNameHints = Self.endpointNameHints
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

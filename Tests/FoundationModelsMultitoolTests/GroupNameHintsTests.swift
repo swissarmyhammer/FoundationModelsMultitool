@@ -132,6 +132,26 @@ struct GroupNameHintsTests {
         HintCase(group: .environment, key: "Query.listVariables", name: "variables"),
     ]
 
+    // MARK: - The hints are built one time
+
+    /// How many endpoints each group of the test makes after the first.
+    private static let repeatedEndpointCount = 100
+
+    @Test("an endpoint of a group builds no new schema for its name hints")
+    func endpointBuildsNoNewSchema() {
+        let groups = [Group.files, .git, .environment, .snapshots]
+        for group in groups {
+            _ = group.endpoint()
+        }
+        let before = GroupNameHints.schemaBuildCount.load(ordering: .relaxed)
+        for group in groups {
+            for _ in 0..<Self.repeatedEndpointCount {
+                _ = group.endpoint()
+            }
+        }
+        #expect(GroupNameHints.schemaBuildCount.load(ordering: .relaxed) == before)
+    }
+
     // MARK: - The hints of each group
 
     @Test("each group gives the hint of a verb synonym or of an old long name", arguments: hintCases)

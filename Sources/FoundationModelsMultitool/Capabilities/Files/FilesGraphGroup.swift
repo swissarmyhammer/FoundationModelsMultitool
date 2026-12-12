@@ -46,6 +46,11 @@ extension FilesGraph: SchemaOnlyGroupSource {
             fieldVerbs: FileNames.namedFieldVerbNames)
     }
 
+    /// The name hints of the group and of each endpoint, from the static SDL and tables of the `files` tool
+    /// (``GroupNameHints``). They are the same for each endpoint, and the process makes them one time: the build of
+    /// the schema of the hints is never freed.
+    static let endpointNameHints = describedNameHints()
+
     /// The group of this endpoint, with the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
         groupNameHints.applied(to: group())

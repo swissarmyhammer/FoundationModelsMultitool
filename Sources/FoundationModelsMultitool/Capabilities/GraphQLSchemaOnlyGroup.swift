@@ -30,6 +30,10 @@ protocol SchemaOnlyGroupSource {
     /// that build.
     static var builtGraphQLSchema: Result<GraphQLSchema, any Error> { get }
 
+    /// The name hints of the group, made one time for the process from ``describedNameHints()``: each endpoint and the
+    /// schema-only group read this value, and none builds the schema of the hints again.
+    static var endpointNameHints: GroupNameHints { get }
+
     /// Gives the name hints of the group. They read only static values. The default reads the noun table of the group
     /// alone; a group with more tables or verb maps gives its own.
     ///
@@ -86,7 +90,7 @@ extension SchemaOnlyGroupSource {
     /// - Throws: The error of the build of the schema.
     static func makeSchemaOnlyGroup() throws -> GraphQLCatalogGroup {
         _ = try builtSDL.get()
-        let hints = describedNameHints()
+        let hints = endpointNameHints
         return hints.applied(to: describedGroup()).schemaOnly(version: schemaVersion, endpointNameHints: hints.package)
     }
 }

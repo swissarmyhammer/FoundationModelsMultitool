@@ -94,7 +94,7 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Parameter context: The inputs that each query reads.
     init(context: EnvironmentContext) {
         resolver = EnvironmentGraphResolver(environment: context)
-        groupNameHints = Self.describedNameHints()
+        groupNameHints = Self.endpointNameHints
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -106,6 +106,11 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     public var catalogGroup: GraphQLCatalogGroup {
         groupNameHints.applied(to: Self.group(endpoint: { [self] _ in self }))
     }
+
+    /// The name hints of the group and of each endpoint, from the static SDL and tables of the `environment` tool
+    /// (``GroupNameHints``). They are the same for each endpoint, and the process makes them one time: the build of
+    /// the schema of the hints is never freed.
+    static let endpointNameHints = describedNameHints()
 
     /// The schema-only form of the group `environment`: the same group as
     /// ``catalogGroup``, with an endpoint that refuses each call with

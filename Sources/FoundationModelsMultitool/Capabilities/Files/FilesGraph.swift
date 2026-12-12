@@ -116,7 +116,7 @@ public struct FilesGraph: GraphQLEndpoint {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
             context: context, folderWatch: folderWatch, batchLogger: batchLogger)
-        groupNameHints = Self.describedNameHints()
+        groupNameHints = Self.endpointNameHints
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each

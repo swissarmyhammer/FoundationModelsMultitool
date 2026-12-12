@@ -133,7 +133,7 @@ public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
     ) {
         resolver = GitGraphResolver(git: context)
         changes = GitChangeFeed(context: context, folderWatch: folderWatch, readState: readState)
-        groupNameHints = Self.describedNameHints()
+        groupNameHints = Self.endpointNameHints
     }
 
     /// The root query fields of the endpoint that are fields of the group
@@ -169,6 +169,11 @@ public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
             endpoint: endpoint)
     }
+
+    /// The name hints of the group and of each endpoint, from the static SDL and tables of the `git` tool
+    /// (``GroupNameHints``). They are the same for each endpoint, and the process makes them one time: the build of
+    /// the schema of the hints is never freed.
+    static let endpointNameHints = describedNameHints()
 
     /// The schema-only form of the group `git`: the same group as
     /// ``catalogGroup``, with an endpoint that refuses each call with

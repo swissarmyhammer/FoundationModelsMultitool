@@ -24,6 +24,7 @@
 
 import FoundationModelsExtras
 import GraphQL
+import Synchronization
 
 /// The name hints of one group (``group``) and of the endpoint of its package alone (``package``), from the noun
 /// tables of the group.
@@ -37,6 +38,10 @@ struct GroupNameHints: Sendable {
     /// with the name of a root field of the endpoint, for example `Mutation.delete` → `trashSession`. The endpoint
     /// gives them to `API.respond(nameHints:)` and `API.subscribe(nameHints:)`.
     let package: [String: String]
+
+    /// How many schemas the hints of this process built. GraphQLSwift never frees a schema type, so each build is a
+    /// leak for the life of the process: a test asserts that the count does not grow with the number of endpoints.
+    static let schemaBuildCount = Atomic<Int>(0)
 
     /// No hint: the start of the hints of a group, and the hints of a group whose SDL does not build.
     private static let none = GroupNameHints(group: [:], package: [:])
@@ -67,6 +72,7 @@ struct GroupNameHints: Sendable {
         fieldVerbs: [String: [String]] = [:]
     ) {
         let schema: GraphQLSchema
+        Self.schemaBuildCount.add(1, ordering: .relaxed)
         do {
             schema = try buildSchema(source: group.sdl)
         } catch {
