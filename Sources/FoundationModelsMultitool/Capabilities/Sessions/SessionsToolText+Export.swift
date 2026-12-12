@@ -60,21 +60,6 @@ extension SessionsToolText {
             """)
     }
 
-    /// The corrective of a `path` that is absolute or goes out of the
-    /// session folder.
-    ///
-    /// - Parameters:
-    ///   - path: The path, as written.
-    ///   - folder: The session folder.
-    /// - Returns: The corrective.
-    static func pathOutOfFolder(_ path: String, folder: URL) -> String {
-        singleLine(
-            """
-            The path \(path) is not in the session folder \(word: folder.path). Nothing was written. Give a file \
-            name or a relative path in the session folder.
-            """)
-    }
-
     /// The corrective of an export to a file that exists, with no
     /// `replace`.
     ///

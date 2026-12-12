@@ -14,22 +14,15 @@ import Testing
 /// the journal wiring through its mutating operations, which are not in this
 /// package yet, thus these cases drive the journal directly.
 @Suite(.ownsTemporaryDirectories) struct FileContextTests {
-    // MARK: Guard and read-only wiring
+    // MARK: Guard wiring
 
-    /// A `FileContext` exposes its root, its guard, and its read-only flag,
-    /// and the guard enforces the session root as the workspace boundary.
-    @Test func exposesRootGuardAndReadOnlyFlag() {
+    /// A `FileContext` exposes its root and its guard, and the guard looks
+    /// paths up in the session root.
+    @Test func exposesRootAndGuard() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileContextTests")
-        let context = FileContext(root: root, readOnly: true)
+        let context = FileContext(root: root)
         #expect(context.root == root)
-        #expect(context.readOnly)
         #expect(context.pathGuard.workspaceRoot == root)
-    }
-
-    /// A `FileContext` permits the mutating verbs unless a caller opts out.
-    @Test func defaultsToReadWrite() {
-        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FileContextTests"))
-        #expect(!context.readOnly)
     }
 
     /// A ``FileContext`` created with `additionalRoots` threads them through

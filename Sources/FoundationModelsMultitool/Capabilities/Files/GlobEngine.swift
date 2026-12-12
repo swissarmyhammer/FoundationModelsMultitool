@@ -314,9 +314,9 @@ struct GlobEngine: Sendable {
     /// Resolves and bounds the search root, returning the canonical directory URL or a corrective message.
     ///
     /// A given `path` is validated through the context's ``PathGuard`` (which
-    /// enforces the workspace boundary); an absent `path` searches the session
-    /// root directly. The resolved root is then refused if it is the filesystem
-    /// root and rejected if it does not name an existing directory.
+    /// says plainly when the path is outside the roots); an absent `path` searches the session
+    /// root directly. The resolved root is rejected if it does not name an
+    /// existing directory.
     ///
     /// - Parameters:
     ///   - path: the requested search directory, or `nil` for the session root.
@@ -325,7 +325,7 @@ struct GlobEngine: Sendable {
     ///   with a corrective ``PathViolation``.
     private static func resolveSearchRoot(path: String?, in context: FileContext) -> Result<URL, PathViolation> {
         FileWalker.resolveRequestedPath(path, in: context) { context.pathGuard.validate($0, for: .directory) }
-            .flatMap { resolved in FileWalker.boundDirectory(resolved, in: context) }
+            .map(FileWalker.canonicalDirectory)
             .flatMap { canonical in
                 FileWalker.isDirectory(canonical.path)
                     ? .success(canonical)

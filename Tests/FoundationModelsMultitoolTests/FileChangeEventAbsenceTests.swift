@@ -85,7 +85,7 @@ struct FileChangeEventAbsenceTests {
     private static let replacementText = "TWO"
 
     /// The fragment the path guard's outside-the-root correction carries.
-    private static let outsideRootFragment = "outside workspace boundaries"
+    private static let outsideRootFragment = "outside the root"
 
     /// The detail the `notify()` call posts.
     private static let noticeDetail = "starting the sweep"

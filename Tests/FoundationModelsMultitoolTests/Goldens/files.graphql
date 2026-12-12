@@ -617,7 +617,7 @@ type Query {
 
 type Mutation {
   """
-  Makes a file with its full content, as write file of tools.files does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a file with its full content, as write file of tools.files does. Gives the file, or FILE_EXISTS when something is at the path: updateFile changes a file that is there. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   addFile(
     """The file and its content."""
@@ -625,7 +625,7 @@ type Mutation {
   ): File!
 
   """
-  Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does not give only the content. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and replace, it edits the file. Gives the file, NOT_FOUND when nothing is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does not give only the content. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   updateFile(
     """The file, and its full content or the edits."""
@@ -633,7 +633,7 @@ type Mutation {
   ): File!
 
   """
-  Deletes a file. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Deletes a file. Gives its id and its path, or NOT_FOUND when nothing is at the path. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   removeFile(
     """The file."""
@@ -641,7 +641,7 @@ type Mutation {
   ): RemoveFilePayload!
 
   """
-  Applies a patch envelope that can change more than one file. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_EDIT_NEEDS_READ when the patch updates a file that you cannot read. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Applies a patch envelope that can change more than one file. Gives the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the patch undoes its other writes. The correction gives the location of each file that the failed write could not remove or put back. If the undo also fails, the correction says so. FILE_EDIT_NEEDS_READ when the patch updates a file that you cannot read. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   patchFiles(
     """The patch envelope."""
@@ -649,7 +649,7 @@ type Mutation {
   ): PatchFilesPayload!
 
   """
-  Makes a folder. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Makes a folder. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   addFolder(
     """The folder."""
@@ -657,7 +657,7 @@ type Mutation {
   ): AddFolderPayload!
 
   """
-  Removes a folder. Gives its id and its path, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Removes a folder. Gives its id and its path, or NOT_FOUND when nothing is at the path. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   removeFolder(
     """The folder."""
@@ -665,7 +665,7 @@ type Mutation {
   ): RemoveFolderPayload!
 
   """
-  Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. Gives the item as it was before the move, or NOT_FOUND when nothing is at the path. FILE_READ_ONLY for a read-only session, PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
+  Moves a file or a folder to the macOS Trash, as trash file of tools.files does; Finder puts it back. Gives the item as it was before the move, or NOT_FOUND when nothing is at the path. PATH_REFUSED for a path outside the session, and INVALID_FILE with the correction of the verb.
   """
   trashFile(
     """The file or the folder."""

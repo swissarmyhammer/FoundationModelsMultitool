@@ -180,7 +180,7 @@ The [Modes](GUIDE.md#modes) section of the guide gives an example.
 **There is no command sandbox.** In `open` mode, `tools.shell.run` runs
 each command with `/bin/sh -c`, with the rights of the user that runs the
 host process. The command can read, change and delete each file that the user
-can, and it can use the network. The path guard of the files capability does
+can, and it can use the network. The roots of the files capability do
 not apply to a shell command. Until Step 4 (D174), the shell of OpenTestudo
 has no guard. A host that mounts the shell must accept these rights, or use
 `sandboxed` mode.

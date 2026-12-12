@@ -276,21 +276,6 @@ import Testing
         #expect(Self.bytes(target) == nil, "a rejected patch must not write outside the root")
     }
 
-    /// A patch on a read-only context comes back as a correction and no file
-    /// is written: the context flag forbids the mutating verbs up front.
-    @Test func readOnlyContextIsCorrectiveAndWritesNothing() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesPatchTests")
-        let context = FileContext(root: root, readOnly: true)
-        let target = TestSupport.path("blocked.txt", in: root)
-        let body = "*** Add File: \(target)\n+nope"
-        let result = try await Self.patch(Self.envelope(body), in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(result.status.isEmpty)
-        #expect(Self.bytes(target) == nil, "a read-only context must not write the file")
-    }
-
     // MARK: Encoded per-file field names
 
     /// The per-file JSON results carry the expected field names.

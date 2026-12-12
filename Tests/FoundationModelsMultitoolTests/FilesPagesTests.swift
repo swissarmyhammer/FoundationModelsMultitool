@@ -105,7 +105,7 @@ struct FilesPagesTests {
             for number in 0..<FilesPagesTests.fileCount {
                 try Self.write(String(format: "f%02d.txt", number), in: root)
             }
-            tool = try FilesTool(root: root, readOnly: false)
+            tool = try FilesTool(root: root)
         }
 
         /// Writes a file that holds the searched text.

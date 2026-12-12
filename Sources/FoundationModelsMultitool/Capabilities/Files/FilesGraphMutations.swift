@@ -5,7 +5,7 @@
 // A mutation calls its verb, so the `PathGuard`, the refusals and the change
 // journal are the code of the verb. The verb gives a refusal in band, as a
 // `correction`; the mutation gives it as `INVALID_FILE`. Before the verb runs,
-// the mutation refuses a read-only session (`FILE_READ_ONLY`), and it sends
+// the mutation sends
 // the path through the guard, so a path outside the session gives
 // `PATH_REFUSED`, the same code as the queries. The change feed runs the mutations one after the other
 // and reads the tree again after each one, so each mutation gives one change,
@@ -440,23 +440,18 @@ extension FilesGraphResolver {
 
     // MARK: The rules of each mutation
 
-    /// Runs the work of one mutation: it refuses a read-only session, then
-    /// runs the work in the change feed, which records the change before the
-    /// response comes.
+    /// Runs the work of one mutation in the change feed, which records the
+    /// change before the response comes.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - work: The work of the mutation.
     /// - Returns: The result of the work.
-    /// - Throws: ``FilesGraphError/readOnly`` for a read-only session, and the
-    ///   error of the work.
+    /// - Throws: The error of the work.
     private func write<Output: Sendable>(
         in context: FilesGraphContext, _ work: @escaping @Sendable () async throws -> Output
     ) async throws -> Output {
-        guard !self.context.readOnly else {
-            throw FilesGraphError.readOnly
-        }
-        return try await context.changes.record(work)
+        try await context.changes.record(work)
     }
 
     /// Sends a path through the guard, and checks that something is at it.
@@ -713,7 +708,7 @@ extension FilesGraphAPI {
     /// The text that ends the description of each mutation: the refusals
     /// that each mutation can give.
     private static let refusals =
-        " FILE_READ_ONLY for a read-only session, PATH_REFUSED "
+        " PATH_REFUSED "
         + "for a path outside the session, and INVALID_FILE with the correction of the verb."
 
     /// The mutations.

@@ -72,14 +72,10 @@ public struct FilesTool: Tool, OperationDescribing {
     /// the same meaning: the tool makes one `FileContext` from them.
     ///
     /// - Parameters:
-    ///   - root: The session working directory: the boundary of each path,
-    ///     and the base of a relative path.
-    ///   - additionalRoots: More boundaries that a path can be in. The
+    ///   - root: The session working directory: the base of a relative path,
+    ///     and a place a path can be in.
+    ///   - additionalRoots: More places that a path can be in. The
     ///     default, empty, keeps each path in `root`.
-    ///   - readOnly: Whether `write file`, `edit file` and `trash file` give a
-    ///     correction and change nothing. The default is `false`.
-    ///   - allowSymlinks: Whether the path guard follows a symlink. The
-    ///     default, `false`, refuses it.
     ///   - recordsChanges: Whether the operations that change files record
     ///     their changes, as the verbs of the capability do. The default is
     ///     `false`.
@@ -91,15 +87,13 @@ public struct FilesTool: Tool, OperationDescribing {
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = []
     ) throws {
         try self.init(
             context: FileContext(
-                root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns))
+                root: root, additionalRoots: additionalRoots, recordsChanges: recordsChanges,
+                excludePatterns: excludePatterns))
     }
 
     /// Makes the `files` tool over a session context, so the tool and the

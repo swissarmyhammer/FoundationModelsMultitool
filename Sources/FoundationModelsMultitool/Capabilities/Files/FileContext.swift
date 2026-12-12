@@ -22,33 +22,27 @@ import Foundation
 ///
 /// A `FileContext` bundles everything one agent session's file tools need:
 /// the session ``root`` directory, the ``pathGuard`` that validates every
-/// path against it, a ``readOnly`` flag, the ``changes`` journal, and the
+/// path against it, the ``changes`` journal, and the
 /// host ``excludePatterns`` of the search walks. It is
 /// a reference type, thus the verbs share one instance — one change journal
 /// — for the life of the session.
 ///
-/// The ``pathGuard`` enforces ``root`` as its workspace boundary, thus every
-/// verb is confined to the session root by default.
+/// The ``pathGuard`` looks a path up against ``root`` and the additional
+/// roots, and says plainly when a path is outside them.
 ///
 /// - Note: Every stored property is immutable and `Sendable` (``root``,
-///   ``pathGuard``, ``readOnly``, ``excludePatterns``, and the ``changes`` journal — whose own
+///   ``pathGuard``, ``excludePatterns``, and the ``changes`` journal — whose own
 ///   mutable state is isolated to that actor), thus the type is a checked
 ///   `Sendable`.
 final class FileContext: Sendable {
-    /// The session working directory: the boundary and relative-path base.
+    /// The session working directory: the base of relative paths.
     let root: URL
 
     /// The validator every path passes through before a verb runs.
     ///
     /// Built from ``root`` as both the relative-path base and the workspace
-    /// boundary, thus verbs are confined to the session root.
+    /// root, with the additional roots beside it.
     let pathGuard: PathGuard
-
-    /// Whether the session forbids the mutating verbs (`write` / `edit`).
-    ///
-    /// The verbs consult this to reject mutations up front; path validation
-    /// itself is unaffected.
-    let readOnly: Bool
 
     /// The session's change journal: what the mutating verbs changed, for a host to drain.
     ///
@@ -73,15 +67,11 @@ final class FileContext: Sendable {
     ///
     /// - Parameters:
     ///   - root: the session working directory; also the ``pathGuard``
-    ///     workspace boundary and relative-path base.
-    ///   - additionalRoots: extra workspace boundaries the ``pathGuard``
-    ///     also confines paths to, alongside ``root``; defaults to empty. A
-    ///     path is valid if it resolves within `root` or within any of
-    ///     these. Relative paths still resolve against `root` alone (see
+    ///     workspace root and relative-path base.
+    ///   - additionalRoots: extra roots the ``pathGuard`` also accepts paths
+    ///     in, alongside ``root``; defaults to empty. A path is valid if it
+    ///     resolves within `root` or within any of these. Relative paths still resolve against `root` alone (see
     ///     ``PathGuard``).
-    ///   - readOnly: whether to forbid the mutating verbs; defaults to `false`.
-    ///   - allowSymlinks: whether the guard resolves symlinks rather than
-    ///     rejecting them; defaults to `false` (the secure default).
     ///   - recordsChanges: whether the mutating verbs record what they
     ///     changed into ``changes``; defaults to `false`.
     ///   - excludePatterns: the host exclude patterns, in gitignore syntax,
@@ -89,16 +79,12 @@ final class FileContext: Sendable {
     init(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = []
     ) {
         self.root = root
         self.excludePatterns = ExcludePatterns(excludePatterns)
-        self.readOnly = readOnly
-        self.pathGuard = PathGuard(
-            root: root, workspaceRoot: root, additionalWorkspaceRoots: additionalRoots, allowSymlinks: allowSymlinks)
+        self.pathGuard = PathGuard(root: root, workspaceRoot: root, additionalWorkspaceRoots: additionalRoots)
         self.changes = FileChangeJournal(root: root, mode: recordsChanges ? .recording : .disabled)
     }
 
@@ -111,7 +97,6 @@ final class FileContext: Sendable {
     init(of session: FileContext, showingPathsAs pathForm: PathGuard.PathForm) {
         root = session.root
         excludePatterns = session.excludePatterns
-        readOnly = session.readOnly
         changes = session.changes
         var pathGuard = session.pathGuard
         pathGuard.pathForm = pathForm

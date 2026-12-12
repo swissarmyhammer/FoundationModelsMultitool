@@ -1,17 +1,16 @@
 // `PathContainment` — the one component-wise path-containment check of this
 // package.
 //
-// Two call sites answer the same question: is a path the root itself, or a
-// descendant of it? `PathGuard.ensureWorkspaceBoundary` bounds a file path to
-// the workspace roots, and the test target's `TestSupport` bounds a candidate
-// to a test root. Each one formerly carried its own private copy of the
+// Call sites answer the same question: is a path the root itself, or a
+// descendant of it? `PathGuard.enforceRoots` looks a file path up in the
+// roots, and the test target's `TestSupport` bounds a candidate to a test
+// root. Each one formerly carried its own private copy of the
 // comparison. This file holds the single implementation, thus the guards
 // cannot drift apart.
 //
 // Containment is decided on whole path components, and never on the prefix
 // of a text. A string-prefix check wrongly reports `/a/bc` as inside `/a/b`,
-// because the two share text. These guards are security boundaries, thus the
-// weak form is not acceptable anywhere.
+// because the two share text.
 //
 // Two components are the same only when their bytes are the same. `==` of
 // Swift also calls two canonically equivalent names equal, and a volume that

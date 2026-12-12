@@ -839,9 +839,6 @@ struct SessionsGraphMutationTests {
     /// The slug of ``fixTitle``.
     private static let fixSlug = "fix-the-api-tests"
 
-    /// The code of a session caller whose `fromSession` is an other session.
-    private static let sourceNotCaller = "SOURCE_NOT_CALLER"
-
     /// The document of a send to `@<fixSlug>` from a source session.
     ///
     /// - Parameters:
@@ -895,21 +892,25 @@ struct SessionsGraphMutationTests {
     }
 
     /// A call of the agent sends from its caller session: a `fromSession`
-    /// that names an other session is refused, and no message goes.
-    @Test("a session caller with a fromSession of an other session is refused")
-    func aSessionCallerWithAnOtherSourceIsRefused() async throws {
+    /// that names an other session has no effect, and the message goes from
+    /// the caller session.
+    @Test("a session caller with a fromSession of an other session sends as the caller")
+    func aSessionCallerWithAnOtherSourceSendsAsTheCaller() async throws {
         let directory = Fixtures.directoryWithLauncher()
+        let target = Fixtures.summary(title: Self.fixTitle)
+        directory.register(target)
 
-        let (reply, staged, facts) = try await Self.inScenes([directory]) { scenes in
-            let known: Set<ULID> = [scenes[0].caller, scenes[0].target, scenes[0].trashed]
-            let staged = try await Self.facts(of: directory, known: known)
-            let reply = try await GraphQLReply.run(
-                Self.sourceSendDocument(from: scenes[0].target), on: SessionsGraph.endpoint(of: directory))
-            return (reply, staged, try await Self.facts(of: directory, known: known))
+        let (reply, caller) = try await Self.inScenes([directory]) { scenes in
+            (
+                try await GraphQLReply.run(
+                    Self.sourceSendDocument(from: scenes[0].target), on: SessionsGraph.endpoint(of: directory)),
+                scenes[0].caller
+            )
         }
+        let inbox = try await directory.inbox(of: target.id, markRead: false)
 
-        #expect(reply.codes == [Self.sourceNotCaller])
-        #expect(facts == staged)
+        #expect(reply.codes.isEmpty, "errors: \(reply.messages)")
+        #expect(inbox.map(\.from) == [.session(caller)])
     }
 
     /// A call of the agent whose `fromSession` is its caller session sends

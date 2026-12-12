@@ -168,7 +168,7 @@ The `sessions` tool has these operations: `search sessions`, `read session`, `re
   - `id`: the session. With no `id`, it exports your session.
   - `format`: `markdown`, the default and the only format.
   - `thoughts`: `true` to include the thoughts of the agent. The default is `false`.
-  - `path`: a file name or a relative path in the session folder. The default is `<slug>.md`.
+  - `path`: a file name, a relative path (it starts at the session folder) or an absolute path. The default is `<slug>.md`.
   - `replace`: `true` to replace a file that exists. The default is `false`.
 - `export session` gives the path of the file, the number of lines and the title. It does not give the text. To see the text, read the file.
 - A fork is a session with a copy of the history up to the call. Use it to try a second way or to ask a side question. The fork does not report back on its own, so ask it to send a message when it must.

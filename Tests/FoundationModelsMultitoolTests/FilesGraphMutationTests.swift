@@ -323,7 +323,7 @@ struct FilesGraphMutationTests {
 
     @Test("removeFile of a symlink gives the id and the path of the link, as the delete verb removes the link")
     func removeFileOfASymlinkGivesTheLink() async throws {
-        let setup = Setup(allowSymlinks: true)
+        let setup = Setup()
         try setup.write("target.txt", text: Self.text)
         try FileManager.default.createSymbolicLink(
             at: setup.root.appendingPathComponent("link.txt"),
@@ -605,7 +605,7 @@ struct FilesGraphMutationTests {
 
     @Test("removeFolder of a symlink gives the link, as the removeDirectory verb removes the link only")
     func removeFolderOfASymlinkGivesTheLink() async throws {
-        let setup = Setup(allowSymlinks: true)
+        let setup = Setup()
         try setup.write("Target/a.txt", text: Self.text)
         try FileManager.default.createSymbolicLink(
             at: setup.root.appendingPathComponent("Link"),
@@ -652,10 +652,10 @@ struct FilesGraphMutationTests {
     enum RefusedCall: String, CaseIterable, Sendable {
         case addFile, addFileInAnAbsentFolder, updateFileWithContent, updateFileWithEdits, updateOfAReadOnlyFile
         case updateOfABinaryFile, removeFile, removeFileOfAFolder, patchFiles, addFolder, addFolderOnAFile
-        case removeFolder, removeFolderOfAFile, removeFolderOfTheRoot, pathThroughTheParent, glob, grep
+        case removeFolder, removeFolderOfAFile, glob, grep
         case updateOfAReadOnlyFileWithContent, updateOfAFolderWithContent, updateWithContentAndEdits
         case updateWithNoChange, updateOfAnAbsentFile, removeOfAnAbsentFile, removeOfAnAbsentFolder
-        case files, filesInAnAbsentFolder, filesOfAFile, filesThroughTheParent
+        case files, filesInAnAbsentFolder, filesOfAFile
 
         /// The document of the call.
         ///
@@ -679,8 +679,6 @@ struct FilesGraphMutationTests {
             case .addFolderOnAFile: #"mutation { addFolder(input: { path: "\#(folder)/a.txt" }) { path } }"#
             case .removeFolder: #"mutation { removeFolder(input: { path: "\#(folder)", recursive: true }) { id } }"#
             case .removeFolderOfAFile: #"mutation { removeFolder(input: { path: "\#(folder)/a.txt" }) { id } }"#
-            case .removeFolderOfTheRoot: #"mutation { removeFolder(input: { path: "\#(root.path)" }) { id } }"#
-            case .pathThroughTheParent: #"mutation { removeFile(input: { path: "\#(folder)/../a.txt" }) { id } }"#
             case .glob: #"{ glob(pattern: "*", path: "\#(folder)/No") { __typename } }"#
             case .grep: #"{ grep(pattern: "x", path: "\#(folder)/No.txt") { __typename } }"#
             case .updateOfAFolderWithContent:
@@ -695,18 +693,16 @@ struct FilesGraphMutationTests {
             case .files: #"{ files(path: "\#(folder)/No") { items { id } } }"#
             case .filesInAnAbsentFolder: #"{ files(path: "\#(folder)/No/Inner") { items { id } } }"#
             case .filesOfAFile: #"{ files(path: "\#(folder)/a.txt") { items { id } } }"#
-            case .filesThroughTheParent: #"{ files(path: "\#(folder)/../Locked") { items { id } } }"#
             }
         }
 
         /// The code of the error.
         var code: String {
             switch self {
-            case .pathThroughTheParent, .filesThroughTheParent: "PATH_REFUSED"
             case .updateOfAnAbsentFile, .removeOfAnAbsentFile, .removeOfAnAbsentFolder: "NOT_FOUND"
             case .addFile, .addFileInAnAbsentFolder, .updateFileWithContent, .updateFileWithEdits,
                 .updateOfAReadOnlyFile, .updateOfABinaryFile, .removeFile, .removeFileOfAFolder, .patchFiles,
-                .addFolder, .addFolderOnAFile, .removeFolder, .removeFolderOfAFile, .removeFolderOfTheRoot, .glob,
+                .addFolder, .addFolderOnAFile, .removeFolder, .removeFolderOfAFile, .glob,
                 .grep, .updateOfAReadOnlyFileWithContent, .updateOfAFolderWithContent, .updateWithContentAndEdits,
                 .updateWithNoChange, .files, .filesInAnAbsentFolder, .filesOfAFile:
                 "INVALID_FILE"
@@ -770,10 +766,10 @@ struct FilesGraphMutationTests {
             ])
     }
 
-    // MARK: - The read-only guard
+    // MARK: - The calls of the mutations
 
     /// One call of each mutation of the endpoint, over the files that
-    /// ``MutationCall/makeSetup(readOnly:recordsChanges:)`` writes.
+    /// ``MutationCall/makeSetup(recordsChanges:)`` writes.
     enum MutationCall: String, CaseIterable, Sendable {
         case addFile, updateFile, removeFile, patchFiles, addFolder, removeFolder
 
@@ -781,12 +777,11 @@ struct FilesGraphMutationTests {
         /// that the calls change.
         ///
         /// - Parameters:
-        ///   - readOnly: Whether the session forbids the writes.
         ///   - recordsChanges: Whether the writes record their changes in the
         ///     change journal.
         /// - Returns: The session folder and its endpoint.
-        static func makeSetup(readOnly: Bool = false, recordsChanges: Bool = false) throws -> Setup {
-            let setup = Setup(readOnly: readOnly, recordsChanges: recordsChanges)
+        static func makeSetup(recordsChanges: Bool = false) throws -> Setup {
+            let setup = Setup(recordsChanges: recordsChanges)
             try setup.write("a.txt", text: FilesGraphMutationTests.text)
             try setup.write("Old/b.txt", text: FilesGraphMutationTests.text)
             return setup
@@ -873,23 +868,6 @@ struct FilesGraphMutationTests {
         #expect(
             try Set(mutation.fields().keys)
                 == Set(MutationCall.allCases.map(\.rawValue)).union(Self.callsOutsideTheGuardTests))
-    }
-
-    @Test("each mutation on a read-only session gives FILE_READ_ONLY", arguments: MutationCall.allCases)
-    func aReadOnlySessionGivesFileReadOnly(call: MutationCall) async throws {
-        let reply = try await call.run(on: MutationCall.makeSetup(readOnly: true), viewer: .testClient)
-
-        #expect(reply.codes == ["FILE_READ_ONLY"])
-    }
-
-    @Test("each mutation on a read-only session changes nothing", arguments: MutationCall.allCases)
-    func aReadOnlySessionChangesNothing(call: MutationCall) async throws {
-        let setup = try MutationCall.makeSetup(readOnly: true)
-        let cursor = try await GraphQLReply.cursor(of: setup.graph)
-
-        _ = try await call.run(on: setup)
-
-        #expect(try await Self.changes(of: setup, after: cursor).isEmpty)
     }
 
     @Test("a mutation with a path outside the session folder gives PATH_REFUSED")

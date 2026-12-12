@@ -52,23 +52,21 @@ struct FilesGraphTests {
         /// - Parameters:
         ///   - excludePatterns: The host exclude patterns of the files
         ///     capability.
-        ///   - readOnly: Whether the session forbids the writes.
         ///   - recordsChanges: Whether the writes record their changes in the
         ///     change journal.
-        ///   - allowSymlinks: Whether the path guard resolves a symlink.
         ///   - additionalRoots: The other roots of the session.
         ///   - folder: The canonical session folder, or `nil` for a new
         ///     temporary folder.
         init(
-            excludePatterns: [String] = [], readOnly: Bool = false, recordsChanges: Bool = false,
-            allowSymlinks: Bool = false, additionalRoots: Set<URL> = [], folder: URL? = nil
+            excludePatterns: [String] = [], recordsChanges: Bool = false,
+            additionalRoots: Set<URL> = [], folder: URL? = nil
         ) {
             root =
                 folder
                 ?? TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
             context = FileContext(
-                root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns)
+                root: root, additionalRoots: additionalRoots, recordsChanges: recordsChanges,
+                excludePatterns: excludePatterns)
             graph = FilesGraph(context: context, folderWatch: .none)
         }
 

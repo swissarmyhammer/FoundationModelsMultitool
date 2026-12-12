@@ -10,7 +10,7 @@
 //
 // The `PathGuard` rule `FileOperation.delete` accepts only a regular file,
 // thus this verb does its own directory checks. It validates the path, then
-// refuses a missing path, a regular file, and a root of the session, and it
+// refuses a missing path and a regular file, and it
 // removes a symlink as a link only. The rule `FileOperation.directory` then
 // refuses any other entry that is not a directory.
 //
@@ -86,20 +86,12 @@ extension RemoveDirectory {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a call on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `removeDirectory` verb cannot remove a directory."
-
     /// The description of a path with nothing at it, before the `: path` suffix.
     private static let missingDescription = "Nothing is at the path, so there is no directory to remove"
 
     /// The description of a path that is a regular file, before the `: path` suffix.
     private static let regularFileDescription =
         "The path is a file, not a directory. To delete a file, use removeFile of the files group"
-
-    /// The description of a path that is a root of the session, before the `: path` suffix.
-    private static let rootDescription =
-        "The path is the session root or a workspace root, and the verb never removes a root"
 
     /// The description of a directory that is not empty, before the `: path` suffix.
     private static let notEmptyDescription =
@@ -136,7 +128,7 @@ extension RemoveDirectory {
     /// The entry to remove, or the violation that says why nothing is removed.
     ///
     /// A symlink comes back as a ``Target/link(_:)`` at the location the
-    /// path guard bounds. Any other path goes through
+    /// path guard looks up. Any other path goes through
     /// ``PathGuard/validatePath(_:absentFolders:)`` and the directory checks
     /// of ``directoryTarget(at:path:pathGuard:)``.
     ///
@@ -156,8 +148,8 @@ extension RemoveDirectory {
     /// The directory at a validated URL, or the violation that refuses it.
     ///
     /// Refuses a path with nothing at it, a regular file (with the name of
-    /// the verb that deletes a file), any other entry that is not a
-    /// directory, and a root of the session.
+    /// the verb that deletes a file), and any other entry that is not a
+    /// directory.
     ///
     /// - Parameters:
     ///   - url: the resolved, validated URL.
@@ -171,10 +163,7 @@ extension RemoveDirectory {
         guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile != true else {
             return .failure(violation(regularFileDescription, path: path))
         }
-        guard !pathGuard.isRoot(url) else {
-            return .failure(violation(rootDescription, path: path))
-        }
-        return pathGuard.checkPermission(url, for: .directory).map { Target.directory(url) }
+        return pathGuard.checkTarget(url, for: .directory).map { Target.directory(url) }
     }
 
     /// Whether a directory holds no entry.
@@ -264,7 +253,7 @@ extension RemoveDirectory {
     /// Removes the directory and answers the envelope, or the correction
     /// that says why nothing was removed.
     ///
-    /// Rejects a read-only session, then finds the entry through
+    /// Finds the entry through
     /// ``target(of:pathGuard:)``, then removes a link as a link or a
     /// directory with
     /// ``removeDirectory(at:recursive:path:toolContext:)``.
@@ -281,7 +270,6 @@ extension RemoveDirectory {
     /// - Returns: The envelope, or the correction.
     func call(arguments: RemoveDirectoryArguments) async throws -> RemoveDirectoryResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let recursive = arguments.recursive ?? Self.removesRecursivelyByDefault
         let shownPath = context.pathGuard.shownPath(arguments.path)
         return await Self.target(of: arguments.path, pathGuard: context.pathGuard)
@@ -307,8 +295,7 @@ extension RemoveDirectory {
 /// carries `filesRemoved`, the number of regular files that the removal
 /// deleted. When the session's ``FileChangeJournal`` records, the verb
 /// records one ``FileChangeKind/delete`` change for each removed file, with
-/// its old text. A read-only session, a missing path, a regular file, a root
-/// of the session, a path outside the root, and a failed removal each come
+/// its old text. A missing path, a regular file, a path outside the root, and a failed removal each come
 /// back as a `correction` rather than as an error.
 ///
 /// The context it works against is the context the files capability owns,
@@ -326,8 +313,8 @@ struct RemoveDirectory: Tool {
         needs recursive: true, which removes the whole tree. A symlink to a directory is removed \
         as a link only, and its target stays. The result carries the absolute path, removed, and \
         filesRemoved — the number of files that the removal deleted. To delete one file, use \
-        removeFile of the files group. A missing path, a file at the path, the session root, a path outside \
-        the session root, a read-only session, and a failed removal each come back as a \
+        removeFile of the files group. A missing path, a file at the path, a path outside \
+        the session root, and a failed removal each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

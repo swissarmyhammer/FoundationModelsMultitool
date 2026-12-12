@@ -51,7 +51,7 @@ import Logging
 ///   `Mutation.patchFiles`, `addFolder` and `removeFolder` do the work of the
 ///   `patch`, `makeDirectory` and `removeDirectory` verbs.
 ///
-/// A mutation on a read-only session gives `FILE_READ_ONLY`. A write goes to the
+/// A write goes to the
 /// change journal of the session, as a write of the verb does. The endpoint
 /// runs the writes one after the other and reads the tree again after each
 /// one, so each write gives one change, and the change is in the change feed
@@ -242,9 +242,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         /// The code of ``FilesGraphError/gitFailed(reason:)``.
         case gitFailed = "GIT_FAILED"
 
-        /// The code of ``FilesGraphError/readOnly``.
-        case readOnly = "FILE_READ_ONLY"
-
         /// The code of ``FilesGraphError/fileExists(reason:)``.
         case fileExists = "FILE_EXISTS"
 
@@ -272,10 +269,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
     /// `GIT_FAILED`: libgit2 cannot read the status or the files of the
     /// repository of the session folder.
     case gitFailed(reason: String)
-
-    /// `FILE_READ_ONLY`: the session is read-only, so no mutation can change
-    /// a file.
-    case readOnly
 
     /// `FILE_EXISTS`: the path of `addFile` has a file, a folder or a
     /// package, and `addFile` does not replace it. The reason is
@@ -305,7 +298,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         case .pathRefused: Code.pathRefused.rawValue
         case .unreadableFile: Code.unreadableFile.rawValue
         case .gitFailed: Code.gitFailed.rawValue
-        case .readOnly: Code.readOnly.rawValue
         case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
         case .editNeedsRead: Code.editNeedsRead.rawValue
@@ -330,8 +322,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
             "The file \(path) is in the session folder, but it cannot be read: \(reason)"
         case .gitFailed(let reason):
             "The diffs cannot be read from the git repository of the session folder: \(reason)"
-        case .readOnly:
-            "The session is read-only, so no file of the session can change."
         case .fileExists(let reason):
             "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
