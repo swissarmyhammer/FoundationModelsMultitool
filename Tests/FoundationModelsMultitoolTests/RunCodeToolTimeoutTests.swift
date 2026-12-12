@@ -121,8 +121,7 @@ struct RunCodeToolTimeoutTests {
     func hangingFetchEndsAtTheEngineClock() async throws {
         let stub = WebStub(routes: [Self.hangingPageURL: .hang])
         let web = try WebCapability(
-            configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration,
-            resolver: PublicHostResolver())
+            configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
         let clock = ManualRunClock()
         // No folder: the tools of this test have no root folder.
         try await withOuterRunContext(workingDirectory: nil, runClock: clock) { context in

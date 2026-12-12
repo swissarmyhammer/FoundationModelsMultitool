@@ -178,7 +178,7 @@ enum ProviderFailure: Error, Sendable, Equatable {
     case noResults
 
     /// The response could not be read. The text tells why. It can hold text
-    /// of the response, thus the chain redacts each key value in it.
+    /// of the response.
     case parse(String)
 
     /// The HTTP status of a refused key.
@@ -250,12 +250,6 @@ protocol SearchProviderAdapter: Sendable {
     /// adds a note. Each adapter declares the value, thus no adapter gets
     /// `true` by accident.
     var sendsCount: Bool { get }
-
-    /// `true` when the request URL is host configuration, for example the
-    /// base URL of a SearXNG instance. The guard then does not check the
-    /// request URL. Each adapter declares the value, thus no adapter gets
-    /// `false` by accident.
-    var isHostConfiguration: Bool { get }
 
     /// Makes the request of a query.
     ///

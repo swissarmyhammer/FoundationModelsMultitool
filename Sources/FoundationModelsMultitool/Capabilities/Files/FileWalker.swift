@@ -27,8 +27,7 @@ import Logging
 ///
 /// - **Root resolution** — ``resolveRequestedPath(_:in:validate:)`` turns a
 ///   requested `path` (or the session root, when absent) into a validated
-///   URL, and ``boundDirectory(_:in:)`` refuses the filesystem root before
-///   returning a canonical directory URL.
+///   URL, and ``canonicalDirectory(_:)`` gives its canonical directory URL.
 /// - **Enumeration** — when a repository is present and its ignore rules are
 ///   being honored, the git-aware listing is used: libgit2 reads the index
 ///   and the untracked files that the ignore rules do not exclude, in the
@@ -660,25 +659,5 @@ enum FileWalker {
     ) -> Result<URL, PathViolation> {
         guard let path else { return .success(context.root) }
         return validate(path)
-    }
-
-    /// Refuses the filesystem root, then returns the resolved path's canonical directory URL.
-    ///
-    /// The shared tail of both engines' directory handling: the filesystem
-    /// root is refused through the context's ``PathGuard`` (a
-    /// whole-filesystem walk is never allowed), and the surviving path is
-    /// canonicalized as a directory, thus the walk and the session-relative
-    /// paths share one prefix model.
-    ///
-    /// - Parameters:
-    ///   - resolved: the resolved directory URL to bound and canonicalize.
-    ///   - context: the shared session context supplying the path guard.
-    /// - Returns: `.success` with the canonical directory URL, or `.failure`
-    ///   with a corrective ``PathViolation``.
-    static func boundDirectory(_ resolved: URL, in context: FileContext) -> Result<URL, PathViolation> {
-        if case .failure(let violation) = context.pathGuard.rejectFilesystemRoot(resolved.path) {
-            return .failure(violation)
-        }
-        return .success(canonicalDirectory(resolved))
     }
 }

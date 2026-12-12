@@ -74,7 +74,7 @@ struct ShellVerbs: Sendable {
         Give the commandID to read shell to read each line of the output, and to search shell to search it. When \
         incompleteOutput is there, a part of the output is missing from the stored lines, and the text tells why. \
         A command that is empty or too long for the system, an environment that is not a JSON object of strings, \
-        and an environment value with a null byte, a carriage return or a line feed each come back as a \
+        and an environment value with a null byte each come back as a \
         correction: read it, correct the call, and ask again.
         """,
     mount: Execute.backgroundMount, facts: InnerCallFacts.shellFacts, exposure: .tool)

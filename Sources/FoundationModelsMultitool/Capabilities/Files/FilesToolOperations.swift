@@ -429,8 +429,8 @@ extension ListFiles {
 /// macOS Trash with `FileManager.trashItem(at:resultingItemURL:)`, and the
 /// user puts it back from the Trash in Finder. So the noun `file` has no
 /// `restore` and no `empty trash`. The checks of the `delete` and
-/// `removeDirectory` verbs stay: the path guard, the read-only session, the
-/// `.git` folder, the host exclude patterns, a root of the session, and
+/// `removeDirectory` verbs stay: the path guard, the
+/// host exclude patterns, and
 /// `recursive` for a folder that is not empty.
 @Generable
 @Operation(

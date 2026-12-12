@@ -1,10 +1,6 @@
 // `WebConfiguration` — the configuration of the web capability: the search
 // providers to try, the fetch limits, and the environment that the API keys
 // come from (web.md § "Providers and API keys").
-//
-// No string form of a type in this file shows a key value. `WebAPIKey` shows
-// `WebAPIKey(<redacted>)`, and `WebConfiguration` does not show the values of
-// its environment dictionary.
 
 import Foundation
 
@@ -32,8 +28,7 @@ public enum WebSearchProvider: Sendable, Hashable {
 
     /// The name of the provider, for example `braveHTML`.
     ///
-    /// The name is the name of the case. It holds no key and no URL, thus a
-    /// note or a correction can show it.
+    /// The name is the name of the case. A note or a correction shows it.
     public var name: String {
         switch self {
         case .braveHTML: "braveHTML"
@@ -54,9 +49,6 @@ public enum WebSearchProvider: Sendable, Hashable {
 /// only the name of an environment variable. The capability reads the value
 /// at the time of each call, from the environment dictionary of its
 /// `WebConfiguration`.
-///
-/// `description`, `debugDescription`, and `customMirror` show
-/// `WebAPIKey(<redacted>)`. They never show the value or the variable name.
 public struct WebAPIKey: Sendable, Hashable {
     /// Where the key value comes from.
     private enum Source: Sendable, Hashable {
@@ -111,30 +103,12 @@ public struct WebAPIKey: Sendable, Hashable {
     /// `nil` for a `.literal` key.
     ///
     /// The search chain names the variable in the note when the variable is
-    /// not set, for example `BRAVE_SEARCH_API_KEY is not set`. The string
-    /// forms of a key do not show it.
+    /// not set, for example `BRAVE_SEARCH_API_KEY is not set`.
     var variableName: String? {
         switch source {
         case .literal: nil
         case .environment(let name): name
         }
-    }
-}
-
-extension WebAPIKey: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    /// The text that each string form of a key shows.
-    private static let redactedForm = "WebAPIKey(\(KeyRedaction.placeholder))"
-
-    /// `WebAPIKey(<redacted>)`. It never shows the key value.
-    public var description: String { Self.redactedForm }
-
-    /// `WebAPIKey(<redacted>)`. It never shows the key value.
-    public var debugDescription: String { Self.redactedForm }
-
-    /// A mirror with no children. Thus `dump` shows only
-    /// `WebAPIKey(<redacted>)`, and never the key value.
-    public var customMirror: Mirror {
-        Mirror(self, children: [], displayStyle: .struct)
     }
 }
 
@@ -164,7 +138,7 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// The maximum number of redirect hops for one request. A value above
     /// ``fetchStandardRedirectLimit`` has no effect. `URLSession` itself
     /// stops a chain after 20 hops. Apple does not document this limit. The
-    /// test `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
+    /// test `WebRedirectTests.sessionLimitIsMeasured` measures it.
     public var maxRedirects: Int
 
     /// The folder of the page files: the body of each response, and the
@@ -218,9 +192,6 @@ public struct WebFetchPolicy: Sendable, Equatable {
 }
 
 /// The configuration of the web capability.
-///
-/// No string form of a configuration shows a key value: the providers show
-/// only their names, and the environment dictionary shows no value.
 public struct WebConfiguration: Sendable {
     /// The order to try. The first provider that gives results wins.
     public var providers: [WebSearchProvider]
@@ -338,40 +309,5 @@ extension WebConfiguration {
             base.host()?.isEmpty == false
         else { return nil }
         return .searxng(base)
-    }
-}
-
-extension WebConfiguration: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    /// The provider names, in order, for example `[braveAPI, braveHTML]`.
-    private var providerNames: String {
-        "[" + providers.map(\.name).joined(separator: ", ") + "]"
-    }
-
-    /// The text that the string forms show in place of the environment
-    /// dictionary. It holds the number of variables and no value.
-    private var redactedEnvironment: String {
-        "\(environment.count) variables, \(KeyRedaction.placeholder)"
-    }
-
-    /// The providers by name, the fetch policy, and the number of environment
-    /// variables. It never shows a key value.
-    public var description: String {
-        "WebConfiguration(providers: \(providerNames), fetch: \(fetch), environment: \(redactedEnvironment))"
-    }
-
-    /// The same text as ``description``. It never shows a key value.
-    public var debugDescription: String { description }
-
-    /// A mirror that `dump` reads. It shows the provider names and not the
-    /// providers, and it shows no environment value.
-    public var customMirror: Mirror {
-        Mirror(
-            self,
-            children: [
-                "providers": providerNames,
-                "fetch": fetch,
-                "environment": redactedEnvironment,
-            ],
-            displayStyle: .struct)
     }
 }

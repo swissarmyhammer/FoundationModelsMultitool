@@ -270,7 +270,6 @@ struct SessionsToolTextLineTests {
         Answer("a message address") { SessionsToolText.notAnAddress($0) },
         Answer("a message id") { SessionsToolText.notAMessageID($0) },
         Answer("a name of no session and no agent") { SessionsToolText.noSessionOrAgent($0, nearNames: [$0]) },
-        Answer("a path that is not in the folder") { SessionsToolText.pathOutOfFolder($0, folder: folder($0)) },
         Answer("a file that exists") { SessionsToolText.exportFileExists(folder($0)) },
         Answer("a tag that is not valid") { SessionsToolText.corrective(for: SessionDirectoryError.invalidTag($0)) },
         Answer("a path that is not a folder") {

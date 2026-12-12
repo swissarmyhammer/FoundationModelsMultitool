@@ -7,7 +7,7 @@
 // `tools.web.read`.
 //
 // The verb checks its arguments (pipeline step 1), then asks the page reader
-// of the context for one window of the page. The reader does the guard, the
+// of the context for one window of the page. The reader does the
 // request, the body, the conversion, the page file, and the window. The verb
 // is synchronous and does not conform to `BackgroundTool` (web.md
 // § "Decisions", item 3).
@@ -17,7 +17,7 @@
 // limit, and the timeout cancels the request.
 //
 // A non-2xx status is a normal result with the status and the content. A bad
-// argument, a guard refusal, a network failure, and a type that is not text
+// argument, a network failure, and a type that is not text
 // each stay IN BAND, as a `correction`. The verb never throws for them.
 //
 // A fetch in a snippet that omits `maxCharacters` gives the full page: a value
@@ -415,8 +415,7 @@ private struct PageRequest {
 /// Fetches one URL, and gives the page as markdown, text, or raw content, in
 /// windows.
 ///
-/// The guard refuses a private, loopback, or local address. A non-2xx page is
-/// a result with its status. A bad argument and a failed fetch each come back
+/// A non-2xx page is a result with its status. A bad argument and a failed fetch each come back
 /// as a `correction`, not as an error. Each call with no `page` downloads the
 /// page. A call with the `page` of a result reads another window of that page
 /// file, with no new download.
@@ -440,7 +439,7 @@ struct Fetch: Tool {
         the end of the page. Give page and nextOffset of a result to read the next window with no new \
         download. A page with a status that is not 2xx is \
         still a result: read status and content. notes tell when the download stopped at the byte \
-        limit. A bad argument, a refused address, a failed download, or a type that is not text \
+        limit. A bad argument, a failed download, or a type that is not text \
         comes back as a correction rather than as an error — read it, correct the call, and ask \
         again.
         """

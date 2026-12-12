@@ -4,9 +4,8 @@ import Testing
 @testable import FoundationModelsMultitool
 
 /// Tests for `WebConfiguration`: the provider order that
-/// `fromEnvironment(_:)` makes from a given dictionary, the `.keyless`
-/// configuration, and that no string form of a configuration shows a key
-/// value.
+/// `fromEnvironment(_:)` makes from a given dictionary, and the `.keyless`
+/// configuration.
 ///
 /// Each value here is an obvious test value, not a real key.
 @Suite("WebConfiguration")
@@ -148,30 +147,5 @@ struct WebConfigurationTests {
         #expect(policy.pageDirectory == WebFetchPolicy.defaultPageDirectory)
         #expect(policy.maxRedirects == WebFetchPolicy.fetchStandardRedirectLimit)
         #expect(policy.userAgent.contains("FoundationModelsMultitool"))
-    }
-
-    @Test("no string form of a configuration shows a key value")
-    func stringFormsShowNoKeyValue() {
-        var configuration = WebConfiguration.fromEnvironment(fullEnvironment)
-        configuration.providers.insert(.serper(.literal("test-literal-key")), at: 0)
-        let forms = [
-            String(describing: configuration),
-            String(reflecting: configuration),
-            WebRedactionProbe.dumped(configuration),
-        ]
-        let values = fullEnvironment.values.filter { $0 != searxngBase } + ["test-literal-key"]
-        for form in forms {
-            for value in values {
-                #expect(!form.contains(value), "a string form shows \(value): \(form)")
-            }
-        }
-    }
-
-    @Test("the string form of a configuration names each provider")
-    func descriptionNamesEachProvider() {
-        let text = String(describing: WebConfiguration.fromEnvironment(fullEnvironment))
-        for name in ["braveAPI", "tavily", "exa", "serper", "kagi", "searxng", "braveHTML"] {
-            #expect(text.contains(name))
-        }
     }
 }

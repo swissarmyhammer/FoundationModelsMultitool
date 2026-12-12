@@ -98,7 +98,7 @@ struct InnerCallCheckTests {
                 .withWeb(
                     configuration: stub.inPageDirectory(
                         WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
-                    sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
+                    sessionConfiguration: stub.sessionConfiguration)
                 .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
                 .withMCP(servers: [server])
             if let recorder {

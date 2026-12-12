@@ -51,10 +51,6 @@ extension Delete {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a call on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `delete` verb cannot delete a file."
-
     /// The description of a path with nothing at it, before the `: path` suffix.
     private static let missingDescription = "Nothing is at the path, so there is nothing to delete"
 
@@ -64,18 +60,11 @@ extension Delete {
         "The path is a directory, and delete deletes only a file. To delete a directory, use "
         + "removeFolder of the files group, with recursive: true for a directory that is not empty"
 
-    /// The description of a path inside a `.git` folder, before the `: path` suffix.
-    private static let gitInternalDescription =
-        "The path is inside a .git folder, and the verb never deletes the internals of a repository"
-
     /// The description of a path the host exclude patterns name, before the `: path` suffix.
     private static let excludedDescription = "The path is one the host keeps for itself, and the verb never deletes it"
 
     /// The description of a file that could not be deleted, before the `: path` suffix.
     private static let deleteFailureDescription = "The file could not be deleted"
-
-    /// The name of the folder that holds the internals of a git repository.
-    private static let gitFolderName = ".git"
 
     /// A result carrying only a correction: empty path, nothing deleted.
     ///
@@ -96,8 +85,7 @@ extension Delete {
 
     /// The correction that refuses `url` before any deletion, or `nil`.
     ///
-    /// Refuses an entry inside a `.git` folder, and one the host exclude
-    /// patterns name.
+    /// Refuses an entry the host exclude patterns name.
     ///
     /// - Parameters:
     ///   - url: the resolved URL to delete.
@@ -105,13 +93,8 @@ extension Delete {
     ///   - path: the requested path, echoed in a correction.
     /// - Returns: the correction, or `nil` when the entry may be deleted.
     private func refusal(of url: URL, isFolder: Bool, path: String) -> DeleteResult? {
-        // Read under the root, thus a root that itself stands in a `.git`
-        // folder (a worktree of git's own) does not refuse every path.
         let root = FileWalker.canonicalDirectory(context.root).path
         let relative = FileWalker.relativePath(ofAbsolute: url.path, under: root)
-        if (relative ?? url.path).split(separator: "/").contains(Substring(Self.gitFolderName)) {
-            return corrective(Self.gitInternalDescription, path: path)
-        }
         if let relative {
             let excluded =
                 isFolder
@@ -149,10 +132,10 @@ extension Delete {
     /// Deletes the file and answers the envelope, or the correction that says
     /// why nothing was deleted.
     ///
-    /// Rejects a read-only session, then bounds the path through the
+    /// Looks the path up through the
     /// context's ``PathGuard`` (a symlink at its own location, as
-    /// `removeDirectory` does). A missing path, a directory, an entry inside
-    /// `.git`, and an entry the host exclude patterns name each come back as a
+    /// `removeDirectory` does). A missing path, a directory, and an entry
+    /// the host exclude patterns name each come back as a
     /// correction. A directory goes to `removeDirectory`.
     ///
     /// The ambient context is read one time, at the start, for the reason
@@ -162,7 +145,6 @@ extension Delete {
     /// - Returns: The envelope, or the correction.
     func call(arguments: DeleteArguments) async throws -> DeleteResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let path = arguments.path
         if let link = context.pathGuard.validateSymlinkLocation(path) {
             switch link {
@@ -184,7 +166,7 @@ extension Delete {
             return corrective(Self.directoryDescription, path: path)
         }
         if let refusal = refusal(of: url, isFolder: false, path: path) { return refusal }
-        if case .failure(let violation) = context.pathGuard.checkPermission(url, for: .delete) {
+        if case .failure(let violation) = context.pathGuard.checkTarget(url, for: .delete) {
             return Self.corrective(violation.correctiveMessage)
         }
         return await deleteFile(at: url, path: path, toolContext: toolContext)
@@ -197,8 +179,8 @@ extension Delete {
 /// The contract: the path is bounded through the session's ``PathGuard``. A
 /// symlink is deleted as a link, and its target stays. When the session's
 /// ``FileChangeJournal`` records, the verb records one
-/// ``FileChangeKind/delete`` change with the old text. A read-only session,
-/// a missing path, a directory, a path outside the root, an entry inside `.git`, an entry the
+/// ``FileChangeKind/delete`` change with the old text. A missing path,
+/// a directory, a path outside the root, an entry the
 /// host exclude patterns name, and a failed delete each come back as a
 /// `correction` rather than as an error.
 ///
@@ -215,8 +197,8 @@ struct Delete: Tool {
         delete deletes one file: use it in place of tools.shell.run to remove a file, for \
         example a scratch test you made. It never deletes a directory: to delete a directory, use \
         removeFolder of the files group, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
-        and deleted. A missing path, a path outside the session root, a path inside .git, a path \
-        the host keeps for itself, a read-only session, and a failed delete each come back as a \
+        and deleted. A missing path, a path outside the session root, a path \
+        the host keeps for itself, and a failed delete each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

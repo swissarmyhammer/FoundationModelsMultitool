@@ -59,15 +59,15 @@
 //
 // A request the verb cannot make stays IN BAND, as a `correction`. It is never
 // thrown: a blank command, a command that the system refuses for its length, an
-// environment that is not a JSON object of strings, and an environment value the
-// verb refuses are each a mistake the model corrects inside the same answer. A
+// environment that is not a JSON object of strings, and an environment value with a
+// null byte are each a mistake the model corrects inside the same answer. A
 // thrown error would end the answer instead.
 //
 // **The system owns the limit on the length of a command.** It counts the bytes
 // of the arguments and of the environment together (`ARG_MAX`), and
 // `posix_spawn` fails with `E2BIG` when they do not fit. This verb has no limit
 // of its own in front of it: it starts the command, and it changes that one
-// failure into a correction. The checks of the environment values stand here,
+// failure into a correction. The check of the environment values stands here,
 // and `ShellRunner.run(_:)` takes values this verb already examined.
 
 import Foundation
@@ -801,17 +801,21 @@ extension Execute {
     /// The correction that names the one environment value that cannot go to
     /// a child process, or `nil` when every value can.
     ///
-    /// The entries are read in the order of their names, thus a map holding
-    /// more than one bad value names the same one on every call. A dictionary
-    /// carries no order of its own, and a message that moved from call to call
-    /// would make one mistake read as several. The test reads the UTF-8 bytes.
+    /// `execve` takes each entry as one NUL-terminated C string, so a null
+    /// inside a value would silently truncate it: that is a limit of the
+    /// system, and the one failure this verb names. The entries are read in the
+    /// order of their names, thus a map holding more than one such value names
+    /// the same one on every call. A dictionary carries no order of its own,
+    /// and a message that moved from call to call would make one mistake read
+    /// as several.
     ///
     /// - Parameter environment: The extra environment the call asked for.
     /// - Returns: The correction, or `nil` to run the command.
     static func environmentRefusal(in environment: [String: String]) -> String? {
-        guard let name = environment.keys.sorted().first(where: { environment[$0]?.utf8.contains(nullByte) == true })
-        else { return nil }
-        return "The environment value for \(name) holds a null byte. A value must hold no null byte. Nothing was run."
+        let name = environment.keys.sorted().first { environment[$0]?.utf8.contains(nullByte) == true }
+        return name.map {
+            "The environment value for \($0) holds a null byte. A value must hold no null byte. Nothing was run."
+        }
     }
 
     /// The parsed extra environment, or the correction that says why the text

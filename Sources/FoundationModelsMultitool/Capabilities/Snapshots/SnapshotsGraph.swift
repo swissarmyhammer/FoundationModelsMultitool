@@ -150,11 +150,6 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     ///     `nil` — the default — to keep the owner.
     ///   - storeOwner: Gives the live owner of the store of a host session,
     ///     or `nil` — the default — to use the host session as the owner.
-    ///   - accessSource: Has no effect. Each client reads each session, so
-    ///     the endpoint does not ask for the sessions of a client. The
-    ///     parameter goes with the external client (step B of "The external
-    ///     client goes" in the `docs/SHARED-SURFACES.md` of
-    ///     FoundationModelsExtras).
     ///   - directory: Has no effect. Each client gets each `owner`, so the
     ///     endpoint reads no chain of anchors. The parameter goes with the
     ///     external client (step B).
@@ -162,7 +157,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         store: SnapshotStore, sessionKey: @escaping @Sendable (String) async -> String?,
         hostSession: @escaping @Sendable (String) async -> String? = { _ in nil },
         storeOwner: @escaping @Sendable (String) async -> String? = { _ in nil },
-        accessSource _: (any SessionAccessSource)? = nil, directory _: (any SessionDirectory)? = nil
+        directory _: (any SessionDirectory)? = nil
     ) {
         self.init(
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner, diff: nil)

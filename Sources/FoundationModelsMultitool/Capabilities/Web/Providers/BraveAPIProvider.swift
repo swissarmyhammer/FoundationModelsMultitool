@@ -69,10 +69,6 @@ struct BraveAPIProvider: SearchProviderAdapter {
     /// `true`: the request has the `count` field.
     let sendsCount = true
 
-    /// `false`: the endpoint is fixed, thus the guard checks the search
-    /// request.
-    let isHostConfiguration = false
-
     /// Makes a `GET` request with the query in the URL and the key in
     /// ``keyHeader``.
     ///

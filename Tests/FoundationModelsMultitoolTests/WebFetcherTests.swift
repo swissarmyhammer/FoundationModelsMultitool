@@ -5,8 +5,7 @@ import Testing
 
 /// Tests for `WebFetcher`: the byte limit, the status, the response fields,
 /// the text decode, the session timers, the cancel of a load, the
-/// `User-Agent`, the cookies, and the unguarded request for host
-/// configuration.
+/// `User-Agent`, the cookies, and the request to a loopback address.
 ///
 /// A `WebStub` answers each request, thus no test uses the network.
 @Suite("WebFetcher")
@@ -17,7 +16,8 @@ struct WebFetcherTests {
     /// The URL of a second page on the same host.
     private static let secondPageURL = "https://site.example/second"
 
-    /// The URL of the SearXNG instance that a host runs on its own computer.
+    /// The URL of a service on the computer itself, for example a SearXNG
+    /// instance that a host runs.
     private static let searxngURL = "http://127.0.0.1:8888/search"
 
     /// The `Content-Type` header name.
@@ -347,9 +347,7 @@ struct WebFetcherTests {
         callerConfiguration.timeoutIntervalForRequest = Self.callerTimerSeconds
         callerConfiguration.timeoutIntervalForResource = Self.callerTimerSeconds
         let fetcher = WebFetcher(
-            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
-        )
+            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy())
         let configuration = fetcher.session.configuration
         #expect(configuration.timeoutIntervalForRequest == Self.noTimer)
         #expect(configuration.timeoutIntervalForResource == Self.noTimer)
@@ -423,9 +421,7 @@ struct WebFetcherTests {
     func sessionHasNoCookiesAndNoCache() {
         let callerConfiguration = WebStub(routes: [:]).sessionConfiguration
         let fetcher = WebFetcher(
-            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy(),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
-        )
+            sessionConfiguration: callerConfiguration, policy: WebFetchPolicy())
         let configuration = fetcher.session.configuration
         #expect(!configuration.httpShouldSetCookies)
         #expect(configuration.httpCookieAcceptPolicy == .never)
@@ -434,26 +430,15 @@ struct WebFetcherTests {
         #expect(callerConfiguration.httpShouldSetCookies)
     }
 
-    // MARK: - Guard
+    // MARK: - Where the model asks
 
-    @Test("a guarded request to a loopback address is refused and not sent")
-    func guardedLoopbackIsRefused() async throws {
-        let stub = WebStub(routes: [
-            Self.searxngURL: .respond(status: WebStub.okStatus, headers: [:], body: Data()),
-        ])
-        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL))
-        let expected = WebGuardRefusal(reason: "the host 127.0.0.1 is on the blocklist")
-        #expect(throws: WebFetchFailure.refused(expected)) { try result.get() }
-        #expect(stub.requests.isEmpty)
-    }
-
-    @Test("with guarded: false, a request to http://127.0.0.1:8888/search is sent")
-    func unguardedRequestIsSent() async throws {
+    @Test("a request to a loopback address is sent")
+    func loopbackRequestIsSent() async throws {
         let body = Data(#"{"results": []}"#.utf8)
         let stub = WebStub(routes: [
             Self.searxngURL: .respond(status: WebStub.okStatus, headers: [:], body: body),
         ])
-        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL), guarded: false)
+        let result = try await stub.makeFetcher().load(WebStub.request(to: Self.searxngURL))
         #expect(try result.get().bytes == body)
         #expect(stub.requestedURLs == [Self.searxngURL])
     }

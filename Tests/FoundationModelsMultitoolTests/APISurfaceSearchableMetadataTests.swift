@@ -102,7 +102,7 @@ struct APISurfaceSearchableMetadataTests {
     private func filesSurface() throws -> APISurface {
         let root = try scratch.makeDirectory(prefix: "search-metadata-tests")
         return try MultiTool.Builder(mode: .open).withFiles(
-            root: root, readOnly: false, folderWatch: .none
+            root: root, folderWatch: .none
         ).build()
     }
 

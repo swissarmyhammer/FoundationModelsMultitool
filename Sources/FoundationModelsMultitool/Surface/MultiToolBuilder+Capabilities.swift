@@ -99,14 +99,10 @@ extension MultiTool.Builder {
     /// of `FilesTool` cannot be fused.
     ///
     /// - Parameters:
-    ///   - root: the session working directory: the boundary every path
-    ///     is confined to, and the base a relative path resolves against.
-    ///   - additionalRoots: extra workspace boundaries paths may also
-    ///     resolve within, alongside `root`. Defaults to none.
-    ///   - readOnly: whether the session forbids the writes. Defaults to
-    ///     letting them run.
-    ///   - allowSymlinks: whether the path guard resolves symlinks rather
-    ///     than rejecting them. Defaults to rejecting them.
+    ///   - root: the session working directory: the base a relative path
+    ///     resolves against, and a place a path can be in.
+    ///   - additionalRoots: extra places a path can be in, alongside `root`.
+    ///     Defaults to none.
     ///   - recordsChanges: whether the writes record what they changed. When
     ///     `true`, each `write`, `edit` and `trash` call that lands delivers
     ///     its changes to the session as one `.progress` `OperationEvent`
@@ -136,8 +132,6 @@ extension MultiTool.Builder {
     public func withFiles(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
         folderWatch: FilesFolderWatch
@@ -146,8 +140,6 @@ extension MultiTool.Builder {
             try FilesCapability(
                 root: root,
                 additionalRoots: additionalRoots,
-                readOnly: readOnly,
-                allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
                 folderWatch: folderWatch
@@ -245,31 +237,8 @@ extension MultiTool.Builder {
         configuration: WebConfiguration = .fromEnvironment(),
         sessionConfiguration: URLSessionConfiguration = .ephemeral
     ) throws -> Self {
-        try withWeb(
-            configuration: configuration, sessionConfiguration: sessionConfiguration,
-            resolver: SystemHostResolver())
-    }
-
-    /// Queues the web capability, with the resolver of its address guard.
-    /// The rules of `withWeb(configuration:sessionConfiguration:)` apply.
-    ///
-    /// - Parameters:
-    ///   - configuration: the search providers, the fetch policy, and the
-    ///     environment that the API keys come from.
-    ///   - sessionConfiguration: the configuration of the one `URLSession`
-    ///     of the capability.
-    ///   - resolver: the resolver of the address guard. A test gives a
-    ///     stub, thus no lookup goes to the network.
-    /// - Throws: the error of `OperationTool.init` when the schema of the
-    ///   operations of `WebTool` cannot be fused.
-    @discardableResult
-    func withWeb(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver
-    ) throws -> Self {
         let capability = try WebCapability(
-            configuration: configuration, sessionConfiguration: sessionConfiguration, resolver: resolver)
+            configuration: configuration, sessionConfiguration: sessionConfiguration)
         return withCapability(capability, replacing: { $0 is WebCapability })
     }
 

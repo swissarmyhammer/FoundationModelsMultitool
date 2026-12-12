@@ -646,9 +646,9 @@ struct GrepEngine: Sendable {
     /// Resolves the search target from the requested path, or a corrective violation.
     ///
     /// A given `path` is validated through the context's ``PathGuard`` (which
-    /// enforces the workspace boundary); an absent `path` targets the session
+    /// says plainly when the path is outside the roots); an absent `path` targets the session
     /// root. A path that does not exist is refused; an existing directory is
-    /// refused when it is the filesystem root and otherwise walked; an existing
+    /// walked; an existing
     /// file short-circuits the walk. All paths are canonicalized so the walk and
     /// the paths of the result share one prefix model.
     ///
@@ -668,7 +668,7 @@ struct GrepEngine: Sendable {
                 guard isDirectory.boolValue else {
                     return .success(.singleFile(FileWalker.canonicalDirectory(resolved)))
                 }
-                return FileWalker.boundDirectory(resolved, in: context).map { .directory($0) }
+                return .success(.directory(FileWalker.canonicalDirectory(resolved)))
             }
     }
 

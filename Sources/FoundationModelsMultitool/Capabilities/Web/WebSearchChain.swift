@@ -1,5 +1,5 @@
-// `WebSearchChain` — the provider order, the fallback, the notes, and the
-// redaction of the web search (web.md § "Fallback" and § "Keys").
+// `WebSearchChain` — the provider order, the fallback, and the notes of the
+// web search (web.md § "Fallback").
 //
 // The chain tries the providers in order. The first provider that gives hits
 // wins, and the chain sends no request to a later provider. A provider that
@@ -9,8 +9,6 @@
 // search operators. When that run fails too, or when the chain does not run
 // again, the result is one correction that names each provider and its
 // failure for the exact query, and then gives the next step for the model.
-// Before a note or the correction goes out, the chain replaces each key value
-// of the call with `<redacted>`.
 //
 // A provider that sends HTTP 429 or 503 with a `Retry-After` time gets a
 // cooldown (`ProviderCooldowns`). Until the cooldown ends, each run of the
@@ -142,18 +140,15 @@ struct WebSearchChain: Sendable {
     ///   notes. Else the hits of the relaxed run, with the relaxed note first.
     ///   Else one correction that names each provider and its failure for the
     ///   exact query, and then gives ``correctionNextStep`` or
-    ///   ``correctionWaitStep``. No note and no correction holds a key value
-    ///   of this call.
+    ///   ``correctionWaitStep``.
     func search(_ query: WebSearchQuery) async -> SearchOutcome {
-        let keys = providers.compactMap { provider, _ in provider.apiKey?.resolve(in: environment) }
         switch await run(query) {
         case .hits(let provider, let hits, let notes):
-            return Self.hitsOutcome(provider: provider, hits: hits, notes: notes, keys: keys)
+            return .hits(provider: provider, hits: hits, notes: notes)
         case .allFailed(let skipped):
             let correction = ([Self.correctionLead] + skipped.map(\.failure) + [Self.nextStep(after: skipped)])
                 .joined(separator: " ")
-            let exactOutcome = SearchOutcome.correction(KeyRedaction.redactingKeys(correction, keys: keys))
-            return await relaxedSearch(query, after: skipped, keys: keys) ?? exactOutcome
+            return await relaxedSearch(query, after: skipped) ?? .correction(correction)
         }
     }
 
@@ -213,14 +208,11 @@ struct WebSearchChain: Sendable {
     /// - Parameters:
     ///   - query: The exact query.
     ///   - skipped: The providers that the run of the exact query skipped.
-    ///   - keys: The key values of this call, which the notes must not hold.
     /// - Returns: The hits of the relaxed run, with the relaxed note first and
     ///   then the notes of that run; or `nil` when no provider gave no
     ///   results, when the relaxed text is empty or the same as the text, or
     ///   when the relaxed run fails too.
-    private func relaxedSearch(
-        _ query: WebSearchQuery, after skipped: [SkippedProvider], keys: [String]
-    ) async -> SearchOutcome? {
+    private func relaxedSearch(_ query: WebSearchQuery, after skipped: [SkippedProvider]) async -> SearchOutcome? {
         guard skipped.contains(where: \.gaveNoResults) else { return nil }
         let relaxed = Self.relaxedText(of: query.text)
         guard !relaxed.isEmpty, relaxed != query.text else { return nil }
@@ -234,8 +226,7 @@ struct WebSearchChain: Sendable {
         else {
             return nil
         }
-        return Self.hitsOutcome(
-            provider: provider, hits: hits, notes: [Self.relaxedNoteLead + relaxed] + notes, keys: keys)
+        return .hits(provider: provider, hits: hits, notes: [Self.relaxedNoteLead + relaxed] + notes)
     }
 
     /// Tries each provider in order with one query, until one gives hits.
@@ -247,7 +238,7 @@ struct WebSearchChain: Sendable {
     /// - Returns: The hits of the first provider that gives hits, with one
     ///   note for each skipped provider, then one note for each ignored
     ///   field, then the note of ``countNotes(of:adapter:hitCount:)``; else
-    ///   each skipped provider, in order. The notes are not redacted.
+    ///   each skipped provider, in order.
     private func run(_ query: WebSearchQuery, skipping waiting: [SkippedProvider] = []) async -> ChainRun {
         var skipped: [SkippedProvider] = []
         for (provider, adapter) in providers {
@@ -266,20 +257,6 @@ struct WebSearchChain: Sendable {
             }
         }
         return .allFailed(skipped)
-    }
-
-    /// Makes the outcome of hits, with each key value in the notes replaced.
-    ///
-    /// - Parameters:
-    ///   - provider: The name of the provider that won.
-    ///   - hits: The hits.
-    ///   - notes: The notes, before the redaction.
-    ///   - keys: The key values of this call.
-    /// - Returns: The outcome.
-    private static func hitsOutcome(
-        provider: String, hits: [WebHit], notes: [String], keys: [String]
-    ) -> SearchOutcome {
-        .hits(provider: provider, hits: hits, notes: notes.map { KeyRedaction.redactingKeys($0, keys: keys) })
     }
 
     /// Sends the request of one provider and reads its hits.
@@ -304,7 +281,7 @@ struct WebSearchChain: Sendable {
         } catch {
             return .failure(error)
         }
-        switch await fetcher.load(request, guarded: !adapter.isHostConfiguration) {
+        switch await fetcher.load(request) {
         case .failure(let failure):
             return .failure(.fetch(failure))
         case .success(let body):
@@ -438,8 +415,7 @@ struct WebSearchChain: Sendable {
     }
 }
 
-/// The result of one run of the chain over all providers, before the chain
-/// redacts the notes.
+/// The result of one run of the chain over all providers.
 private enum ChainRun {
     /// The hits of the provider that won, and the notes of the run.
     case hits(provider: String, hits: [WebHit], notes: [String])
@@ -504,7 +480,7 @@ private enum ProviderSkip: Error {
     /// The adapter could not make the request, with the text of its error.
     case requestFailed(String)
 
-    /// The fetcher failed: a guard refusal, too many redirects, or a network
+    /// The fetcher failed: too many redirects, a redirect loop, or a network
     /// failure.
     case fetch(WebFetchFailure)
 

@@ -121,10 +121,6 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
     /// count. The default is `true`.
     var sendsCount = true
 
-    /// `true` when the adapter must declare its request URL as host
-    /// configuration. The default is `false`.
-    var isHostConfiguration = false
-
     /// The name of the provider, which the test output shows.
     var testDescription: String { name }
 
@@ -270,8 +266,7 @@ struct KeyedProviderCase: Sendable, CustomTestStringConvertible {
             }
             return "{\"query\": \"q\", \"results\": [" + items.joined(separator: ", ") + "], \"answers\": []}"
         },
-        sendsCount: false,
-        isHostConfiguration: true)
+        sendsCount: false)
 
     /// The URL of ``searxngBase``. The text is a literal URL, thus the
     /// fallback does not occur. If it occurs, the `file:` URL makes each

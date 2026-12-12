@@ -175,23 +175,6 @@ struct SessionsGraphMutation: Sendable {
 
 // MARK: - Text
 
-/// The correctives of the rules that only the endpoint has.
-enum SessionsGraphText {
-    /// The corrective of a call of the agent whose `fromSession` is not its
-    /// caller session (D199 (f)).
-    ///
-    /// - Parameters:
-    ///   - source: The session that `fromSession` names.
-    ///   - caller: The caller session.
-    /// - Returns: The corrective.
-    static func sourceNotCaller(_ source: ULID, caller: ULID) -> String {
-        """
-        fromSession is \(source.ulidString), but a message of the agent comes from its own session \
-        \(caller.ulidString). Remove fromSession, or give the id of your own session.
-        """
-    }
-}
-
 // MARK: - Who acts
 
 extension SessionsGraphContext {
@@ -307,27 +290,23 @@ extension SessionsGraphContext {
 
     /// The session in which the user wrote a message (D199 (f)), from the
     /// `fromSession` of a send. A client names a session that the directory
-    /// holds; a call of the agent sends from its caller session, thus only
-    /// that session is a correct `fromSession`.
+    /// holds; a call of the agent sends from its caller session, and has no
+    /// source session.
     ///
     /// - Parameters:
     ///   - id: The `fromSession` argument, or `nil`.
     ///   - sender: The sender of the message.
     /// - Returns: The source session of a user sender, or `nil` when the
     ///   call names none or the sender is a session.
-    /// - Throws: ``SessionsRefusal`` for an id that is not a session id and
-    ///   for a call of the agent that names an other session, and what
-    ///   ``existingSummary(_:)`` throws.
+    /// - Throws: ``SessionsRefusal`` for an id that is not a session id, and
+    ///   what ``existingSummary(_:)`` throws.
     func sourceSession(_ id: ToolkitID?, of sender: SessionMessageSender) async throws -> SessionSummary? {
         guard let id else {
             return nil
         }
         let sourceID = try SessionsToolInput.requiredSessionID(id.text, parameter: "fromSession")
         switch sender {
-        case .session(let caller):
-            guard sourceID == caller else {
-                throw SessionsRefusal(.sourceNotCaller, SessionsGraphText.sourceNotCaller(sourceID, caller: caller))
-            }
+        case .session:
             return nil
         case .user:
             return try await existingSummary(sourceID)

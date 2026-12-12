@@ -135,7 +135,6 @@ struct GitContextTests {
 
         #expect(context.root == root)
         #expect(context.pathGuard.workspaceRoot == root)
-        #expect(!context.pathGuard.allowSymlinks)
         #expect(throws: PathViolation.self) { try context.pathGuard.validatePath("../a.txt").get() }
     }
 

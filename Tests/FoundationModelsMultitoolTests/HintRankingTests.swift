@@ -57,7 +57,7 @@ struct HintRankingTests {
     ) throws -> (registry: MultiTool.Registry, bundle: MultiTool.RegistryBundle) {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, readOnly: false, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .withShell(
                 storeDirectory: root.appendingPathComponent(
                     Self.shellStoreDirectoryName, isDirectory: true))

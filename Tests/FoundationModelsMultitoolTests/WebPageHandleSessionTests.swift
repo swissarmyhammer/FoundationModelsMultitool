@@ -40,8 +40,7 @@ struct WebPageHandleSessionTests {
     /// - Returns: The context.
     private static func session(over stub: WebStub) -> WebContext {
         WebContext(
-            configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration,
-            resolver: PublicHostResolver())
+            configuration: stub.inPageDirectory(.keyless), sessionConfiguration: stub.sessionConfiguration)
     }
 
     /// Fetches the first window of the page in a session, and gives its page

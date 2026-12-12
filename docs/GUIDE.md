@@ -233,9 +233,8 @@ same path guard and the same change journal:
   |---|---|
   | `NOT_FOUND` | Nothing is at the path of a change or a remove. |
   | `FILE_EXISTS` | `addFile` has a path where there is a file or a folder. |
-  | `FILE_READ_ONLY` | A mutation on a read-only session. |
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
-  | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
+  | `PATH_REFUSED` | The path is outside the root and the `additionalRoots` of the session. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
   | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
@@ -419,6 +418,11 @@ under `tools.web`:
 
 The web has no GraphQL group: each operation has tool exposure only.
 
+A read goes where the model asks. The capability checks no address: a URL on
+the computer itself or on a private network is fetched like any other. A host
+that must restrict a read does it with a rule at the lifecycle event of the
+call of the web tool.
+
 The page files stay, as the output of the shell does. No code removes them:
 not at the end of a session, and not after a crash. The user removes them by
 hand. Each response body and each converted page is one file in
@@ -462,8 +466,8 @@ only in that one search, also in its relaxed run. The next search asks it
 again. Use
 `withWeb(configuration: .keyless)` to read no environment, or give a
 `WebConfiguration` with your own provider list. A second `withWeb` call
-replaces the first: the last call wins. A key stays in Swift. The sandbox, the
-rendered surface, and each result never show a key value.
+replaces the first: the last call wins. A key stays in Swift: no parameter of
+`tools.web.*` takes one.
 
 ### Git
 
@@ -491,8 +495,8 @@ These are the rules of the group:
   capabilities.
 - The repository is the one that contains the root, and the root can be a
   folder below the top of the repository. Each path argument goes through the
-  same path guard as the files capability, thus a path cannot go out of the
-  root. Each path in a result is relative to the root, and a file outside the
+  same path lookup as the files capability, thus a path outside the root gives
+  `PATH_REFUSED`. Each path in a result is relative to the root, and a file outside the
   root is in no result. A path that reads history goes through the guard with
   `absentFolders: .accepted`, thus the guard does not refuse a folder that a
   later commit removed.
@@ -873,7 +877,7 @@ corrective `GRAPHQL_ONLY_OPERATION`.
 
 The `path` of `export session` takes the names of a file of the files that it
 has not already, in the tool: `filePath` and `pathname`, after `file` and
-`fileName`. `Session.export` takes `path` only. A folder (`dir`, `directory`,
+`fileName`. `Session.export` takes `path` only. The export writes where `path` says: a relative path starts at the folder of the session. A folder (`dir`, `directory`,
 `folder`, `dirpath`) is not the file of an export. A call must name
 `export session` in `op`: the tool does not infer a write from the keys of a
 call.
@@ -1058,7 +1062,6 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
 | `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
-| `SOURCE_NOT_CALLER` | An agent sends only from its own session. | The request is wrong: remove `fromSession`. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |
 | `MISSING_LAUNCHER` | The host cannot start a session. | A retry does not help: use a session that exists. |
 | `LONG_MESSAGE` | The message is longer than the limit. | The request is wrong: send a shorter message. |
@@ -1089,7 +1092,6 @@ codes, and the text of the tool gives only the message.
 
 | Code | What it means | What a client does |
 |---|---|---|
-| `INVALID_PATH` | The path names no file in the session folder. | The request is wrong: give a file name or a relative path in the folder. |
 | `FILE_EXISTS` | The file exists, and the call does not replace it. | The request is wrong: give a different path, or `replace` with true if the old file can go away. |
 | `WRITE_FAILED` | The server failed to write the file. | Give a different path. A retry with the same path can help when the disk had the fault. |
 

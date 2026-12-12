@@ -114,7 +114,7 @@ struct SandboxedRegistryNoProcessTests {
         .withEnvironment(context: InjectedEnvironment.context())
         .withWeb(
             configuration: stub.inPageDirectory(WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
-            sessionConfiguration: stub.sessionConfiguration, resolver: PublicHostResolver())
+            sessionConfiguration: stub.sessionConfiguration)
         .withCapability(try SnapshotsCapability(store: snapshots))
         .withMCP(servers: [server])
         return SandboxedGround(builder: builder, spawns: spawns, scripted: scripted, stub: stub)

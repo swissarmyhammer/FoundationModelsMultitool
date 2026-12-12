@@ -8,8 +8,7 @@
 // rather than once for each test.
 //
 // The configuration holds one keyed provider, `braveAPI`, with the literal
-// test key ``WebRun/testKey``. The guard of the capability uses
-// `PublicHostResolver`. Thus no request and no DNS lookup goes to the network.
+// test key ``WebRun/testKey``. Thus no request goes to the network.
 //
 // `WebRun.runSnippet(_:)` examines each output for the test key. Thus each
 // snippet that a suite runs through this fixture proves that the key is in
@@ -48,8 +47,7 @@ struct WebRun {
         let configuration = WebConfiguration(providers: [.braveAPI(.literal(Self.testKey))])
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration,
-                resolver: PublicHostResolver())
+                configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
         multiTool = MultiTool(registry: registry)
     }

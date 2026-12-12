@@ -47,9 +47,9 @@ import Operations
 /// the top-level tools of a session, to the registry of `runCode`, and to a
 /// forked session. Each copy shares the directory, the exporter, the
 /// searcher, the sharer, the external session host and the message source that
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
 /// gets, and the record of the messages that `read inbox` gave, which
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` makes one time and `reply message`
+/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`` makes one time and `reply message`
 /// reads.
 ///
 /// A host with deny rules gives the tool its check with
@@ -121,7 +121,7 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///
     /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`
     /// and `messageSource` with the one endpoint of the directory
-    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``).
+    /// (``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``).
     /// With no exporter, the tool uses the exporter that an earlier tool over
     /// the same directory gave, if the endpoint is still alive. The searcher,
     /// the sharer, the external session host and the message source follow
@@ -146,17 +146,13 @@ public struct SessionsTool: Tool, OperationDescribing {
     ///   - messageSource: The source of the messages of the transcripts, for
     ///     `read session` and the `offset` and the `entry` of `read external session`, or
     ///     `nil` when the host cannot give them.
-    ///   - accessSource: Has no effect. Each client sees each session. The
-    ///     parameter goes with the external client (step B of "The external
-    ///     client goes" in the `docs/SHARED-SURFACES.md` of
-    ///     FoundationModelsExtras).
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         directory: any SessionDirectory, exporter: (any SessionTranscriptExporter)? = nil,
         searcher: (any SessionQuerySearcher)? = nil, sharer: (any SessionSharer)? = nil,
         externalSessionHost: (any ExternalSessionHost)? = nil,
-        messageSource: (any SessionTranscriptMessageSource)? = nil, accessSource _: (any SessionAccessSource)? = nil
+        messageSource: (any SessionTranscriptMessageSource)? = nil
     ) throws {
         endpoint = SessionsGraph.endpoint(
             of: directory, exporter: exporter, searcher: searcher, sharer: sharer,

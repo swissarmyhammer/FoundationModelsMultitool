@@ -88,12 +88,11 @@ struct KeyedProviderTests {
     }
 
     @Test(
-        "the adapter has the provider name, declares the fields it sends, and tells if its URL is host configuration",
+        "the adapter has the provider name and declares the fields it sends",
         arguments: KeyedProviderCase.all)
     func nameAndSupports(provider: KeyedProviderCase) {
         #expect(provider.adapter.name == provider.name)
         #expect(provider.adapter.supports == provider.supports)
-        #expect(provider.adapter.isHostConfiguration == provider.isHostConfiguration)
         #expect(provider.adapter.maximumCount == provider.maximumCount)
         #expect(provider.adapter.sendsCount == provider.sendsCount)
     }

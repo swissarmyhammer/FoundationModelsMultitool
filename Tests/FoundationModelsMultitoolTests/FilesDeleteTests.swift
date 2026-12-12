@@ -48,15 +48,13 @@ import Testing
     /// - Parameters:
     ///   - path: The `path` argument.
     ///   - root: The session root.
-    ///   - readOnly: Whether the session is read-only.
     ///   - excludePatterns: The exclude patterns of the host.
     /// - Returns: The result of the engine.
     /// - Throws: What the engine throws.
     private static func delete(
-        _ path: String, root: URL, readOnly: Bool = false, excludePatterns: [String] = []
+        _ path: String, root: URL, excludePatterns: [String] = []
     ) async throws -> DeleteResult {
-        let context = FileContext(
-            root: root, readOnly: readOnly, excludePatterns: excludePatterns)
+        let context = FileContext(root: root, excludePatterns: excludePatterns)
         return try await Delete(context: context).call(arguments: DeleteArguments(path: path))
     }
 
@@ -96,18 +94,6 @@ import Testing
         #expect(Self.exists("keep.txt", in: outside))
     }
 
-    @Test("a file inside .git answers a correction and stays")
-    func aGitInternalIsCorrective() async throws {
-        let root = try Self.makeRoot()
-        try Self.write("[core]\n", to: ".git/config", in: root)
-
-        let value = try await Self.delete(".git/config", root: root)
-
-        #expect(!value.deleted)
-        #expect(value.correction != nil)
-        #expect(Self.exists(".git/config", in: root))
-    }
-
     @Test("a file the host exclude patterns name answers a correction and stays")
     func anExcludedFileIsCorrective() async throws {
         let root = try Self.makeRoot()
@@ -118,17 +104,6 @@ import Testing
         #expect(!value.deleted)
         #expect(value.correction != nil)
         #expect(Self.exists(".acp-agent/state.json", in: root))
-    }
-
-    @Test("a read-only session answers a correction and deletes nothing")
-    func aReadOnlySessionIsCorrective() async throws {
-        let root = try Self.makeRoot()
-
-        let value = try await Self.delete(Self.scratchPath, root: root, readOnly: true)
-
-        #expect(!value.deleted)
-        #expect(value.correction != nil)
-        #expect(Self.exists(Self.scratchPath, in: root))
     }
 
     // MARK: - Directories

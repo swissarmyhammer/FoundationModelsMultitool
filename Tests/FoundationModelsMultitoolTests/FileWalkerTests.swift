@@ -318,21 +318,4 @@ import Testing
         #expect(resolved == .success(root.appendingPathComponent("sub", isDirectory: true)))
     }
 
-    /// The filesystem root is refused: a whole-filesystem walk is never
-    /// allowed, and the violation carries the guard's corrective message.
-    @Test func boundDirectoryRefusesTheFilesystemRoot() {
-        let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root)
-        let result = FileWalker.boundDirectory(URL(fileURLWithPath: "/"), in: context)
-        #expect(throws: PathViolation.self) { try result.get() }
-    }
-
-    /// A surviving directory comes back canonicalized, thus the walk and the
-    /// session-relative paths share one prefix model.
-    @Test func boundDirectoryCanonicalizesTheSurvivingDirectory() {
-        let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root)
-        let result = FileWalker.boundDirectory(root, in: context)
-        #expect(result == .success(TestSupport.canonicalDirectory(root)))
-    }
 }

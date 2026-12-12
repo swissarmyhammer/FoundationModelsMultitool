@@ -2,10 +2,9 @@
 // pipeline", steps 2 to 6, and § "Security").
 //
 // Each network request of the capability goes through one `WebFetcher`. The
-// fetcher checks the URL with `WebAddressGuard`. It sends the request on one
-// `URLSession` that keeps no cookies and no cache. It checks each redirect hop
-// with the guard. It stops a redirect loop, and it stops after
-// `WebFetchPolicy.maxRedirects` hops. It writes the body to a file of
+// fetcher sends the request, wherever its URL goes, on one `URLSession` that
+// keeps no cookies and no cache. It follows each redirect hop. It stops a
+// redirect loop, and it stops after `WebFetchPolicy.maxRedirects` hops. It writes the body to a file of
 // `WebFetchPolicy.pageDirectory`. `decodeText(_:)` then decodes a text body
 // with its charset.
 //
@@ -25,8 +24,8 @@
 // The fetcher does not throw. A non-2xx status is not a failure: the caller
 // gets the status and the body.
 //
-// The redirect hook, `RedirectCheck`, is in `WebAddressGuard.swift`, beside
-// the guard that it calls (web.md § "Files to add or change").
+// The redirect hook, `RedirectCheck`, is in `RedirectCheck.swift` (web.md §
+// "Files to add or change").
 
 import Foundation
 
@@ -67,9 +66,6 @@ struct FetchedBody: Sendable, Equatable {
 /// It is an `Error` only so it can be a `Result` failure. The fetcher never
 /// throws it.
 enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
-    /// The guard refused the URL of the request or of a redirect hop.
-    case refused(WebGuardRefusal)
-
     /// The request made more redirect hops than the limit.
     case tooManyRedirects(url: String, limit: Int)
 
@@ -105,8 +101,6 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     /// The correction that tells the model what went wrong.
     var correctiveMessage: String {
         switch self {
-        case .refused(let refusal):
-            refusal.correctiveMessage
         case .tooManyRedirects(let url, let limit):
             "The request made more than \(limit) redirects: \(url)"
         case .redirectLoop(let url, let repeated):
@@ -132,8 +126,8 @@ enum WebFetchFailure: CorrectiveFailure, Equatable, Sendable {
     }
 }
 
-/// Sends the requests of the web capability, with the guard, the redirect
-/// limit, and the byte limit.
+/// Sends the requests of the web capability, with the redirect limit and the
+/// byte limit.
 ///
 /// The fetcher makes one `URLSession` that sends no cookies, keeps no cookies,
 /// has no URL cache, and has no timer.
@@ -183,9 +177,6 @@ final class WebFetcher: Sendable {
     /// the verbs read the byte limit from it.
     let policy: WebFetchPolicy
 
-    /// The guard that checks each URL and each redirect hop.
-    private let addressGuard: WebAddressGuard
-
     /// The folder of the page files of this fetcher, in the page folder of
     /// the policy. The first write makes it, with
     /// ``UserFolder/privateMode``.
@@ -194,7 +185,7 @@ final class WebFetcher: Sendable {
     /// The redirect limit of `URLSession` itself. It stops a chain after the
     /// 20 hops of the Fetch standard. It does not ask the redirect check
     /// about hop 21. Apple does not document it. The test
-    /// `WebRedirectGuardTests.sessionLimitIsMeasured` measures it.
+    /// `WebRedirectTests.sessionLimitIsMeasured` measures it.
     static let sessionRedirectLimit = WebFetchPolicy.fetchStandardRedirectLimit
 
     /// The extension of the file of a body.
@@ -208,8 +199,7 @@ final class WebFetcher: Sendable {
     ///     thus the caller's object does not change. A test gives a
     ///     configuration whose `protocolClasses` holds a stub.
     ///   - policy: The limits and the user agent of each request.
-    ///   - addressGuard: The guard that checks each URL and each redirect hop.
-    init(sessionConfiguration: URLSessionConfiguration, policy: WebFetchPolicy, addressGuard: WebAddressGuard) {
+    init(sessionConfiguration: URLSessionConfiguration, policy: WebFetchPolicy) {
         let configuration = (sessionConfiguration.copy() as? URLSessionConfiguration) ?? sessionConfiguration
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -220,7 +210,6 @@ final class WebFetcher: Sendable {
         configuration.timeoutIntervalForResource = Self.noTimeLimit
         session = URLSession(configuration: configuration)
         self.policy = policy
-        self.addressGuard = addressGuard
         pageFolder = policy.pageDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     }
 
@@ -254,16 +243,11 @@ final class WebFetcher: Sendable {
     /// for example from the timeout of the `runCode` call, stops the request
     /// and ends the load with the network failure.
     ///
-    /// - Parameters:
-    ///   - request: The request.
-    ///   - guarded: `true` to check the URL of the request with the guard.
-    ///     `false` is only for a URL of the host configuration, for example
-    ///     the base URL of a SearXNG instance. The guard still checks each
-    ///     redirect hop of an unguarded request.
+    /// - Parameter request: The request.
     /// - Returns: The body, or the failure. A non-2xx status is a body, not a
     ///   failure.
-    func load(_ request: URLRequest, guarded: Bool = true) async -> Result<FetchedBody, WebFetchFailure> {
-        await send(prepare(request), guarded: guarded)
+    func load(_ request: URLRequest) async -> Result<FetchedBody, WebFetchFailure> {
+        await send(prepare(request))
     }
 
     /// Decodes a text body.
@@ -274,7 +258,7 @@ final class WebFetcher: Sendable {
     /// of the response, else with UTF-8. A byte sequence that is not correct
     /// UTF-8, for example at the end of a truncated body, becomes U+FFFD.
     ///
-    /// - Parameter body: The body that ``load(_:guarded:)`` read.
+    /// - Parameter body: The body that ``load(_:)`` read.
     /// - Returns: The text, or the failure for a media type that is not text.
     func decodeText(_ body: FetchedBody) -> Result<String, WebFetchFailure> {
         guard Self.isText(body.contentType) else {
@@ -308,18 +292,13 @@ final class WebFetcher: Sendable {
         return prepared
     }
 
-    /// Checks the URL, sends the request, and reads the body.
+    /// Sends the request and reads the body.
     ///
-    /// - Parameters:
-    ///   - request: The request to send.
-    ///   - guarded: `true` to check the URL of the request with the guard.
+    /// - Parameter request: The request to send.
     /// - Returns: The body, or the failure.
-    private func send(_ request: URLRequest, guarded: Bool) async -> Result<FetchedBody, WebFetchFailure> {
+    private func send(_ request: URLRequest) async -> Result<FetchedBody, WebFetchFailure> {
         let target = request.url?.absoluteString ?? ""
-        if guarded, let refusal = await checkURL(of: request) {
-            return .failure(.refused(refusal))
-        }
-        let redirects = RedirectCheck(addressGuard: addressGuard, limit: policy.maxRedirects, origin: target)
+        let redirects = RedirectCheck(limit: policy.maxRedirects, origin: target)
         do {
             let (bytes, response) = try await session.bytes(for: request, delegate: redirects)
             if let failure = redirects.failure {
@@ -335,17 +314,6 @@ final class WebFetcher: Sendable {
         } catch {
             return .failure(redirects.failure ?? .network(url: target, reason: error.localizedDescription))
         }
-    }
-
-    /// Checks the URL of `request` with the guard.
-    ///
-    /// - Parameter request: The request to send.
-    /// - Returns: The refusal, or `nil` when the URL is allowed.
-    private func checkURL(of request: URLRequest) async -> WebGuardRefusal? {
-        guard let url = request.url else {
-            return WebGuardRefusal(reason: "the request has no URL")
-        }
-        return await addressGuard.check(url)
     }
 
     /// Writes the body to a new file, at most `maxBytes` of it when the host

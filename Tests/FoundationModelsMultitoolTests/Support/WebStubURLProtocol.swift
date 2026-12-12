@@ -143,8 +143,7 @@ final class WebStub: Sendable {
         stopped.withLock { $0 }.map(\.absoluteString)
     }
 
-    /// Makes a fetcher whose session sends each request to this stub, and
-    /// whose guard resolves each host name to a public address.
+    /// Makes a fetcher whose session sends each request to this stub.
     ///
     /// The folder of the page files is ``pageDirectory``, also when `policy`
     /// names another folder.
@@ -154,8 +153,7 @@ final class WebStub: Sendable {
     func makeFetcher(policy: WebFetchPolicy = WebFetchPolicy()) -> WebFetcher {
         WebFetcher(
             sessionConfiguration: sessionConfiguration,
-            policy: inPageDirectory(policy),
-            addressGuard: WebAddressGuard(resolver: PublicHostResolver())
+            policy: inPageDirectory(policy)
         )
     }
 
@@ -353,23 +351,5 @@ final class WebStubURLProtocol: URLProtocol {
         var next = request
         next.url = target
         client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
-    }
-}
-
-/// A resolver that gives one public address for each host name.
-///
-/// A test that uses a host name such as `site.example` gives this resolver to
-/// the guard, thus the guard allows the host and no lookup goes to the
-/// network.
-struct PublicHostResolver: HostResolver {
-    /// The address of each host: a public address outside each blocked range.
-    static let publicAddress = "93.184.215.14"
-
-    /// The error when ``publicAddress`` does not parse.
-    struct BadAddress: Error {}
-
-    func addresses(for _: String) async throws -> [IPAddress] {
-        guard let address = IPAddress(literal: Self.publicAddress) else { throw BadAddress() }
-        return [address]
     }
 }

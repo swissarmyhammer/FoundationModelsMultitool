@@ -2,9 +2,8 @@
 // context, and the check that a fetch gave a page (web.md § "Testing",
 // Level 2).
 //
-// The context uses the real session and the real resolver of the address
-// guard, thus each request goes to the real page, and each guard check reads
-// the real DNS answer. The session has no timeout of its own: the fetcher
+// The context uses the real session, thus each request goes to the real
+// page. The session has no timeout of its own: the fetcher
 // sets no time limit on a request, and no test has a time limit. A request
 // that never ends shows as a hang. Each suite calls the `fetch` verb through
 // `WebVerbCall.fetch` of `MultitoolTestSupport`, the call that the unit suites
@@ -18,8 +17,8 @@ import Testing
 
 /// The shared setup and the shared checks of the live fetch suites.
 enum LiveFetch {
-    /// Makes one live web context, with the real resolver and an
-    /// `.ephemeral` session, as the capability defaults to.
+    /// Makes one live web context, with an `.ephemeral` session, as the
+    /// capability defaults to.
     ///
     /// The configuration is `.keyless`, which reads no environment. The fetch
     /// verb uses no search provider, thus the provider list has no effect on

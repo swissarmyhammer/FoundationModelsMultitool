@@ -4,10 +4,9 @@
 // The context holds one `WebFetcher`, one `WebPageReader`, and one
 // `WebSearchChain`. All three come from one `WebConfiguration` and one
 // `URLSessionConfiguration`. The reader and the chain use the same fetcher,
-// thus each request of the capability goes through one session and one
-// guard. The web capability gives the same context to `search` and to
-// `fetch`, thus the page files of the reader are the page files of the
-// session.
+// thus each request of the capability goes through one session. The web
+// capability gives the same context to `search` and to `fetch`, thus the page
+// files of the reader are the page files of the session.
 //
 // The context also maps each `WebSearchProvider` case to its adapter.
 
@@ -39,18 +38,8 @@ final class WebContext: Sendable {
     ///     environment that the API keys come from.
     ///   - sessionConfiguration: The configuration of the one session. A test
     ///     gives a configuration whose `protocolClasses` holds a stub.
-    ///   - resolver: The resolver of the address guard. The default is
-    ///     ``SystemHostResolver``. A test gives a stub, thus no lookup goes to
-    ///     the network.
-    init(
-        configuration: WebConfiguration,
-        sessionConfiguration: URLSessionConfiguration,
-        resolver: any HostResolver = SystemHostResolver()
-    ) {
-        let fetcher = WebFetcher(
-            sessionConfiguration: sessionConfiguration,
-            policy: configuration.fetch,
-            addressGuard: WebAddressGuard(resolver: resolver))
+    init(configuration: WebConfiguration, sessionConfiguration: URLSessionConfiguration) {
+        let fetcher = WebFetcher(sessionConfiguration: sessionConfiguration, policy: configuration.fetch)
         self.fetcher = fetcher
         reader = WebPageReader(fetcher: fetcher)
         searchChain = WebSearchChain(

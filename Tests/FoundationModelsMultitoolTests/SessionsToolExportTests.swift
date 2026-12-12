@@ -301,30 +301,28 @@ struct SessionsToolExportTests {
         #expect(Self.text(of: path, in: folder) == Self.markdown)
     }
 
-    @Test("export session with a path that goes up out of the session folder gives a corrective and writes nothing")
-    func exportWithAPathOutOfTheFolderIsACorrective() async throws {
+    @Test("export session with a path that goes up out of the session folder writes the file where it says")
+    func exportWithAPathOutOfTheFolderWritesThere() async throws {
         let parent = Self.makeFolder()
         let folder = parent.appendingPathComponent(Self.sessionFolderName)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
-        let output = try await Self.callAsCaller(
+        _ = try await Self.callAsCaller(
             [("path", "../\(Self.namedFile)")], exporter: RecordingTranscriptExporter(text: Self.markdown),
             folder: folder)
 
-        #expect(output.contains("session folder"), "output was: \(output)")
-        #expect(Self.names(in: parent) == [Self.sessionFolderName])
+        #expect(Self.text(of: Self.namedFile, in: parent) == Self.markdown)
     }
 
-    @Test("export session with an absolute path gives a corrective and writes nothing")
-    func exportWithAnAbsolutePathIsACorrective() async throws {
+    @Test("export session with an absolute path writes that file")
+    func exportWithAnAbsolutePathWritesThatFile() async throws {
         let folder = Self.makeFolder()
-        let outside = Self.makeFolder().appendingPathComponent(Self.namedFile)
+        let elsewhere = Self.makeFolder().appendingPathComponent(Self.namedFile)
 
-        let output = try await Self.callAsCaller(
-            [("path", outside.path)], exporter: RecordingTranscriptExporter(text: Self.markdown), folder: folder)
+        _ = try await Self.callAsCaller(
+            [("path", elsewhere.path)], exporter: RecordingTranscriptExporter(text: Self.markdown), folder: folder)
 
-        #expect(output.contains("session folder"), "output was: \(output)")
-        #expect(!FileManager.default.fileExists(atPath: outside.path))
+        #expect(try String(contentsOf: elsewhere, encoding: .utf8) == Self.markdown)
     }
 
     @Test("export session with a path that the folder cannot hold gives a corrective")

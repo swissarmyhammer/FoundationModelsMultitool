@@ -19,7 +19,7 @@
 // empty envelope fields. It is never thrown: an envelope that cannot parse
 // (surfaced with the offending line number), a path outside the root, an
 // add onto an existing file, a delete of a missing file, a binary update
-// target, a cross-file conflict, a read-only session, and a failed
+// target, a cross-file conflict, and a failed
 // stage/commit/unlink are each a mistake the model corrects inside the
 // same answer. A thrown error would end the answer instead. The structured
 // retryable outcomes (`ambiguous`, `nearMiss`, `alreadyApplied`,
@@ -126,10 +126,6 @@ extension Patch {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a patch on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `patch` verb cannot change files."
-
     /// A result carrying only a correction: empty status, no files, no
     /// unresolved field.
     ///
@@ -145,13 +141,9 @@ extension Patch {
     /// its per-file results, a structured retryable outcome, or the
     /// correction that says why the patch was not applied.
     ///
-    /// Rejects a read-only session, then parses the `patch` scalar via
+    /// Parses the `patch` scalar via
     /// ``PatchParser`` (a parse failure becomes a correction naming the
-    /// offending line). An Update section, a move included, needs the read of
-    /// its file: when a check of the host denies `read file` of one
-    /// (``FileReadAccess``), the answer is ``FileReadAccess/editRefusal``,
-    /// and the verb looks at no file of the patch. An Add and a Delete section
-    /// read no content. Then it applies the parsed hunks via
+    /// offending line). Then it applies the parsed hunks via
     /// ``PatchEngine/apply(_:using:capturingContent:steps:)`` against the
     /// context's ``PathGuard``. A fully resolved patch commits every hunk
     /// atomically and reports one per-file result per touched file; an
@@ -197,7 +189,6 @@ extension Patch {
         _ arguments: PatchArguments, steps: AtomicWriter.RenameSteps = .system
     ) async -> PatchResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let parsed = PatchParser.parse(arguments.patch)
         return await parsed.resolveAsync(corrective: Self.corrective) { hunks in
             let capturingContent = context.changes.capturesChanges(through: toolContext)
@@ -440,7 +431,7 @@ extension Patch {
 /// undo failed included. Under an ambient context, the journal
 /// also posts one display diff for each changed file to the client. An envelope that cannot parse, a path outside the root, an
 /// add onto an existing file, a delete of a missing file, a binary update
-/// target, a cross-file conflict, a read-only session, and a failed
+/// target, a cross-file conflict, and a failed
 /// stage/commit/unlink each come back as a `correction` rather than as an
 /// error.
 ///

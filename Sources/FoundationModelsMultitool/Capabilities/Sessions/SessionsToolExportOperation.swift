@@ -64,11 +64,11 @@ struct ExportSession {
     @Guide(description: SessionsToolText.includedThoughts)
     var thoughts: Bool?
 
-    /// The file, relative to the session folder.
+    /// The file: a relative path starts at the session folder.
     @Guide(
         description: """
-            Optional. A file name or a relative path in the session folder. The default is the slug of the \
-            session and .md.
+            Optional. A file name or a relative path, which starts at the session folder, or an absolute path. \
+            The default is the slug of the session and .md.
             """)
     var path: String?
 
@@ -84,8 +84,8 @@ extension ExportSession {
     /// - Returns: The path of the file, the number of lines and the title. A
     ///   corrective for a call with no caller, a format that is not
     ///   markdown, a server with no exporter, an id that names no session
-    ///   that the caller can see, a path out of the session folder, a file
-    ///   that exists with no `replace`, and an export or a write that fails.
+    ///   that the caller can see, a file that exists with no `replace`, and
+    ///   an export or a write that fails.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let options = SessionExportOptions(
@@ -109,15 +109,14 @@ extension SessionsToolContext {
     ///   - options: What the export asks for.
     /// - Returns: The answer: the path of the file, the number of lines and
     ///   the title.
-    /// - Throws: ``SessionsRefusal`` for a server with no exporter, a path
-    ///   out of the session folder, a file that exists with no `replace`,
-    ///   and an export or a write that fails;
+    /// - Throws: ``SessionsRefusal`` for a server with no exporter, a file
+    ///   that exists with no `replace`, and an export or a write that fails;
     ///   `SessionDirectoryError.unknownSession` when the caller cannot see
     ///   the session.
     func export(session target: ULID, with options: SessionExportOptions) async throws -> String {
         let exporter = try Self.requiredExporter(self.exporter)
         let summary = try await existingSummary(of: target)
-        let file = try SessionsToolInput.exportFile(
+        let file = SessionsToolInput.exportFile(
             options.path, in: summary.workingDirectory, defaultName: SessionsToolText.defaultExportName(of: summary))
         guard options.replace || !FileManager.default.fileExists(atPath: file.path) else {
             throw SessionsRefusal(.fileExists, SessionsToolText.exportFileExists(file))

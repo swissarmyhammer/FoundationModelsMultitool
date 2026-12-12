@@ -2,21 +2,15 @@ import Foundation
 @testable import FoundationModelsMultitool
 import Testing
 
-/// Tests for the redirect check of `WebFetcher`: the guard checks each
-/// redirect hop, the fetcher stops a loop at its first repeated URL, and the
-/// fetcher stops after `maxRedirects` hops.
+/// Tests for the redirect check of `WebFetcher`: the fetcher follows each
+/// redirect hop wherever it goes, stops a loop at its first repeated URL, and
+/// stops after `maxRedirects` hops.
 ///
 /// A `WebStub` answers each request, thus no test uses the network.
-@Suite("WebRedirectGuard")
-struct WebRedirectGuardTests {
+@Suite("WebRedirect")
+struct WebRedirectTests {
     /// The URL of the first request of a redirect test.
     private static let startURL = "https://start.example/"
-
-    /// The URL of the SearXNG instance that a host runs on its own computer.
-    private static let searxngURL = "http://127.0.0.1:8888/search"
-
-    /// The URL of the cloud metadata service.
-    private static let metadataURL = "http://169.254.169.254/"
 
     /// The URL of the loopback address.
     private static let loopbackURL = "http://127.0.0.1/"
@@ -49,16 +43,16 @@ struct WebRedirectGuardTests {
         return WebStub(routes: routes)
     }
 
-    @Test("a redirect to http://127.0.0.1/ is refused before a request goes to that address")
-    func redirectToLoopbackIsRefused() async throws {
+    @Test("a redirect to http://127.0.0.1/ is followed")
+    func redirectToLoopbackIsFollowed() async throws {
         let stub = try WebStub(routes: [
             Self.startURL: .redirect(location: #require(URL(string: Self.loopbackURL))),
+            Self.loopbackURL: .respond(status: WebStub.okStatus, headers: [:], body: Self.finalBody),
         ])
         let result = try await stub.makeFetcher()
             .load(WebStub.request(to: Self.startURL))
-        let expected = WebGuardRefusal(reason: "the host 127.0.0.1 is on the blocklist")
-        #expect(throws: WebFetchFailure.refused(expected)) { try result.get() }
-        #expect(stub.requestedURLs == [Self.startURL])
+        #expect(try result.get().bytes == Self.finalBody)
+        #expect(stub.requestedURLs == [Self.startURL, Self.loopbackURL])
     }
 
     @Test("a chain of exactly maxRedirects hops is followed to its page")
@@ -132,17 +126,5 @@ struct WebRedirectGuardTests {
         #expect(throws: WebFetchFailure.tooManyRedirects(url: Self.hopURL(0), limit: limit)) {
             try result.get()
         }
-    }
-
-    @Test("an unguarded request is sent, and its redirect to the metadata service is refused")
-    func redirectOfUnguardedRequestIsRefused() async throws {
-        let stub = try WebStub(routes: [
-            Self.searxngURL: .redirect(location: #require(URL(string: Self.metadataURL))),
-        ])
-        let result = try await stub.makeFetcher()
-            .load(WebStub.request(to: Self.searxngURL), guarded: false)
-        let expected = WebGuardRefusal(reason: "the host 169.254.169.254 is on the blocklist")
-        #expect(throws: WebFetchFailure.refused(expected)) { try result.get() }
-        #expect(stub.requestedURLs == [Self.searxngURL])
     }
 }

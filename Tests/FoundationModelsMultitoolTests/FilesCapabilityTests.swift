@@ -199,17 +199,15 @@ struct FilesCapabilityTests {
     }
 
     /// The initializer's session settings reach the one context every verb
-    /// holds, thus a host that asks for a read-only session gets one on every
-    /// mutating verb at once.
+    /// holds.
     @Test("the session settings reach the one context of the verbs")
     func theSessionSettingsReachTheOneContext() throws {
         let root = makeRoot()
 
-        let capability = try FilesCapability(root: root, readOnly: true, folderWatch: .none)
+        let capability = try FilesCapability(root: root, recordsChanges: true, folderWatch: .none)
 
         let read = try Self.verb(Read.self, in: capability)
         #expect(read.context.root == root)
-        #expect(read.context.readOnly)
     }
 
     // MARK: - The rendered surface

@@ -9,12 +9,12 @@
 // three verbs.
 //
 // git.md § "Decisions", item 8: the path argument goes through the
-// `PathGuard` of `GitContext`, thus a path cannot go out of the root. The
-// guard checks the path with `validatePath(_:absentFolders: .accepted)`, not
-// with the `read` permission: the file at an older ref can be absent from the
+// `PathGuard` of `GitContext`, thus a path is looked up in the root. The
+// guard looks the path up with `validatePath(_:absentFolders: .accepted)`, not
+// with the `read` target rule: the file at an older ref can be absent from the
 // work folder, and a later commit can have removed its folders too. The guard
-// then bounds the path from the deepest folder that the disk holds, and
-// refuses an absent folder that is a dangling symlink (task `^5a8vaqk`).
+// then compares the path with the root from the deepest folder that the disk
+// holds.
 //
 // The reader gives the whole text, with no cap. Each verb applies its own cap
 // to what it shows.
