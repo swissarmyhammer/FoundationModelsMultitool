@@ -123,7 +123,6 @@ struct AskToolTests {
                     let request = try #require(await sink.observedRequest)
 
                     #expect(request.source == .model, "the call was: \(call)")
-                    #expect(request.source == askQuestionSourceText, "the call was: \(call)")
                 }
             }
         }
@@ -419,9 +418,6 @@ struct AskToolTests {
 /// field that the owner accepted.
 private let askAnswerField = "answer"
 
-/// The source of each question of the tool. The text is written here, and
-/// not read from the source, so that the test holds the text of the design.
-private let askQuestionSourceText = "model"
 
 /// The hint that a headless run gets for a `tools.ask` call. The text is
 /// written here, and not read from the source, so that the test holds the

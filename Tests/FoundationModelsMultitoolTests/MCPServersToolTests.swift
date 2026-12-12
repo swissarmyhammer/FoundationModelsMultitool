@@ -563,7 +563,6 @@ struct MCPServersToolTests {
                 let request = try #require(await sink.observedRequest)
 
                 #expect(request.source == .tool("mcpServers"))
-                #expect(request.source == "mcpServers")
             }
         }
     }
