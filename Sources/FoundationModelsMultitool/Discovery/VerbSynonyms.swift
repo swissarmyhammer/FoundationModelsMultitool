@@ -52,7 +52,8 @@ struct VerbSynonym: Sendable {
 /// The rows come from the alias table of each noun (`NounAliasTable`), the
 /// tables that the tool and the GraphQL endpoint read too (TestudoApp D250
 /// (b), D251): ``FileNames`` for `files`, ``ShellNames`` for `shell`,
-/// ``WebNames`` for `web`, and ``SessionNames`` for `sessions`.
+/// ``WebNames`` for `web`, ``SessionNames`` for `sessions`, and
+/// ``MCPServerNames`` for `mcpServers`.
 /// This type has no list of words of its own, except the row of the `code`
 /// tool: see ``codeRows``.
 enum VerbSynonyms {
@@ -60,7 +61,7 @@ enum VerbSynonyms {
     /// The rows, one for each path.
     static let rows: [VerbSynonym] =
         FileNames.verbSynonyms + ShellNames.verbSynonyms + WebNames.verbSynonyms + codeRows
-        + SessionNames.verbSynonyms
+        + SessionNames.verbSynonyms + MCPServerNames.verbSynonyms
 
     /// The rows of the snippet verbs of the `code` tool.
     ///

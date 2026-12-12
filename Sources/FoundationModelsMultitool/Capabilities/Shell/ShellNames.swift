@@ -66,9 +66,10 @@ enum ShellNames {
     /// stored output.
     static let readVerbAliases = ["getLines"]
 
-    /// The other name of ``searchVerb``: the verb of `tools.shell` that
-    /// searches stored output.
-    static let searchVerbAliases = ["grepHistory"]
+    /// The other names of ``searchVerb``: the verb of `tools.shell` that
+    /// searches stored output, and the universal alias of a search
+    /// (``SearchNames/findVerb``).
+    static let searchVerbAliases = ["grepHistory", SearchNames.findVerb]
 
     /// The noun `shell` in the plural.
     static let shellPlural = "shells"
