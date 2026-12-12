@@ -35,7 +35,7 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 
 - The key is `id`: the name of the server. `name` is an alias of `id`.
 - `server` is another name of the noun: `add server` is `add mcp server`. `find` is an alias of `search`, and `remove`, `delete`, `rm` and `del` are aliases of `trash`.
-- A list and a search give pages of 10. When more servers exist, the last line gives a `cursor`: call again with it.
+- A list and a search give pages of the standard size of the tools; a `limit` (tool) or a `first` (endpoint) asks for another size, with no maximum, and a size below 1 gives `INVALID_PAGE_SIZE`. When more servers exist, the last line gives a `cursor`: call again with it.
 - `filter` keeps only the servers that match a query, in the syntax of `search mcp servers`: `#work`, `transport:http`, `is:enabled`, `not:enabled`. The list keeps the stored order of the live servers; `is:trashed` gives the Trash, the newest first. Give the same `filter` with each `cursor`: a cursor of another filter is `INVALID_CURSOR`.
 
 ## The rules

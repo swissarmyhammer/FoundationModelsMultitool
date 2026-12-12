@@ -23,6 +23,10 @@ struct SessionsRefusal: CodedError {
         /// and a missing session give the same refusal.
         case notFound = "NOT_FOUND"
 
+        /// The size of a page is below 1. The code is the one of
+        /// ``PageError/pageSizeBelowOne``, which each other list gives.
+        case invalidPageSize = "INVALID_PAGE_SIZE"
+
         /// An id argument is not a message id.
         case invalidMessageID = "INVALID_MESSAGE_ID"
 
@@ -152,7 +156,7 @@ struct SessionsRefusal: CodedError {
         /// code of the catalog contract, which each noun has.
         var startsToolText: Bool {
             switch self {
-            case .notFound, .invalidSession, .invalidQuery, .invalidCursor: true
+            case .notFound, .invalidSession, .invalidQuery, .invalidCursor, .invalidPageSize: true
             default: false
             }
         }

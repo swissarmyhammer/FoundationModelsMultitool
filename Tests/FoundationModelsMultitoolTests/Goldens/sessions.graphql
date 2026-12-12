@@ -341,7 +341,7 @@ type Session {
     entry: String
 
     """
-    The most messages to give, 1 or more. None: each message from the first one.
+    The most messages to give. A size below 1 gives INVALID_PAGE_SIZE. None: each message from the first one, because the messages are the lines of one text, read from an offset.
     """
     limit: Int
 
@@ -1231,7 +1231,9 @@ type Query {
     """The session whose messages to read."""
     sessionId: ID!
 
-    """The most messages to give, 1 or more. None: each message."""
+    """
+    The most messages to give. A size below 1 gives INVALID_PAGE_SIZE. None: each message. This field is the old form of `read inbox`, and it goes with it; the pages with a cursor are `messages` with the filter `not:read`.
+    """
     limit: Int
   ): [Message!]!
 
@@ -1308,10 +1310,10 @@ type Query {
     """
     automated: Boolean = false
 
-    """The most sessions to give, 1 or more. None: each session."""
-    first: Int
+    """The most items of the page. The default is 10."""
+    first: Int = 10
 
-    """The nextCursor of the page before, or no cursor for the first page."""
+    """The nextCursor of the page before. Leave it out for the first page."""
     after: String
   ): ExternalSessionPage!
 

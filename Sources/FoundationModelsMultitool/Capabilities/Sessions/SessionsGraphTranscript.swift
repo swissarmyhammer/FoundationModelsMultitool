@@ -182,7 +182,9 @@ extension SessionsGraphAPI {
                         + "first message of the page then has the number that the entry has now. NOT_FOUND when the "
                         + "session has no such entry. An empty text is no entry.")
             Argument("limit", at: \.limit)
-                .description("The most messages to give, 1 or more. None: each message from the first one.")
+                .description(
+                    "The most messages to give. \(SessionsToolText.sizeBelowOne) None: each message from the first one, "
+                        + "because the messages are the lines of one text, read from an offset.")
             Argument("thoughts", at: \.thoughts)
                 .defaultValue(false)
                 .description("True to include the thoughts of the agent. The numbers of the messages are the same.")

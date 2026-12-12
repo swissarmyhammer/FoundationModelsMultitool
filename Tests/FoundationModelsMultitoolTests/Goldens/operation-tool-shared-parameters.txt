@@ -162,9 +162,9 @@ sessions.limit
   operations: list sessions, read session, search sessions, list external sessions, read external session
   reason: The items are sessions, messages or turns, and the search counts only its own sessions.
   text:
-    read: Optional. The most messages to give. 0 or less gives 1. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
-    search: Optional. The most sessions of this server to give. 0 or less gives 1. The default is 10. The sessions of other agents do not count. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
-    read external session: Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, another name of turns. The default is 10. When the items do not all fit in your context, the read gives the first ones that fit, and the next call for the rest.
+    read: Optional. The most messages to give. A size below 1 gives INVALID_PAGE_SIZE. The default is 10. When the messages do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    search: Optional. The most sessions of this server to give. A size below 1 gives INVALID_PAGE_SIZE. The default is 10. The sessions of other agents do not count. When the sessions do not all fit in your context, the answer has the first ones that fit, and the next call for the rest.
+    read external session: Optional. With offset or entry, the most messages to give. A size below 1 gives INVALID_PAGE_SIZE. With none of the two, another name of turns. The default is 10. When the items do not all fit in your context, the read gives the first ones that fit, and the next call for the rest.
 
 sessions.message
   operations: send message, reply message, add session, fork session

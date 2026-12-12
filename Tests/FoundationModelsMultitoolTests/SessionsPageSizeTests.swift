@@ -1,9 +1,14 @@
 // `SessionsPageSizeTests` — the size of a page of the lists of the sessions
 // capability (^p0ja6sb).
 //
-// No list has a number of its own. The endpoint gives each item when the call
-// names no count. The tool gives the items that fit in the context of the
-// model, and the next call that gives the rest.
+// No list has a number of its own. A list of the tool or of the endpoint with
+// no count gives a page of `ListPaging.defaultSize` and the cursor of the next
+// page; a count has no maximum, and a count below 1 gives the shared
+// `INVALID_PAGE_SIZE`. The tool gives the items that fit in the context of the
+// model, and the next call that gives the rest. Two lists of the endpoint
+// have no default, and state it: `inbox`, the legacy form of `read inbox`
+// (the page form is `messages` with `not:read`), and the messages of a session
+// transcript, which are the lines of one text from an offset.
 
 import Foundation
 import FoundationModels
@@ -733,7 +738,8 @@ struct SessionsPageSizeTests {
             document: { _, count in
                 "{ externalSessions(automated: false \(count)) { sessions { sourceId } nextCursor } }"
             },
-            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor"),
+            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor",
+            givesEachItemWithNoCount: false),
         EndpointList(
             document: { id, count in
                 "{ session(id: \"\(id)\") { messages(offset: 1 \(count)) { messages { number } nextOffset } } }"
@@ -779,11 +785,44 @@ struct SessionsPageSizeTests {
         #expect(!result.hasNext)
     }
 
+    @Test(
+        "a list of the endpoint with no count gives a page of 10 and the cursor of the next page",
+        arguments: endpointLists.filter { !$0.givesEachItemWithNoCount })
+    func theEndpointWithNoCountGivesAPageOfTen(_ list: EndpointList) async throws {
+        let result = try await Self.read(list, count: nil)
+
+        #expect(result.items == Self.defaultPage)
+        #expect(result.hasNext)
+    }
+
     @Test("a count of the endpoint over the old maximum gives that count", arguments: endpointLists)
     func aLargeCountOfTheEndpointGivesThatCount(_ list: EndpointList) async throws {
         let result = try await Self.read(list, count: Self.largeLimit)
 
         #expect(result.items == Self.largeLimit)
         #expect(result.hasNext == (list.cursor != nil))
+    }
+
+    // MARK: - A count below 1
+
+    @Test(
+        "a limit of the tool below 1 gives INVALID_PAGE_SIZE, and no page",
+        arguments: ToolList.allCases, [0, -1])
+    func aLimitBelowOneOfTheToolIsInvalidPageSize(_ list: ToolList, _ limit: Int) async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(list, in: world, [("limit", limit)])
+
+        #expect(answer.hasPrefix("INVALID_PAGE_SIZE"), "answer: \(answer)")
+    }
+
+    @Test("a count of the endpoint below 1 gives INVALID_PAGE_SIZE", arguments: endpointLists)
+    func aCountBelowOneOfTheEndpointIsInvalidPageSize(_ list: EndpointList) async throws {
+        let world = try World(Self.fewItems)
+        let document = list.document(world.sessions[0].id.ulidString, "\(list.count): 0")
+
+        let reply = try await GraphQLReply.run(document, on: world.graph)
+
+        #expect(reply.codes == ["INVALID_PAGE_SIZE"], "errors: \(reply.messages)")
     }
 }
