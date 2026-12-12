@@ -20,8 +20,8 @@ import ULID
 
 /// Searches the session transcripts with the query of the metadata registry.
 ///
-/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``
-/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``.
+/// A host gives one to ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
+/// and to ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``.
 /// The `search sessions` operation and the `searchSessions` field call
 /// ``search(_:)``. With no searcher, the operation gives a corrective that names
 /// the UI command Search (⌘F).

@@ -81,7 +81,7 @@ import FoundationModelsExtras
 /// after a delivery is empty.
 ///
 /// Recording is **opt in** (``Mode/disabled`` by default, via
-/// ``FileContext/init(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:)``).
+/// ``FileContext/init(root:additionalRoots:recordsChanges:excludePatterns:)``).
 /// A change carries the whole-file text on both sides, thus the patch can be
 /// rendered, and capturing the *old* text costs a write verb a read it would
 /// not otherwise make; a session that does not consume change sets pays

@@ -199,32 +199,26 @@ enum SessionsToolInput {
         return URL(fileURLWithPath: expanded, isDirectory: true)
     }
 
-    /// The file of an export: `path` in `folder`, or `defaultName` in
-    /// `folder` for no path or a blank path (D202 (g)).
+    /// The file of an export: `path`, or `defaultName` in `folder` for no
+    /// path or a blank path (D202 (g)).
     ///
-    /// The reader reads the path as text and does not touch the disk. It
-    /// removes each `.` and `..` part, so a path such as `notes/../a.md`
-    /// stays in the folder.
+    /// The export writes where it is told. An absolute path, or a path that
+    /// starts with `~`, is that file; a relative path starts at `folder`. The
+    /// reader reads the path as text and does not touch the disk. It removes
+    /// each `.` and `..` part.
     ///
     /// - Parameters:
-    ///   - path: A file name or a relative path, or `nil`.
-    ///   - folder: The session folder.
+    ///   - path: A file name, a relative path, an absolute path, or `nil`.
+    ///   - folder: The session folder, the base of a relative path.
     ///   - defaultName: The file name of a call with no path.
-    /// - Returns: The file, in `folder` or in a folder under it.
-    /// - Throws: ``SessionsRefusal`` for an absolute path, a path that starts
-    ///   with `~`, and a path that goes out of `folder` or names `folder`
-    ///   itself.
-    static func exportFile(_ path: String?, in folder: URL, defaultName: String) throws(SessionsRefusal) -> URL {
-        let relative = nonBlank(path) ?? defaultName
-        let base = folder.standardizedFileURL
-        let file = base.appendingPathComponent(relative).standardizedFileURL
-        guard !relative.hasPrefix(rootPrefix), !relative.hasPrefix(homePrefix),
-            file.pathComponents.count > base.pathComponents.count,
-            PathContainment.path(file.path(percentEncoded: false), isContainedBy: base.path(percentEncoded: false))
-        else {
-            throw SessionsRefusal(.invalidPath, SessionsToolText.pathOutOfFolder(relative, folder: base))
+    /// - Returns: The file.
+    static func exportFile(_ path: String?, in folder: URL, defaultName: String) -> URL {
+        let target = nonBlank(path) ?? defaultName
+        let expanded = target.hasPrefix(homePrefix) ? NSString(string: target).expandingTildeInPath : target
+        guard expanded.hasPrefix(rootPrefix) else {
+            return folder.appendingPathComponent(expanded).standardizedFileURL
         }
-        return file
+        return URL(fileURLWithPath: expanded).standardizedFileURL
     }
 
     /// The format of an export, or ``SessionExportFormat/markdown`` for no

@@ -80,7 +80,7 @@ extension List {
     ///   corrective ``PathViolation``.
     func readDirectory(at path: String?) -> Result<(url: URL, names: [String]), PathViolation> {
         FileWalker.resolveRequestedPath(path, in: context) { context.pathGuard.validate($0, for: .directory) }
-            .flatMap { FileWalker.boundDirectory($0, in: context) }
+            .map(FileWalker.canonicalDirectory)
             .flatMap { directory in
                 guard FileWalker.isDirectory(directory.path),
                     let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)

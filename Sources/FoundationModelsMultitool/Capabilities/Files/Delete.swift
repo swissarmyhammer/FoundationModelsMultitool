@@ -51,10 +51,6 @@ extension Delete {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a call on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `delete` verb cannot delete a file."
-
     /// The description of a path with nothing at it, before the `: path` suffix.
     private static let missingDescription = "Nothing is at the path, so there is nothing to delete"
 
@@ -149,7 +145,7 @@ extension Delete {
     /// Deletes the file and answers the envelope, or the correction that says
     /// why nothing was deleted.
     ///
-    /// Rejects a read-only session, then bounds the path through the
+    /// Looks the path up through the
     /// context's ``PathGuard`` (a symlink at its own location, as
     /// `removeDirectory` does). A missing path, a directory, an entry inside
     /// `.git`, and an entry the host exclude patterns name each come back as a
@@ -162,7 +158,6 @@ extension Delete {
     /// - Returns: The envelope, or the correction.
     func call(arguments: DeleteArguments) async throws -> DeleteResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let path = arguments.path
         if let link = context.pathGuard.validateSymlinkLocation(path) {
             switch link {
@@ -184,7 +179,7 @@ extension Delete {
             return corrective(Self.directoryDescription, path: path)
         }
         if let refusal = refusal(of: url, isFolder: false, path: path) { return refusal }
-        if case .failure(let violation) = context.pathGuard.checkPermission(url, for: .delete) {
+        if case .failure(let violation) = context.pathGuard.checkTarget(url, for: .delete) {
             return Self.corrective(violation.correctiveMessage)
         }
         return await deleteFile(at: url, path: path, toolContext: toolContext)
@@ -197,8 +192,8 @@ extension Delete {
 /// The contract: the path is bounded through the session's ``PathGuard``. A
 /// symlink is deleted as a link, and its target stays. When the session's
 /// ``FileChangeJournal`` records, the verb records one
-/// ``FileChangeKind/delete`` change with the old text. A read-only session,
-/// a missing path, a directory, a path outside the root, an entry inside `.git`, an entry the
+/// ``FileChangeKind/delete`` change with the old text. A missing path,
+/// a directory, a path outside the root, an entry inside `.git`, an entry the
 /// host exclude patterns name, and a failed delete each come back as a
 /// `correction` rather than as an error.
 ///
@@ -216,7 +211,7 @@ struct Delete: Tool {
         example a scratch test you made. It never deletes a directory: to delete a directory, use \
         removeFolder of the files group, with recursive: true for a directory that is not empty. A symlink is deleted as a link only. The result carries the absolute path \
         and deleted. A missing path, a path outside the session root, a path inside .git, a path \
-        the host keeps for itself, a read-only session, and a failed delete each come back as a \
+        the host keeps for itself, and a failed delete each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

@@ -137,25 +137,6 @@ import Testing
         #expect(result.bytesWritten == Self.rustContentByteCount + 1)
     }
 
-    // MARK: Read-only target
-
-    /// A write onto a read-only file comes back as a correction and leaves
-    /// the file untouched.
-    @Test func readOnlyTargetIsCorrectiveAndLeavesItUntouched() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let url = root.appendingPathComponent("locked.txt", isDirectory: false)
-        try Data("original\n".utf8).write(to: url)
-        try FileManager.default.setAttributes([.posixPermissions: Self.readOnlyFileMode], ofItemAtPath: url.path)
-        let context = FileContext(root: root)
-
-        let result = try await Self.write(path: url.path, content: "overwrite\n", in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(
-            try TestSupport.readBytes(at: url.path) == Data("original\n".utf8), "a read-only target must be untouched")
-    }
-
     // MARK: Cleanup on failure
 
     /// A rename onto a directory target fails, comes back as a correction,
@@ -335,20 +316,6 @@ import Testing
 
         #expect(!message.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: outsidePath), "a rejected write must not create the file")
-    }
-
-    /// A write on a read-only context comes back as a correction and creates
-    /// no file: the context flag forbids the mutating verbs up front.
-    @Test func readOnlyContextIsCorrective() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesWriteTests")
-        let path = root.appendingPathComponent("forbidden.txt", isDirectory: false).path
-        let context = FileContext(root: root, readOnly: true)
-
-        let result = try await Self.write(path: path, content: "data\n", in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: path), "a read-only context must not create the file")
     }
 
     // MARK: Change recording

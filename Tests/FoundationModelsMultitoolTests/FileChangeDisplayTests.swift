@@ -70,14 +70,12 @@ struct FileChangeDisplayTests {
     ///
     /// - Parameters:
     ///   - files: the file names and UTF-8 contents to seed under the root.
-    ///   - readOnly: whether the capability forbids the mutating verbs.
     ///   - recordsChanges: whether the journal of the capability records.
     ///   - body: the work that uses the ground.
     /// - Throws: a seed-write failure, a stub-run failure, or what `body`
     ///   throws.
     private static func withGround(
         seeding files: [(name: String, contents: String)] = [],
-        readOnly: Bool = false,
         recordsChanges: Bool = false,
         _ body: (Ground) async throws -> Void
     ) async throws {
@@ -87,8 +85,7 @@ struct FileChangeDisplayTests {
             try Data(file.contents.utf8).write(
                 to: root.appendingPathComponent(file.name, isDirectory: false))
         }
-        let context = FileContext(
-            root: root, readOnly: readOnly, recordsChanges: recordsChanges)
+        let context = FileContext(root: root, recordsChanges: recordsChanges)
         // The folder of the session is the files root.
         try await withStubRun(workingDirectory: root) { run in
             try await body(
@@ -149,17 +146,6 @@ struct FileChangeDisplayTests {
                 await Self.displayedContents(in: ground) == [
                     .diff(path: path, oldText: Self.editedBefore, newText: Self.writtenContent)
                 ])
-        }
-    }
-
-    @Test("a failed write in a read-only session posts no diff")
-    func failedWritePostsNoDiff() async throws {
-        try await Self.withGround(readOnly: true) { ground in
-            let result = try await Self.mounted(Write(context: ground.context), in: ground)
-                .call(arguments: WriteArguments(path: ground.path("new.txt"), content: Self.writtenContent))
-
-            #expect(result.correction != nil)
-            #expect(await ground.sink.displayEvents.isEmpty)
         }
     }
 

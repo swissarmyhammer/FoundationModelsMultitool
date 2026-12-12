@@ -248,16 +248,6 @@ struct FilesGraphGroupTests {
         #expect(file["path"] as? String == name)
     }
 
-    @Test("trashFile on a read-only session gives FILE_READ_ONLY and moves nothing")
-    func trashFileOnAReadOnlySessionIsRefused() async throws {
-        let setup = Setup(readOnly: true)
-        try setup.write("a.txt")
-
-        let reply = try await setup.run(#"mutation { trashFile(input: { id: "a.txt" }) { id } }"#)
-
-        #expect(reply.codes == ["FILE_READ_ONLY"])
-    }
-
     @Test("trashFile of a path with nothing at it gives NOT_FOUND")
     func trashFileOfNothingGivesNotFound() async throws {
         let reply = try await Setup().run(#"mutation { trashFile(input: { id: "absent.txt" }) { id } }"#)

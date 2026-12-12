@@ -9,9 +9,8 @@
 // thus the diff reads the two sides in one way.
 //
 // git.md § "Decisions", item 8: the path argument goes through the
-// `PathGuard` of `GitContext` with the `read` permission, the same as
-// `tools.files.read`, thus a path cannot go out of the root and a symlink is
-// refused. The path of the result is relative to the root.
+// `PathGuard` of `GitContext` with the `read` target rule, the same as
+// `tools.files.read`, thus a path is looked up in the root. The path of the result is relative to the root.
 //
 // The text rule is the rule of `tools.files.read`: the bytes must be UTF-8.
 //

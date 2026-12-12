@@ -19,11 +19,10 @@
 // renders no `tools.files` namespace at all.
 //
 // **The boundary of the session is the initializer's whole configuration.**
-// The `root` and the `additionalRoots` become the `PathGuard` workspace
-// boundaries, `readOnly` stops the writes, `allowSymlinks` selects whether
-// the guard resolves a symlink or rejects it, `recordsChanges` turns the
-// change journal on, `excludePatterns` names the files that each search walk
-// skips — see `FileContext`, which owns each of those decisions. Multitool
+// The `root` and the `additionalRoots` are the places `PathGuard` looks a
+// path up in, `recordsChanges` turns the change journal on, `excludePatterns`
+// names the files that each search walk skips — see `FileContext`, which
+// owns each of those decisions. Multitool
 // gives no default exclude pattern: the host knows which folders are its own
 // (the ACP agent gives `.acp-agent/`).
 
@@ -40,9 +39,9 @@ import FoundationModelsExtras
 ///     .build()  // tools.files.search, .read, .write, .edit, .list, .trash
 /// ```
 ///
-/// `MultiTool.Builder.withFiles(root:additionalRoots:readOnly:allowSymlinks:recordsChanges:excludePatterns:folderWatch:)`
+/// `MultiTool.Builder.withFiles(root:additionalRoots:recordsChanges:excludePatterns:folderWatch:)`
 /// is the short form of `withCapability(try FilesCapability(...))`, and it
-/// takes the same seven arguments. `folderWatch` has no default: the host gives its
+/// takes the same five arguments. `folderWatch` has no default: the host gives its
 /// one `FolderWatcher`, or `.none` for no watch of the disk
 /// (``FilesFolderWatch``). Register this type directly where a host builds
 /// the capability once and hands it on.
@@ -85,22 +84,17 @@ public struct FilesCapability: Capability {
 
     /// Makes the files capability over one session context.
     ///
-    /// The initializer builds one `FileContext` from its seven arguments and
+    /// The initializer builds one `FileContext` from its arguments and
     /// gives that context to the `files` tool and to the `files` GraphQL
     /// endpoint (``FilesGraph``). The context examines nothing at
     /// construction, and each path question gets its answer at each call, as
     /// a correction in the result of the operation.
     ///
     /// - Parameters:
-    ///   - root: The session working directory: the boundary every path is
-    ///     confined to, and the base a relative path resolves against.
-    ///   - additionalRoots: Extra workspace boundaries paths may also resolve
-    ///     within, alongside `root`. The default, empty, confines the session
-    ///     to `root` alone.
-    ///   - readOnly: Whether the session forbids the writes. The default,
-    ///     `false`, lets them run.
-    ///   - allowSymlinks: Whether the path guard resolves symlinks rather
-    ///     than rejecting them. The default, `false`, is the secure default.
+    ///   - root: The session working directory: the base a relative path
+    ///     resolves against, and a place a path can be in.
+    ///   - additionalRoots: Extra places a path can be in, alongside `root`.
+    ///     The default, empty, keeps the session in `root` alone.
     ///   - recordsChanges: Whether the writes record what they changed. When
     ///     `true`, each `write file`, `edit file` and `trash file` call that
     ///     lands delivers its changes to the session as one `.progress`
@@ -132,8 +126,6 @@ public struct FilesCapability: Capability {
     public init(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
         folderWatch: FilesFolderWatch
@@ -143,8 +135,6 @@ public struct FilesCapability: Capability {
         let context = FileContext(
             root: root,
             additionalRoots: additionalRoots,
-            readOnly: readOnly,
-            allowSymlinks: allowSymlinks,
             recordsChanges: recordsChanges,
             excludePatterns: excludePatterns)
 

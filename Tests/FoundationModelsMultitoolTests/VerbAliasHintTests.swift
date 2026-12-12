@@ -69,7 +69,7 @@ struct VerbAliasHintTests {
         let root = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let builder = MultiTool.Builder(mode: .open)
         if includesFiles {
-            try builder.withFiles(root: root, readOnly: false, folderWatch: .none)
+            try builder.withFiles(root: root, folderWatch: .none)
         }
         if includesWeb {
             builder.addGroup(

@@ -41,7 +41,7 @@ struct GitContext: Sendable {
     /// The validator every path argument passes through before a verb runs.
     ///
     /// Built from ``root`` as both the relative-path base and the workspace
-    /// boundary, with symlinks refused: the same rules as `FileContext`.
+    /// root: the same lookup as `FileContext`.
     let pathGuard: PathGuard
 
     /// The repository that contains ``root``, or the correction that each
@@ -61,7 +61,7 @@ struct GitContext: Sendable {
     ///
     /// - Parameters:
     ///   - root: the session working directory; also the ``pathGuard``
-    ///     workspace boundary and relative-path base.
+    ///     workspace root and relative-path base.
     init(root: URL) {
         self.root = root
         self.pathGuard = PathGuard(root: root, workspaceRoot: root)

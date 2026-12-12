@@ -126,12 +126,6 @@ enum FilesToolText {
     /// ``withOwnNames(_:)``, so the model reads the name of an operation it
     /// can call.
     private static let ownNames: [(verbWords: String, operationWords: String)] = [
-        ("the `write` verb cannot change files", "write file cannot change files"),
-        ("the `edit` verb cannot change files", "edit file cannot change files"),
-        ("the `patch` verb cannot change files", "edit file cannot change files"),
-        ("the `makeDirectory` verb cannot make a directory", "write file cannot make a folder"),
-        ("the `delete` verb cannot delete a file", "trash file cannot move a file to the Trash"),
-        ("the `removeDirectory` verb cannot remove a directory", "trash file cannot move a folder to the Trash"),
         ("The file could not be deleted", "The file could not be moved to the Trash"),
         ("The directory could not be removed completely", "The folder could not be moved to the Trash"),
         ("removeFolder of the files group", "trash file"),

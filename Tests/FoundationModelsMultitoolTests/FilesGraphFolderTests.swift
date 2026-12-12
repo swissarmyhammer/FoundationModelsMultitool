@@ -391,17 +391,13 @@ struct FilesGraphFolderTests {
     /// Each path that `tools.files.list` refuses, with the code of the
     /// endpoint.
     static let refusals = [
-        ("/etc", "PATH_REFUSED"), ("../other", "PATH_REFUSED"), ("", "PATH_REFUSED"), ("link", "PATH_REFUSED"),
+        ("/etc", "PATH_REFUSED"), ("../other", "PATH_REFUSED"), ("", "PATH_REFUSED"),
         ("absent", "INVALID_FILE"), ("absent/inner", "INVALID_FILE"), ("README.md", "INVALID_FILE"),
     ]
 
     @Test("files refuses each path that the verb list refuses, with the code that glob gives", arguments: refusals)
     func filesRefusesThePathsOfTheVerb(path: String, code: String) async throws {
         let setup = try Self.sourceTree()
-        try FileManager.default.createSymbolicLink(
-            at: setup.root.appendingPathComponent("link"),
-            withDestinationURL: setup.root.appendingPathComponent("Sources", isDirectory: true))
-
         let listed = try await List(context: setup.context).call(arguments: ListArguments(path: path))
         let globbed = try await setup.run(
             #"query($path: String) { glob(pattern: "*.swift", path: $path) { files } }"#,

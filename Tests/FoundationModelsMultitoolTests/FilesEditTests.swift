@@ -306,27 +306,6 @@ import Testing
             "editing a 0755 file must keep it 0755")
     }
 
-    // MARK: Read-only file
-
-    /// An edit on a read-only file comes back as a correction and leaves the
-    /// file byte-identical.
-    @Test func readOnlyFileIsCorrectiveAndLeavesItByteIdentical() async throws {
-        let original = Data("original\n".utf8)
-        let (context, url, path) = try Self.makeContext(seeding: original, named: "locked.txt")
-        try FileManager.default.setAttributes(
-            [.posixPermissions: Self.readOnlyFileMode], ofItemAtPath: url.path)
-        defer {
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: Self.writableFileMode], ofItemAtPath: url.path)
-        }
-
-        let result = try await Self.edit(path: path, find: ["original"], replace: ["changed"], in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(try TestSupport.readBytes(at: path) == original, "a read-only target must be byte-identical")
-    }
-
     // MARK: Commit-failure cleanup
 
     /// A commit that fails after the batch resolved comes back as a
@@ -614,24 +593,6 @@ import Testing
         #expect(!message.isEmpty)
         #expect(
             try TestSupport.readBytes(at: outsideURL.path) == original, "a rejected edit must not change the file")
-    }
-
-    /// An edit on a read-only context comes back as a correction and the
-    /// file is untouched: the context flag forbids the mutating verbs up
-    /// front.
-    @Test func readOnlyContextIsCorrectiveAndLeavesItByteIdentical() async throws {
-        let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
-        let url = root.appendingPathComponent("forbidden.txt", isDirectory: false)
-        let original = Data("original\n".utf8)
-        try original.write(to: url)
-        let context = FileContext(root: root, readOnly: true)
-
-        let result = try await Self.edit(path: url.path, find: ["original"], replace: ["changed"], in: context)
-        let message = try #require(result.correction)
-
-        #expect(!message.isEmpty)
-        #expect(
-            try TestSupport.readBytes(at: url.path) == original, "a read-only context must not change the file")
     }
 
     // MARK: Applied-result envelope fields

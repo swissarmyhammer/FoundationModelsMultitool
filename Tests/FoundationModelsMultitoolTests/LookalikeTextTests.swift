@@ -177,18 +177,6 @@ struct LookalikeTextTests {
         #expect(PathContainment.path("/w/\(pair.plain)/file", isContainedBy: "/w/\(pair.plain)"))
     }
 
-    @Test("an export to a folder whose name looks like the session folder is refused or stays in it", arguments: pairs)
-    func anExportStaysInTheSessionFolder(_ pair: Pair) {
-        let folder = URL(fileURLWithPath: "/w/\(pair.plain)", isDirectory: true)
-
-        let file = try? SessionsToolInput.exportFile("../\(pair.lookalike)/x.md", in: folder, defaultName: "a.md")
-
-        let isInFolder = file.map { file in
-            file.path(percentEncoded: false).utf8.starts(with: folder.path(percentEncoded: false).utf8)
-        }
-        #expect(isInFolder != false, "file: \(file?.path(percentEncoded: false) ?? "refused")")
-    }
-
     // MARK: - The names of the environment, of a command and of a branch
 
     @Test("a name or a prefix that looks like a variable names no variable", arguments: pairs)

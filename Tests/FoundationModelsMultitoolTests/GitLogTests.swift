@@ -468,7 +468,7 @@ struct GitLogTests {
             let refusal = try #require(throws: PathViolation.self) {
                 try context.pathGuard.validatePath(path, absentFolders: .accepted).get()
             }
-            #expect(refusal.message.contains("outside workspace"))
+            #expect(refusal.message.contains("outside the root"))
             try Self.expectCorrection(result, contains: refusal.message)
         }
     }

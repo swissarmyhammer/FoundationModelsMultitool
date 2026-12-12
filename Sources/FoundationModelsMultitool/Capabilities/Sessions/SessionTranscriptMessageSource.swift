@@ -16,8 +16,8 @@ import ULID
 /// Gives the messages of the transcript of a session.
 ///
 /// A host gives one to
-/// ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)`` and to
-/// ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:accessSource:)``. With no source,
+/// ``SessionsTool/init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`` and to
+/// ``SessionsGraph/endpoint(of:exporter:searcher:sharer:externalSessionHost:messageSource:)``. With no source,
 /// the `read session` operation gives a corrective that names
 /// `export session`.
 ///

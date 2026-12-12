@@ -21,7 +21,7 @@
 // An edit the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a payload that cannot
 // normalize, a path outside the root, a missing or binary file, a
-// read-only target, a read-only session, and a failed commit are each a
+// and a failed commit are each a
 // mistake the model corrects inside the same answer. A thrown error would end
 // the answer instead. The structured retryable outcomes (`ambiguous`,
 // `nearMiss`, `alreadyApplied`, `consumedTarget`) are not corrections:
@@ -180,10 +180,6 @@ extension Edit {
 
     // MARK: Corrective messages
 
-    /// The corrective message for an edit on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `edit` verb cannot change files."
-
     /// The description of a non-UTF-8 (binary) file, which is never decoded, before the `: path` suffix.
     ///
     /// Composed with ``PathCorrective/pathErrorMessage(description:path:reason:)``
@@ -228,13 +224,12 @@ extension Edit {
     /// Edits the file and answers the batch status with its envelope, or
     /// the correction that says why nothing was resolved.
     ///
-    /// Rejects a read-only session. Then each call but one with only the
+    /// Each call but one with only the
     /// full content needs the read of the file: when a check of the host
     /// denies `read file` of it (``FileReadAccess``), the answer is
     /// ``FileReadAccess/editRefusal``, and the verb does not look at the file.
     /// Then it validates the path via the
-    /// context's ``PathGuard`` for an edit (the file must exist and must
-    /// not be read-only). A call gives the full content or a find/replace
+    /// context's ``PathGuard`` for an edit (the file must exist). A call gives the full content or a find/replace
     /// batch; a call with the two or with none of them is rejected. The full
     /// content replaces the file with the work of the `write` verb. For a
     /// batch, the verb reads and decodes the on-disk bytes (rejecting a
@@ -259,7 +254,6 @@ extension Edit {
     /// - Throws: What ``Write/call(arguments:)`` throws for a full content.
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let writesWholeContent = arguments.content != nil && !arguments.hasPairs
         if !writesWholeContent, !(await FileReadAccess.canRead(arguments.path, using: context.pathGuard)) {
             return Self.corrective(FileReadAccess.editRefusal)
@@ -524,7 +518,7 @@ extension Edit {
 /// The `updateFile` mutation of the `files` endpoint has these rules from this
 /// verb. A payload that cannot normalize
 /// (a batch whose every pair is such a no-op among them), a path outside the
-/// root, a missing or binary file, a read-only target, a read-only session,
+/// root, a missing or binary file,
 /// and a failed commit each come back as a `correction` rather than as an
 /// error. A caller that cannot read the file can only replace its whole
 /// content: each other call gets ``FileReadAccess/editRefusal``, the same text
@@ -557,7 +551,7 @@ struct Edit: Tool {
         byte-identical. A find that is only similar to a text of the file never applies: the \
         status is nearMiss, with the most similar lines first; send the exact text or an N:HH| \
         anchor. A payload that cannot resolve, a path outside the session root, a \
-        missing or binary file, a read-only target, a read-only session, and a failed commit \
+        missing or binary file, and a failed commit \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.
         """

@@ -99,14 +99,10 @@ extension MultiTool.Builder {
     /// of `FilesTool` cannot be fused.
     ///
     /// - Parameters:
-    ///   - root: the session working directory: the boundary every path
-    ///     is confined to, and the base a relative path resolves against.
-    ///   - additionalRoots: extra workspace boundaries paths may also
-    ///     resolve within, alongside `root`. Defaults to none.
-    ///   - readOnly: whether the session forbids the writes. Defaults to
-    ///     letting them run.
-    ///   - allowSymlinks: whether the path guard resolves symlinks rather
-    ///     than rejecting them. Defaults to rejecting them.
+    ///   - root: the session working directory: the base a relative path
+    ///     resolves against, and a place a path can be in.
+    ///   - additionalRoots: extra places a path can be in, alongside `root`.
+    ///     Defaults to none.
     ///   - recordsChanges: whether the writes record what they changed. When
     ///     `true`, each `write`, `edit` and `trash` call that lands delivers
     ///     its changes to the session as one `.progress` `OperationEvent`
@@ -136,8 +132,6 @@ extension MultiTool.Builder {
     public func withFiles(
         root: URL,
         additionalRoots: Set<URL> = [],
-        readOnly: Bool = false,
-        allowSymlinks: Bool = false,
         recordsChanges: Bool = false,
         excludePatterns: [String] = [],
         folderWatch: FilesFolderWatch
@@ -146,8 +140,6 @@ extension MultiTool.Builder {
             try FilesCapability(
                 root: root,
                 additionalRoots: additionalRoots,
-                readOnly: readOnly,
-                allowSymlinks: allowSymlinks,
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
                 folderWatch: folderWatch

@@ -18,7 +18,7 @@
 //
 // A write the verb cannot make stays IN BAND, as a `correction` beside
 // empty envelope fields. It is never thrown: a path
-// outside the root, a read-only target, a read-only session, and a failed
+// outside the root and a failed
 // write are each a mistake the model corrects inside the same answer. A
 // thrown error would end the answer instead.
 
@@ -73,10 +73,6 @@ extension Write {
 
     // MARK: Corrective messages
 
-    /// The corrective message for a write on a read-only session.
-    private static let readOnlySessionMessage =
-        "The session is read-only, so the `write` verb cannot change files."
-
     /// The description of a path that validated but could not be written, before the `: path` suffix.
     private static let writeFailureDescription = "The file could not be written"
 
@@ -121,7 +117,7 @@ extension Write {
     /// Writes the content and answers the envelope, or the correction that
     /// says why nothing was written.
     ///
-    /// Rejects a read-only session, then validates the path via the
+    /// Validates the path via the
     /// context's ``PathGuard`` for a write, then writes
     /// the UTF-8 content through ``AtomicWriter``. When the session's
     /// ``FileChangeJournal`` records, or the call has an ambient context, the
@@ -163,8 +159,6 @@ extension Write {
         steps: AtomicWriter.RenameSteps = .system
     ) async throws -> WriteResult {
         let toolContext = ToolContext.current
-        if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
-
         let outcome: Result<WriteResult, AtomicWriter.DestinationExistsError> = await context.pathGuard
             .validate(arguments.path, for: .write)
             .resolveAsync(corrective: { .success(Self.corrective($0)) }) { url in
@@ -218,7 +212,7 @@ extension Write {
 /// ``PathGuard``, and the session's ``FileChangeJournal`` delivers the
 /// change to the session when it is recording. Under an ambient context, the
 /// journal also posts the display diff of the change to the client. A path
-/// outside the root, a read-only target, a read-only session, and a
+/// outside the root and a
 /// failed write each come back as a `correction` rather than as an error.
 ///
 /// The context it writes against is the context the files capability owns,
@@ -240,8 +234,8 @@ struct Write: Tool {
         freshness hash over the written bytes, and taggedContent — the written lines tagged as \
         N:HH|text, identical to what a subsequent read returns, thus a chained edit resolves \
         anchors without an intervening \
-        read. A path outside the session root, a read-only target, a \
-        read-only session, and a failed write each come back as a correction rather than as \
+        read. A path outside the session root and a \
+        failed write each come back as a correction rather than as \
         an error — read it, correct the call, and ask again.
         """
 
