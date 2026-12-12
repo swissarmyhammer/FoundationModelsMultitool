@@ -45,14 +45,24 @@ enum EntityMatcher {
 
     /// The lowest similarity score that phase 3 accepts: `THRESHOLD` in
     /// `match_entities`.
+    ///
+    /// The source is the sem tool, ported from `model/identity.rs`. It is a
+    /// heuristic that decides when two entities are the same one moved or
+    /// renamed, and it is not a guard against any input.
     static let fuzzyMatchThreshold = 0.8
 
     /// Phase 3 skips a pair whose smaller token count is less than this
     /// part of the larger one: `SIZE_RATIO_CUTOFF` in `match_entities`.
+    ///
+    /// The source is the sem tool, ported from `model/identity.rs`: a heuristic
+    /// that spares the score of pairs whose sizes differ too much, not a guard.
     static let sizeRatioCutoff = 0.5
 
     /// ``defaultSimilarity(_:_:)`` gives 0 for a pair whose smaller token
     /// count is less than this part of the larger one.
+    ///
+    /// The source is the sem tool, ported from `model/identity.rs`: a heuristic,
+    /// not a guard. A pair under it cannot reach ``fuzzyMatchThreshold``.
     static let similarityTokenRatioCutoff = 0.6
 
     /// Pairs the entities of the two sides of a file: `match_entities` in

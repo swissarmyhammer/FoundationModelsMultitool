@@ -141,11 +141,11 @@ struct SessionsToolTextLineTests {
     static let sessionAnswers = [
         Answer("list sessions") { SessionsToolText.listing(of: [summary($0)], callerID: nil, next: nil).text },
         Answer("show session") { SessionsToolText.facts(of: summary($0), callerID: nil, unreadFromIt: nil) },
-        Answer("read inbox, the sender") {
+        Answer("read message, the sender") {
             let message = SessionMessage(
                 id: messageID, from: .session(id), to: id, text: "done", sentAt: Fixtures.fixedDate, deliveryNumber: 1,
                 chainDepth: 0)
-            return SessionsToolText.inbox(of: [message], senders: [id: summary($0)])
+            return SessionsToolText.messages(of: [message], senders: [id: summary($0)])
         },
         Answer("export session") { SessionsToolText.exported(summary($0), to: folder($0), text: "text") },
         Answer("add session") { SessionsToolText.started(summary($0)) },

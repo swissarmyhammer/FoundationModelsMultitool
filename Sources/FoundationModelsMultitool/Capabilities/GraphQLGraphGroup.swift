@@ -1,6 +1,8 @@
-// The group of a read-only GraphQL endpoint that is a graph or a service:
-// `git` and `environment` (Extras `docs/SHARED-SURFACES.md`, "The unified
-// namespace", part 4, "The form of a group"; step 3, the first half).
+// The group of a read-only GraphQL endpoint that is a graph or a service with no
+// changes: `environment` (Extras `docs/SHARED-SURFACES.md`, "The unified
+// namespace", part 4, "The form of a group"; step 3, the first half). The group
+// `git` is a graph too, and it has a change feed, so it makes its own group
+// (`GitGraph.group(endpoint:)`).
 //
 // Such a group has no standard field, no change feed and no `cursor`, and
 // each root query field of its endpoint is a field of the group with the same
@@ -48,7 +50,7 @@ extension GraphQLCatalogGroup {
 }
 
 /// A read-only endpoint of this package that is a graph or a service with no changes, whose group has static values
-/// only: `git` and `environment`. Its group is
+/// only: `environment`. Its group is
 /// ``GraphQLCatalogGroup/readOnlyGraph(named:scope:sdl:queryFields:endpoint:)``.
 protocol ReadOnlyGraphGroupSource: SchemaOnlyGroupSource {
     /// The root query fields of the endpoint. Each one is a field of the group with the same name.

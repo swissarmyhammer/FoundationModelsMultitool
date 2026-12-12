@@ -24,13 +24,12 @@
 // line, or puts a chunk in a new order. Thus the order of this stream is the
 // order the runner read the chunks in.
 //
-// This path has no cap. The stored path caps what it takes, because it
-// STORES what it takes. The live path stores nothing: the bytes go through to a
-// consumer that holds its own scrollback. A cap here would make the live path
-// lossy for a second reason, and it would break the one promise the live path
-// makes — that the delivered chunks of a run, joined, are the output of that
-// run byte for byte. Truncation, binary detection and the placeholder line stay
-// with the stored log.
+// This path has no cap, and the stored path has none either. The live path
+// stores nothing: the bytes go through to a consumer that holds its own
+// scrollback. A cap here would make the live path lossy for a second reason, and
+// it would break the one promise the live path makes — that the delivered
+// chunks of a run, joined, are the output of that run byte for byte. Binary
+// detection and the placeholder line stay with the stored log.
 //
 // Backpressure is the design constraint of the file. A host reads at its own
 // speed, and a host that reads slowly must never stop the child. Thus `send`
@@ -52,8 +51,8 @@
 // snapshot reads the files of the command (`ShellCommandOutput`), and the budget
 // never touches them: a chunk that goes away from the live queue stays in the
 // files. The two answer different questions — "what got through" against "what
-// is stored" — thus they must not share a fate. The files have an honest limit
-// of their own, the captured-output cap of the runner, which
+// is stored" — thus they must not share a fate. The files have no size limit
+// of their own; a failed write is the one loss, which
 // `ShellRawOutput.truncated` reports.
 //
 // A snapshot loads the full stored output. `outputInfo(for:)` gives the counts
@@ -143,13 +142,10 @@ public struct ShellRawOutput: Sendable, Equatable {
     /// Information only: the bytes continue to come back after the flag is set.
     public let binaryDetected: Bool
 
-    /// Tells if output is not stored: the store dropped it to stay under its own
-    /// cap, or a write failed, for example on a full disk.
-    /// `ShellOutputSnapshot.outputLoss` tells the cause.
+    /// Tells if output is not stored, because a write failed, for example on a
+    /// full disk. `ShellOutputSnapshot.outputLoss` tells the cause.
     ///
-    /// After it is `true`, `bytes` holds a part of what the child wrote, and
-    /// that part is **not necessarily the first part**: a cut can store fewer
-    /// bytes than the cap had room for, and a later chunk can then fit.
+    /// After it is `true`, `bytes` holds the first part of what the child wrote.
     public let truncated: Bool
 
     /// The cumulative bytes this capture took into storage for the two streams
@@ -276,8 +272,7 @@ public struct ShellOutputInfo: Sendable, Equatable {
     /// Tells if a chunk of this output carried binary content (a null byte).
     public let binaryDetected: Bool
 
-    /// Tells if output is not stored, because of the cap of the store or because
-    /// of a failed write. See `ShellRawOutput.truncated`.
+    /// Tells if output is not stored, because of a failed write. See `ShellRawOutput.truncated`.
     public let truncated: Bool
 
     /// The part of this output that is not in its stored lines, or `nil` when
@@ -447,8 +442,7 @@ public final class ShellOutputChunkStream: AsyncSequence, Sendable {
     /// when this stream saw no output under that token.
     ///
     /// This is the "replace" half of the contract the header of this file
-    /// states. It answers with everything that is stored for the run, up to the
-    /// cap of the store (see `ShellRawOutput.truncated`) or to a failed write
+    /// states. It answers with everything that is stored for the run, up to a failed write
     /// (see `ShellOutputSnapshot.outputLoss`), and it pays no
     /// attention to what the live view let go under backpressure. Call it at any
     /// point in the life of a run — while the child still runs, after a gap, or

@@ -52,12 +52,10 @@ struct SuspendedContextTests {
     @Test("a mounted runCode call with no settle period answers the pending envelope at once, whatever mount the site applies")
     func everyMountedCallAnswersThePendingEnvelope() async throws {
         // The harshest site there is: run to completion under no clock. The
-        // tool's own declaration wins over it. No inline wait: the stock
-        // `inlineSettleGrace` holds a snippet that does not settle for that
-        // long, and this test is about the mount, not about that wait.
-        try await Self.withHarness(
-            configuration: MultiToolConfiguration(inlineSettleGrace: 0), mount: .synchronous
-        ) { harness in
+        // tool's own declaration wins over it. No inline wait: the harness
+        // session states a settle period of 0, and this test is about the
+        // mount, not about that wait.
+        try await Self.withHarness(mount: .synchronous) { harness in
             let rendered = try await harness.mounted.call(
                 arguments: RunCodeArguments(code: Self.gatedSnippet)
             )
@@ -84,7 +82,7 @@ struct SuspendedContextTests {
 
     @Test("a snippet whose call returned the envelope is still alive well after it, and still settles with its real result")
     func backgroundSnippetStaysAliveWellPastItsCall() async throws {
-        let bounded = MultiToolConfiguration(executionTimeLimit: Self.hostRunTimeoutSeconds, inlineSettleGrace: 0)
+        let bounded = MultiToolConfiguration(executionTimeLimit: Self.hostRunTimeoutSeconds)
         try await Self.withHarness(configuration: bounded) { harness in
             let rendered = try await harness.mounted.call(
                 arguments: RunCodeArguments(code: Self.gatedSnippet)
@@ -158,9 +156,9 @@ struct SuspendedContextTests {
 
     @Test("cancel(completionToken) on a suspended snippet tears its context down within the time limit")
     func cancellingASuspendedRunTearsDownItsContext() async throws {
-        // A settle period of 0 sends each call to the background at once, so
+        // The harness session states a settle period of 0, which sends each call to the background at once, so
         // that the cancel snippet also gives a token and a terminal event.
-        try await Self.withHarness(configuration: MultiToolConfiguration(inlineSettleGrace: 0)) { harness in
+        try await Self.withHarness { harness in
             let rendered = try await harness.mounted.call(
                 arguments: RunCodeArguments(code: Self.gatedSnippet)
             )
@@ -288,11 +286,11 @@ struct SuspendedContextTests {
     ///     `.default`, so what the tests prove holds at stock settings.
     ///   - mount: the site's own mount, which `runCode`'s declaration overrides.
     /// - Returns: the harness.
-    /// The default configuration has no settle period. Each test here is
+    /// The session of the harness states a settle period of 0. Each test here is
     /// about a snippet that is still running after its call answered, and a
     /// gated snippet would otherwise hold each call for the whole period.
     private static func makeHarness(
-        configuration: MultiToolConfiguration = MultiToolConfiguration(inlineSettleGrace: 0),
+        configuration: MultiToolConfiguration = .default,
         mount: ToolMount = .synchronous
     ) async throws -> Harness {
         let latch = ToolReleaseLatch()
@@ -303,7 +301,7 @@ struct SuspendedContextTests {
         )
         let clock = ManualRunClock()
         // No folder: the calls of this test have no root folder.
-        let run = try await makeStubRun(workingDirectory: nil, runClock: clock)
+        let run = try await makeStubRun(workingDirectory: nil, runClock: clock, inlineSettleGrace: 0)
         // A caller-supplied sink, so a terminal carries the run's OWN token
         // rather than the mounting run's.
         let sink = RecordingEventSink()
@@ -328,7 +326,7 @@ struct SuspendedContextTests {
     /// - Returns: what `body` returned.
     /// - Throws: what making the harness throws, or what `body` threw.
     private static func withHarness<Result>(
-        configuration: MultiToolConfiguration = MultiToolConfiguration(inlineSettleGrace: 0),
+        configuration: MultiToolConfiguration = .default,
         mount: ToolMount = .synchronous,
         _ body: (Harness) async throws -> Result
     ) async throws -> Result {

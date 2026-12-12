@@ -29,18 +29,18 @@ import Operations
 /// The operations are ``operations``. Each operation name is a verb and a
 /// noun (TestudoApp D250): a change of one field of a session is `edit
 /// session` with that field. The model view of the tool is `search
-/// sessions`, `read session`, `send message`, `reply message`, `read inbox`
+/// sessions`, `read session`, `send message`, `reply message`
 /// and `read external session` (also GraphQL), and `export session` (tool
 /// only). In code mode each operation of the model view is a verb of
 /// `tools.sessions`, for example `tools.sessions.read` for `read session` and
-/// `tools.sessions.readInbox` for `read inbox`. Each other operation is a
+/// `tools.sessions.sendMessage` for `send message`. Each other operation is a
 /// field of the `sessions` GraphQL group only, which the model reaches
 /// through the tool `graphql`. Each answer is plain text, and each error is a corrective
 /// text the model reads in the same turn, never a thrown error.
 ///
 /// The caller session is `ToolContext.current?.sessionID`. A call with no
 /// `ToolContext` reads the directory, but each operation that acts for the
-/// caller — `read inbox`, each message and each change — then gives a
+/// caller — each message and each change — then gives a
 /// corrective.
 ///
 /// **The tool is a value type, and a host copies it** (EXTRAS-9 rule 1): to
@@ -48,9 +48,7 @@ import Operations
 /// forked session. Each copy shares the directory, the exporter, the
 /// searcher, the sharer, the external session host and the message source that
 /// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)``
-/// gets, and the record of the messages that `read inbox` gave, which
-/// ``init(directory:exporter:searcher:sharer:externalSessionHost:messageSource:)`` makes one time and `reply message`
-/// reads.
+/// gets.
 ///
 /// The tool is also a `GraphQLEndpointTool`: its `graphQLEndpoints` is one
 /// endpoint, ``SessionsGraph``, over the same directory (D75). This package
@@ -79,7 +77,6 @@ public struct SessionsTool: Tool, OperationDescribing {
         AnyOperation(ListSessions.self),
         AnyOperation(ShowSession.self),
         AnyOperation(ReadSession.self),
-        AnyOperation(ReadInbox.self),
         AnyOperation(ReadMessage.self),
         AnyOperation(SendMessage.self),
         AnyOperation(ReplyMessage.self),

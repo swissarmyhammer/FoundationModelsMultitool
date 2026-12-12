@@ -285,11 +285,12 @@ in the budget of the host, as each result that a model reads:
   The call reads the context at its start and the free tokens at its end, thus
   the text fits in the room that the context has when the run ends.
 - **`run shell` of the `shell` noun tool that a host mounts directly.** The
-  detail is the report of the command. The report holds only the last
-  `Execute.tailLineCount` (32) lines of the output, but one line has no length
-  limit. The report keys are sorted, so `commandID` comes first, and the mark
-  of the cut names it too. The model can read the full output with `read
-  shell`.
+  detail is the report of the command. The report holds the last lines
+  of the output that fit in the budget, and its note names the range of the
+  rest. No count of lines bounds it. One line has no length limit, so a line
+  that alone does not fit is left out and read with `read shell`. The report
+  keys are sorted, so `commandID` comes first, and the mark of a cut names it
+  too. The model can read the full output with `read shell`.
 
 `RunCodeBudgetTests` and `ShellExecuteTests` prove each limit with a run that
 writes too much output.

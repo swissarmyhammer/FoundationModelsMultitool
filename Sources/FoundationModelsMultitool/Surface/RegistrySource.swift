@@ -102,6 +102,12 @@ extension MultiTool {
         /// Every registration so far, in registration order.
         var registrations: [Registration] = []
 
+        /// The GraphQL catalog groups of the host that have no tool, in the
+        /// order of the calls of `Builder.withGraphQLGroup(_:)`. A rebuild keeps
+        /// them, and ``ownedGroups()`` reads them after the groups of the
+        /// capabilities.
+        var hostGroups: [GraphQLCatalogGroup] = []
+
         /// The check of the host before each call inside a snippet, or `nil`
         /// — see `Builder.withInnerCallCheck(_:)`. Each registry that this
         /// source renders, also after a rebuild, has it.
@@ -151,9 +157,10 @@ extension MultiTool {
         /// is the verb itself, so a `tools.<group>.<verb>` call goes through
         /// the verb to the parent.
         ///
-        /// The GraphQL catalog groups of the capabilities are read before the
+        /// The GraphQL catalog groups of the capabilities, and then the groups
+        /// of the host that have no tool, are read before the
         /// expansion, which keeps no capability — see
-        /// ``capabilityGroups()``. The groups are examined after the tool
+        /// ``ownedGroups()``. The groups are examined after the tool
         /// paths and the nouns, so that a path collision and a second claim
         /// on a noun keep their own errors.
         ///
@@ -179,10 +186,11 @@ extension MultiTool {
         ///   when anything other than the owning capability registers under a
         ///   noun a capability claimed. `MultiToolBuilderError` of kind
         ///   `.illegalGroupName`, `.illegalGroupVersion` or `.duplicateGroup`
-        ///   for a GraphQL catalog group that ``validatedGroups(_:)`` refuses.
+        ///   for a GraphQL catalog group, of a capability or of the host, that
+        ///   ``validatedGroups(_:)`` refuses.
         public func buildRegistry() throws -> MultiTool.Registry {
             try validateToolMode()
-            let ownedGroups = capabilityGroups()
+            let groupsToExamine = ownedGroups()
             let expansion = try expanded()
             var entries: [APISurface.Entry] = []
             var toolsByPath: [String: any Tool] = [:]
@@ -241,7 +249,7 @@ extension MultiTool {
                 )
             }
 
-            let graphQLGroups = try Self.validatedGroups(ownedGroups)
+            let graphQLGroups = try Self.validatedGroups(groupsToExamine)
 
             return MultiTool.Registry(
                 surface: APISurface(entries: entries),
@@ -291,6 +299,7 @@ extension MultiTool {
         private func refreshed() async throws -> RegistrySource {
             var refreshed = RegistrySource(mode: mode, sandboxProbe: sandboxProbe)
             refreshed.innerCallCheck = innerCallCheck
+            refreshed.hostGroups = hostGroups
             for registration in registrations {
                 guard case .capability(let capability) = registration,
                     let mcp = capability as? MCPCapability

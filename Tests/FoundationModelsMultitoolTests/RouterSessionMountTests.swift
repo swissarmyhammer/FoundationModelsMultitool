@@ -97,14 +97,14 @@ struct RouterSessionMountTests {
         // no `wait` tool is mounted, and the sandbox has no `wait()` global.
         let gate = ReleaseGate()
         // No folder: the tools of this test have no root folder.
-        try await withOuterRunContext(workingDirectory: nil) { context in
+        // A settle period of 0 on the session sends the run to the background at once.
+        try await withOuterRunContext(workingDirectory: nil, inlineSettleGrace: 0) { context in
             // `ReleaseGate.wait()` does not end on cancellation, and `close()`
             // waits for each run body to end. Thus the gate opens on every path
             // before the session closes. A second release has no effect.
             try await ensuring({ await gate.release() }) {
                 let runCode = MultiTool(
-                    registry: try MultiTool.Builder(mode: .open).addTool(GatedCodeTool(gate: gate)).buildRegistry(),
-                    configuration: MultiToolConfiguration(inlineSettleGrace: 0)
+                    registry: try MultiTool.Builder(mode: .open).addTool(GatedCodeTool(gate: gate)).buildRegistry()
                 )
                 let mounted = try #require(
                     Self.makeSessionMounted(runCode, on: context) as? any Tool<RunCodeArguments, String>

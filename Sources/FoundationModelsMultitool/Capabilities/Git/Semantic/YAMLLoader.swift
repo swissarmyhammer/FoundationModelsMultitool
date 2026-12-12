@@ -12,9 +12,10 @@
 // serde_yaml_ng refuses the text, and this loader throws, when:
 // - libyaml reports a parse error, or the text has a second document;
 // - an alias names an anchor that no earlier node defines;
-// - a node nests more than 128 containers deep, or the aliases expand more
-//   than 100 times the count of events (`RecursionLimitExceeded`,
-//   `RepetitionLimitExceeded`);
+// - a node nests more than 128 containers deep (`RecursionLimitExceeded`).
+//   serde_yaml_ng also refuses aliases that expand more than 100 times the
+//   count of events; this loader does not: that limit is a worry about a file
+//   that a local tool reads, and no answer needs it;
 // - a mapping repeats a key (keys compare as values: `0x1` and `1` are the
 //   same key);
 // - a scalar with a core tag (`!!bool`, `!!int`, `!!float`, `!!null`) does
@@ -44,10 +45,6 @@ enum YAMLLoadError: Error {
     /// The nesting is deeper than ``YAMLLoader/recursionLimit``.
     case recursionLimitExceeded
 
-    /// The aliases expand more than ``YAMLLoader/repetitionFactor`` times the
-    /// count of events.
-    case repetitionLimitExceeded
-
     /// A mapping repeats a key.
     case duplicateKey
 
@@ -59,11 +56,12 @@ enum YAMLLoadError: Error {
 enum YAMLLoader {
 
     /// The largest nesting of containers: `remaining_depth: 128` in `de.rs`.
+    ///
+    /// This is a guard against a crash, not a limit that shapes an answer: the
+    /// reader goes down one call for each container, and a file that nests
+    /// deeper can overflow the stack and end the process. The number is the
+    /// one of serde_yaml_ng, which the plugin ports.
     static let recursionLimit = 128
-
-    /// The largest count of alias expansions for each event: `jumpcount >
-    /// events.len() * 100` in `de.rs`.
-    static let repetitionFactor = 100
 
     /// The value of the one document of `text`.
     ///
@@ -249,9 +247,6 @@ private struct YAMLEventReader {
     /// The events of the document.
     let document: YAMLDocumentEvents
 
-    /// The count of alias expansions so far: `jumpcount` in `de.rs`.
-    private var jumpCount = 0
-
     /// A reader of `document`.
     init(document: YAMLDocumentEvents) {
         self.document = document
@@ -303,10 +298,6 @@ private struct YAMLEventReader {
 
     /// The value of the node of an anchor: `jump` in `de.rs`.
     private mutating func expand(alias id: Int, remainingDepth: Int) throws(YAMLLoadError) -> YAMLValue {
-        jumpCount += 1
-        guard jumpCount <= document.events.count * YAMLLoader.repetitionFactor else {
-            throw .repetitionLimitExceeded
-        }
         guard var target = document.aliasTargets[id] else { throw .unknownAnchor }
         return try value(at: &target, remainingDepth: remainingDepth, isTaggedAlready: false)
     }

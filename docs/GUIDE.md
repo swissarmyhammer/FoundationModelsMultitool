@@ -267,6 +267,12 @@ same path guard and the same change journal:
   rest. A `find` whose lines all start with a line number, as `read file`
   shows it, gets a note that the line numbers are not part of the file. Send
   the exact text.
+- A diff of a changed region of more than one million line pairs (the table of
+  the line alignment grows with their product) is shown as one whole
+  replacement: every old line removed, every new line added. The diff of a
+  file in a change set and the near-miss diff of an edit then have one line,
+  "Note: a region is too large to align line by line, so the diff shows it as
+  a whole replacement.", so a reader does not take the diff for a minimal one.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`
@@ -520,8 +526,9 @@ replaces the first: the last call wins. A key stays in Swift: no parameter of
 
 ### Git
 
-The git capability is off by default. Call `withGit(root:)` on the
-builder to mount it. Git is a GraphQL group only (Extras
+The git capability is off by default. Call `withGit(root:folderWatch:)` on the
+builder to mount it. `folderWatch` is optional: the default is `.none` (see the
+change feed below). Git is a GraphQL group only (Extras
 `docs/SHARED-SURFACES.md`, "The unified namespace", part 3): the capability
 mounts no tool, so no `tools.git.*` verb renders and the search of the tools
 has no git entry. The model reads the repository through the tool `graphql`,
@@ -551,6 +558,34 @@ These are the rules of the group:
   later commit removed.
 - The capability links libgit2. It does not need the `git` command on the
   machine.
+- The group has a change feed: the root query `cursor`, and the subscription
+  `changes(after:)` (the feed `gitChanged` in the composed namespace). The source
+  of its changes is a watch of the work folder and the `.git` folder with the ONE
+  `FolderWatcher` of the host process: give the same watcher that `withFiles`
+  takes, as `withGit(root: workspaceURL, folderWatch: .watcher(folderWatcher))`
+  (the value is `FilesFolderWatch`). A linked work tree or a submodule also
+  watches the folder that holds its refs. A change has the lists `added`,
+  `changed` and `removed` of ids, and an id says what to read again: `head` (HEAD
+  names another branch or commit: `status`, `commits`), `branch:<name>` (a local
+  branch is new, has another commit, or is gone: `branches`), and `status:<path>`
+  (a file differs from HEAD that did not, differs in another way, or is clean
+  again: `status`; the path is relative to the root). The feed reads the state of
+  the repository after each batch of the watch and records the difference, and an
+  event that changes none of these (an object file, a refresh of the index, an
+  ignored file) gives no change. One git operation can span several batches (a
+  commit writes the index, then the ref), so it can give more than one change:
+  after ANY change, query `status`, `branches` and `commits` again, and do not
+  count on one change for one operation. When the first read of the feed fails
+  (git is in the middle of a write), the next read is recorded against an empty
+  state: each id is then `added`. The feed belongs to the capability (the `git`
+  endpoint that `GitCapability` holds) and runs until the capability is freed. A
+  client follows the usual order: query `cursor`, then the state, then subscribe with
+  that cursor. With no folder watcher (the default `.none`), the group has no
+  change feed: `cursor` and `changes` refuse with `NO_CHANGE_FEED`, and the
+  client queries `status`, `branches` and `commits` again. A watch that cannot
+  start ends each `changes` subscription with `WATCH_NOT_STARTED`. When the
+  stream of a started watch ends (the host stopped its folder watcher), the feed
+  goes to the log and refuses with `WATCH_ENDED`.
 
 The `diff` of the group compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
@@ -578,8 +613,8 @@ with no parent branch, and needs no `branch` argument.
 
 `GitGraph(root:)` is the `git` GraphQL endpoint: the repository as
 a graph, with the session-folder scope. The git capability gives it as the
-group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
-and a field for each root query field. The schema is in
+group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with a
+change feed (`cursor` and `gitChanged`), and a field for each other root query field. The schema is in
 `Tests/FoundationModelsMultitoolTests/Goldens/git.graphql`.
 
 - `Query.commit(ref:)` gives one `GitCommit`, or null for a ref that names no
@@ -594,11 +629,13 @@ and a field for each root query field. The schema is in
 - `Query.status` is the working tree: its `branch`, its `head` commit, and
   its changed `files`, each with the diff that the `files` endpoint gives.
 - Each list gives pages with `first` and `after`. The endpoint only reads: it
-  has no mutation. It has no `changes` subscription, because the git
-  capability has no watch source of the repository.
+  has no mutation. `Subscription.changes` gives the change feed of the
+  repository (above), and `Query.changes` is the files that changed on a branch.
 - A path outside the session folder gives `PATH_REFUSED`, a folder in no
-  repository gives `GIT_FAILED`, and a request that the engine corrects gives
-  `INVALID_GIT_REQUEST`.
+  repository gives `GIT_FAILED`, a request that the engine corrects gives
+  `INVALID_GIT_REQUEST`, a host with no folder watcher gives `NO_CHANGE_FEED`
+  at `cursor` and `changes`, and a watch that cannot start gives
+  `WATCH_NOT_STARTED`.
 
 ### Environment
 
@@ -849,8 +886,8 @@ tool reads one set of name tables (`SessionNames`), and the endpoint takes the
 name of each field, argument and input field alone.
 
 These are the operations that a session has as each catalog noun has them.
-Only `search sessions`, `read session`, `send message`, `reply message`,
-`read inbox` and `read external session` have tool exposure (with GraphQL
+Only `search sessions`, `read session`, `send message`, `reply message`
+and `read external session` have tool exposure (with GraphQL
 too), and `export session` has tool exposure only. Each other operation of
 the tool is GraphQL only: the model reaches it through the tool `graphql`, in
 the group `sessions`, and a call of the tool with its `op` gets the
@@ -943,11 +980,10 @@ These are the operations that only a session has:
 | `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` |
 | `send message` | none | `Mutation.sendMessage` |
 | `reply message` | none | `Mutation.replyMessage` |
-| `read inbox` | none | `Mutation.updateMessage` |
-| `read inbox`, as a read | none | `Query.inbox` |
+| none | none | `Mutation.updateMessage` |
 | `read message` (GraphQL only) | none | `Message.text` |
 | `read message` (GraphQL only) | none | `Query.message` |
-| `read session`, and `read inbox` and `read message` as reads | none | `Query.messages` |
+| `read session`, and `read message` as a read | none | `Query.messages` |
 | none | none | `Query.pinnedSessions` |
 | none | none | `Query.recentSessions` |
 | none | none | `Query.unreadableFolders` |
@@ -976,9 +1012,10 @@ These are the operations that only a session has:
 - `read session` counts the messages of a transcript, as a read of a file counts
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
-- `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
-  marks nothing. It runs `read inbox` as a read: the same name, so a rule on
-  `read inbox` stops it. `Query.messages` runs it too, with `read session` and `read message`.
+- The tool has no `read inbox`: a call of it gives a corrective that names
+  `Query.messages` with the filter `not:read` and `edit message` (`updateMessage`)
+  with `upTo`, and reads and marks nothing. `Query.messages` marks nothing, and
+  runs `read session` and `read message` as reads.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1010,7 +1047,8 @@ These are the operations that only a session has:
   the text of the messages. A session that you cannot see gives an empty page.
 - A read mark is one state for the account (the user, 2026-12-08). A message that
   one device or the session marked read is read on each device: `isRead` is true
-  for each viewer, and `Query.inbox` of each device omits the message.
+  for each viewer, and `Query.messages` with the filter `not:read` of each
+  device omits the message.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
@@ -1025,7 +1063,7 @@ reads them from its index:
 | none | `Subscription.externalSessionChanges` |
 
 The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
-`message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
+`message` (`messages`), `share` (`shares`),
 `externalSession` (`externalSessions`) and `externalSessionIndex`
 (`externalSessionIndexes`).
 
@@ -1103,7 +1141,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_QUERY` | The text of the search query is not valid. | The request is wrong: correct the part that the message names. |
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
-| `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
+| `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from `Query.messages`. |
 | `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
 | `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
@@ -1194,6 +1232,62 @@ and no mark names the operation of a field. To limit a group, a host limits the
 call (`withInnerCallCheck(_:)` for a snippet, the check of the tool call for a
 direct call), or gives the session only the groups that it may select
 (`ComposedGraphQLGate.sessionGroups`, `UNKNOWN_GROUP`).
+
+### A GraphQL group of the host that has no tool
+
+A host that holds a catalog of its own, for example the elicitations that its
+agents ask, adds its group to the one namespace with
+`MultiTool.Builder.withGraphQLGroup(_:)`:
+
+```swift
+let builder = MultiTool.Builder(mode: .open)
+    .withEnvironment()
+    .withGraphQLGroup(elicitationsGroup)   // a GraphQLCatalogGroup of the host
+let registry = try builder.buildRegistry()
+// registry.graphQLGroups: the groups of the capabilities, then elicitationsGroup
+```
+
+The parameter is a `GraphQLCatalogGroup` of FoundationModelsExtras. The group
+has no tool: it adds nothing to the catalog of `tools.*`. Its name, its version
+and its endpoint are the group's own:
+
+- The group composes with the groups of the capabilities into the one schema of
+  the model tool `graphql` and of the endpoint `sah`. `ComposedGraphQLSchema`
+  and `ComposedGraphQLEndpoint(groups: registry.graphQLGroups, gate:)` take the
+  groups of the registry; the endpoint `sah` of the host is that closure. A
+  query, a mutation and a subscription of the group run through it as for each
+  other group, and `subscribe` passes the events of the feed through. Two
+  groups that give one type name with two different definitions fail the
+  composition with `typeClash`, so the standard types of a noun, for example
+  `ElicitationPage` and `EmptyTrashElicitationsInput` of the noun
+  `elicitation`, merge when each group gives the same definition.
+- `buildRegistry()` refuses a wrong group with a `MultiToolBuilderError`:
+  `.illegalGroupName` for a name that is not a legal TypeScript identifier,
+  `.illegalGroupVersion` for a version that `GraphQLCatalogGroup.isValidVersionPart(_:)`
+  refuses, and `.duplicateGroup` for a second group of one name, whether the
+  first group is of a capability or of the host. The error names the owner:
+  "the capability `x`" or "the host (`withGraphQLGroup(_:)`)". One endpoint
+  instance of a class given two times under one name is one group.
+- The closure `group.endpoint` of the host gets the session id of the call, or
+  `nil` for a call with no session. `buildRegistry()` calls it one time with
+  `nil` to read the version.
+- The scope of the group decides what a call needs, and the seam adds nothing.
+  A group of the scope `server`, for example `elicitations`, has no session
+  folder: `SESSION_REQUIRED` does not apply, and a call with no session runs
+  it. A group of the scope `sessionFolder` still needs a session.
+- Every session has the group: the group set of the model tool `graphql` is
+  the set of the names of `registry.graphQLGroups`, so `UNKNOWN_GROUP` lists
+  it and never names it. A host that composes its own endpoint states the set
+  of the gate (`ComposedGraphQLGate.sessionGroups`) and adds the name of its
+  group to it, or gives `nil`.
+- A rule of the host sees a mutation of the group, for example `answer`, as a
+  part of one `graphql` or `sah` call, as for each other group. The group has
+  no viewer-only mark: a coordinator agent may answer as a person may, under
+  the rule of the host.
+- The link to a session is a plain field, `sessionId: ID!`. A type of the group
+  does not name a type of another group.
+- The groups of the host come after the groups of the capabilities, in the
+  order of the calls, and `rebuildRegistry()` keeps them.
 
 ### Injected globals
 
@@ -1307,20 +1401,23 @@ says what each one guarantees.
 
 On a `RoutedSession`, a background call goes to the background only when it
 takes longer than its settle period. A `runCode` call first waits for its
-snippet for `MultiToolConfiguration.inlineSettleGrace` (default
-`ToolMount.defaultInlineSettleGrace` of FoundationModelsExtras, 6 seconds).
-Each other background tool of the session, for example `run shell` of the
-`shell` noun tool, waits for the period of `SessionConfiguration`. An inner
+snippet for the settle period that the host states for its session
+(`inlineSettleGrace` on the `MountSite`, with no default; this package states
+no number of its own). Each other background tool of the session, for example
+`run shell` of the `shell` noun tool, waits for the same period. An inner
 `tools.*` call of a snippet does not wait for a period: it always runs to
 completion, so an `await` in a snippet always gives the real result. In a
 snippet, `tools.shell.run` gives an object, so `r.exitCode`, `r.output` and
-`r.commandID` are values. `r.lines` is the same array as `r.output` (the last
-lines of the output, each `N: text`), as `lines` is in `tools.shell.read` and
-`tools.files.read`. `r.lineCount` is the count of
-lines the command printed. `r.incompleteOutput` is there only when a part of
+`r.commandID` are values. `r.lines` is the same array as `r.output` (each line
+`N: text`), as `lines` is in `tools.shell.read` and `tools.files.read`. In a
+snippet, and in a call with no limit of the host, they hold every line. A call
+that a host mounts directly with a limit gets the last lines that fit in it, and
+`r.outputNote` names the range of the rest, which `tools.shell.read` gives with
+`start` and `end`: no count of lines bounds the report. `r.lineCount` is the
+count of lines the command printed. `r.incompleteOutput` is there only when a part of
 the output is not in the stored lines: a write failed (for example on a full
-disk), the output is longer than the size limit of the store, or it has binary
-content. Its text tells the cause. This does not change `r.exitCode`.
+disk), or it has binary content. The output has no size limit: each byte goes
+to its file, and the disk is the only bound. Its text tells the cause. This does not change `r.exitCode`.
 `tools.shell.read` and `tools.shell.search` have the same field, and a host
 reads `outputLoss` of `ShellOutputChunkStream.snapshot(for:)`. That
 function gives `nil` also for an output whose files do not read;
@@ -1486,8 +1583,8 @@ at `tools.<toolName>.<verb>`, with the model name of the operation
 (`ModelOperationName` of Extras), the same name as the `op` choice of the tool.
 When the noun of the operation is the noun of the tool, in either number, the
 name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
-Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
-`tools.sessions.readInbox`. When two operations of one tool get the same name,
+Else the name has the verb and the noun: `send message` in the tool `sessions` is
+`tools.sessions.sendMessage`. When two operations of one tool get the same name,
 each one keeps the verb and the noun. Another spelling of the name is not an
 alias: `tools.sessions.readSession` and `tools.files.listFiles` get the
 unknown-name answer, which names the search. A verb synonym of the noun table

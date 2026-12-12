@@ -172,9 +172,17 @@ extension MultiTool.Builder {
     ///   - root: the session working directory: the boundary every path is
     ///     confined to, and the base a relative path resolves against. It can
     ///     be a subfolder of the repository.
+    ///   - folderWatch: how the change feed of the `git` group (the `cursor`
+    ///     query and the `gitChanged` subscription) watches the repository.
+    ///     Give `.watcher(_:)` with the ONE `FolderWatcher` of the host
+    ///     process, the same watcher that `withFiles` takes: the feed watches
+    ///     the work folder and the `.git` folder with it. Give `.none` for no
+    ///     watch: the group then has no change feed, and `cursor` and
+    ///     `changes` refuse with `NO_CHANGE_FEED`. The default is `.none`: the
+    ///     package makes no watcher.
     @discardableResult
-    public func withGit(root: URL) -> Self {
-        withCapability(GitCapability(root: root))
+    public func withGit(root: URL, folderWatch: FilesFolderWatch = .none) -> Self {
+        withCapability(GitCapability(root: root, folderWatch: folderWatch))
     }
 
     /// Queues the environment capability under the noun `environment`,
@@ -340,7 +348,7 @@ extension MultiTool.Builder {
 
     /// Queues the `sessions` tool of the session under the noun `sessions`:
     /// each operation of `tool` becomes one verb, `tools.sessions.list`,
-    /// `tools.sessions.show` and `tools.sessions.readInbox`.
+    /// `tools.sessions.show` and `tools.sessions.sendMessage`.
     ///
     /// **Sessions is OFF by default.** A builder that never calls this
     /// renders no `tools.sessions` namespace.

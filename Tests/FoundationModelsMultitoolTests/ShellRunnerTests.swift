@@ -36,11 +36,6 @@ struct ShellRunnerTests {
     /// The name of the store folder inside the directory of one test.
     private static let shellStoreDirectoryName = ".shell"
 
-    /// The captured-output cap the runner must default to, in bytes: 10 MiB.
-    /// The test states the number on its own, thus a change of the default is a
-    /// failure and not a silent drift.
-    private static let expectedDefaultOutputCap = 10_485_760
-
     /// The exit code of the command that ends without success. It is not 0 and
     /// it is not the sentinel of a signal death, thus it proves the runner
     /// reports the code the child gave.
@@ -50,14 +45,8 @@ struct ShellRunnerTests {
     /// signal death, a time limit, or a spawn that never happened.
     private static let absentExitCode = -1
 
-    /// A small captured-output cap, in bytes, for the test of truncation. It
-    /// stands above the marker line of about 41 bytes, thus a few dozen short
-    /// lines go past it.
-    private static let smallOutputCap = 200
-
-    /// How many lines the command of the truncation test writes. The cap cuts
-    /// the capture well before the last one.
-    private static let truncationLineCount = 60
+    /// How many lines the command of the long output test writes.
+    private static let longOutputLineCount = 20_000
 
     /// How many bytes the command of the binary test writes: `abc`, one null
     /// byte, then `def`.
@@ -510,13 +499,6 @@ struct ShellRunnerTests {
         }
     }
 
-    // MARK: - The default captured-output cap
-
-    @Test("the default captured-output cap is 10 MiB")
-    func defaultOutputCapIsTenMiB() {
-        #expect(ShellRunner.defaultMaxOutputSize == Self.expectedDefaultOutputCap)
-    }
-
     // MARK: - The round trip of one echo
 
     @Test("an echo round trip captures one line and exits zero")
@@ -635,34 +617,25 @@ struct ShellRunnerTests {
         #expect(printed == expected, "pwd printed \(printed); expected \(expected)")
     }
 
-    // MARK: - The cap cuts at a line boundary, and it marks the cut
+    // MARK: - The output has no size limit
 
-    @Test("output just past the cap is cut at a line boundary, with the marker")
-    func outputJustOverCapTruncatesAtLineBoundaryWithMarker() async throws {
+    @Test("a long output is stored whole: no cap, no marker")
+    func aLongOutputIsStoredWhole() async throws {
         let directory = try scratch.makeDirectory(prefix: Self.testDirectoryNamePrefix)
         let state = try ShellState(
             preferredDirectory: directory.appendingPathComponent(Self.shellStoreDirectoryName))
-        // A small cap that still stands above the marker line, thus a few dozen
-        // short lines go past it. `ShellCommandOutputTests` covers the logic of the
-        // cap itself; this test proves the runner carries truncation and the
-        // marker through to the log.
-        let runner = ShellRunner(
-            state: state, maxOutputSize: Self.smallOutputCap, registry: ProcessRegistry())
+        let runner = ShellRunner(state: state, registry: ProcessRegistry())
         let token = ToolContext.makeCompletionToken()
 
         let outcome = try await runner.run(
-            .init(
-                command: "for i in $(seq 1 \(Self.truncationLineCount)); do echo \"line$i\"; done",
-                completionToken: token))
+            .init(command: "seq 1 \(Self.longOutputLineCount)", completionToken: token))
         #expect(outcome.status == .completed)
         #expect(outcome.exitCode == 0)
 
         let lines = try await state.getLines(commandID: token)
-        // The cut falls on a line boundary — no part line — and the marker is
-        // last.
-        #expect(lines.first?.text == "line1")
-        #expect(!lines.map(\.text).contains("line\(Self.truncationLineCount)"))
-        #expect(lines.last?.text == "[Output truncated - exceeded size limit]")
+        #expect(lines.count == Self.longOutputLineCount)
+        #expect(lines.last?.text == "\(Self.longOutputLineCount)")
+        #expect(await state.record(commandID: token)?.output.loss == nil)
     }
 
     // MARK: - The placeholder of binary content

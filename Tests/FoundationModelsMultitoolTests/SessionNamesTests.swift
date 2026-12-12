@@ -89,7 +89,6 @@ struct SessionNamesTests {
         session,
         trash,
         message,
-        NounAliasTable(singular: "inbox", plural: "inboxes"),
         NounAliasTable(
             singular: "share", plural: "shares",
             verbs: [

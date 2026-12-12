@@ -284,8 +284,8 @@ extension MultiTool {
 ///
 /// **A mounted `runCode` call goes to the background only when its snippet
 /// takes longer than the wait.** The call first waits for its own snippet for
-/// `MultiToolConfiguration.inlineSettleGrace` (see
-/// `MultiTool.inlineSettleGrace`):
+/// the settle period that the host states on the `MountSite` of its session,
+/// the same period as each other background tool of the session:
 ///
 /// - A snippet that settles inside that wait answers with its own result, the
 ///   same as a synchronous call. No envelope comes, and no mail comes for that
@@ -446,9 +446,8 @@ public struct MultiTool: Tool {
     ///   - holder: the box that holds the catalog + live tool instances to
     ///     expose as `tools.*`, and everything precomputed from them. Shared
     ///     with the `searchTools` mounted beside this tool, when there is one.
-    ///   - configuration: the hardening knobs — the work clock's ceiling, the
-    ///     inline settle grace — this tool enforces. Defaults to
-    ///     `MultiToolConfiguration.default`.
+    ///   - configuration: the hardening knob — the work clock's ceiling —
+    ///     this tool enforces. Defaults to `MultiToolConfiguration.default`.
     ///   - interpreter: the sandbox to run every snippet in. Defaults to a
     ///     fresh `JSCInterpreter`. This tool runs the sandbox as it is. An
     ///     interpreter has no clock: the one outer timeout of a call is the
@@ -598,7 +597,7 @@ public struct MultiTool: Tool {
         // `tools.*` call below runs in a `Task` the interpreter's promise pump
         // starts from a JSC callback, outside every task tree, where
         // `ToolContext.current` is `nil` — see `RunBinding`.
-        let binding = RunBinding.ambient(settlingWithin: configuration.inlineSettleGrace)
+        let binding = RunBinding.ambient()
         // Read from the binding. It only picks the hint of a failed
         // `tools.ask` call (see `AskToolHint`).
         let asksUser = Self.asksUser(binding)

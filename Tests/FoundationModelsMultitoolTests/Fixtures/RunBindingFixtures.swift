@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import FoundationModelsRouter
+import MultitoolTestSupport
 import TestConcurrency
 import os
 
@@ -272,12 +273,19 @@ final class AmbientRecordingTool: Tool, Sendable {
 ///     when the session has no folder.
 ///   - runClock: the run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
+///   - inlineSettleGrace: the settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it. A test of a call that must go to the
+///     background at once states `0`.
 ///   - body: the work that uses the outer run's ambient context.
 /// - Returns: what `body` returned.
 /// - Throws: whatever standing up the stub session throws, or what `body`
 ///   threw.
 func withOuterRunContext<Result>(
-    workingDirectory: URL?, runClock: (any RunClock)? = nil, _ body: (ToolContext) async throws -> Result
+    workingDirectory: URL?, runClock: (any RunClock)? = nil,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
+    _ body: (ToolContext) async throws -> Result
 ) async throws -> Result {
-    try await withStubRun(workingDirectory: workingDirectory, runClock: runClock) { run in try await body(run.context) }
+    try await withStubRun(
+        workingDirectory: workingDirectory, runClock: runClock, inlineSettleGrace: inlineSettleGrace
+    ) { run in try await body(run.context) }
 }

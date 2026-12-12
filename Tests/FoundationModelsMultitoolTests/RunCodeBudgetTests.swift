@@ -279,7 +279,7 @@ struct RunCodeBudgetTests {
 
     @Test("the mail of a background run fits in the budget, also when the run fails")
     func theMailFits() async throws {
-        let runCode = try Self.makeRunCode(configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+        let runCode = try Self.makeRunCode()
 
         for (code, isFailure) in [(#"return "x".repeat(5000);"#, false), (#"throw new Error("x".repeat(5000));"#, true)] {
             // No folder: the tool of these snippets has no root folder.

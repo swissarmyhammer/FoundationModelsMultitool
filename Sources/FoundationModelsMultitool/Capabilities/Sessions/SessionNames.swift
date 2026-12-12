@@ -21,7 +21,7 @@ import Operations
 /// alias of the other one in the tool, so the tool accepts the two.
 enum SessionNames {
     /// Each table of the package, for the tool.
-    static let tables = [session, trash, message, inbox, share, externalSession, externalSessionIndex]
+    static let tables = [session, trash, message, share, externalSession, externalSessionIndex]
 
     /// The operation of a call with no `op` whose keys fit more than one
     /// operation: `edit session`. Such a call with an `id` and a `title` ran
@@ -142,10 +142,6 @@ enum SessionNames {
     /// cursors read the name here, so a move of the field into a group of the
     /// catalog changes only this name.
     static let messagesField = "messages"
-
-    /// The table of the noun `inbox`. The tool reads the inbox of the caller,
-    /// so the table has no parameter.
-    static let inbox = NounAliasTable(singular: "inbox", plural: "inboxes")
 
     /// The table of the noun `share`: the share of a session, whose key is
     /// the id of the session (TestudoApp D250). `refresh` is an alias of

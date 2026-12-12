@@ -41,7 +41,7 @@ struct RunCodeFailureOutcomeTests {
 
     /// Mounts `runCode`, runs `snippet`, and waits for the terminal event.
     ///
-    /// A settle period of 0 sends the run to the background at once, so the
+    /// A settle period of 0 on the session sends the run to the background at once, so the
     /// run plane keeps the terminal event for the completion token.
     ///
     /// - Parameter snippet: The snippet to run.
@@ -49,9 +49,9 @@ struct RunCodeFailureOutcomeTests {
     /// - Throws: When the mount, the call or the wait fails.
     private static func terminal(running snippet: String) async throws -> OperationEvent {
         // No folder: the tools of this test have no root folder.
-        try await withOuterRunContext(workingDirectory: nil) { context in
+        try await withOuterRunContext(workingDirectory: nil, inlineSettleGrace: 0) { context in
             let registry = try MultiTool.Builder(mode: .open).buildRegistry()
-            let runCode = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+            let runCode = MultiTool(registry: registry)
             let mounted = try #require(
                 context.mount(runCode, as: .synchronous, postingTo: RecordingEventSink())
                     as? any Tool<RunCodeArguments, String>

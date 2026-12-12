@@ -5,6 +5,8 @@
 // of `GitTestHistory`, and reads it through the endpoint. No test starts the
 // `git` program, reads a clock, or waits for time to pass.
 
+import FolderWatch
+import FolderWatchTestSupport
 import Foundation
 import FoundationModelsExtras
 import GraphQL
@@ -43,10 +45,6 @@ struct GitGraphTests {
 
     /// A branch that a test makes at HEAD, and commits on.
     private static let topicBranch = "topic"
-
-    /// The card that gives the git group a change feed: "The git group has no
-    /// change feed".
-    private static let noChangeFeedCard = "01M9AX34RMMMEDS0S7HDC0CPE0"
 
     /// A ref that names no commit.
     private static let unknownRef = "no-such-ref"
@@ -98,15 +96,17 @@ struct GitGraphTests {
         #expect(graph.endpointDescription.name == GitGraph.endpointName && graph.scope == .sessionFolder)
     }
 
-    /// The endpoint obeys the conventions of the Extras endpoints. It has no
-    /// change feed yet, thus rule 9 has an exception.
+    /// The endpoint obeys the conventions of the Extras endpoints, rule 9
+    /// (the change feed) too, with no exception. The endpoint has a folder
+    /// watcher, so its feed runs.
     @Test("the endpoint conforms to the conventions")
     func theEndpointConformsToTheConventions() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
+        let watcher = FolderWatcher(events: GivenFolderEvents(), clock: GivenClock())
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, codes: GitGraphError.codes,
-            exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
+            of: GitGraph(root: repository.workDirectory, folderWatch: .watcher(watcher)), scope: .sessionFolder,
+            codes: GitGraphError.codes)
         // The repository deletes its folder when it goes, thus it stays to the end of the check.
         withExtendedLifetime(repository) {}
 
