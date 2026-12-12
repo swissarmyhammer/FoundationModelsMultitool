@@ -340,107 +340,14 @@ access. The host checks the token before a call gets to an endpoint.
   a client comes from the user of that client, and a session that a client
   starts opens a tab only on that client.
 
-## A deny rule about a folder, and the files that a read reaches
-
-The checks of a host (`withInnerCallCheck(_:)` and
-`withGraphQLFieldChecks(_:)`) run before a call, with the arguments of the
-call. The arguments of a search of the session folder, of a diff or of a git
-read name no file that the call reads, so a rule about a folder cannot select
-them by those arguments.
-
-Thus each built-in read records the files that it reaches, and each check that
-allowed the call gets the call a second time before the result leaves it: the
-same arguments, and `readPaths`, the absolute path of each reached file. When a
-check denies it, the call gives no result. A patch asks before it writes.
-
-- A file is reached when the result shows its content or depends on it: a
-  text, a size, a hit or a miss of a search, a count, a total, a diff. A search
-  reaches each file that it searches, not only each file with a hit. A path
-  through a symbolic link reaches its target too.
-- A result that tells which files changed (git status, the diffs of the files,
-  a commit, the changes of a range, the files of a snapshot) reaches each file
-  that it compares, also each file that did not change. Otherwise the refusal
-  would tell that a denied file changed. Thus such a read is denied in a
-  repository that has a file in a denied folder. The diff of one file, a blame
-  and a read of one file reach only that file.
-- A patch, a take of a snapshot and a rollback ask before they change anything.
-- The call fails closed with `READ_NOT_CHECKED` when its files cannot be
-  listed, or when the host has a check and none can be asked about the call.
-- A host rule must select a call when **one** of its paths is in the folder of
-  the rule. A rule engine that selects a call only when each path is in the
-  folder lets a search of two folders through. FoundationModelsRules selects by
-  one path from its commit `23ec378`.
-
-These give no second question:
-
-- a call that gives only the names of files and reads no content: `glob`, a
-  listing with no text and no size, the count of the files of a removed
-  folder, the log of git;
-- a change feed, which only a client of the host reads (the model tool refuses
-  a subscription): it gives paths, ids and times, and no content;
-- text that an earlier call already gave: `fullText()`, the history and the
-  output of the shell, the transcripts of the sessions;
-- a tool that is not a part of this package, for example a tool of an MCP
-  server or a tool of the host.
-
-### The paths of a file operation
-
-A check of the host selects a call by the paths in its arguments. The caller
-wrote those: a relative path, a path through a link, a header inside a patch.
-So the arguments of a file operation also have **`readPaths`**: the absolute,
-resolved path of each file and folder that the operation touches, **from the
-first question**. The key is `readPaths` in `InnerCall.argumentsJSON`, and in
-`fieldArgumentsJSON` and `rootArgumentsJSON` of a field check.
-
-- Each path of the call is there made absolute, as written and as it resolves:
-  each symbolic link of its folders followed, also when nothing is at its end.
-  The operation then uses the resolved place.
-- A patch gives each header: add, update, delete and the destination of a move.
-  A patch whose headers cannot be read is refused with `PATHS_NOT_CHECKED`.
-- A removal of a folder (`trash`, `removeFolder`) also gives each file and
-  folder in it. A removal of a link gives the link and its target.
-- A side of `git diff` (`left`, `right`, as `path` or `path@ref`) gives the
-  path of its file.
-- A path of a GraphQL document is the value that its resolver gets: a literal,
-  a variable, a default of a variable or of an input object, or a field of a
-  fragment (`GraphQLRootFields.select` of FoundationModelsExtras applies them,
-  after the limits of the package and the validation of the engine). A document
-  whose arguments cannot be determined is refused with `PATHS_NOT_CHECKED`.
-- This holds for `tools.files.*` and `tools.graphql` in a snippet, for each
-  field check of the `files` and `git` groups, for the model tool `graphql`
-  with only the inner-call check, and for a direct call of the `files` tool
-  with `checkingContentReads(with:)`.
-- **A host that gates the `files` or `git` endpoint itself**, with
-  `GraphQLGate.check` for a call of its clients, must give the gate
-  `endpoint.declaringTouchedPaths(checks)` and not `checks`. The package cannot
-  add the paths to a gate that the host runs. Without it, a rule about a folder
-  does not see a path in a patch or a path through a link.
-
-What does not have it:
-
-- A search, a diff or a listing of the git state names only its folder, or no
-  path. The files that it reaches come in the second question.
-- `export session` writes in the folder of a session. Its check gets the
-  resolved file in a question before the write, not in the first question. An
-  export through a link out of the session folder is refused.
-- A take and a rollback of a snapshot name no path. They ask about each file of
-  the work tree before they change anything.
-- A host that checks a direct call of a tool itself, with no
-  `checkingContentReads(with:)`, sees only what the caller wrote.
-- A link that another process changes between the check and the operation is
-  not covered.
-
 ## An edit of a file that the caller cannot read
 
 An edit by content answers a question about the text of its file: a find
 applies, or it does not, or it has two matches. Each answer is one fact about
 the text, so many answers are the text. So before such an edit, the verb asks
-each check of the host about `read file`, with the absolute path of the file, as
-the caller wrote it and as it resolves, in `readPaths`. A path with nothing at
-its end resolves too: from the deepest folder that is there, and through a
-link that goes to nothing. On a denial the call is
-refused with the code `FILE_EDIT_NEEDS_READ` before the verb looks at the file.
-The refusal is the same text for each file and each find, also for a file that
+each check of the host about `read file`, with the `path` of the file. On a
+denial the call is refused with the code `FILE_EDIT_NEEDS_READ` before the verb
+looks at the file. The refusal is the same text for each file and each find, also for a file that
 is not there, is not text or is empty. Nothing changes. This holds for
 `tools.files.edit` in a snippet (a patch included), for `updateFile` and
 `patchFiles` of GraphQL (through the tool `graphql` and through
@@ -464,19 +371,11 @@ An answer of a change also gives no old content as a side answer:
 
 - `updateFile` and `addFile` return a `File`. After a write of the whole
   content, its `text` is the content of the call.
-- `trashFile` returns a `File` with its id, path, name and kind, and a null
-  `text` and `size`. A rule on the read of the file names its place in the
-  session, and a read of the item in the Trash would not meet it. Read a file
-  before you trash it.
 - The diffs of a snapshot (`Snapshot.changes`, also in the answer of
   `takeSnapshot` and `rollbackSnapshot`) hide the diff of each file that the
   caller cannot read.
 - `removeFile` gives a null `file`. A patch gives its paths, counts and hashes
   of what it wrote. A snapshot record gives the names of its files.
-
-A trash moves a file out of its folder. A rule on a folder does not cover the
-Trash. The path guard refuses the Trash unless a folder of the session holds it,
-but a shell command can read it. To stop that, deny the change.
 
 A session that records changes also gives the model a progress event with the
 old and the new text of each change: of a write, an edit, a patch, a delete and
@@ -494,8 +393,7 @@ display diff and the attached record go only to the host, and keep it.
   number of its files. To stop these, deny the change.
 - The question is about `read file`. A rule on that one operation does not stop
   another read of the same text: `search files`, the diffs of the `files`
-  endpoint, `git show` or a shell command. A rule on each read of a
-  folder stops those that name or reach a file of the folder.
+  endpoint, `git show` or a shell command.
 
 ## What is NOT guaranteed
 

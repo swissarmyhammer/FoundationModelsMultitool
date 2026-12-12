@@ -82,18 +82,13 @@ These are the rules of the modes:
 ### Files
 
 The files capability is off by default. Call
-`withFiles(root:deniedPaths:folderWatch:)` on the builder to mount it. The
+`withFiles(root:folderWatch:)` on the builder to mount it. The
 capability mounts the `files` noun tool (`FilesTool`), whose six operations
 render under `tools.files`: `search`, `read`, `write`, `edit`, `list`, and
 `trash`. A patch of the files, a new folder and the removal of a folder are
 fields of the `files` GraphQL group only. Each path stays in `root` (and in
 the `additionalRoots` that you give). `withFiles` throws only when the schema
 of the operations cannot be fused.
-
-The `deniedPaths` argument is necessary, and it has no default. It names the
-paths that the capability refuses (`FilesDeniedPaths`); give `.none` when the
-capability can use each path in its roots. The rules of denied paths are
-below.
 
 The `folderWatch` argument is necessary, and it has no default. It tells the
 `files` GraphQL endpoint how to watch `root` for its change feed:
@@ -113,7 +108,7 @@ import FolderWatch
 
 let folderWatcher = FolderWatcher()  // the one watcher of the app process
 let builder = MultiTool.Builder(mode: .open)
-    .withFiles(root: workspaceURL, deniedPaths: .none, folderWatch: .watcher(folderWatcher))
+    .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
 ```
 
 Give `excludePatterns` to hide files from the search verbs. The patterns use
@@ -123,7 +118,7 @@ the gitignore syntax, and they are relative to `root`:
 let builder = MultiTool.Builder(mode: .open)
     .withFiles(
         root: workspaceURL, excludePatterns: [".acp-agent/", "*.log", "!keep.log"],
-        deniedPaths: .none, folderWatch: .watcher(folderWatcher))
+        folderWatch: .watcher(folderWatcher))
 ```
 
 These are the rules of the option:
@@ -154,60 +149,7 @@ These are the rules of the option:
 - The package has no default pattern. The host names its own folders (for
   example, the ACP agent gives `.acp-agent/` to hide its transcripts).
 
-Give `deniedPaths` to keep paths away from the model. An exclude pattern only
-hides a file from a search walk; a denied path is refused for each call. For
-example, the ACP agent keeps the addresses of its Keychain secrets in
-`secrets/addresses.json` in its local home, and the model must not read or
-write that file:
-
-```swift
-let builder = MultiTool.Builder(mode: .open)
-    .withFiles(
-        root: workspaceURL,
-        deniedPaths: FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")]),
-        folderWatch: .watcher(folderWatcher))
-```
-
-These are the rules of denied paths:
-
-- A denied path is a file or a folder. The guard refuses the path itself and
-  each path below a denied folder, for each operation of the `files` tool:
-  `read`, `write`, `edit` (also with a `patch`: each path of an update, an
-  add, a delete, and the two ends of a move), `list`, `search` of an explicit
-  path, and `trash`, and for each field of the `files` group. The correction
-  of an operation starts with "The host denies this path to the session".
-- `trash` and the `removeFolder` field also refuse a folder that holds a
-  denied path, because the removal of the folder removes the denied path
-  too.
-- The guard resolves symbolic links and `..` before the check. A symlink in
-  the root that points at a denied path, or at a folder that holds one, is
-  refused, whether `allowSymlinks` is on or off.
-- The check compares by the rule of a volume with no letter case, the same
-  rule as the exclude patterns: each spelling of a denied path (for example
-  `SECRETS/Addresses.JSON`) is refused. On a volume with case-sensitive names
-  this refuses more names, and never fewer.
-- A path next to a denied path is open: `secrets/addresses.json.bak` beside a
-  denied `secrets/addresses.json`, and the folder `secrets` that holds it.
-- `list` and the tree of the endpoint do not show a denied path, the same as
-  an excluded path.
-- `search` skips each file in a denied path when it walks a folder tree. They name each denied path that holds a skipped file one time, in
-  `skipped.files`, with the reason `denied`. Thus a file in a denied folder is
-  never named, only the folder.
-- The `files` endpoint refuses a denied path with `PATH_DENIED`. `Query.diffs`
-  gives no diff of a denied file, and the change feed gives no change of one.
-- A denied path does not have to exist. The guard resolves the paths again at
-  each call, so a file that the host makes later is denied too.
-- Give absolute file URLs. A URL with an explicit base
-  (`URL(fileURLWithPath:relativeTo:)`) resolves against that base. A relative
-  path with no base (`URL(string:)`), or with the folder of the process as its
-  base (`URL(fileURLWithPath:)` of a relative path), names a path relative to
-  `root`, the same as a relative path of a call.
-- The denied paths guard the files capability, and the git capability when
-  you give them to `withGit(root:deniedPaths:)` too (see the git rules below).
-  `tools.shell` and `runCode` do not read them.
-
-`FilesCapability(root:excludePatterns:deniedPaths:folderWatch:)` takes the same
-options.
+`FilesCapability(root:excludePatterns:folderWatch:)` takes the same options.
 
 The capability also gives the `files` GraphQL endpoint to the clients of the
 host. The endpoint does the same work as the verbs, over the same root, the
@@ -295,7 +237,6 @@ same path guard and the same change journal:
   | `INVALID_FILE` | The verb refuses the call. The message has the correction of the verb. |
   | `FILE_EDIT_NEEDS_READ` | A rule denies the read of a file that the call edits by its content. The file can be written whole, with `content`. `tools.files.edit` gives the same code at the start of its `correction`. |
   | `PATH_REFUSED` | The path is outside the session, or the path guard refuses it. |
-  | `PATH_DENIED` | The host denies the path to the session (`deniedPaths` of `withFiles`). No other spelling of the path, and no link to it, gets to it. |
   | `INVALID_PAGE_SIZE` | `first` of `Query.glob` is below 1. The same code as each page of the other nouns. |
   | `INVALID_CURSOR` | `after` of `Query.glob` is not a cursor of this search. The same code as each page of the other nouns. |
   | `FILE_UNREADABLE` | The file is there, but it cannot be read. |
@@ -527,7 +468,7 @@ rendered surface, and each result never show a key value.
 
 ### Git
 
-The git capability is off by default. Call `withGit(root:deniedPaths:)` on the
+The git capability is off by default. Call `withGit(root:)` on the
 builder to mount it. Git is a GraphQL group only (Extras
 `docs/SHARED-SURFACES.md`, "The unified namespace", part 3): the capability
 mounts no tool, so no `tools.git.*` verb renders and the search of the tools
@@ -559,46 +500,6 @@ These are the rules of the group:
 - The capability links libgit2. It does not need the `git` command on the
   machine.
 
-The `deniedPaths` argument is necessary, and it has no default. It is the same
-`FilesDeniedPaths` value as the `deniedPaths` of `withFiles`, and the same
-path guard resolves it. Give `.none` when the capability can read each path
-of the root. For example, the ACP agent can run in a repository at its home
-(a dotfiles repository) that holds `secrets/addresses.json`:
-
-```swift
-let deniedPaths = FilesDeniedPaths([agentHome.appendingPathComponent("secrets/addresses.json")])
-let builder = MultiTool.Builder(mode: .open)
-    .withFiles(root: workspaceURL, deniedPaths: deniedPaths, folderWatch: .watcher(folderWatcher))
-    .withGit(root: workspaceURL, deniedPaths: deniedPaths)
-```
-
-These are the rules of denied paths in the git capability:
-
-- No field writes the work folder or the index, so no field has a write to
-  refuse. A denied file stays as it is on the disk and in the index.
-- A path argument in a denied path gets `PATH_DENIED`, with no content.
-- A list leaves out each file in a denied path: the files of `status`, the
-  `files` of a commit (and their `total`), the `files` of `changes`, and the
-  files of the automatic mode of `diff`.
-- `status` and the automatic mode of `diff` also leave out a staged rename
-  from or to a denied path, and the `files` of `commit` leave out a committed
-  one, the same as `Query.diffs` of the `files` endpoint: the file at the new
-  path holds the content of the old path. This holds when the denied path is
-  outside the root too (a repository at the home, with the root in a
-  subfolder of it). git finds no rename in a move that is not staged: such a
-  move is a removal of the denied path, which no list names, and a new file
-  at the open path, which the lists name with its content, the same as the
-  `files` endpoint does. `changes`
-  gives only the new path of each changed file, with no rename and no
-  content.
-- The `diff` of a whole commit gives no section of a denied file, also for a
-  rename from or to a denied path, and also when the old path is outside the
-  root.
-- The guard resolves symbolic links, `.` and `..` parts and the letter case,
-  the same as for the files capability. A path next to a denied path, and the
-  folder that holds a denied file, stay open: the `commits` of that folder
-  give its commits.
-
 The `diff` of the group compares entities (functions, classes, keys, and other
 entities), not lines. It has three modes: two inline texts with a `language`,
 two files (`left` and `right`, each a path or `path@ref`), or no argument,
@@ -623,7 +524,7 @@ with the `entityType` `lines` and a name such as `lines 12-14`.
 On a detached HEAD (a checkout of one commit), `changes` reads HEAD itself,
 with no parent branch, and needs no `branch` argument.
 
-`GitGraph(root:deniedPaths:)` is the `git` GraphQL endpoint: the repository as
+`GitGraph(root:)` is the `git` GraphQL endpoint: the repository as
 a graph, with the session-folder scope. The git capability gives it as the
 group `git` of the one GraphQL namespace (`graphQLGroups`): a group of the form `graph`, with no changes,
 and a field for each root query field. The schema is in
@@ -643,14 +544,9 @@ and a field for each root query field. The schema is in
 - Each list gives pages with `first` and `after`. The endpoint only reads: it
   has no mutation. It has no `changes` subscription, because the git
   capability has no watch source of the repository.
-- A path outside the session folder gives `PATH_REFUSED`, a denied path gives
-  `PATH_DENIED` (the code of the `files` endpoint), a folder in no repository
-  gives `GIT_FAILED`, and a request that the engine corrects gives
+- A path outside the session folder gives `PATH_REFUSED`, a folder in no
+  repository gives `GIT_FAILED`, and a request that the engine corrects gives
   `INVALID_GIT_REQUEST`.
-- The lists and the diffs of the endpoint follow the rules of denied paths
-  above: no denied file in `status`, in the `files` of a commit or in
-  `changes`, and no section of a denied file in the `diff` of a commit, also
-  when its `path` is a folder that holds a denied file.
 
 ### Environment
 
