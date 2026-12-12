@@ -175,7 +175,7 @@ The `sessions` tool has these operations: `search sessions`, `read session`, `re
 - `fork session` takes these parameters, and each is optional:
   - `id`: the session to fork. With no `id`, it forks your session from here. With an `id`, also your own, it forks that session at its last completed turn.
   - `message`: the first prompt of the fork. With a `message`, the fork starts work at once and can change files in the same folder as the source. With no `message`, the fork waits for a message. A fork of a session that is not live opens that session too, and the messages that wait in its inbox can then start a turn there.
-- To find an earlier session by its content or by its meaning, use `search sessions`. Then read it with `read session`. Give the entry id of a hit as the `entry`, and its message number, when it has one, as the `offset`. For a hit in a thought, also give `thoughts` true. Do not read the transcript files.
+- To find an earlier session by its content or by its meaning, use `search sessions` (`find sessions` is the same operation). Then read it with `read session`. Give the entry id of a hit as the `entry`, and its message number, when it has one, as the `offset`. For a hit in a thought, also give `thoughts` true. Do not read the transcript files.
 - The search covers the transcripts of the sessions of this server. For the sessions of other agents, it covers only the title, the first and last prompts, the folder and the branch.
 - `search sessions` takes these parameters:
   - `query`: the search text. It is necessary.

@@ -396,6 +396,10 @@ same path guard and the same change journal:
 - In `tools.files`, `allFiles` is `list`, and `findFiles` is `search`. The
   endpoint takes none of them: its list is `Query.files`, and its search of
   the files is `Query.search`.
+- `find` is the alias of `search`, as on each noun that has a search (see
+  "The verb aliases of a search and of a family" below): `find files` searches
+  the files by name or by text, as `search files` does. `glob` keeps its own
+  name.
 
 ### Web
 
@@ -404,9 +408,9 @@ The web capability is off by default. Call
 capability mounts the `web` noun tool (`WebTool`), whose two operations render
 under `tools.web`:
 
-- `tools.web.search` (`search web`) searches the web. It gives one page of
-  ranked hits (title, URL, snippet), with `limit` and `cursor`. It never
-  fetches a page.
+- `tools.web.search` (`search web`; `find web` also runs it) searches the
+  web. It gives one page of ranked hits (title, URL, snippet), with `limit`
+  and `cursor`. It never fetches a page.
 - `tools.web.read` (`read web`; the verbs `fetch` and `open` of the family of
   `read` also run it) downloads one URL **to a file** and answers with the
   path of the file. The answer has `path`, `url` (after the redirects),
@@ -1324,7 +1328,7 @@ of the user), or in the folder that the host gave to the call
 (`ToolContext.toolOutputFolder`). A host can show their size from these
 folders. The file `log` of an earlier version stays too.
 
-`search shell` (`tools.shell.search`) gives the matches in pages of
+`search shell` (`tools.shell.search`, also `find shell`) gives the matches in pages of
 `ListPaging.defaultSize` (10): `limit` is another size, with no maximum, and
 the `nextCursor` of a page, sent as `cursor` with the same `pattern`,
 `literal` and `commandID`, gives the next page. The cursor holds the command
@@ -1482,6 +1486,23 @@ alias: `tools.sessions.readSession` and `tools.files.listFiles` get the
 unknown-name answer, which names the search. A verb synonym of the noun table
 stays a name of its verb: `tools.files.cat` is `tools.files.read`, and
 `tools.files.rm` is `tools.files.trash`.
+
+### The verb aliases of a search and of a family
+
+Two sets of verbs have one meaning on each noun, in the tool (`find sessions`,
+`start shell`) and in a snippet (`tools.sessions.find`, `tools.shell.start`):
+
+- `find` is an alias of `search` on each noun that has a search: `files`,
+  `sessions`, `shell`, `web` and `mcpServers`. On the files, `find` searches
+  as `search` does, by name or by text, and `glob` keeps its own name. A noun
+  with no search (`snapshots`, `git`, `environment`, `ask`) has no `find`. A
+  GraphQL document takes the name of the field alone: `searchSessions`, and
+  never `findSessions`.
+- `start`, `run` and `use` are one verb family, and `read`, `fetch` and `open`
+  are another. The families are in `VerbFamilies` of Extras, and the package
+  repeats them in no alias table: `start shell` and `use shell` run
+  `run shell`, and `fetch web` and `open web` run `read web`. The exact verb
+  of a noun always wins over a verb of its family.
 
 The sandbox also guesses the verb of some made-up names, for example
 `tools.files.listEntries`. A made-up name runs only a verb that reads (its

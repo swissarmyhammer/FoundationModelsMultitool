@@ -41,6 +41,14 @@ enum MCPServerNames {
 
     /// Each table of the noun, for the tool.
     static let tables = [server]
+
+    /// The rows of ``VerbSynonyms`` for the verbs of `tools.mcpServers`: the
+    /// search, so that `tools.mcpServers.find(...)` runs
+    /// `tools.mcpServers.search(...)`, as `find` does on each noun
+    /// (``SearchNames``).
+    static let verbSynonyms = VerbSynonyms.rows(
+        group: MCPServersTool.toolName, table: server,
+        toolVerbs: [(SearchMCPServers.verb, SearchMCPServers.verb)], binds: true)
 }
 
 extension MCPServersTool: AliasTableOwning {
