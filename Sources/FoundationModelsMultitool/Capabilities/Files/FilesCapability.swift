@@ -14,11 +14,10 @@
 //
 // **The capability is off by default**, and nothing here makes it otherwise.
 // eventplan.md § "The capability contract": "The modules are opt-in ... They
-// are off by default. This keeps the permission posture at the registry
-// boundary." A host that never calls `MultiTool.Builder.withFiles(root:folderWatch:)`
+// are off by default." A host that never calls `MultiTool.Builder.withFiles(root:folderWatch:)`
 // renders no `tools.files` namespace at all.
 //
-// **The boundary of the session is the initializer's whole configuration.**
+// **The initializer's arguments are the whole configuration.**
 // The `root` and the `additionalRoots` are the places `PathGuard` looks a
 // path up in, `recordsChanges` turns the change journal on, `excludePatterns`
 // names the files that each search walk skips — see `FileContext`, which

@@ -127,7 +127,7 @@ actor FileChangeJournal {
     /// The session root every ``FileChangeSet`` this journal makes carries, canonicalized.
     ///
     /// Canonicalized with `realpath` at creation, the way ``PathGuard``
-    /// canonicalizes every path it resolves. Both ends must agree: a session
+    /// returns the canonical path of a place it looked up. Both ends must agree: a session
     /// rooted at a symlinked path (a macOS temporary directory's `/var/…`,
     /// say) records changes at canonical `/private/var/…` paths, and a patch
     /// can only render those relative to the root if the root is canonical
