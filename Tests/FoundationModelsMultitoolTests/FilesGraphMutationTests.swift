@@ -149,21 +149,6 @@ struct FilesGraphMutationTests {
         #expect(file["text"] as? String == "bye\n")
     }
 
-    @Test("updateFile finds the line of a hashline anchor, as the edit verb does")
-    func updateFileEditsAtAnAnchor() async throws {
-        let setup = Setup()
-        try setup.write("a.txt", text: Self.text)
-        let anchor = try #require(Hashline.taggedLines(of: Self.text).first)
-
-        let file = try await setup.run(
-            #"mutation($a: [String!]) { updateFile(input: { id: "a.txt", find: $a, replace: ["bye"] }) "#
-                + "{ text } }",
-            variables: ["a": .array([.string(anchor)])]
-        ).object("updateFile")
-
-        #expect(file["text"] as? String == "bye\n")
-    }
-
     /// The document that writes the full content of `a.txt` with `updateFile`.
     private static let updateContent =
         #"mutation { updateFile(input: { id: "a.txt", content: "new\n" }) { id kind text } }"#

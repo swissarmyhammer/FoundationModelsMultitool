@@ -68,7 +68,7 @@ enum FilesToolText {
 
     /// The `format` guide of `read file`.
     static let format = """
-        Optional. hashline (the default) tags each line as N:HH|text with its line number and hash, for edit file. \
+        Optional. numbered (the default) gives each line as N: text with its line number. \
         plain gives the text only.
         """
 
@@ -80,8 +80,8 @@ enum FilesToolText {
 
     /// The `find` guide of `edit file`.
     static let find = """
-        Optional. The texts to find, one for each change, for example ["old text"]. A text can be a hashline \
-        anchor N:HH|text from read file.
+        Optional. The texts to find, one for each change, for example ["old text"]. A text is the exact text of the file, without \
+        the line numbers that read file shows.
         """
 
     /// The `replace` guide of `edit file`.

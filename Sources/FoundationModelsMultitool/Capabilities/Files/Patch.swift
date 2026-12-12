@@ -96,11 +96,7 @@ struct PatchResult {
 /// commit-only fields (``bytesWritten``, ``hash``) are `nil` — and omitted
 /// from the JSON — for a `deleted` file, which commits no bytes;
 /// ``movedTo`` is the absolute destination path for a `moved` file and
-/// `nil` otherwise. There is deliberately no `taggedContent` here (unlike
-/// ``EditResult`` / ``WriteResult``): echoing every touched file's
-/// hashline-tagged content back into a small on-device context is too
-/// expensive for a multi-file patch, so a chained edit re-anchors with the
-/// `read` verb instead.
+/// `nil` otherwise.
 struct PatchFileResult: Encodable, Sendable {
     /// The absolute path acted on (the source path for a move).
     let path: String
@@ -471,7 +467,7 @@ struct Patch: Tool {
         2. Update an existing file with one or more find/replace pairs:
         *** Update File: /abs/path/existing.txt
         *** Find:
-        <the exact lines to locate — either verbatim text, or lines copied from a read WITH their N:HH| hashline tags left on>
+        <the exact lines to locate, as the file holds them, without the line numbers that a read shows>
         *** Replace:
         <the replacement lines (may be empty to delete the found lines)>
         You may repeat `*** Find:` / `*** Replace:` to send several edits for the same file.

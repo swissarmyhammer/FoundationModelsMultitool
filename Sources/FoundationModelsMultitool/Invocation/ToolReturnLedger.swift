@@ -156,14 +156,12 @@ private struct ScalarValues {
             insert(ResultRenderer.serialize(value))
         case .string(let text):
             insert(text)
-            // A line of `tools.files.read` carries its `N:HH|` tag, and a
-            // snippet that used the result as its text (SWE-bench run
-            // bench24-1023b, `py.slice(0, 2000)`) returns the line without
-            // it, which still carries what the call returned.
-            if let entry = Hashline.blockEntry(of: text) { insert(entry.text) }
-            // A line of `tools.shell.run` carries its `N: ` number, and
-            // `r.stdout` joins the lines without it (noturn24
-            // django__django-13964: `return r.stdout` of a two-line output).
+            // A line of `tools.files.read` or of `tools.shell.run` carries
+            // its `N: ` number, and a snippet that used the result as its
+            // text returns the line without it (SWE-bench run
+            // bench24-1023b, `py.slice(0, 2000)`; noturn24
+            // django__django-13964: `return r.stdout` of a two-line output),
+            // which still carries what the call returned.
             if let range = text.range(of: #"^\d+: "#, options: .regularExpression) {
                 insert(String(text[range.upperBound...]))
             }

@@ -20,9 +20,9 @@ import Testing
 /// Behavioral tests for the `tools.files.read` verb.
 ///
 /// Every case of the sibling `read file` suite is here: offset / limit /
-/// both windowing, each bound violation, absolute anchors under windowing,
+/// both windowing, each bound violation, absolute line numbers under windowing,
 /// the whole-file freshness token staying identical across windows, the
-/// `plain` opt-out dropping anchors and per-line tags, binary rejection in
+/// `plain` opt-out dropping the line numbers, binary rejection in
 /// both formats, the empty file, unicode content, the missing-path
 /// correction, and — from this card's acceptance criteria — the
 /// outside-the-root correction.
@@ -99,32 +99,28 @@ import Testing
 
     // MARK: Whole-file read
 
-    /// A whole-file read tags each line with an absolute `N:HH|` anchor and
-    /// carries no window note.
-    @Test func readsWholeFileWithHashlineAnchorsByDefault() async throws {
+    /// A whole-file read gives each line with its absolute line number as
+    /// `N: text` and carries no window note.
+    @Test func readsWholeFileWithNumberedLinesByDefault() async throws {
         let sourceLines = ["line one", "line two", "line three"]
         let (context, path) = try Self.makeContext(writing: sourceLines.joined(separator: "\n") + "\n")
 
         let result = try await Self.read(path: path, in: context)
 
         #expect(result.correction == nil)
-        #expect(result.lines.count == sourceLines.count)
+        #expect(result.lines == ["1: line one", "2: line two", "3: line three"])
         #expect(result.note == nil)
-        for (offset, line) in result.lines.enumerated() {
-            #expect(line.hasPrefix("\(offset + 1):"), "expected absolute anchor, got \(line)")
-            #expect(line.contains("|"), "expected an anchor delimiter, got \(line)")
-        }
     }
 
     /// The result's hash is the whole-file freshness token over the full bytes.
-    @Test func wholeFileHashMatchesHashlineToken() async throws {
+    @Test func wholeFileHashMatchesTheFreshnessToken() async throws {
         let text = "alpha\nbeta\ngamma\n"
         let (context, path) = try Self.makeContext(writing: text)
 
         let result = try await Self.read(path: path, in: context)
 
         #expect(result.correction == nil)
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data(text.utf8)))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data(text.utf8)))
     }
 
     // MARK: Windowing
@@ -136,11 +132,7 @@ import Testing
 
         let result = try await Self.read(path: path, in: context, offset: windowStart)
 
-        let expectedAnchors = ["2:", "3:"]
-        #expect(result.lines.count == expectedAnchors.count)
-        for (line, anchor) in zip(result.lines, expectedAnchors) {
-            #expect(line.hasPrefix(anchor), "expected anchor \(anchor), got \(line)")
-        }
+        #expect(result.lines == ["2: two", "3: three"])
         #expect(result.note == "showing lines 2\u{2013}3 of 3")
     }
 
@@ -151,11 +143,7 @@ import Testing
 
         let result = try await Self.read(path: path, in: context, limit: windowLength)
 
-        let expectedAnchors = ["1:", "2:"]
-        #expect(result.lines.count == expectedAnchors.count)
-        for (line, anchor) in zip(result.lines, expectedAnchors) {
-            #expect(line.hasPrefix(anchor), "expected anchor \(anchor), got \(line)")
-        }
+        #expect(result.lines == ["1: one", "2: two"])
         #expect(result.note == "showing lines 1\u{2013}2 of 3")
     }
 
@@ -166,15 +154,12 @@ import Testing
 
         let result = try await Self.read(path: path, in: context, offset: windowStart, limit: 1)
 
-        #expect(result.lines.count == 1)
-        let line = try #require(result.lines.first)
-        #expect(line.hasPrefix("2:"))
-        #expect(line.hasSuffix("|two"))
+        #expect(result.lines == ["2: two"])
         #expect(result.note == "showing lines 2\u{2013}2 of 4")
     }
 
     /// A windowed read keeps the absolute line numbers of the full file.
-    @Test func anchorsCarryAbsoluteLineNumbersUnderWindowing() async throws {
+    @Test func lineNumbersAreAbsoluteUnderWindowing() async throws {
         let totalLines = 100
         let windowStart = 60
         let windowLength = 3
@@ -183,12 +168,7 @@ import Testing
 
         let result = try await Self.read(path: path, in: context, offset: windowStart, limit: windowLength)
 
-        let expectedNumbers = Array(windowStart..<(windowStart + windowLength))
-        #expect(result.lines.count == expectedNumbers.count)
-        for (line, number) in zip(result.lines, expectedNumbers) {
-            #expect(line.hasPrefix("\(number):"), "expected absolute anchor \(number):, got \(line)")
-        }
-        #expect(result.lines.first?.hasSuffix("|line \(windowStart)") == true)
+        #expect(result.lines == ["60: line 60", "61: line 61", "62: line 62"])
         #expect(result.note == "showing lines 60\u{2013}62 of 100")
     }
 
@@ -205,13 +185,13 @@ import Testing
         let windowed = try await Self.read(path: path, in: context, offset: windowStart, limit: windowLength)
 
         #expect(whole.hash == windowed.hash)
-        #expect(windowed.hash == Hashline.wholeFileHash(bytes: Data(text.utf8)))
+        #expect(windowed.hash == FileLines.wholeFileHash(bytes: Data(text.utf8)))
     }
 
     // MARK: Plain opt-out
 
-    /// The `plain` format returns raw text with no anchor and no per-line tag.
-    @Test func plainFormatHasNoAnchorsOrPerLineTags() async throws {
+    /// The `plain` format returns raw text with no line number.
+    @Test func plainFormatHasNoLineNumbers() async throws {
         let (context, path) = try Self.makeContext(writing: "aaa\nbbb\nccc\n")
         let windowStart = 2
 
@@ -304,7 +284,7 @@ import Testing
         let result = try await Self.read(path: path, in: context, format: "xml")
         let message = try #require(result.correction)
 
-        #expect(message == "The `format` parameter must be one of: hashline, plain.")
+        #expect(message == "The `format` parameter must be one of: numbered, plain.")
     }
 
     /// The `format` name resolves without regard to case.
@@ -348,7 +328,7 @@ import Testing
         #expect(result.correction == nil)
         #expect(result.lines.isEmpty)
         #expect(result.note == nil)
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data()))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data()))
     }
 
     /// Unicode content survives the read byte for byte.
@@ -358,33 +338,22 @@ import Testing
 
         let result = try await Self.read(path: path, in: context)
 
-        let expectedSuffixes = ["|h\u{00E9}llo \u{1F30D}", "|\u{0441}\u{0432}\u{0456}\u{0442}"]
-        #expect(result.lines.count == expectedSuffixes.count)
-        for (line, suffix) in zip(result.lines, expectedSuffixes) {
-            #expect(line.hasSuffix(suffix), "expected suffix \(suffix), got \(line)")
-        }
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data(text.utf8)))
+        #expect(result.lines == ["1: h\u{00E9}llo \u{1F30D}", "2: \u{0441}\u{0432}\u{0456}\u{0442}"])
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data(text.utf8)))
     }
 
     // MARK: Line-ending fidelity
 
     /// A read over content mixing every terminator (`\r\n`, `\r`, `\n`) plus
-    /// an unterminated final line must tag contiguous absolute anchors line
+    /// an unterminated final line must number the lines contiguously line
     /// for line, guarding that the verb's physical-line split stays in
-    /// lockstep with ``Hashline``'s line model across all terminator kinds.
-    @Test func mixedLineEndingsTagContiguousAbsoluteAnchors() async throws {
+    /// lockstep with ``FileLines``'s line model across all terminator kinds.
+    @Test func mixedLineEndingsNumberTheLinesContiguously() async throws {
         let (context, path) = try Self.makeContext(writing: "a\r\nb\rc\nd")
 
         let result = try await Self.read(path: path, in: context)
 
-        let expectedSuffixes = ["|a", "|b", "|c", "|d"]
-        #expect(result.lines.count == expectedSuffixes.count)
-        for (offset, line) in result.lines.enumerated() {
-            #expect(line.hasPrefix("\(offset + 1):"), "expected contiguous absolute anchor, got \(line)")
-        }
-        for (line, suffix) in zip(result.lines, expectedSuffixes) {
-            #expect(line.hasSuffix(suffix), "expected suffix \(suffix), got \(line)")
-        }
+        #expect(result.lines == ["1: a", "2: b", "3: c", "4: d"])
         #expect(result.note == nil)
     }
 

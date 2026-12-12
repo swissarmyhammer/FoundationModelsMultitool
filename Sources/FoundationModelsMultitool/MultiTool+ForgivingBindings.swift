@@ -310,7 +310,7 @@ extension MultiTool {
             const synonyms = \(synonymTableSource(of: \.verbs)); \
             const groupSynonyms = \(synonymTableSource(of: \.groupVerbs)); const shapes = \(jsonSource(of: resultShapes, fallback: "{}")); const contained = \(containedTableSource); \
             const norm = (k) => String(k).toLowerCase().replace(/[_-]/g, ""); \
-            const tag = /^\\d+:[0-9a-f]{2}\\|/; \
+            const tag = /^\\d+: /; \
             const textNames = ["content", "text", "body", "data"]; \
             const listNames = ["items", "results", "entries", "files", "matches", "hits", "symbols", "references", "locations"]; \
             const textOf = (v) => { if (!v || typeof v !== "object") { return String(v); } \

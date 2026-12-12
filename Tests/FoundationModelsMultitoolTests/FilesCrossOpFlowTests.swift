@@ -30,8 +30,8 @@ import Testing
 /// The six files verbs as one session, each flow through one `runCode`
 /// snippet against a temporary root.
 ///
-/// The flows: write then read; glob then grep; a hashline read then an edit
-/// by an anchor from that read; an edit that sends one string for `find`
+/// The flows: write then read; glob then grep; a numbered read then an edit
+/// by the text of a line of that read; an edit that sends one string for `find`
 /// and `replace`, against the same edit with arrays; a patch then a read; a
 /// corrective answer inside JavaScript that the snippet corrects in the same
 /// run; and a `Promise.all` over two reads.
@@ -141,10 +141,10 @@ struct FilesCrossOpFlowTests {
     /// carries nothing the write returned, thus the ledger's notice fires.
     private static let discardedValueSentence = "The write began."
 
-    /// The fragment of an encoded edit outcome that names an anchor match.
+    /// The fragment of an encoded edit outcome that names a literal match.
     /// `EditOutcomeProjection` encodes the outcomes with sorted keys, thus
     /// the fragment is stable.
-    private static let anchorOutcomeFragment = #""matchedBy":"anchor""#
+    private static let literalOutcomeFragment = #""matchedBy":"literal""#
 
     // MARK: - The ground of one test
 
@@ -154,7 +154,7 @@ struct FilesCrossOpFlowTests {
     /// - Parameter content: the file content to split.
     /// - Returns: the plain lines.
     private static func plainLines(of content: String) -> [String] {
-        Hashline.splitLines(content).map(\.text)
+        FileLines.splitLines(content).map(\.text)
     }
 
     /// A session root directory this test owns.
@@ -268,10 +268,10 @@ struct FilesCrossOpFlowTests {
         #expect(value.matched == [Self.alphaFileName])
     }
 
-    // MARK: - Read then edit by an anchor
+    // MARK: - Read then edit by the text of a line
 
     /// The value the read-then-edit snippet returns: the edit's status, its
-    /// encoded outcomes, and the committed tagged content.
+    /// encoded outcomes, and the freshness hash of the committed content.
     private struct EditValue: Decodable {
         /// The whole-batch status.
         let status: String
@@ -279,12 +279,12 @@ struct FilesCrossOpFlowTests {
         /// The per-pair outcomes as JSON text.
         let outcomes: [String]
 
-        /// The committed content with its hashline anchors.
-        let lines: [String]
+        /// The freshness hash of the committed content.
+        let hash: String
     }
 
-    @Test("a snippet reads hashline anchors and edits by an anchor from that read")
-    func readThenEditResolvesTheAnchorFromTheRead() async throws {
+    @Test("a snippet reads numbered lines and edits by the text of a line from that read")
+    func readThenEditResolvesTheTextOfALineFromTheRead() async throws {
         let root = Self.makeRoot()
         try Self.seed(Self.threeLineFileName, Self.threeLineContent, in: root)
 
@@ -292,10 +292,10 @@ struct FilesCrossOpFlowTests {
             """
             const read = await tools.files.read({ path: "\(Self.threeLineFileName)" });
             if (read.correction) { return read.correction; }
-            const anchor = read.lines[1];
-            const edited = await tools.files.edit({ path: "\(Self.threeLineFileName)", find: [anchor], replace: ["\(Self.replacementText)"] });
+            const text = read.lines[1].slice("2: ".length);
+            const edited = await tools.files.edit({ path: "\(Self.threeLineFileName)", find: [text], replace: ["\(Self.replacementText)"] });
             if (edited.correction) { return edited.correction; }
-            return { status: edited.status, outcomes: edited.outcomes, lines: edited.taggedContent };
+            return { status: edited.status, outcomes: edited.outcomes, hash: edited.hash };
             """, root: root)
 
         #expect(
@@ -303,9 +303,9 @@ struct FilesCrossOpFlowTests {
         let value = try RunOutput.decoded(EditValue.self, from: output)
         #expect(value.status == EditOutcomeProjection.appliedStatus)
         #expect(
-            value.outcomes.contains { $0.contains(Self.anchorOutcomeFragment) },
+            value.outcomes.contains { $0.contains(Self.literalOutcomeFragment) },
             "outcomes were: \(value.outcomes)")
-        #expect(value.lines == Hashline.taggedLines(of: Self.editedThreeLineContent))
+        #expect(value.hash == FileLines.wholeFileHash(bytes: Data(Self.editedThreeLineContent.utf8)))
         #expect(
             try Self.diskContents(Self.threeLineFileName, in: root)
                 == Self.editedThreeLineContent)
@@ -319,14 +319,14 @@ struct FilesCrossOpFlowTests {
         /// The status of the edit that sends one string for `find` and `replace`.
         let scalarStatus: String
 
-        /// The committed content of the scalar edit, with its hashline anchors.
-        let scalarLines: [String]
+        /// The freshness hash of the committed content of the scalar edit.
+        let scalarHash: String
 
         /// The status of the edit that sends an array of one string.
         let arrayStatus: String
 
-        /// The committed content of the array edit, with its hashline anchors.
-        let arrayLines: [String]
+        /// The freshness hash of the committed content of the array edit.
+        let arrayHash: String
     }
 
     @Test("an edit with one string for find and replace applies the same as an array of one string")
@@ -341,13 +341,13 @@ struct FilesCrossOpFlowTests {
             if (scalar.correction) { return scalar.correction; }
             const array = await tools.files.edit({ path: "\(Self.patchFileName)", find: ["\(Self.patchFindText)"], replace: ["\(Self.replacementText)"] });
             if (array.correction) { return array.correction; }
-            return { scalarStatus: scalar.status, scalarLines: scalar.taggedContent, arrayStatus: array.status, arrayLines: array.taggedContent };
+            return { scalarStatus: scalar.status, scalarHash: scalar.hash, arrayStatus: array.status, arrayHash: array.hash };
             """, root: root)
 
         let value = try RunOutput.decoded(ScalarEditValue.self, from: output)
         #expect(value.scalarStatus == EditOutcomeProjection.appliedStatus)
         #expect(value.scalarStatus == value.arrayStatus)
-        #expect(value.scalarLines == value.arrayLines)
+        #expect(value.scalarHash == value.arrayHash)
         #expect(
             try Self.diskContents(Self.threeLineFileName, in: root)
                 == Self.editedThreeLineContent)

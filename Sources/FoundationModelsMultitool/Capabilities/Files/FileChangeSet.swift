@@ -7,7 +7,7 @@
 // such as FoundationModelsACPAgent reads the change record as values, thus
 // the three types here are the public, `Codable` half of that record. The
 // journal that collects them (`FileChangeJournal`) stays internal, the same
-// way `PathGuard` and `Hashline` beside it do.
+// way `PathGuard` and `FileLines` beside it do.
 //
 // eventplan.md § "Consolidation of the siblings": the file-change journal
 // collects one `FileChange` per mutating file verb into a `FileChangeSet`,

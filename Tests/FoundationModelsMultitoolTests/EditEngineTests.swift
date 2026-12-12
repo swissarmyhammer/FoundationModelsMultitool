@@ -10,19 +10,13 @@ import Testing
 /// (`../FoundationModelsFileTool/Tests/FileToolTests/EditEngineTests.swift`).
 /// The engine is IO-free: it turns `edit file` argument shapes into `find` /
 /// `replace` pairs, resolves each pair against an in-memory working copy through
-/// the anchor → literal → recovery-ladder cascade, and drives a batch of pairs
+/// the literal → recovery-ladder cascade, and drives a batch of pairs
 /// against an evolving working copy with idempotency reclassification and
 /// before-mutation short-circuit. These tests exercise each cascade rung, the
-/// competing-anchor/literal candidate path, occurrence selection, `replaceAll`,
+/// literal candidate path, occurrence selection, `replaceAll`,
 /// the near-miss line diff, and the batch semantics.
 @Suite struct EditEngineTests {
     // MARK: Constants
-
-    /// The 1-based line of `beta` in the three-line `alpha`/`beta`/`gamma` fixtures.
-    private static let betaLine = 2
-
-    /// The 1-based line of the second `beta` in the competing-anchor fixture.
-    private static let repeatedBetaLine = 4
 
     /// The 1-based occurrence selector for the second occurrence of a find.
     private static let secondOccurrence = 2
@@ -38,20 +32,20 @@ import Testing
 
     // MARK: The django__django-13710 call (seq 660)
 
-    /// The `find` values the model sent at seq 660: four tagged lines, meant as one block.
+    /// The `find` values the model sent at seq 660: four lines, meant as one block.
     static let seq660Finds = [
-        "2040:55|        if self.verbose_name is None:",
-        "2041:42|            self.verbose_name = self.model._meta.verbose_name",
-        "2042:78|        if self.verbose_name_plural is None:",
-        "2043:69|            self.verbose_name_plural = self.model._meta.verbose_name_plural",
+        "        if self.verbose_name is None:",
+        "            self.verbose_name = self.model._meta.verbose_name",
+        "        if self.verbose_name_plural is None:",
+        "            self.verbose_name_plural = self.model._meta.verbose_name_plural",
     ]
 
     /// The `replace` values the model sent at seq 660: the first three repeat their finds.
     static let seq660Replaces = [
-        "2040:55|        if self.verbose_name is None:",
-        "2041:42|            self.verbose_name = self.model._meta.verbose_name",
-        "2042:78|        if self.verbose_name_plural is None:",
-        "2043:69|            if ...",
+        "        if self.verbose_name is None:",
+        "            self.verbose_name = self.model._meta.verbose_name",
+        "        if self.verbose_name_plural is None:",
+        "            if ...",
     ]
 
     /// The number of seq-660 pairs whose find and replace are identical.
@@ -72,7 +66,7 @@ import Testing
     /// The fixture's lines: filler up to the first named line, then the four named lines' text.
     static var seq660FixtureLines: [String] {
         Array(repeating: "    pass", count: seq660FirstLine - 1)
-            + seq660Finds.map { String($0.drop { $0 != "|" }.dropFirst()) }
+            + seq660Finds
     }
 
     /// A file that holds the seq-660 lines at the line numbers the model read them at.
@@ -83,7 +77,7 @@ import Testing
         "pairs " + seq660SkippedPairs.map(String.init).joined(separator: ", ")
     }
 
-    /// The text the changing seq-660 pair writes, its `N:HH|` tag removed.
+    /// The text the changing seq-660 pair writes.
     static let seq660ChangedLineText = "            if ..."
 
     /// The seq-660 fixture after the one changing pair applied.
@@ -95,20 +89,6 @@ import Testing
     private static let secondPairNumber = 2
 
     // MARK: Helpers
-
-    /// The hashline anchor string (`N:HH|text`) for the 1-based `line` of `content`.
-    ///
-    /// Built by tagging `content` with ``Hashline/tag(lines:startingAtLine:)`` so
-    /// the anchor's hash is guaranteed valid and resolvable.
-    ///
-    /// - Parameters:
-    ///   - line: the 1-based line whose anchor to extract.
-    ///   - content: the content to tag.
-    /// - Returns: the tagged anchor string for that line.
-    private func anchor(forLine line: Int, in content: String) -> String {
-        let tagged = Hashline.splitLines(Hashline.tag(lines: content, startingAtLine: 1)).map(\.text)
-        return tagged[line - 1]
-    }
 
     /// The expected context lines for the given texts, numbered by lookup in `lines`.
     ///
@@ -198,20 +178,12 @@ import Testing
         #expect(result == .pairs([changing], skipped: Self.seq660SkippedPairs))
     }
 
-    @Test func seq660BatchWritesOnlyTheChangingPairWithoutItsTag() throws {
+    @Test func seq660BatchWritesOnlyTheChangingPair() throws {
         let pairs = try #require(
             EditEngine.normalize(.init(finds: Self.seq660Finds, replaces: Self.seq660Replaces)).shapedPairs)
         let edited = try #require(
             EditEngine.apply(pairs, to: Self.seq660Fixture).appliedContent, "expected applied")
         #expect(edited == Self.seq660Edited)
-    }
-
-    @Test func aPairThatDiffersOnlyByItsTagsIsSkipped() {
-        let content = "alpha\nbeta\n"
-        let result = EditEngine.normalize(
-            .init(finds: ["alpha", anchor(forLine: Self.betaLine, in: content)], replaces: ["ALPHA", "beta"]))
-        #expect(
-            result == .pairs([EditEngine.Pair(find: "alpha", replace: "ALPHA")], skipped: [Self.secondPairNumber]))
     }
 
     @Test func editsArrayIdenticalEntryIsSkippedByItsNumber() {
@@ -231,7 +203,7 @@ import Testing
         let message = try #require(result.correctiveMessage, "expected corrective, got \(result)")
         #expect(message.contains("separate"))
         #expect(message.contains(Self.seq660SkippedPairsText))
-        // The block form: the tagged lines as one find, the untagged lines as one replace.
+        // The block form: the lines as one find, the new lines as one replace.
         let blockFind = finds.joined(separator: #"\n"#)
         let blockReplace = Self.seq660FixtureLines.suffix(Self.seq660FindCount)
             .prefix(Self.seq660IdenticalPairCount).joined(separator: #"\n"#)
@@ -250,34 +222,14 @@ import Testing
         #expect(message.contains("pairs 1, \(Self.secondPairNumber)"))
     }
 
-    // MARK: apply — `N:HH|` tags in a replace
+    // MARK: apply — a replace is written as given
 
-    @Test func taggedReplaceOnAnAnchorFindIsWrittenWithoutItsTag() throws {
-        let content = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(
-            find: anchor(forLine: Self.betaLine, in: content), replace: "\(Self.betaLine):00|BETA")
+    @Test func aReplaceThatStartsLikeALineNumberIsWrittenAsGiven() throws {
+        let content = "alpha\nbeta\n"
+        let pair = EditEngine.Pair(find: "beta", replace: "2: BETA")
         let edited = try #require(
             EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "alpha\nBETA\ngamma\n")
-    }
-
-    @Test func taggedReplaceOnATaggedBlockFindIsWrittenWithoutItsTags() throws {
-        let content = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: content), replace: "1:00|ONE\n2:00|TWO")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "ONE\nTWO\ngamma\n")
-    }
-
-    @Test func taggedReplaceTheFileHoldsVerbatimIsWrittenAsGiven() throws {
-        // A file of tagged sample lines keeps its tags: the replace is text the
-        // file already holds, so its prefixes are content, not a pasted read.
-        let content = "1:a3|one\nplain\n"
-        let pair = EditEngine.Pair(find: "plain", replace: "1:a3|one")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "1:a3|one\n1:a3|one\n")
+        #expect(edited == "alpha\n2: BETA\n")
     }
 
     @Test func emptyFindsAreCorrective() {
@@ -289,12 +241,6 @@ import Testing
     }
 
     // MARK: resolve — cascade order
-
-    @Test func resolvingAnchorWinsOverLiteral() {
-        let content = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(find: anchor(forLine: Self.betaLine, in: content), replace: "BETA")
-        #expect(EditEngine.resolve(pair, in: content) == .anchor(line: Self.betaLine))
-    }
 
     @Test func literalWinsOverLadder() {
         let content = "foo bar\nfoo baz\n"
@@ -317,22 +263,6 @@ import Testing
         // The recovered span covers the same two lines in the CRLF original.
         let recoveredSpan = "line one\r\nline two"
         #expect(range == 0..<recoveredSpan.utf8.count)
-    }
-
-    // MARK: resolve — competing anchor + literal
-
-    @Test func competingAnchorAndLiteralYieldCandidates() {
-        let content = "alpha\nbeta\ngamma\nbeta\n"
-        let pair = EditEngine.Pair(find: anchor(forLine: Self.betaLine, in: content), replace: "X")
-        guard case .ambiguous(let candidates) = EditEngine.resolve(pair, in: content) else {
-            Issue.record("expected ambiguous")
-            return
-        }
-        #expect(candidates.count == Self.duplicateOccurrenceCount)
-        #expect(candidates[0].occurrence == 1)
-        #expect(candidates[0].line == Self.betaLine)
-        #expect(candidates[1].occurrence == Self.secondOccurrence)
-        #expect(candidates[1].line == Self.repeatedBetaLine)
     }
 
     // MARK: resolve — occurrence selection
@@ -654,162 +584,18 @@ import Testing
         }
     }
 
-    // MARK: resolve — a block of tagged lines pasted back as one find
+    // MARK: resolve — lines pasted back from a read with their line numbers
 
-    @Test func taggedBlockSpansEveryLineItNames() throws {
-        // The regression this rung exists for: read the first two lines back as
-        // `N:HH|text` and edit them as one span. Reading only the first prefix
-        // would rewrite line 1 alone and leave line 2 standing.
+    @Test func aFindWithTheLineNumbersOfAReadIsANearMissAndNeverApplies() throws {
+        // The line numbers of `read file` are not part of the file. The find
+        // that holds them is no text of the file, thus the near-miss diff shows
+        // the caller the lines as the file holds them.
         let content = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: content), replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X\ngamma\n")
-    }
-
-    @Test func taggedBlockRelocatesUnderDrift() throws {
-        // The block was read before an insertion moved the span down one line.
-        let original = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: original), replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: "INSERTED\n" + original).appliedContent,
-            "expected applied")
-        #expect(edited == "INSERTED\nX\ngamma\n")
-    }
-
-    @Test func staleTaggedBlockStillResolvesByItsUntaggedText() throws {
-        // The line numbers are far from the span; the text of each entry
-        // still locates it.
-        let content = "alpha\nbeta\ngamma\n"
-        let staleNumbers = Hashline.taggedLines(of: content)[0...1]
-            .map { "9\($0)" }
-            .joined(separator: "\n")
-        let pair = EditEngine.Pair(find: staleNumbers, replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X\ngamma\n")
-    }
-
-    @Test func multiLineFindWithOnePrefixedLineIsNeverAnAnchor() {
-        // Only the first line carries a prefix, so the paste is not a block —
-        // and it must not resolve as the lone anchor its first line parses as,
-        // which would rewrite that one line and drop the second.
-        let content = "alpha\nbeta\ngamma\n"
-        let find = anchor(forLine: 1, in: content) + "\nbeta"
-        let resolution = EditEngine.resolve(EditEngine.Pair(find: find, replace: "X"), in: content)
-        if case .anchor = resolution {
-            Issue.record("a multi-line find must not resolve as a lone anchor")
-        }
-    }
-
-    @Test func taggedBlockOverCRLFKeepsTheTerminatorAfterTheSpan() throws {
-        // A block carries no record of the file's line endings, thus its
-        // untagged text joins with a line feed. The span must still be located
-        // in a CRLF file, and the terminator after the span must survive.
-        let content = "alpha\r\nbeta\r\ngamma\r\n"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: content), replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X\r\ngamma\r\n")
-    }
-
-    @Test func taggedBlockSpansAnEmptyInteriorLine() throws {
-        // The shape a caller sends when it lifts a run across a blank line: the
-        // middle entry tags an empty line, whose hash is the commonest of all.
-        // The whole-block agreement, not that one line, pins the span.
-        let content = "alpha\n\nbeta\ngamma\n"
-        let firstLine = 1
-        let lastLine = 3
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: firstLine...lastLine, in: content),
-            replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X\ngamma\n")
-    }
-
-    @Test func taggedBlockAtTheEndOfAFileWithNoFinalTerminator() throws {
-        let content = "alpha\nbeta"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: content), replace: "X")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X")
-    }
-
-    @Test func taggedBlockRelocatesAfterAnEarlierPairShiftedTheLines() throws {
-        // The block was read against the original; the pair before it removed a
-        // line, thus the span sits one line higher by the time it resolves.
-        let content = "drop\nalpha\nbeta\ngamma\n"
-        let pairs = [
-            EditEngine.Pair(find: "drop\n", replace: ""),
-            EditEngine.Pair(
-                find: TestSupport.taggedBlock(forLines: 2...3, in: content), replace: "X"),
-        ]
-        let edited = try #require(
-            EditEngine.apply(pairs, to: content).appliedContent, "expected applied")
-        #expect(edited == "X\ngamma\n")
-    }
-
-    @Test func replaceAllOverATaggedBlockRewritesEveryOccurrenceOfItsText() throws {
-        // `replaceAll` speaks about repeated occurrences of a text, which a
-        // block pinned to one span cannot answer, thus the block rung stands
-        // down and the untagged text drives the global rewrite.
-        let content = "alpha\nbeta\nalpha\nbeta\n"
-        let find = TestSupport.taggedBlock(forLines: 1...2, in: content)
-        let pair = EditEngine.Pair(find: find, replace: "X", replaceAll: true)
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "X\nX\n")
-    }
-
-    @Test func occurrenceSelectsAmongTheSitesOfATaggedBlocksText() throws {
-        // The same stand-down: `occurrence` counts sites of the untagged text.
-        let content = "alpha\nbeta\nalpha\nbeta\n"
-        let find = TestSupport.taggedBlock(forLines: 1...2, in: content)
-        let pair = EditEngine.Pair(find: find, replace: "X", occurrence: Self.secondOccurrence)
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "alpha\nbeta\nX\n")
-    }
-
-    @Test func aTaggedBlockThatMatchesNothingDiffsItsUntaggedLines() throws {
-        // The diff is what the caller reads before it tries again. It must show
-        // the lines as the file would show them, not the `N:HH|` prefixes the
-        // caller pasted, or the caller cannot see what actually differs.
-        let original = "alpha\nbeta\n"
-        let find = TestSupport.taggedBlock(forLines: 1...2, in: original)
-        let resolution = EditEngine.resolve(
-            EditEngine.Pair(find: find, replace: "X"), in: "totally\nother\n")
-        let nearMisses = try #require(resolution.nearMisses, "expected noMatch")
-        let expected = nearMisses.flatMap(\.lines).filter { $0.change == .expected }.map(\.text)
-        #expect(expected.allSatisfy { Hashline.parseAnchor($0) == nil }, "the diff must carry untagged lines")
-        #expect(expected.contains("alpha") || expected.contains("beta"))
-    }
-
-    @Test func aTaggedBlockResentAfterItsEditIsReportedAsAlreadyApplied() throws {
-        // The idempotent re-run: the caller sends the same block again after the
-        // edit landed. The batch context must name that, not a bare no-match.
-        let original = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(
-            find: TestSupport.taggedBlock(forLines: 1...2, in: original), replace: "X")
-        let resolution = try #require(
-            EditEngine.apply([pair], to: "X\ngamma\n").failureResolution, "expected failed")
-        #expect(resolution == .alreadyApplied)
-    }
-
-    @Test func taggedTextTheFileHoldsVerbatimIsEditedWhereItStands() throws {
-        // A file of tagged sample lines is edited by naming its lines as they
-        // stand; reinterpreting them as a block would edit somewhere else.
-        let content = "1:a3|one\n2:b4|two\nplain\n"
-        let find = "1:a3|one\n2:b4|two"
-        let pair = EditEngine.Pair(find: find, replace: "REPLACED")
-        let edited = try #require(
-            EditEngine.apply([pair], to: content).appliedContent, "expected applied")
-        #expect(edited == "REPLACED\nplain\n")
+        let pair = EditEngine.Pair(find: "1: alpha\n2: beta", replace: "X")
+        let resolution = EditEngine.resolve(pair, in: content)
+        let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
+        let actual = nearMisses.flatMap(\.lines).filter { $0.change == .actual }.map(\.text)
+        #expect(actual.contains("alpha"))
     }
 }
 
@@ -920,15 +706,6 @@ extension EditEngineTests {
         let pair = EditEngine.Pair(find: "beta", replace: "BETA")
 
         let edited = try #require(EditEngine.apply([pair], to: "alpha\nbeta\ngamma\n").appliedContent)
-        #expect(edited == "alpha\nBETA\ngamma\n")
-    }
-
-    /// A hashline anchor from a read applies to its line.
-    @Test func aHashlineAnchorApplies() throws {
-        let content = "alpha\nbeta\ngamma\n"
-        let pair = EditEngine.Pair(find: anchor(forLine: Self.betaLine, in: content), replace: "BETA")
-
-        let edited = try #require(EditEngine.apply([pair], to: content).appliedContent)
         #expect(edited == "alpha\nBETA\ngamma\n")
     }
 }

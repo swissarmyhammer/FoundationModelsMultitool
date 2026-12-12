@@ -42,29 +42,26 @@ struct EditArguments {
     var path: String
 
     /// The `find` values to locate: one for a scalar edit, several for a
-    /// parallel-array batch. Each value is a literal text or a hashline
-    /// anchor. One string is also accepted: `ToolInvoker` wraps it in an
+    /// parallel-array batch. Each value is a literal text.
+    /// One string is also accepted: `ToolInvoker` wraps it in an
     /// array of one item.
     @Guide(
         description:
             "The find values to locate: one for a single edit, several for a batch, for example "
             + "find: [\"old text\"], replace: [\"new text\"]. One string is also accepted as one "
-            + "value. Each value is a literal text, one N:HH|text hashline anchor from a prior "
-            + "read or write, or a run of tagged lines pasted back as one value, which names that "
-            + "whole span. The find and replace arrays are separate pairs, matched by position: to "
+            + "value. Each value is the exact text to find, as the file holds it, without the "
+            + "line numbers that read shows. The find and replace arrays are separate pairs, matched by position: to "
             + "rewrite a block of lines, send the lines as one find value joined by \\n.")
     var find: [String]?
 
     /// The `replace` values: one per `find`, or a single value broadcast
     /// across every `find`. One string is also accepted: `ToolInvoker`
-    /// wraps it in an array of one item. Each value is written without
-    /// the `N:HH|` prefixes a read pasted into it.
+    /// wraps it in an array of one item.
     @Guide(
         description:
             "The replace values: one per find, or a single value applied to every find, for "
             + "example replace: [\"new text\"]. One string is also accepted as one value. Replace "
-            + "values are written as given, without N:HH| prefixes: a prefix pasted from a read is "
-            + "removed.")
+            + "values are written as given.")
     var replace: [String]?
 
     /// Whether every occurrence of each `find` is rewritten rather than a
@@ -108,8 +105,8 @@ extension EditArguments {
 /// `correction` and the batch fields are exclusive. A resolved batch
 /// carries no correction, and a correction carries an empty `path`, an
 /// empty `status`, a zero `applied`, no outcome, and no commit field. The
-/// commit-only fields (`bytesWritten`, `encoding`, `lineEndings`, `hash`,
-/// `taggedContent`) are `nil` unless the `status` is `applied`: a
+/// commit-only fields (`bytesWritten`, `encoding`, `lineEndings`, `hash`)
+/// are `nil` unless the `status` is `applied`: a
 /// structured retryable outcome commits nothing and leaves the file
 /// byte-identical.
 @Generable(
@@ -130,8 +127,8 @@ struct EditResult {
     var applied: Int
 
     /// The per-pair outcomes as JSON text with sorted keys, one entry per
-    /// pair: each carries `matchedBy` and `find`, plus the resolved `line`
-    /// for an anchor match, the `candidates` of an ambiguous outcome, the
+    /// pair: each carries `matchedBy` and `find`, plus the
+    /// `candidates` of an ambiguous outcome, the
     /// `nearMisses` diffs of a near-miss, or the `note` of a
     /// reclassification. One entry per applied pair for an `applied`
     /// result, or the single unresolved pair otherwise. Empty on a
@@ -139,8 +136,7 @@ struct EditResult {
     var outcomes: [String]
 
     /// The 1-based numbers of the pairs skipped because their find and
-    /// replace are identical once `N:HH|` prefixes are removed, so they made
-    /// no change; `nil` when no pair was skipped and on a correction.
+    /// replace are identical, so they made no change; `nil` when no pair was skipped and on a correction.
     var skipped: [Int]?
 
     /// The sentence that names the ``skipped`` pairs and says they made no
@@ -161,11 +157,6 @@ struct EditResult {
     /// The whole-file freshness token over the committed bytes, exactly as
     /// a subsequent read computes it, or `nil` when nothing was committed.
     var hash: String?
-
-    /// The committed content tagged with absolute `N:HH|text` hashline
-    /// anchors, identical to a subsequent read's lines, or `nil` when
-    /// nothing was committed.
-    var taggedContent: [String]?
 
     /// Why nothing was resolved, or `nil` when the batch fields stand.
     var correction: String?
@@ -214,7 +205,6 @@ extension Edit {
             encoding: nil,
             lineEndings: nil,
             hash: nil,
-            taggedContent: nil,
             correction: message
         )
     }
@@ -285,7 +275,6 @@ extension Edit {
             encoding: AtomicWriter.decode(Data(content.utf8))?.encoding.rawValue,
             lineEndings: AtomicWriter.detectLineEnding(in: content)?.rawValue,
             hash: written.hash,
-            taggedContent: written.taggedContent,
             correction: nil
         )
     }
@@ -438,8 +427,7 @@ extension Edit {
             bytesWritten: data.count,
             encoding: decoded.encoding.rawValue,
             lineEndings: lineEnding?.rawValue,
-            hash: Hashline.wholeFileHash(bytes: data),
-            taggedContent: Hashline.taggedLines(of: content),
+            hash: FileLines.wholeFileHash(bytes: data),
             correction: nil
         )
     }
@@ -448,7 +436,7 @@ extension Edit {
     /// short-circuited on an unresolved pair.
     ///
     /// The commit-only fields (`bytesWritten`, `encoding`, `lineEndings`,
-    /// `hash`, `taggedContent`) are all `nil`: nothing was written and the
+    /// `hash`) are all `nil`: nothing was written and the
     /// file is byte-identical.
     ///
     /// - Parameters:
@@ -472,7 +460,6 @@ extension Edit {
             encoding: nil,
             lineEndings: nil,
             hash: nil,
-            taggedContent: nil,
             correction: nil
         )
     }
@@ -483,14 +470,12 @@ extension Edit {
 /// whole content of a file that exists.
 ///
 /// The contract: each `find` resolves through the shape-inferred
-/// ``EditEngine`` cascade — a hashline anchor from a prior read or write,
-/// then a literal substring, then the recovery ladder — and the whole
+/// ``EditEngine`` cascade — a literal substring, then the recovery ladder — and the whole
 /// batch resolves in memory before anything touches the disk. Only a fully
 /// resolved batch is committed, in a single atomic write through
 /// ``AtomicWriter`` that preserves the file's detected encoding, its line
-/// endings, and its permission bits; the result's `hash` and
-/// `taggedContent` are exactly what a subsequent read computes, thus a
-/// chained edit resolves anchors without an intervening read. An
+/// endings, and its permission bits; the result's `hash` is exactly
+/// what a subsequent read computes. An
 /// unresolved pair short-circuits before any mutation: the file stays
 /// byte-identical and the `status` (`ambiguous`, `nearMiss`,
 /// `alreadyApplied`, `consumedTarget`) with its JSON `outcomes` says how
@@ -500,10 +485,9 @@ extension Edit {
 /// ``FileChangeJournal`` delivers a landed commit to the session when it
 /// is recording. Under an ambient context, the journal also
 /// posts the display diff of the change to the client. A pair whose `find` and `replace` are
-/// identical once `N:HH|` prefixes are removed makes no change: it is
+/// identical makes no change: it is
 /// skipped, the other pairs still apply, and the result's `skipped` and
-/// `note` name it. A `replace` whose every line carries a pasted `N:HH|`
-/// prefix is written without the prefixes. A call with `content` in place of
+/// `note` name it. A call with `content` in place of
 /// the pairs replaces the whole file as ``Write`` does, but the file must
 /// exist; `content` together with an argument of the pairs is a correction.
 /// The `updateFile` mutation of the `files` endpoint has these rules from this
@@ -525,11 +509,10 @@ struct Edit: Tool {
         edit changes part of a file that already exists, and leaves the rest of it as it stands. \
         To replace all of a file instead, use write. It changes a file by a batch \
         of find/replace pairs, committed in one atomic write that preserves the file's encoding, \
-        line endings, and permission bits. Each find is a literal text, one N:HH|text hashline \
-        anchor from a prior read or write, or a run of tagged lines pasted back as one find, \
-        which names that whole span; thus a chained edit needs no intervening read. The find and \
+        line endings, and permission bits. Each find is the exact text to find, as the file holds it, \
+        without the line numbers that read shows. The find and \
         replace arrays are separate pairs, matched by position; to rewrite a block, send it as \
-        one find and one replace. A replace is written without N:HH| prefixes. A pair whose find \
+        one find and one replace. A pair whose find \
         and replace are identical makes no change: it is skipped, the other pairs apply, and \
         skipped and note name it. replacesAll rewrites every occurrence and occurrence selects \
         one site among several matches. Give content in place of find and replace to replace all \
@@ -537,8 +520,7 @@ struct Edit: Tool {
         unresolved find commits nothing: the status (ambiguous, nearMiss, alreadyApplied, \
         consumedTarget) and the JSON outcomes say how to retry, and the file stays \
         byte-identical. A find that is only similar to a text of the file never applies: the \
-        status is nearMiss, with the most similar lines first; send the exact text or an N:HH| \
-        anchor. A payload that cannot resolve, a path outside the session root, a \
+        status is nearMiss, with the most similar lines first; send the exact text. A payload that cannot resolve, a path outside the session root, a \
         missing or binary file, and a failed commit \
         each come back as a correction rather than as an error — read it, correct the call, and \
         ask again.

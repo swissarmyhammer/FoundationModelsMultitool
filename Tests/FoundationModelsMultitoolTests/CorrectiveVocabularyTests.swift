@@ -44,15 +44,15 @@ private enum SampleOutcome: CorrectiveEncodable {
     /// The accepted values render sorted ascending and comma-separated,
     /// thus a list built from dictionary keys reads in a stable order.
     @Test func nameListSortsTheValuesAndJoinsThemWithCommas() {
-        #expect(EnumParameter.nameList(["text", "hashline", "raw"]) == "hashline, raw, text")
+        #expect(EnumParameter.nameList(["text", "numbered", "raw"]) == "numbered, raw, text")
     }
 
     /// The unknown-value corrective names the parameter in backticks and
     /// lists the accepted values.
     @Test func unknownValueMessageNamesTheParameterAndTheAcceptedValues() {
         let message = EnumParameter.unknownValueMessage(
-            validNames: ["text", "hashline", "raw"], parameterName: "format")
-        #expect(message == "The `format` parameter must be one of: hashline, raw, text.")
+            validNames: ["text", "numbered", "raw"], parameterName: "format")
+        #expect(message == "The `format` parameter must be one of: numbered, raw, text.")
     }
 
     // MARK: Corrective resolution
@@ -134,7 +134,7 @@ private enum SampleOutcome: CorrectiveEncodable {
     /// A corrective outcome encodes a single `corrective` field carrying
     /// the message.
     @Test func aCorrectiveOutcomeEncodesASingleCorrectiveField() throws {
-        let json = try Self.encoded(.corrective("The `format` parameter must be one of: hashline, raw, text."))
-        #expect(json == #"{"corrective":"The `format` parameter must be one of: hashline, raw, text."}"#)
+        let json = try Self.encoded(.corrective("The `format` parameter must be one of: numbered, raw, text."))
+        #expect(json == #"{"corrective":"The `format` parameter must be one of: numbered, raw, text."}"#)
     }
 }

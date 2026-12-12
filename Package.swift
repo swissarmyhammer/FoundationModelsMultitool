@@ -839,21 +839,21 @@ let package = Package(
                 // not `Bundle.module`; declared as a resource purely so
                 // SwiftPM doesn't warn about an unhandled source-tree file.
                 .copy("Goldens"),
-                // Golden vectors that pin the files capability's hashline
-                // anchor dialect against the Rust `swissarmyhammer-hashline`
-                // crate. `HashlineTests` loads these through `Bundle.module`.
+                // Golden vectors that pin the files capability's edit match
+                // ladder against the Rust `swissarmyhammer-edit-match` crate.
+                // `EditMatchTests` loads these through `Bundle.module`.
                 // The sibling `Fixtures/` directory must NOT get a resource
                 // rule: it holds compiled `.swift` files, and a resource rule
                 // would stop their compilation and break this target.
                 .copy("FilesGoldens"),
                 // A corpus of real-world MCP tool `inputSchema` documents, ported
                 // from `../FoundationModelsMCP`. The `SchemaConverter` suites
-                // load these through `Bundle.module`, as `HashlineTests` loads
+                // load these through `Bundle.module`, as `EditMatchTests` loads
                 // its goldens.
                 .copy("MCPFixtures"),
                 // Hand-written HTML pages and the markdown and text that
                 // `HTMLMarkdown` must make from each one. `HTMLMarkdownTests`
-                // loads these through `Bundle.module`, as `HashlineTests`
+                // loads these through `Bundle.module`, as `EditMatchTests`
                 // loads its goldens.
                 .copy("WebGoldens"),
                 // Golden diffs that pin the code plugin of the git semantic
@@ -861,7 +861,7 @@ let package = Package(
                 // language and each case, a before file, an after file, and
                 // the expected JSON that the Rust crate wrote.
                 // `CodeParserPluginGoldenTests` loads these through
-                // `Bundle.module`, as `HashlineTests` loads its goldens.
+                // `Bundle.module`, as `EditMatchTests` loads its goldens.
                 .copy("GitSemanticGoldens"),
             ]
         ),

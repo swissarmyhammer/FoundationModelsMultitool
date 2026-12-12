@@ -9,7 +9,7 @@
 // `correction` field, and the suite reads it directly. The sibling's
 // structured `outcomes` were typed values; here each outcome is one JSON
 // string (sorted keys), thus the assertions read the JSON text. The
-// anchor-chain and envelope tests call the `Write` and `Read` verbs where
+// write-chain and envelope tests call the `Write` and `Read` verbs where
 // the sibling called `WriteFile` and `ReadFile`. The sibling folded
 // compiler diagnostics into its result; decision 2026-08-11 in eventplan.md
 // removes that fold, thus no diagnostics case ports.
@@ -37,7 +37,7 @@ import Testing
 /// already-applied, consumed-target) that commit nothing; the corrective
 /// hard errors (`find == replace` no-op, count mismatch, empty find, blank
 /// path, non-existent file, binary file); the applied-result envelope
-/// fields; and the write→edit anchor chain with no intervening read. From
+/// fields; and the write→edit chain with no intervening read. From
 /// this card's own criteria: the outside-the-root correction, the
 /// read-only-context correction, and the journal recording.
 @Suite(.ownsTemporaryDirectories) struct FilesEditTests {
@@ -161,8 +161,7 @@ import Testing
         #expect([result.status, result.encoding, result.lineEndings] == ["applied", "utf-8", "crlf"])
         #expect(result.applied == 1 && result.outcomes.isEmpty)
         #expect(result.bytesWritten == content.utf8.count)
-        #expect(result.hash == Hashline.wholeFileHash(bytes: Data(content.utf8)))
-        #expect(result.taggedContent == Hashline.taggedLines(of: content))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: Data(content.utf8)))
     }
 
     /// An empty content is a content: it makes the file empty.
@@ -470,8 +469,8 @@ import Testing
         #expect(try TestSupport.readBytes(at: path) == Data("same\n".utf8))
     }
 
-    /// The django__django-13710 call (seq 660): four tagged pairs, the first
-    /// three identical. The fourth applies with its `N:HH|` tag removed, and
+    /// The django__django-13710 call (seq 660): four pairs, the first
+    /// three identical. The fourth applies, and
     /// the result names the three it skipped.
     @Test func seq660CallAppliesTheChangingPairAndReportsTheSkippedOnes() async throws {
         let (context, _, path) = try Self.makeContext(seeding: Data(EditEngineTests.seq660Fixture.utf8))
@@ -597,8 +596,8 @@ import Testing
 
     // MARK: Applied-result envelope fields
 
-    /// The applied envelope's `bytesWritten`, `encoding`, `hash`, and
-    /// `taggedContent` equal what a subsequent read of the path computes.
+    /// The applied envelope's `bytesWritten`, `encoding`, and `hash`
+    /// equal what a subsequent read of the path computes.
     @Test func appliedResultEnvelopeMatchesASubsequentRead() async throws {
         let (context, url, path) = try Self.makeContext(seeding: Data("alpha\nbeta\ngamma\n".utf8))
 
@@ -607,45 +606,35 @@ import Testing
         let committed = try TestSupport.readBytes(at: path)
         #expect(result.bytesWritten == committed.count)
         #expect(result.encoding == "utf-8")
-        #expect(result.hash == Hashline.wholeFileHash(bytes: committed))
+        #expect(result.hash == FileLines.wholeFileHash(bytes: committed))
 
         let readResult = try await Read(context: context)
             .call(arguments: ReadArguments(path: url.path, offset: nil, limit: nil, format: nil))
         #expect(result.hash == readResult.hash)
-        #expect(try #require(result.taggedContent) == readResult.lines)
     }
 
-    // MARK: Write → edit anchor chain (no intervening read)
+    // MARK: Write → edit chain (no intervening read)
 
-    /// A `write` envelope's hashline anchor resolves in an edit with no read
-    /// in between.
-    @Test func writeEnvelopeAnchorResolvesInAnEditWithNoInterveningRead() async throws {
+    /// The exact text of a file that `write` made is a find, with no read in
+    /// between.
+    @Test func aWrittenFileIsEditedByItsExactTextWithNoInterveningRead() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let url = root.appendingPathComponent("chained.txt", isDirectory: false)
         let context = FileContext(root: root)
 
-        // 1. write — capture the write envelope's hashline-tagged content.
         let writeResult = try await Write(context: context)
             .call(arguments: WriteArguments(path: url.path, content: "alpha\nbeta\ngamma\n"))
         #expect(writeResult.correction == nil)
-        // The second tagged line ("2:HH|beta") is the anchor a chained edit lifts.
-        let anchor = writeResult.taggedContent[1]
 
-        // 2. edit using that anchor directly — no read in between.
-        let result = try await Self.edit(path: url.path, find: [anchor], replace: ["BETA"], in: context)
+        let result = try await Self.edit(path: url.path, find: ["beta"], replace: ["BETA"], in: context)
 
         #expect(result.status == "applied")
         let outcome = try #require(result.outcomes.first)
-        #expect(outcome.contains("\"matchedBy\":\"anchor\""))
-        #expect(outcome.contains("\"line\":\(Self.secondOccurrence)"))
+        #expect(outcome.contains("\"matchedBy\":\"literal\""))
         #expect(try TestSupport.readBytes(at: url.path) == Data("alpha\nBETA\ngamma\n".utf8))
     }
 
-    @Test func aRunOfTaggedLinesPastedBackRewritesTheWholeSpan() async throws {
-        // What a model does after a read: it copies two tagged lines straight
-        // into one find. Both lines must be rewritten. Reading only the first
-        // prefix would rewrite line 1 and leave line 2 duplicated below the
-        // replacement.
+    @Test func aRunOfLinesAsOneFindRewritesTheWholeSpan() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesEditTests")
         let url = root.appendingPathComponent("span.txt", isDirectory: false)
         let context = FileContext(root: root)
@@ -653,9 +642,8 @@ import Testing
         let writeResult = try await Write(context: context)
             .call(arguments: WriteArguments(path: url.path, content: "alpha\nbeta\ngamma\n"))
         #expect(writeResult.correction == nil)
-        let span = writeResult.taggedContent[0...1].joined(separator: "\n")
 
-        let result = try await Self.edit(path: url.path, find: [span], replace: ["ONE\nTWO"], in: context)
+        let result = try await Self.edit(path: url.path, find: ["alpha\nbeta"], replace: ["ONE\nTWO"], in: context)
 
         #expect(result.status == "applied")
         #expect(try TestSupport.readBytes(at: url.path) == Data("ONE\nTWO\ngamma\n".utf8))

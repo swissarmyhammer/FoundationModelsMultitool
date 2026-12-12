@@ -548,7 +548,7 @@ struct GrepEngine: Sendable {
         guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return .skipped(.unreadable) }
         guard !isBinary(data: data) else { return .skipped(.binary) }
         guard let content = String(data: data, encoding: .utf8) else { return .skipped(.notUTF8) }
-        let lines = Hashline.splitLines(content).map(\.text)
+        let lines = FileLines.splitLines(content).map(\.text)
         var matchLines: [Int] = []
         for (index, line) in lines.enumerated() where line.contains(regex) {
             matchLines.append(index + 1)
