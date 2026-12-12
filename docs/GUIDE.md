@@ -1451,8 +1451,8 @@ stays a name of its verb: `tools.files.cat` is `tools.files.read`, and
 
 ### The verb aliases of a search and of a family
 
-Some verbs have one meaning on each noun, in the tool (`find sessions`) and in
-a snippet (`tools.sessions.find`):
+Two sets of verbs have one meaning on each noun, in the tool (`find sessions`,
+`start shell`) and in a snippet (`tools.sessions.find`, `tools.shell.start`):
 
 - `find` is an alias of `search` on each noun that has a search: `files`,
   `sessions`, `shell`, `web` and `mcpServers`. On the files, `find` searches
@@ -1460,6 +1460,11 @@ a snippet (`tools.sessions.find`):
   with no search (`snapshots`, `git`, `environment`, `ask`) has no `find`. A
   GraphQL document takes the name of the field alone: `searchSessions`, and
   never `findSessions`.
+- `start`, `run` and `use` are one verb family, and `read`, `fetch` and `open`
+  are another. The families are in `VerbFamilies` of Extras, and the package
+  repeats them in no alias table: `start shell` and `use shell` run
+  `run shell`, and `fetch web` and `open web` run `read web`. The exact verb
+  of a noun always wins over a verb of its family.
 
 The sandbox also guesses the verb of some made-up names, for example
 `tools.files.listEntries`. A made-up name runs only a verb that reads (its

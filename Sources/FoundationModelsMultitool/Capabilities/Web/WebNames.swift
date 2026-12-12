@@ -19,18 +19,16 @@ enum WebNames {
 
     /// The table of the noun `web`.
     ///
-    /// `find` is the alias of `search` (``SearchNames``).
-    ///
-    /// `fetch` and `open` are the other verbs of the family of `read` (the
-    /// user, 2026-12-08). Extras does not have the shared verb families yet,
-    /// and its default table sends `fetch` to `get`. Thus this table states
-    /// the family for the web only. The verbs go from this table when the
-    /// verb families land in Extras (card 01M9ASBK7K1RZQZV4GG7J3EJSH).
-    static let web = NounAliasTable(singular: noun, plural: noun, verbs: [readVerb: ["fetch", "open"], searchVerb: [SearchNames.findVerb]])
+    /// `find` is the alias of `search` (``SearchNames``). The verb family of
+    /// `read`, with `fetch` and `open`, is no alias here: it is `VerbFamilies`
+    /// of Extras (the user, 2026-12-08), which the resolver of ``WebTool`` and
+    /// ``VerbSynonyms`` read.
+    static let web = NounAliasTable(
+        singular: noun, plural: noun, verbs: [searchVerb: [SearchNames.findVerb]])
 
-    /// The row of the verb `read` in the synonyms of the `tools.*` preamble:
-    /// `tools.web.fetch(...)` and `tools.web.open(...)` run
-    /// `tools.web.read(...)`, the family of ``web``.
+    /// The rows of the verbs of the `tools.*` preamble: `tools.web.find(...)`
+    /// runs `tools.web.search(...)`, and the family of `read` (`fetch` and
+    /// `open`) runs `tools.web.read(...)`.
     static let verbSynonyms = VerbSynonyms.rows(
         group: noun, table: web, toolVerbs: [(readVerb, readVerb), (searchVerb, searchVerb)], binds: true)
 }

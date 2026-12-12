@@ -80,8 +80,10 @@ enum VerbSynonyms {
             binds: true)
     ]
 
-    /// The rows of the verbs of one alias table: for each verb, the verb and
-    /// its aliases call the path of the verb.
+    /// The rows of the verbs of one alias table: for each verb, the verb, its
+    /// aliases and the other verbs of its family (`VerbFamilies` of Extras:
+    /// `start`, `run` and `use`; `read`, `fetch` and `open`) call the path of
+    /// the verb.
     ///
     /// - Parameters:
     ///   - group: The group of the verbs in `tools`, for example `shell`.
@@ -96,7 +98,8 @@ enum VerbSynonyms {
         group: String, table: NounAliasTable, toolVerbs: [(verb: String, toolVerb: String)], binds: Bool
     ) -> [VerbSynonym] {
         toolVerbs.compactMap { verb, toolVerb in
-            let names = Self.names([verb] + (table.verbs[verb] ?? []), without: [toolVerb])
+            let names = Self.names(
+                [verb] + (table.verbs[verb] ?? []) + VerbFamilies.family(of: verb), without: [toolVerb])
             guard !names.isEmpty else {
                 return nil
             }
