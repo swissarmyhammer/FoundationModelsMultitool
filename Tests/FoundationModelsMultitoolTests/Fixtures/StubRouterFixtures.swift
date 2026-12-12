@@ -411,8 +411,8 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 /// and a test that must read a run's own `SessionEvent` stream is the other:
 /// `ToolCallReport` reaches a host on that stream alone.
 ///
-/// The session states the settle period ``FormerDefaults/inlineSettleGrace``
-/// (the tests ran on it), no corrective retry cap, and no person to show a
+/// The session states the settle period `inlineSettleGrace`
+/// (the default ``FormerDefaults/inlineSettleGrace``: the tests ran on it), no corrective retry cap, and no person to show a
 /// notice to (`DroppingPersonNoticeSink`).
 ///
 /// - Parameters:
@@ -429,6 +429,9 @@ actor CollectingTranscriptRecorder: TranscriptRecorder {
 ///     directory per call keeps runs of one suite apart.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
+///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it. A test of a call that must go to the background
+///     at once states `0`.
 /// - Returns: The session, and the recorder of its transcript.
 /// - Throws: Whatever resolving the profile throws.
 func makeStubSession(
@@ -437,14 +440,15 @@ func makeStubSession(
     loader: StubModelLoader = StubModelLoader(),
     standardModel: ModelRef = stubStandardModel,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
-    runClock: (any RunClock)? = nil
+    runClock: (any RunClock)? = nil,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace
 ) async throws -> (session: any RoutedSession, recorder: CollectingTranscriptRecorder) {
     let recorder = CollectingTranscriptRecorder()
     let profile = try await makeStubProfile(
         recorder: recorder, loader: loader, standardModel: standardModel, in: directory, runClock: runClock)
     let session = profile.standard.makeSession(
         instructions: nil, workingDirectory: workingDirectory, tools: tools,
-        inlineSettleGrace: FormerDefaults.inlineSettleGrace, correctiveRetryCap: nil,
+        inlineSettleGrace: inlineSettleGrace, correctiveRetryCap: nil,
         personNoticeSink: DroppingPersonNoticeSink())
     return (session, recorder)
 }
@@ -522,6 +526,9 @@ func makeStubProfile(
 ///     directory per call keeps runs of one suite apart.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
 ///     See ``makeStubProfile(recorder:loader:standardModel:in:runClock:)``.
+///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it. A test of a call that must go to the background
+///     at once states `0`.
 /// - Returns: The session and its context. The caller owns the session and
 ///   must close it on every path. ``withStubRun(workingDirectory:in:runClock:_:)`` does that.
 /// - Throws: Whatever resolving the profile throws, or
@@ -530,12 +537,13 @@ func makeStubProfile(
 func makeStubRun(
     workingDirectory: URL?,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
-    runClock: (any RunClock)? = nil
+    runClock: (any RunClock)? = nil,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace
 ) async throws -> StubRun {
     let box = CapturedContextBox()
     let stub = try await makeStubSession(
         workingDirectory: workingDirectory, mounting: [ContextCaptureTool(box: box)], in: directory,
-        runClock: runClock)
+        runClock: runClock, inlineSettleGrace: inlineSettleGrace)
     let context: ToolContext
     do {
         _ = try await stub.session.respond(to: "capture", maxTokens: nil)
@@ -612,6 +620,9 @@ func ensuring<Result>(
 ///   - directory: Where the router caches and records. See
 ///     ``makeStubRun(workingDirectory:in:runClock:)``.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
+///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it. A test of a call that must go to the background
+///     at once states `0`.
 ///   - body: The work that uses the run.
 /// - Returns: What `body` returned.
 /// - Throws: What making the run throws, or what `body` threw.
@@ -619,9 +630,11 @@ func withStubRun<Result>(
     workingDirectory: URL?,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
     runClock: (any RunClock)? = nil,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
     _ body: (StubRun) async throws -> Result
 ) async throws -> Result {
-    let run = try await makeStubRun(workingDirectory: workingDirectory, in: directory, runClock: runClock)
+    let run = try await makeStubRun(
+        workingDirectory: workingDirectory, in: directory, runClock: runClock, inlineSettleGrace: inlineSettleGrace)
     return try await closing(run.session) { try await body(run) }
 }
 
@@ -638,6 +651,9 @@ func withStubRun<Result>(
 ///   - standardModel: The model reference of the `standard` slot.
 ///   - directory: Where the router caches and records.
 ///   - runClock: The run clock of the session, or `nil` for the real time.
+///   - inlineSettleGrace: The settle period of the session, in seconds. The default is
+///     ``FormerDefaults/inlineSettleGrace``: the tests ran on it. A test of a call that must go to the background
+///     at once states `0`.
 ///   - body: The work that uses the session and its recorder.
 /// - Returns: What `body` returned.
 /// - Throws: What making the session throws, or what `body` threw.
@@ -649,11 +665,12 @@ func withStubSession<Result>(
     standardModel: ModelRef = stubStandardModel,
     in directory: URL = TestSupport.makeTemporaryDirectory(named: stubRouterDirectoryPrefix),
     runClock: (any RunClock)? = nil,
+    inlineSettleGrace: TimeInterval = FormerDefaults.inlineSettleGrace,
     _ body: (any RoutedSession, CollectingTranscriptRecorder) async throws -> Result
 ) async throws -> Result {
     let stub = try await makeStubSession(
         workingDirectory: workingDirectory, mounting: tools, loader: loader, standardModel: standardModel,
-        in: directory, runClock: runClock)
+        in: directory, runClock: runClock, inlineSettleGrace: inlineSettleGrace)
     return try await closing(stub.session) { try await body(stub.session, stub.recorder) }
 }
 

@@ -67,6 +67,18 @@ extension SessionsToolText {
         """
     }
 
+    /// The corrective of a call of `read inbox`, an operation that the tool had
+    /// before. The messages to the caller are the field `messages` of the
+    /// group `sessions`, and the mark is `edit message`. The call reads and
+    /// marks nothing.
+    static let retiredReadInbox = """
+        The sessions tool has no operation `read inbox` now. Read the messages to your session with the field \
+        `messages` of the group `sessions` of the `graphql` tool, with the filter `not:read` for the messages that \
+        you did not read, and `first` and `after` for the pages. Mark messages read with `edit message` (the \
+        mutation `updateMessage`), and give `upTo` true to mark each unread message before the message too. \
+        No message was read or marked.
+        """
+
     /// The corrective of a `list sessions` call with a filter field that the
     /// operation had: each field is a term of the query text in `filter` now.
     ///

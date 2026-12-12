@@ -390,15 +390,6 @@ struct SessionsGraphExportArguments: Codable, Sendable {
     let thoughts: Bool?
 }
 
-/// The arguments of `Query.inbox`.
-struct SessionsGraphInboxArguments: Codable, Sendable {
-    /// The session whose messages the query reads, in any letter case.
-    let sessionId: ToolkitID
-
-    /// The most messages to give, or `nil` for the default.
-    let limit: Int?
-}
-
 /// The arguments of `Query.message`.
 struct SessionsGraphMessageArguments: Codable, Sendable {
     /// The id of the message.

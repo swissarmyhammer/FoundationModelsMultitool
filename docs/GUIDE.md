@@ -872,8 +872,8 @@ tool reads one set of name tables (`SessionNames`), and the endpoint takes the
 name of each field, argument and input field alone.
 
 These are the operations that a session has as each catalog noun has them.
-Only `search sessions`, `read session`, `send message`, `reply message`,
-`read inbox` and `read external session` have tool exposure (with GraphQL
+Only `search sessions`, `read session`, `send message`, `reply message`
+and `read external session` have tool exposure (with GraphQL
 too), and `export session` has tool exposure only. Each other operation of
 the tool is GraphQL only: the model reaches it through the tool `graphql`, in
 the group `sessions`, and a call of the tool with its `op` gets the
@@ -966,11 +966,10 @@ These are the operations that only a session has:
 | `remove share` | `delete`, `rm`, `del` | `Mutation.removeShare` |
 | `send message` | none | `Mutation.sendMessage` |
 | `reply message` | none | `Mutation.replyMessage` |
-| `read inbox` | none | `Mutation.updateMessage` |
-| `read inbox`, as a read | none | `Query.inbox` |
+| none | none | `Mutation.updateMessage` |
 | `read message` (GraphQL only) | none | `Message.text` |
 | `read message` (GraphQL only) | none | `Query.message` |
-| `read session`, and `read inbox` and `read message` as reads | none | `Query.messages` |
+| `read session`, and `read message` as a read | none | `Query.messages` |
 | none | none | `Query.pinnedSessions` |
 | none | none | `Query.recentSessions` |
 | none | none | `Query.unreadableFolders` |
@@ -999,9 +998,10 @@ These are the operations that only a session has:
 - `read session` counts the messages of a transcript, as a read of a file counts
   the lines. `offset` is the number of the first message, and `entry` is the id of
   the entry of a search hit.
-- `read inbox` reads the messages to the caller and marks them read. `Query.inbox`
-  marks nothing. It runs `read inbox` as a read: the same name, so a rule on
-  `read inbox` stops it. `Query.messages` runs it too, with `read session` and `read message`.
+- The tool has no `read inbox`: a call of it gives a corrective that names
+  `Query.messages` with the filter `not:read` and `edit message` (`updateMessage`)
+  with `upTo`, and reads and marks nothing. `Query.messages` marks nothing, and
+  runs `read session` and `read message` as reads.
 - `updateMessage` with `read: true` marks one message to a session read, and with
   `upTo: true` also each unread message that came before it. A message that came
   after it stays unread. A marked message never starts a turn. `read: false` is
@@ -1033,7 +1033,8 @@ These are the operations that only a session has:
   the text of the messages. A session that you cannot see gives an empty page.
 - A read mark is one state for the account (the user, 2026-12-08). A message that
   one device or the session marked read is read on each device: `isRead` is true
-  for each viewer, and `Query.inbox` of each device omits the message.
+  for each viewer, and `Query.messages` with the filter `not:read` of each
+  device omits the message.
 
 An external session is a session of another agent, for example of Codex. The host
 reads them from its index:
@@ -1048,7 +1049,7 @@ reads them from its index:
 | none | `Subscription.externalSessionChanges` |
 
 The nouns of the tables are `session` (`sessions`), `trash` (`trash`),
-`message` (`messages`), `inbox` (`inboxes`), `share` (`shares`),
+`message` (`messages`), `share` (`shares`),
 `externalSession` (`externalSessions`) and `externalSessionIndex`
 (`externalSessionIndexes`).
 
@@ -1126,7 +1127,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `INVALID_QUERY` | The text of the search query is not valid. | The request is wrong: correct the part that the message names. |
 | `INVALID_CURSOR` | The server cannot continue a list or a search from the cursor. | The request is wrong: start again with no cursor. |
 | `INVALID_ADDRESS` | The address of a message names no target that the caller can use. | The request is wrong: give an address in a form of the message. |
-| `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from the inbox. |
+| `INVALID_MESSAGE_ID` | The text is not the id of a message. | The request is wrong: give an id from `Query.messages`. |
 | `TRASHED_SESSION` | The call cannot use the session, because it is in the Trash. | The request is wrong: restore the session first, if it must not stay in the Trash. |
 | `NOT_IN_TRASH` | The call cannot restore or delete the session, because it is not in the Trash. | The request is wrong: the session has the necessary state already, or move it to the Trash first. |
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
@@ -1386,10 +1387,10 @@ says what each one guarantees.
 
 On a `RoutedSession`, a background call goes to the background only when it
 takes longer than its settle period. A `runCode` call first waits for its
-snippet for `MultiToolConfiguration.inlineSettleGrace` (default
-`ToolMount.defaultInlineSettleGrace` of FoundationModelsExtras, 6 seconds).
-Each other background tool of the session, for example `run shell` of the
-`shell` noun tool, waits for the period of `SessionConfiguration`. An inner
+snippet for the settle period that the host states for its session
+(`inlineSettleGrace` on the `MountSite`, with no default; this package states
+no number of its own). Each other background tool of the session, for example
+`run shell` of the `shell` noun tool, waits for the same period. An inner
 `tools.*` call of a snippet does not wait for a period: it always runs to
 completion, so an `await` in a snippet always gives the real result. In a
 snippet, `tools.shell.run` gives an object, so `r.exitCode`, `r.output` and
@@ -1565,8 +1566,8 @@ at `tools.<toolName>.<verb>`, with the model name of the operation
 (`ModelOperationName` of Extras), the same name as the `op` choice of the tool.
 When the noun of the operation is the noun of the tool, in either number, the
 name is the verb alone: `tag note` in the tool `notes` is `tools.notes.tag`.
-Else the name has the verb and the noun: `read inbox` in the tool `sessions` is
-`tools.sessions.readInbox`. When two operations of one tool get the same name,
+Else the name has the verb and the noun: `send message` in the tool `sessions` is
+`tools.sessions.sendMessage`. When two operations of one tool get the same name,
 each one keeps the verb and the noun. Another spelling of the name is not an
 alias: `tools.sessions.readSession` and `tools.files.listFiles` get the
 unknown-name answer, which names the search. A verb synonym of the noun table

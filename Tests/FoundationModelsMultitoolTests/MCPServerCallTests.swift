@@ -400,10 +400,10 @@ struct MCPServerCallTests {
                 .addTool(Self.probe(server, tool: Self.droppingToolName))
                 .buildRegistry()
             // No folder: an MCP call has no root folder.
-            try await withOuterRunContext(workingDirectory: nil) { context in
-                // A settle period of 0 sends the run to the background at once, so that
-                // the drop settles a background run and not the call itself.
-                let runCode = MultiTool(registry: registry, configuration: MultiToolConfiguration(inlineSettleGrace: 0))
+            // A settle period of 0 on the session sends the run to the background at once, so that
+            // the drop settles a background run and not the call itself.
+            try await withOuterRunContext(workingDirectory: nil, inlineSettleGrace: 0) { context in
+                let runCode = MultiTool(registry: registry)
                 let mounted = try #require(
                     context.mount(runCode, as: .synchronous)
                         as? any FoundationModels.Tool<RunCodeArguments, String>

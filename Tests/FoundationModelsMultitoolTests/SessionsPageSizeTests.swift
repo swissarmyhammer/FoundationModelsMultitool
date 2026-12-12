@@ -5,10 +5,9 @@
 // no count gives a page of `ListPaging.defaultSize` and the cursor of the next
 // page; a count has no maximum, and a count below 1 gives the shared
 // `INVALID_PAGE_SIZE`. The tool gives the items that fit in the context of the
-// model, and the next call that gives the rest. Two lists of the endpoint
-// have no default, and state it: `inbox`, the legacy form of `read inbox`
-// (the page form is `messages` with `not:read`), and the messages of a session
-// transcript, which are the lines of one text from an offset.
+// model, and the next call that gives the rest. One list of the endpoint has
+// no default, and states it: the messages of a session transcript, which are
+// the lines of one text from an offset.
 
 import Foundation
 import FoundationModels
@@ -736,7 +735,6 @@ struct SessionsPageSizeTests {
                 "{ recentSessions\(count.isEmpty ? "" : "(\(count))") { items { id } nextCursor } }"
             },
             count: "first", path: ["recentSessions", "items"], cursor: "nextCursor", givesEachItemWithNoCount: false),
-        EndpointList(document: { id, count in "{ inbox(sessionId: \"\(id)\" \(count)) { id } }" }, path: ["inbox"]),
         EndpointList(
             document: { _, count in
                 "{ externalSessions(automated: false \(count)) { sessions { sourceId } nextCursor } }"

@@ -14,9 +14,11 @@ import FoundationModelsExtras
 // Each background call waits for its settle period, and goes to the background
 // only when it takes longer (the rule of the user: "background should mean 'if
 // it takes longer than grace, background'"). The outer `runCode` call waits for
-// `configuration.inlineSettleGrace`. Inner `tools.*` calls run on the same
-// engine under `RunBinding.innerCallMount`, which runs to completion, also for
-// a tool that declares the background, for example `tools.shell.run` (see
+// the settle period that the host states on its `MountSite`, the same as each
+// other background tool of the session: `runCode` states none of its own.
+// Inner `tools.*` calls run on the same engine under
+// `RunBinding.innerCallMount`, which runs to completion, also for a tool that
+// declares the background, for example `tools.shell.run` (see
 // `RunToCompletionInnerTool`). So an inner call always gives the snippet its
 // real result, and a snippet that runs longer than the settle period goes to
 // the background as one run (task `^6nnykct`).
@@ -101,38 +103,14 @@ extension MultiTool: BackgroundTool {
         CallDescription.string("code", of: arguments).map { CallDescription.of(verb: name, text: $0) }
     }
 
-    /// How long a `runCode` call waits for its own snippet before it answers
-    /// with a completion token: `configuration.inlineSettleGrace`.
-    ///
-    /// **Most snippets are short, and a token for a short snippet is pure
-    /// cost.** One file read, one small edit, one `tools.*` call: each is over
-    /// in well under a second. Without this wait the model pays one more
-    /// submission to read the result from the mail. With this
-    /// wait the common snippet answers with its own result, and the mail is
-    /// left for the snippet that really is long.
-    ///
-    /// A snippet that settles in the wait answers with its own result, the
-    /// same as a synchronous call, and no mail comes for it: the engine of
-    /// FoundationModelsExtras withdraws the staged mail of that run. A
-    /// snippet still running when the wait elapses answers with the pending
-    /// envelope. Nothing is
-    /// cancelled and no work is lost. The cost is the delay itself, and it is
-    /// an in-band wait: it holds the model for every session on it
-    /// (`generation-queue.md` §5.5 rule 5).
-    ///
-    /// The host sets the value, or takes
-    /// `MultiToolConfiguration.defaultInlineSettleGrace`.
-    public var inlineSettleGrace: TimeInterval {
-        configuration.inlineSettleGrace
-    }
-
     /// The mount every `runCode` call carries. It is always background.
     ///
     /// **A snippet can run for hours, so the tool states this itself.** A
     /// declared mount wins over the mount the composition site applies, and
     /// this is the declaration that makes `runCode` the backgrounder: every
     /// mounted call runs its snippet in the background. The call waits for
-    /// the snippet for ``inlineSettleGrace`` only, and then it hands back a
+    /// the snippet for the settle period of the session only (the host states it
+    /// on its `MountSite`), and then it hands back a
     /// completion token while the snippet goes on behind it. The model cannot
     /// change the mount or the wait, because `RunCodeArguments` carries no
     /// clock at all.

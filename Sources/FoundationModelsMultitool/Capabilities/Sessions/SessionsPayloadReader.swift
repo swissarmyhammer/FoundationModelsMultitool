@@ -8,7 +8,9 @@
 //   (`pin session` and `unpin session`) gives a
 //   corrective that names `edit session` with that field. No alias can add a
 //   fixed field, and a hidden operation is not permitted, so the call changes
-//   nothing (TestudoApp D250).
+//   nothing (TestudoApp D250). `read inbox`, which the tool had before the
+//   messages came in pages, gives a corrective that names the field
+//   `messages` with the filter `not:read` and `edit message` with `upTo`.
 // - A filter field that `list sessions` had, for example `tag`, gives a
 //   corrective that names its term of the query text in `filter`. The
 //   operation tool would ignore the field, and the list would hold each
@@ -88,8 +90,8 @@ struct SessionsPayloadReader: Sendable {
     // MARK: - The retired forms
 
     /// The corrective of a call in a form that the tool had before: an
-    /// operation that is now a field of `edit session`, or a `list sessions`
-    /// with an old filter field.
+    /// operation that is now a field of `edit session`, `read inbox`, or a
+    /// `list sessions` with an old filter field.
     ///
     /// - Parameter arguments: The payload of the model.
     /// - Returns: The corrective, or `nil` for each other call.
@@ -140,8 +142,9 @@ struct SessionsPayloadReader: Sendable {
 
     // MARK: - The retired operations
 
-    /// The corrective of a call of an operation that is now a field of
-    /// `edit session`, or `nil` for each other call.
+    /// The corrective of a call of an operation that the tool had before (an
+    /// operation that is now a field of `edit session`, and `read inbox`), or
+    /// `nil` for each other call.
     ///
     /// - Parameter arguments: The payload of the model.
     /// - Returns: The corrective, or `nil`.
@@ -154,14 +157,16 @@ struct SessionsPayloadReader: Sendable {
             let name = Self.words(of: retired.name)
             return words == name || words == name + "s"
         }
-        .map { SessionsToolText.retiredOp($0.name, field: $0.field) }
+        .map(\.corrective)
     }
 
-    /// The operations that are now a field of `edit session`, each with the
-    /// field and its value.
+    /// The operations that the tool had before, each with its corrective. An
+    /// operation that is now a field of `edit session` names the field and its
+    /// value.
     private static let retiredOps = [
-        (name: "pin session", field: "pinned true"),
-        (name: "unpin session", field: "pinned false"),
+        (name: "pin session", corrective: SessionsToolText.retiredOp("pin session", field: "pinned true")),
+        (name: "unpin session", corrective: SessionsToolText.retiredOp("unpin session", field: "pinned false")),
+        (name: "read inbox", corrective: SessionsToolText.retiredReadInbox),
     ]
 
     /// The words of an op in lower case, with no space, `_` or `-`: thus

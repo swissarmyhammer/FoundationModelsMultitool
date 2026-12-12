@@ -184,7 +184,7 @@ struct SessionsAliasTests {
             document: "mutation { updateSession(input: {session: \(idPlaceholder), pinned: true}) { id } }",
             name: "id"),
         ArgumentCase(document: "{ sessions(limit: 1) { items { id } } }", name: GraphQLPage.firstArgument),
-        ArgumentCase(document: "{ inbox(id: \(idPlaceholder)) { __typename } }", name: "sessionId"),
+        ArgumentCase(document: "{ messages(id: \(idPlaceholder)) { __typename } }", name: "sessionId"),
     ]
 
     @Test(

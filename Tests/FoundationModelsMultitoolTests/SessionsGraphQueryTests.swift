@@ -16,7 +16,7 @@ import ULID
 @testable import MultitoolTestSupport
 
 /// Behavioral tests for the queries of the `sessions` GraphQL endpoint: the
-/// endpoint contract, the `sessions`, `session` and `inbox` queries, and the
+/// endpoint contract, the `sessions`, `session` and `messages` queries, and the
 /// sessions that each viewer sees.
 @Suite("SessionsGraphQueryTests", .ownsTemporaryDirectories)
 struct SessionsGraphQueryTests {
@@ -59,23 +59,16 @@ struct SessionsGraphQueryTests {
     /// The `session` query of one id, with the count of its unread messages.
     private static let unreadQuery = "query($id: ID!) { session(id: $id) { unreadCount } }"
 
-    /// The `inbox` query of one session.
-    private static let inboxQuery =
-        "query($id: ID!) { inbox(sessionId: $id) { id from { session { id } clientId } to { id } text inReplyTo "
-        + "sentAt chainDepth isRead } }"
+    /// The `messages` query of one session, with the filter `not:read`: the unread messages.
+    private static let unreadMessagesQuery =
+        "query($id: ID!) { messages(sessionId: $id, filter: \"not:read\") { items { id from { session { id } "
+        + "clientId } to { id } text inReplyTo sentAt chainDepth isRead } } }"
 
-    /// The `inbox` query of one session, with a limit.
-    private static let limitedInboxQuery =
-        "query($id: ID!, $limit: Int) { inbox(sessionId: $id, limit: $limit) { text } }"
-
-    /// The text of the first message of the inbox cases.
+    /// The text of the first message of the unread messages cases.
     private static let firstText = "Please look at the failing test."
 
-    /// The text of the second message of the inbox cases.
+    /// The text of the second message of the unread messages cases.
     private static let secondText = "The build is green again."
-
-    /// The op string of the `read inbox` operation of the tool.
-    private static let readInboxOp = "read inbox"
 
     /// The name of the golden file of the schema, under
     /// `Tests/FoundationModelsMultitoolTests/Goldens`.
@@ -290,16 +283,27 @@ struct SessionsGraphQueryTests {
             OutgoingSessionMessage(from: .user(clientID: clientId), to: .session(target), text: text))
     }
 
-    /// Runs the `inbox` query of `id`.
+    /// Runs the `messages` query of `id` with the filter `not:read`.
     ///
     /// - Parameters:
     ///   - id: The session id.
     ///   - graph: The endpoint.
-    /// - Returns: The messages of the response.
+    /// - Returns: The messages of the page of the response.
     /// - Throws: What ``GraphQLReply/run(_:variables:viewer:on:)`` throws, or an error when
-    ///   the response has no `inbox` list.
-    private static func inbox(of id: ULID, on graph: SessionsGraph) async throws -> [[String: Any]] {
-        try await GraphQLReply.run(inboxQuery, variables: ["id": .string(id.ulidString)], on: graph).list("inbox")
+    ///   the response has no `messages` page.
+    private static func unreadMessages(of id: ULID, on graph: SessionsGraph) async throws -> [[String: Any]] {
+        let reply = try await GraphQLReply.run(
+            unreadMessagesQuery, variables: ["id": .string(id.ulidString)], on: graph)
+        return try messageItems(of: reply)
+    }
+
+    /// The items of the page that the `messages` query gave.
+    ///
+    /// - Parameter reply: The reply of the endpoint.
+    /// - Returns: The messages of the page.
+    /// - Throws: An error when the response has no `messages` page.
+    private static func messageItems(of reply: GraphQLReply) throws -> [[String: Any]] {
+        try #require(try reply.object("messages")["items"] as? [[String: Any]])
     }
 
     // MARK: - The endpoint contract
@@ -701,18 +705,19 @@ struct SessionsGraphQueryTests {
         #expect(ids == [tree.stranger.id.ulidString])
     }
 
-    // MARK: - inbox(sessionId:)
+    // MARK: - messages(sessionId:filter:)
 
-    /// `inbox` gives the unread messages of a session, the oldest first: a
-    /// session sender as its session, and a user sender as its client id.
-    @Test("inbox gives the unread messages, the oldest first, with their senders")
-    func inboxGivesTheUnreadMessages() async throws {
+    /// `messages` with the filter `not:read` gives the unread messages of a
+    /// session, the oldest first: a session sender as its session, and a user
+    /// sender as its client id.
+    @Test("messages with not:read gives the unread messages, the oldest first, with their senders")
+    func messagesGiveTheUnreadMessages() async throws {
         let tree = Tree()
         try await Self.send(Self.firstText, from: tree.started.id, to: tree.owned.id, in: tree.directory)
         try await Self.sendFromTheUser(Self.secondText, to: tree.owned.id, in: tree.directory)
         let stored = try await tree.directory.inbox(of: tree.owned.id, markRead: false)
 
-        let messages = try await Self.inbox(of: tree.owned.id, on: tree.graph)
+        let messages = try await Self.unreadMessages(of: tree.owned.id, on: tree.graph)
 
         #expect(messages.map { $0["text"] as? String } == [Self.firstText, Self.secondText])
         #expect(messages.map { $0["id"] as? String } == stored.map(\.id.description))
@@ -728,56 +733,41 @@ struct SessionsGraphQueryTests {
         #expect(senders.last?["clientId"] as? String == Self.clientId)
     }
 
-    /// The `inbox` query does not mark the messages read (D72): a following
-    /// `read inbox` op of the `sessions` tool still gives them.
-    @Test("an inbox query leaves the messages unread, and read inbox still gives them")
-    func inboxDoesNotMarkMessagesRead() async throws {
+    /// The `messages` query does not mark the messages read (D72): a second
+    /// query still gives them, and the directory still holds them unread.
+    @Test("a messages query leaves the messages unread")
+    func messagesDoNotMarkMessagesRead() async throws {
         let directory = InMemorySessionDirectory()
         let sender = Fixtures.summary()
         directory.register(sender)
-        let tool = try SessionsTool(directory: directory)
         let graph = SessionsGraph.endpoint(of: directory)
 
-        let (first, second, output) = try await Fixtures.asCaller(in: directory) { callerID in
+        let (first, second, stored) = try await Fixtures.asCaller(in: directory) { callerID in
             try await Self.send(Self.firstText, from: sender.id, to: callerID, in: directory)
-            let first = try await Self.inbox(of: callerID, on: graph)
-            let second = try await Self.inbox(of: callerID, on: graph)
-            let output = try await tool.run(Fixtures.payload(Self.readInboxOp))
-            return (first, second, output)
+            let first = try await Self.unreadMessages(of: callerID, on: graph)
+            let second = try await Self.unreadMessages(of: callerID, on: graph)
+            return (first, second, try await directory.inbox(of: callerID, markRead: false))
         }
 
         #expect(first.map { $0["text"] as? String } == [Self.firstText])
         #expect(first.map { $0["isRead"] as? Bool } == [false])
         #expect(second.map { $0["text"] as? String } == [Self.firstText])
-        #expect(output.contains(Self.firstText), "output was: \(output)")
+        #expect(stored.map(\.text) == [Self.firstText])
     }
 
-    /// The `limit` of `inbox` keeps the oldest messages.
-    @Test("the limit of inbox keeps the oldest messages")
-    func theInboxLimitKeepsTheOldest() async throws {
-        let tree = Tree()
-        try await Self.sendFromTheUser(Self.firstText, to: tree.owned.id, in: tree.directory)
-        try await Self.sendFromTheUser(Self.secondText, to: tree.owned.id, in: tree.directory)
-
-        let reply = try await GraphQLReply.run(
-            Self.limitedInboxQuery, variables: ["id": .string(tree.owned.id.ulidString), "limit": 1], on: tree.graph)
-
-        #expect(try reply.list("inbox").map { $0["text"] as? String } == [Self.firstText])
-    }
-
-    /// `inbox` of an id that no session has is empty, and of a text that is
-    /// not a session id gives `INVALID_SESSION`.
-    @Test("inbox of an unknown session is empty, and of a malformed id gives INVALID_SESSION")
-    func inboxOfAnUnknownSession() async throws {
+    /// `messages` of an id that no session has is an empty page, and of a text
+    /// that is not a session id gives `INVALID_SESSION`.
+    @Test("messages of an unknown session is empty, and of a malformed id gives INVALID_SESSION")
+    func messagesOfAnUnknownSession() async throws {
         let tree = Tree()
 
         let unknown = try await GraphQLReply.run(
-            Self.inboxQuery, variables: ["id": .string(ULID().ulidString)], on: tree.graph)
+            Self.unreadMessagesQuery, variables: ["id": .string(ULID().ulidString)], on: tree.graph)
         let malformed = try await GraphQLReply.run(
-            Self.inboxQuery, variables: ["id": .string("not-a-session")], on: tree.graph)
+            Self.unreadMessagesQuery, variables: ["id": .string("not-a-session")], on: tree.graph)
 
         #expect(unknown.codes.isEmpty)
-        #expect(try unknown.list("inbox").isEmpty)
+        #expect(try Self.messageItems(of: unknown).isEmpty)
         #expect(malformed.codes == ["INVALID_SESSION"])
     }
 
@@ -834,17 +824,5 @@ struct SessionsGraphQueryTests {
             "{ session(id: \"\(tree.owned.id.ulidString)\") { short_id } }", on: tree.graph)
 
         #expect(reply.refusesWrongName(correctingTo: "shortId"), "errors: \(reply.messages)")
-    }
-
-    /// The `sessionId` of `inbox` takes its real name only.
-    @Test("inbox takes sessionId")
-    func inboxTakesSessionID() async throws {
-        let tree = Tree()
-        try await Self.sendFromTheUser(Self.firstText, to: tree.owned.id, in: tree.directory)
-
-        let reply = try await GraphQLReply.run(
-            "{ inbox(sessionId: \"\(tree.owned.id.ulidString)\") { text } }", on: tree.graph)
-
-        #expect(try reply.list("inbox").map { $0["text"] as? String } == [Self.firstText])
     }
 }

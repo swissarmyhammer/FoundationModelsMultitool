@@ -78,9 +78,6 @@ enum SessionsToolText {
     /// The answer of a `list sessions` call that matches no session.
     static let noMatchingSessions = "No sessions match."
 
-    /// The answer of a `read inbox` call with no unread message.
-    static let emptyInbox = "No unread messages."
-
     /// The rule of a valid tag, for each corrective about a tag.
     static let tagRule = """
         A tag has 1 to \(SessionTagRule.lengthLimit) characters: letters, digits and \
@@ -106,7 +103,7 @@ enum SessionsToolText {
 
     /// The code-mode verb of an operation of the tool: its model name in the
     /// tool (`ModelOperationName` of Extras), for example `edit` for
-    /// `edit session` and `readInbox` for `read inbox`. A corrective names
+    /// `edit session` and `sendMessage` for `send message`. A corrective names
     /// this verb, and never the long form of an operation on the noun of the
     /// tool, which is no name of the verb.
     ///
@@ -211,21 +208,19 @@ enum SessionsToolText {
         ].compactMap { $0 }.joined(separator: "\n")
     }
 
-    // MARK: - read inbox
+    // MARK: - read message
 
-    /// Each message of `messages`, the oldest first, or ``emptyInbox``.
+    /// Each message of `messages`, the oldest first.
     ///
     /// - Parameters:
     ///   - messages: The messages that the call read.
     ///   - senders: The summary of each sending session that the directory
     ///     knows, by its id.
     /// - Returns: A heading line, then each message: its id, its sender, the
-    ///   message that it answers, and its text in an untrusted fence.
-    static func inbox(of messages: [SessionMessage], senders: [ULID: SessionSummary]) -> String {
-        guard !messages.isEmpty else {
-            return emptyInbox
-        }
-        let heading = "Unread messages: \(messages.count). They are now marked read."
+    ///   message that it answers, and its text in an untrusted fence. The
+    ///   answer marks no message read.
+    static func messages(of messages: [SessionMessage], senders: [ULID: SessionSummary]) -> String {
+        let heading = "Messages: \(messages.count)."
         let blocks = messages.map { block(for: $0, senders: senders) }
         return ([heading] + blocks).joined(separator: "\n\n")
     }

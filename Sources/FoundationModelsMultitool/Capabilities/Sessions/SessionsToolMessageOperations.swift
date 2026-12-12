@@ -74,7 +74,7 @@ extension SendMessage {
         """, exposure: .both)
 struct ReplyMessage {
     /// The id of the message to answer.
-    @Guide(description: "The id of a message that you got, from readInbox.")
+    @Guide(description: "The id of a message that you got, from the field `messages` of the group `sessions` of the `graphql` tool.")
     var inReplyTo: String
 
     /// The text of the reply.

@@ -120,7 +120,7 @@ extension Execute: BackgroundTool {
     /// that awaits the call gets the report (task `^6nnykct`). Each mounted
     /// call waits for the settle period of the host: the verb states no
     /// `inlineSettleGrace` of its own, so the default of `BackgroundTool`
-    /// reads the configured value.
+    /// reads the value that the host states on its `MountSite`.
     /// A command that ends in that time answers with its report. Only a
     /// command that runs longer answers with the pending envelope, and goes on
     /// behind it.
