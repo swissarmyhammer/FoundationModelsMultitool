@@ -449,7 +449,7 @@ call of the web tool.
 - *Where.* In the temporary folder of the session, outside the project tree:
   `<temporary folder of the user>/.web/<session id>/`. The session id is a new
   UUID for each builder, thus two sessions never share a folder. The folder is
-  made at the first download, with the permissions `0700`. `WebSessionFolder`
+  made at the first download, with the default mode. `WebSessionFolder`
   is this folder: `url` is its path.
 - *Its name.* The host and the path of the URL as a slug, the number of the
   download in the session, and the extension of the format: `docs-swift-org-swift-book-3.md`.

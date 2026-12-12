@@ -6,8 +6,7 @@
 // `<temporary folder of the user>/.web/<session id>/`. The session id is a new
 // UUID, thus two sessions never share a folder.
 //
-// The folder is made at the first write, with the permissions of
-// ``UserFolder/privateMode``. It is removed with the session: the last holder
+// The folder is made at the first write, with the default mode. It is removed with the session: the last holder
 // of the object releases it, and its `deinit` removes the folder and the
 // files in it. The builder of a session (`MultiTool.Builder`) holds the one
 // object, gives it to the web capability (which writes the pages), and adds
@@ -75,7 +74,7 @@ public final class WebSessionFolder: Sendable {
     func makeFile(_ contents: Data = Data(), named name: String) throws(PageFileFailure) -> URL {
         let file = url.appendingPathComponent(name)
         try PageFileFailure.wrapping {
-            try UserFolder.makePrivate(url)
+            try UserFolder.make(url)
             try contents.write(to: file, options: .withoutOverwriting)
         }
         return file

@@ -15,7 +15,7 @@ struct WebFetcherTests {
     ///
     /// - Parameter stub: The stub whose session folder the fetcher uses.
     private static func blockSessionFolder(of stub: WebStub) throws {
-        try UserFolder.makePrivate(stub.sessionFolder.url.deletingLastPathComponent())
+        try UserFolder.make(stub.sessionFolder.url.deletingLastPathComponent())
         try Data().write(to: stub.sessionFolder.url)
     }
 
@@ -195,7 +195,7 @@ struct WebFetcherTests {
         let fetcher = stub.makeFetcher()
         // The watch needs the folder. The fetcher makes its folder with the
         // same call, and that call accepts a folder that exists.
-        try UserFolder.makePrivate(fetcher.sessionFolder.url)
+        try UserFolder.make(fetcher.sessionFolder.url)
         let bodyFileWatch = try FolderEntryWatch(folder: fetcher.sessionFolder.url, suffix: Self.bodyFileSuffix)
         defer { bodyFileWatch.stop() }
         let request = try WebStub.request(to: Self.pageURL)

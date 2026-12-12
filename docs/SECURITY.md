@@ -262,8 +262,7 @@ has no guard. A host that mounts the shell must accept these rights, or use
   body that ends is also read into memory whole, for the decode and the
   conversion. A host can set `WebFetchPolicy.maxBytes`. The files capability of
   the builder reads that folder (it is one of its additional roots), and the
-  web capability writes only in it: a fetch is not a way to write in `root` or
-  in a root that a host denies.
+  web capability writes only in it.
 - **Memory of `fullText`** — the session keeps the full form of each cut
   `runCode` result until it releases its tools. There is no limit on the count
   or on the size. A text is in memory only, thus it is gone when the process

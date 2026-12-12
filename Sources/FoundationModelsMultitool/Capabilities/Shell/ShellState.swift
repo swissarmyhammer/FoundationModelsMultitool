@@ -1031,7 +1031,7 @@ actor ShellState {
     private static func prepareDirectory(_ directory: URL) throws {
         let fileManager = FileManager.default
         let existedBeforehand = fileManager.fileExists(atPath: directory.path)
-        try UserFolder.makePrivate(directory)
+        try UserFolder.make(directory)
 
         do {
             let gitignore = directory.appendingPathComponent(Self.gitignoreFilename)

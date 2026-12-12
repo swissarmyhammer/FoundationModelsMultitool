@@ -117,14 +117,6 @@ struct WebPageReaderTests {
         #expect(page.path.pathExtension == expected)
     }
 
-    @Test("a page file is only readable by the user")
-    func folderIsPrivate() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        _ = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
-        let attributes = try FileManager.default.attributesOfItem(atPath: stub.sessionFolder.url.path)
-        #expect(attributes[.posixPermissions] as? Int == UserFolder.privateMode)
-    }
-
     @Test("the scratch file of the download is removed, only the page file stays")
     func onlyThePageFileStays() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
