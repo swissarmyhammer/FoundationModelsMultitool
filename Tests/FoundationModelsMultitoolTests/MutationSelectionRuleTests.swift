@@ -13,6 +13,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsHooks
 import Testing
 import ULID
 
@@ -499,18 +500,21 @@ struct MutationSelectionRuleTests {
     /// - Returns: The response, and the number of checkpoints after the call.
     /// - Throws: A fault of the repository, of the store or of the call.
     private static func takeSnapshot(selecting selection: String) async throws -> (json: String, count: Int) {
-        let fixture = try ReadReachRuleTests.Fixture()
-        let snapshots = try await ReadReachRuleTests.Snapshots(on: fixture)
-        try fixture.repository.write("four\n", to: ReadReachRuleTests.openFile)
-        let sessionID = snapshots.session.sessionID
-        let sessionKey = snapshots.session.sessionKey
-        let graph = SnapshotsGraph(store: snapshots.store, sessionKey: { _ in sessionKey })
+        let repository = try TemporaryGitRepository()
+        try repository.write("one\n", to: "plain.txt")
+        try repository.commit(message: "one")
+        let sessionKey = "mutation-selection"
+        let sessionID = "session-\(sessionKey)"
+        let store = SnapshotStore(directory: TestSupport.makeTemporaryDirectory(named: testDirectoryName))
+        try await store.open(sessionKey: sessionKey, owner: sessionID, workingDirectory: repository.workDirectory)
+        try repository.write("two\n", to: "plain.txt")
+        let graph = SnapshotsGraph(store: store, sessionKey: { _ in sessionKey })
 
         let json = try await response(
             to: #"mutation { snapshots { takeSnapshot(input: { sessionId: "\#(sessionID)" }) \#(selection) } }"#,
             of: graph.catalogGroup, session: sessionID, under: PersonRule(commands: ["list snapshots"]))
 
-        return (json, try await snapshots.checkpointCount())
+        return (json, try await store.timelineCheckpoints(sessionKey: sessionKey).count)
     }
 
     @Test("a rule on the list of the snapshots refuses a take that returns the snapshot, and takes none")

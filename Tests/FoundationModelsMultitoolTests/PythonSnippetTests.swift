@@ -35,7 +35,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: testDirectoryName)
         let store = TestSupport.makeTemporaryDirectory(named: testDirectoryName + "-store")
         var builder = try MultiTool.Builder(mode: .open).withFiles(
-            root: root, deniedPaths: .none, folderWatch: .none)
+            root: root, folderWatch: .none)
         if shell {
             builder = try builder.withShell(
                 storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)

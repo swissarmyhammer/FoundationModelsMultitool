@@ -234,7 +234,7 @@ struct RuleGateHoleTests {
     /// - Throws: An error of the build.
     private static func deleteRuleRegistry(root: URL) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .withGraphQLFieldChecks([PersonRule(actions: [.delete]).fieldCheck])
             .buildRegistry()
     }

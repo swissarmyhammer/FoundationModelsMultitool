@@ -2,16 +2,12 @@
 // a call inside a `runCode` snippet.
 //
 // The rule gate of ACPAgent (FoundationModelsRules) selects a call by the
-// facts of the call (the `actions` of the rule) and by the `folders` of the
-// rule. This package does not link Rules. Thus this fixture does the same two
-// steps on the `InnerCall` that the check of the host gets, and on the field
-// that the field check of the host gets: the rule selects a call when the call
-// has one of its actions and, when the rule names folders, when one absolute
-// path of the arguments is in one of the folders (Rules 23ec378: ANY path). As
-// in Rules, a call with no path is not in a folder. The check of the rule
-// denies each call that the rule selects. A relative path is a path in Rules
-// too; this fixture does not read it, so a case of it must give an absolute
-// path.
+// facts of the call (the `actions` of the rule). A rule has no folder: the OS
+// protects the files. This package does not link Rules. Thus this fixture does
+// the same step on the `InnerCall` that the check of the host gets, and on the
+// field that the field check of the host gets: the rule selects a call when
+// the call has one of its actions. The check of the rule denies each call that
+// the rule selects.
 //
 // The action `first-read` is a fact of Rules only: `OperationFact` does not
 // have it. A host gives it to an unresolved call (`InnerCall.isUnresolved`),
@@ -28,8 +24,7 @@ import FoundationModelsExtras
 
 @testable import FoundationModelsMultitool
 
-/// A deny rule of a person: its actions or its operations, its folders and
-/// its sessions.
+/// A deny rule of a person: its actions or its operations, and its sessions.
 struct PersonRule: Sendable, CustomStringConvertible {
     /// The code of a call that the rule denies.
     static let deniedCode = "RULE_DENIED"
@@ -39,10 +34,6 @@ struct PersonRule: Sendable, CustomStringConvertible {
 
     /// The facts that the rule selects: a call with one of them.
     let actions: Set<OperationFact>
-
-    /// The folders of the rule, each as the prefix of an absolute path, or
-    /// none for each call of the actions.
-    let folders: [String]
 
     /// `true` for a rule whose actions have `first-read`: it selects each
     /// unresolved call.
@@ -65,11 +56,8 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///   - commands: The op strings of the operations that the rule selects.
     ///   - sessions: The sessions that the rule is limited to. The default is
     ///     none: each session.
-    ///   - folders: The folders that the rule is limited to. The default is
-    ///     none: each path.
-    init(commands: Set<String>, sessions: Set<String> = [], folders: [String] = []) {
+    init(commands: Set<String>, sessions: Set<String> = []) {
         self.actions = []
-        self.folders = folders
         self.firstRead = false
         self.commands = commands
         self.sessions = sessions
@@ -79,26 +67,23 @@ struct PersonRule: Sendable, CustomStringConvertible {
     ///
     /// - Parameters:
     ///   - actions: The facts that the rule selects.
-    ///   - folders: The folders of the rule. The default is none.
     ///   - firstRead: `true` when the actions have `first-read`. The default
     ///     is `false`.
-    init(actions: Set<OperationFact>, folders: [String] = [], firstRead: Bool = false) {
+    init(actions: Set<OperationFact>, firstRead: Bool = false) {
         self.actions = actions
-        self.folders = folders
         self.firstRead = firstRead
         self.commands = []
         self.sessions = []
     }
 
-    /// The actions and the folders of the rule, for the name of a case.
+    /// The actions of the rule, for the name of a case.
     var description: String {
         guard commands.isEmpty else {
-            let limit = folders.isEmpty ? "" : " in \(folders)"
-            return "commands \(commands.sorted()) of sessions \(sessions.sorted())\(limit)"
+            return "commands \(commands.sorted()) of sessions \(sessions.sorted())"
         }
         let ruleOnly = firstRead ? ["first-read"] : []
         let names = (actions.map(\.rawValue) + ruleOnly).sorted().joined(separator: ", ")
-        return folders.isEmpty ? "actions [\(names)]" : "actions [\(names)] in \(folders)"
+        return "actions [\(names)]"
     }
 
     /// The check of the host with this rule: it denies each call that the
@@ -112,15 +97,14 @@ struct PersonRule: Sendable, CustomStringConvertible {
     /// Tells whether the rule selects a call.
     ///
     /// - Parameter call: The call that the check of the host gets.
-    /// - Returns: `true` when the call has one of the actions and, for a rule
-    ///   with folders, one absolute path of its arguments is in one of the
-    ///   folders.
+    /// - Returns: `true` when the call has one of the actions, or runs one of
+    ///   the operations of the rule.
     func selects(_ call: InnerCall) -> Bool {
         let isCommand = call.operation.map { commands.contains($0.opString) } ?? false
         guard isCommand || !actions.isDisjoint(with: call.facts) || (firstRead && call.isUnresolved) else {
             return false
         }
-        return namesAFolder(call.argumentsJSON) && canBeOfItsSessions([call.argumentsJSON])
+        return canBeOfItsSessions([call.argumentsJSON])
     }
 
     /// The field check of the host with this rule: it denies each field that
@@ -134,8 +118,7 @@ struct PersonRule: Sendable, CustomStringConvertible {
         /// The rule.
         let rule: PersonRule
 
-        /// Denies a field that has one of the actions of the rule and, for a
-        /// rule with folders, a path in one of them.
+        /// Denies a field that has one of the actions of the rule.
         ///
         /// - Parameter work: The field.
         /// - Returns: The denial, or `nil`.
@@ -143,9 +126,7 @@ struct PersonRule: Sendable, CustomStringConvertible {
             let facts = work.operations.flatMap(\.facts)
             let isCommand = work.operations.contains { rule.commands.contains($0.op) }
             let arguments = [work.fieldArgumentsJSON, work.rootArgumentsJSON]
-            guard isCommand || !rule.actions.isDisjoint(with: facts), arguments.contains(where: rule.namesAFolder),
-                rule.canBeOfItsSessions(arguments)
-            else {
+            guard isCommand || !rule.actions.isDisjoint(with: facts), rule.canBeOfItsSessions(arguments) else {
                 return nil
             }
             return GraphQLFieldDenial(code: PersonRule.deniedCode, message: PersonRule.deniedMessage)
@@ -167,47 +148,5 @@ struct PersonRule: Sendable, CustomStringConvertible {
             return Self.sessionKeys.compactMap { object?[$0] as? String }
         }
         return named.isEmpty || named.contains(where: sessions.contains)
-    }
-
-    /// Tells whether arguments are in the folders of the rule.
-    ///
-    /// - Parameter argumentsJSON: The arguments as JSON text.
-    /// - Returns: `true` for a rule with no folder, or when one absolute path
-    ///   of the arguments is in one of the folders.
-    private func namesAFolder(_ argumentsJSON: String) -> Bool {
-        guard !folders.isEmpty else {
-            return true
-        }
-        return Self.texts(inJSON: argumentsJSON).contains { path in
-            path.hasPrefix("/") && folders.contains { path.hasPrefix($0) }
-        }
-    }
-
-    /// Gives each text value of a JSON document, at each depth.
-    ///
-    /// - Parameter json: The JSON text.
-    /// - Returns: The text values, or none when the text is not JSON.
-    private static func texts(inJSON json: String) -> [String] {
-        guard let data = json.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data) else {
-            return []
-        }
-        return texts(in: value)
-    }
-
-    /// Gives each text value of a decoded JSON value, at each depth.
-    ///
-    /// - Parameter value: The value.
-    /// - Returns: The text values.
-    private static func texts(in value: Any) -> [String] {
-        switch value {
-        case let text as String:
-            [text]
-        case let array as [Any]:
-            array.flatMap { texts(in: $0) }
-        case let object as [String: Any]:
-            object.values.flatMap { texts(in: $0) }
-        default:
-            []
-        }
     }
 }

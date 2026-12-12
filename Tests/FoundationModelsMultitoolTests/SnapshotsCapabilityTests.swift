@@ -294,7 +294,7 @@ struct SnapshotsCapabilityTests {
     private static func runCallThenTake(_ steps: [CallStep], in fixture: Fixture) async throws {
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(
-                root: fixture.repository.workDirectory, readOnly: false, deniedPaths: .none,
+                root: fixture.repository.workDirectory, readOnly: false,
                 folderWatch: .none)
             .withCapability(try SnapshotsCapability(store: fixture.store))
             .buildRegistry()

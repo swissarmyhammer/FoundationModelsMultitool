@@ -88,7 +88,7 @@ struct InnerCallWitnessOpTests {
     func aWitnessSeesTheResolvedOperationOfAnInnerCall() async throws {
         let root = try makeSeededRoot()
         let session = WitnessedSession(workingDirectory: root)
-        let files = try FilesTool(root: root, deniedPaths: .none)
+        let files = try FilesTool(root: root)
         let edit = GeneratedContent(
             properties: [
                 "op": Self.shortEditOp, "path": Seed.seededFileName, "find": Seed.findText,
@@ -141,7 +141,7 @@ struct InnerCallWitnessOpTests {
     /// - Throws: What `buildRegistry()` throws.
     private func makeRegistry(root: URL) throws -> MultiTool.Registry {
         try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .addGroup(named: Self.codeContextGroup, [AmbientRecordingTool(name: Self.getSymbolVerb)])
             .buildRegistry()
     }

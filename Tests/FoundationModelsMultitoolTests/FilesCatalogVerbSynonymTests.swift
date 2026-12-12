@@ -30,7 +30,7 @@ struct FilesCatalogVerbSynonymTests {
     func updateFileRunsEdit() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesCatalogVerbs"))
         try Data("hello\n".utf8).write(to: root.appendingPathComponent("a.txt"))
-        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+        let registry = try MultiTool.Builder(mode: .open).withFiles(root: root, folderWatch: .none)
             .buildRegistry()
 
         _ = try await MultiTool(registry: registry).call(

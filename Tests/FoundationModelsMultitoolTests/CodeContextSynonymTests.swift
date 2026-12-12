@@ -56,8 +56,7 @@ struct StandInCodeContextTool: SingleOperationTool {
         var builder = MultiTool.Builder(mode: .open).addGroup(named: "code", verbs.map { StandInCodeContextTool(name: $0) })
         if files {
             builder = try builder.withFiles(
-                root: TestSupport.makeTemporaryDirectory(named: "CodeContextSynonymTests"),
-                deniedPaths: .none, folderWatch: .none)
+                root: TestSupport.makeTemporaryDirectory(named: "CodeContextSynonymTests"), folderWatch: .none)
         }
         return try await MultiTool(registry: try builder.buildRegistry()).call(arguments: RunCodeArguments(code: code))
     }

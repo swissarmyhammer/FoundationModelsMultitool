@@ -68,7 +68,7 @@ struct FilesGraphTests {
                 ?? TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "FilesGraphTests"))
             context = FileContext(
                 root: root, additionalRoots: additionalRoots, readOnly: readOnly, allowSymlinks: allowSymlinks,
-                recordsChanges: recordsChanges, excludePatterns: excludePatterns, deniedPaths: .none)
+                recordsChanges: recordsChanges, excludePatterns: excludePatterns)
             graph = FilesGraph(context: context, folderWatch: .none)
         }
 

@@ -70,7 +70,7 @@ struct SchemaOnlyGroupTests {
             case .mcpServers:
                 MCPServersGraph.endpoint(of: MCPServerRegistry(storage: InMemoryMCPServerStorage())).catalogGroup
             case .git:
-                GitGraph(root: temporaryFolder(), deniedPaths: .none).catalogGroup
+                GitGraph(root: temporaryFolder()).catalogGroup
             case .environment:
                 EnvironmentGraph().catalogGroup
             }

@@ -56,7 +56,7 @@ import Testing
         _ path: String, root: URL, readOnly: Bool = false, excludePatterns: [String] = []
     ) async throws -> DeleteResult {
         let context = FileContext(
-            root: root, readOnly: readOnly, excludePatterns: excludePatterns, deniedPaths: .none)
+            root: root, readOnly: readOnly, excludePatterns: excludePatterns)
         return try await Delete(context: context).call(arguments: DeleteArguments(path: path))
     }
 

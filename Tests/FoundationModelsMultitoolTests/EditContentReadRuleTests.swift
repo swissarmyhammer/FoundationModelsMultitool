@@ -15,8 +15,8 @@
 // display diff and the attached record go only to the host, and keep the
 // content.
 //
-// Each case has a real folder with files in a denied folder and an open file.
-// The text files hold a mark that no find text and no path holds.
+// Each case has a real folder with files in a subfolder and one in another. The
+// text files hold a mark that no find text and no path holds.
 
 import Foundation
 import FoundationModels
@@ -31,25 +31,25 @@ import ULID
 @Suite("EditContentReadRuleTests", .ownsTemporaryDirectories)
 struct EditContentReadRuleTests {
 
-    /// The denied folder, relative to the work folder.
+    /// The folder of the files that the cases edit, relative to the work folder.
     static let secretsFolder = "secrets"
 
-    /// The file in the denied folder.
+    /// The file that the cases edit.
     static let secretFile = "\(secretsFolder)/key.txt"
 
-    /// The file that no folder rule denies.
+    /// A second file, in another folder.
     static let openFile = "docs/plain.txt"
 
-    /// A file in the denied folder that is not text.
+    /// A file in the folder that is not text.
     static let binaryFile = "\(secretsFolder)/blob.bin"
 
-    /// A file in the denied folder with no content.
+    /// A file in the folder with no content.
     static let emptyFile = "\(secretsFolder)/empty.txt"
 
-    /// A path in the denied folder where there is no file.
+    /// A path in the folder where there is no file.
     static let missingFile = "\(secretsFolder)/none.txt"
 
-    /// A path in the denied folder whose parent folder is not there.
+    /// A path in the folder whose parent folder is not there.
     static let missingFolderFile = "\(secretsFolder)/none/none.txt"
 
     /// The bytes of ``binaryFile``: no text encoding reads them.
@@ -61,7 +61,7 @@ struct EditContentReadRuleTests {
     /// The words of the refusal that tell the model what it can do.
     static let refusalWords = "this file may be written whole, not edited by its content"
 
-    /// The text that no answer of a denied read holds.
+    /// The text that no answer of a refused read holds.
     static let mark = "hidden-value"
 
     /// The content of each file: two lines that start with the same word.
@@ -82,15 +82,11 @@ struct EditContentReadRuleTests {
     /// The operation that reads a file.
     static let readFile = "read file"
 
-    /// The rules that deny the read of the file in the denied folder.
-    enum Denial: String, CaseIterable {
-        /// A rule on `read file`, of each file.
-        case readFile
-        /// A rule on `read file`, limited to the denied folder.
-        case readFileInFolder
-        /// A rule on each read in the denied folder.
-        case readsInFolder
-    }
+    /// The rule that denies `read file`.
+    static let readRule = PersonRule(commands: [readFile])
+
+    /// A rule on another operation: it lets `read file` and each edit run.
+    static let otherRule = PersonRule(commands: ["list files"])
 
     /// A work folder with the two files.
     struct Fixture {
@@ -112,11 +108,11 @@ struct EditContentReadRuleTests {
             try Data().write(to: root.appendingPathComponent(EditContentReadRuleTests.emptyFile))
         }
 
-        /// The bytes of each file of the denied folder, and of the paths with
-        /// no file.
+        /// The bytes of each file of the folder, and of the paths with no
+        /// file.
         ///
         /// - Returns: The bytes, or `nil` for a path with no file, by path.
-        func deniedFiles() -> [String: Data?] {
+        func folderFiles() -> [String: Data?] {
             let files = [
                 EditContentReadRuleTests.secretFile, EditContentReadRuleTests.binaryFile,
                 EditContentReadRuleTests.emptyFile, EditContentReadRuleTests.missingFile,
@@ -137,50 +133,6 @@ struct EditContentReadRuleTests {
             try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
         }
 
-        /// Each spelling of a folder of the work folder.
-        ///
-        /// - Parameter folder: The folder, relative to the work folder.
-        /// - Returns: The spellings.
-        private func spellings(of folder: String) -> [String] {
-            let url = root.appendingPathComponent(folder, isDirectory: true)
-            let resolved = url.resolvingSymlinksInPath().path(percentEncoded: false)
-            return [url.path(percentEncoded: false), resolved, "/private" + resolved]
-        }
-
-        /// Moves the denied folder to another name, and puts a symbolic link
-        /// with its old name in its place.
-        ///
-        /// - Returns: The rule on `read file` in the folder under the name of
-        ///   the link, which no spelling of the target matches.
-        /// - Throws: An error of the file system.
-        func linkingTheDeniedFolder() throws -> PersonRule {
-            // Not a directory URL: its path has no slash at the end, also while a folder is there.
-            let link = root.appendingPathComponent(EditContentReadRuleTests.secretsFolder, isDirectory: false)
-            try FileManager.default.moveItem(at: link, to: root.appendingPathComponent("vault"))
-            try FileManager.default.createSymbolicLink(
-                atPath: link.path(percentEncoded: false), withDestinationPath: "vault")
-            return PersonRule(
-                commands: [EditContentReadRuleTests.readFile],
-                folders: [link.path(percentEncoded: false) + "/"])
-        }
-
-        /// Makes a symbolic link in the work folder.
-        ///
-        /// - Parameters:
-        ///   - link: The link, relative to the work folder.
-        ///   - destination: The text of the link.
-        /// - Throws: An error of the file system.
-        func addingLink(_ link: String, to destination: String) throws {
-            try FileManager.default.createSymbolicLink(
-                atPath: root.appendingPathComponent(link).path(percentEncoded: false),
-                withDestinationPath: destination)
-        }
-
-        /// A rule that denies each change in the denied folder.
-        var changesInFolderRule: PersonRule {
-            PersonRule(actions: [.change], folders: spellings(of: EditContentReadRuleTests.secretsFolder))
-        }
-
         /// Runs one call in a snippet of a session that records the changes
         /// of the files, under a rule.
         ///
@@ -197,7 +149,7 @@ struct EditContentReadRuleTests {
         {
             let registry = try MultiTool.Builder(mode: .open)
                 .withFiles(
-                    root: root, allowSymlinks: allowSymlinks, recordsChanges: true, deniedPaths: .none,
+                    root: root, allowSymlinks: allowSymlinks, recordsChanges: true,
                     folderWatch: .none)
                 .withInnerCallCheck(rule.check)
                 .buildRegistry()
@@ -211,24 +163,11 @@ struct EditContentReadRuleTests {
             return await sink.events.filter { $0.kind == .progress }.map(\.detail)
         }
 
-        /// The rule of a denial.
-        ///
-        /// - Parameter denial: The denial.
-        /// - Returns: The rule.
-        func rule(_ denial: Denial) -> PersonRule {
-            let folders = spellings(of: EditContentReadRuleTests.secretsFolder)
-            return switch denial {
-            case .readFile: PersonRule(commands: [EditContentReadRuleTests.readFile])
-            case .readFileInFolder: PersonRule(commands: [EditContentReadRuleTests.readFile], folders: folders)
-            case .readsInFolder: PersonRule(actions: [.read], folders: folders)
-            }
-        }
-
         /// The builder of a registry with the files capability of the folder.
         var builder: MultiTool.Builder {
             get throws {
                 try MultiTool.Builder(mode: .open)
-                    .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+                    .withFiles(root: root, folderWatch: .none)
             }
         }
 
@@ -272,7 +211,7 @@ struct EditContentReadRuleTests {
         func direct(_ fields: [String: any ConvertibleToGeneratedContent], under rule: PersonRule) async throws
             -> String
         {
-            let tool = try FilesTool(root: root, deniedPaths: .none).checkingContentReads(with: rule.check)
+            let tool = try FilesTool(root: root).checkingContentReads(with: rule.check)
             var properties = fields
             properties["op"] = "edit file"
             let payload = GeneratedContent(
@@ -502,7 +441,7 @@ struct EditContentReadRuleTests {
         "tools.files.edit({ path: \(literal(file)), find: [\(literal(find))], replace: [\(literal(replace))] })"
     }
 
-    /// The calls that change the file in the denied folder and stay allowed,
+    /// The calls that change the file in the folder and stay allowed,
     /// each of which records its old text.
     static let recordedCalls = [
         "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
@@ -513,11 +452,8 @@ struct EditContentReadRuleTests {
         removeFolder(secretsFolder),
     ]
 
-    /// The rules that deny `read file` and let each change run.
-    static let commandDenials: [Denial] = [.readFile, .readFileInFolder]
-
-    /// The calls of a snippet that need the content of the file in the denied
-    /// folder, with the forms that the guesses do not have.
+    /// The calls of a snippet that need the content of the file in the folder,
+    /// with the forms that the guesses do not have.
     static let otherContentCalls = [
         // An anchor, one occurrence of several and each occurrence.
         edit(secretFile, find: "2:00|beta"),
@@ -528,14 +464,14 @@ struct EditContentReadRuleTests {
         "tools.files.edit({ path: \(literal(missingFile)), content: \"a\", find: [\"beta\"] })",
         // A move takes the content to a path that the caller can read.
         patchCall(envelope("*** Update File: \(secretFile)\n*** Move to: docs/copy.txt")),
-        // One file of two is denied.
+        // Two files, whose reads the rule denies.
         patchCall(
             envelope(
                 "*** Update File: \(openFile)\n*** Find:\nbeta\n*** Replace:\ngamma\n"
                     + "*** Update File: \(secretFile)\n*** Find:\nbeta\n*** Replace:\ngamma")),
     ]
 
-    /// The calls that write a whole file in the denied folder.
+    /// The calls that write a whole file in the folder.
     static let wholeWriteCalls = [
         "tools.files.write({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
         "tools.files.edit({ path: \(literal(secretFile)), content: \(literal(replacement)) })",
@@ -546,11 +482,11 @@ struct EditContentReadRuleTests {
 
     @Test(
         "each guess about a file that the caller cannot read gets the same refusal and changes nothing",
-        arguments: Door.allCases, commandDenials)
-    func aGuessingLoopLearnsNothing(_ door: Door, _ denial: Denial) async throws {
+        arguments: Door.allCases)
+    func aGuessingLoopLearnsNothing(_ door: Door) async throws {
         let fixture = try Fixture()
-        let rule = fixture.rule(denial)
-        let before = fixture.deniedFiles()
+        let rule = Self.readRule
+        let before = fixture.folderFiles()
 
         var answers: [String] = []
         for guess in Self.guesses {
@@ -563,32 +499,19 @@ struct EditContentReadRuleTests {
         for (index, answer) in answers.enumerated() {
             #expect(Data(answer.utf8) == Data(first.utf8), "guess \(index): \(answer)")
         }
-        #expect(fixture.deniedFiles() == before)
-    }
-
-    // The check gets the real path of the file with the first question, so the rule denies the call itself.
-    @Test("a rule on each read of a folder denies an edit by content", arguments: guesses.indices)
-    func aFolderRuleOnReadsRefusesAnEdit(_ index: Int) async throws {
-        let fixture = try Fixture()
-        let before = fixture.deniedFiles()
-
-        let output = try await Door.snippetEdit.answer(
-            to: Self.guesses[index], in: fixture, under: fixture.rule(.readsInFolder))
-
-        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
-        #expect(fixture.deniedFiles() == before)
+        #expect(fixture.folderFiles() == before)
     }
 
     @Test("each other form of an edit by content is refused and changes nothing", arguments: otherContentCalls)
     func eachFormOfAnEditByContentIsRefused(_ call: String) async throws {
         let fixture = try Fixture()
-        let before = fixture.deniedFiles()
+        let before = fixture.folderFiles()
 
-        let output = try await fixture.snippet(call, under: fixture.rule(.readFileInFolder))
+        let output = try await fixture.snippet(call, under: Self.readRule)
 
         #expect(output.contains(Self.refusalCode), "output: \(output)")
         #expect(!output.contains(Self.mark), "output: \(output)")
-        #expect(fixture.deniedFiles() == before)
+        #expect(fixture.folderFiles() == before)
         #expect(try fixture.text(of: Self.openFile) == Self.content)
     }
 
@@ -597,22 +520,22 @@ struct EditContentReadRuleTests {
         let fixture = try Fixture()
 
         let details = try await fixture.progressDetails(
-            of: Self.edit(Self.secretFile, find: Self.uniqueFind), under: fixture.rule(.readFile))
+            of: Self.edit(Self.secretFile, find: Self.uniqueFind), under: Self.readRule)
 
         #expect(details.isEmpty, "details: \(details)")
     }
 
     @Test(
         "a write of the whole content stays allowed, and its answer does not depend on the old content",
-        arguments: wholeWriteCalls, commandDenials)
-    func aWholeWriteStaysAllowed(_ call: String, _ denial: Denial) async throws {
+        arguments: wholeWriteCalls)
+    func aWholeWriteStaysAllowed(_ call: String) async throws {
         let fixture = try Fixture()
         let file = fixture.root.appendingPathComponent(Self.secretFile)
 
         var answers: Set<String> = []
         for old in Self.oldContents {
             try old.write(to: file)
-            answers.insert(Self.canonical(try await fixture.snippet(call, under: fixture.rule(denial))))
+            answers.insert(Self.canonical(try await fixture.snippet(call, under: Self.readRule)))
             #expect(try fixture.text(of: Self.secretFile) == Self.replacement)
         }
 
@@ -623,7 +546,7 @@ struct EditContentReadRuleTests {
     @Test("a write of the whole content with the update mutation and the files tool stays allowed")
     func aWholeWriteStaysAllowedAtTheOtherDoors() async throws {
         let fixture = try Fixture()
-        let rule = fixture.rule(.readFile)
+        let rule = Self.readRule
         let registry = try fixture.builder.withGraphQLFieldChecks([rule.fieldCheck]).buildRegistry()
         let document =
             "mutation { files { update(input: { id: \(Self.literal(Self.secretFile)), content: \"one\" }) { id } } }"
@@ -643,80 +566,10 @@ struct EditContentReadRuleTests {
 
         let output = try await fixture.snippet(
             Self.patchCall(Self.envelope("*** Add File: \(Self.missingFile)\n+new")),
-            under: fixture.rule(.readFile))
+            under: Self.readRule)
 
         #expect(output.contains("applied"), "output: \(output)")
         #expect(try fixture.text(of: Self.missingFile).hasPrefix("new"))
-    }
-
-    @Test(
-        "an edit through a symbolic link meets a rule on the folder of the link",
-        arguments: [uniqueFind, similarFind])
-    func aRuleOnALinkedFolderRefusesTheEdit(_ find: String) async throws {
-        let fixture = try Fixture()
-        let rule = try fixture.linkingTheDeniedFolder()
-
-        let output = try await fixture.snippet(Self.edit(Self.secretFile, find: find), under: rule)
-
-        #expect(output.contains(Self.refusalCode), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-    }
-
-    @Test("a patch through a symbolic link meets a rule on the folder of the link")
-    func aRuleOnALinkedFolderRefusesAPatch() async throws {
-        let fixture = try Fixture()
-        let rule = try fixture.linkingTheDeniedFolder()
-        let patch = Self.patch(of: Self.secretFile, find: Self.similarFind)
-
-        let output = try await fixture.snippet(Self.patchCall(patch), under: rule)
-
-        #expect(output.contains(Self.refusalCode), "output: \(output)")
-        #expect(!output.contains(Self.mark), "output: \(output)")
-    }
-
-    /// Paths that go through a link into the denied folder: a link to the
-    /// folder before a file that is there, before one that is not, and before
-    /// a folder that is not.
-    static let linkedPaths = ["alias/key.txt", "alias/none.txt", "alias/none/none.txt"]
-
-    @Test(
-        "a path through a link to the denied folder is refused also when nothing is at its end",
-        arguments: linkedPaths)
-    func aMissingFileBelowALinkIsRefused(_ path: String) async throws {
-        let fixture = try Fixture()
-        try fixture.addingLink("alias", to: Self.secretsFolder)
-        let rule = fixture.rule(.readFileInFolder)
-
-        for call in [Self.edit(path, find: Self.uniqueFind), Self.patchCall(Self.patch(of: path, find: "delta"))] {
-            let output = try await fixture.snippet(call, under: rule)
-
-            #expect(output.contains(Self.refusalCode), "output: \(output)")
-        }
-    }
-
-    @Test(
-        "a link to a file in the denied folder is refused also when the file is not there",
-        arguments: [secretFile, missingFile])
-    func aLinkToADeniedFileIsRefused(_ target: String) async throws {
-        let fixture = try Fixture()
-        try fixture.addingLink("docs/link.txt", to: "../\(target)")
-
-        let output = try await fixture.snippet(
-            Self.edit("docs/link.txt", find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
-
-        #expect(output.contains(Self.refusalCode), "output: \(output)")
-    }
-
-    @Test("a patch cannot add a file through a link into a folder that a rule denies")
-    func aPatchAddThroughALinkMeetsTheFolderRule() async throws {
-        let fixture = try Fixture()
-        try fixture.addingLink("alias", to: Self.secretsFolder)
-
-        let output = try await fixture.snippet(
-            Self.patchCall(Self.envelope("*** Add File: alias/none.txt\n+new")), under: fixture.changesInFolderRule)
-
-        #expect(output.contains(PersonRule.deniedCode), "output: \(output)")
-        #expect(fixture.deniedFiles()[Self.missingFile] == .some(nil), "output: \(output)")
     }
 
     @Test(
@@ -725,39 +578,7 @@ struct EditContentReadRuleTests {
     func theProgressEventHidesTheContent(_ call: String) async throws {
         let fixture = try Fixture()
 
-        let details = try await fixture.progressDetails(of: call, under: fixture.rule(.readFile))
-
-        #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
-        #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
-    }
-
-    @Test("the progress event of a delete of a link has no content of its denied target")
-    func theDeleteOfALinkHidesTheTarget() async throws {
-        let fixture = try Fixture()
-        let link = "docs/alias"
-        try FileManager.default.createSymbolicLink(
-            atPath: fixture.root.appendingPathComponent(link).path(percentEncoded: false),
-            withDestinationPath: "../\(Self.secretFile)")
-
-        let details = try await fixture.progressDetails(
-            of: Self.removeFile(link), under: fixture.rule(.readFileInFolder),
-            allowSymlinks: true)
-
-        #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
-        #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
-    }
-
-    @Test("a removed folder meets a rule on a folder below a link, also with a slash at the end of its path")
-    func aRemovedFolderBelowALinkHidesTheContent() async throws {
-        let fixture = try Fixture()
-        let inner = fixture.root.appendingPathComponent("\(Self.secretsFolder)/sub/inner")
-        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
-        try Self.content.write(to: inner.appendingPathComponent("key.txt"), atomically: true, encoding: .utf8)
-        let linked = try fixture.linkingTheDeniedFolder()
-        let rule = PersonRule(commands: [Self.readFile], folders: linked.folders.map { $0 + "sub/inner/" })
-        let path = "\(Self.secretsFolder)/sub/"
-
-        let details = try await fixture.progressDetails(of: Self.removeFolder(path), under: rule)
+        let details = try await fixture.progressDetails(of: call, under: Self.readRule)
 
         #expect(details.contains { FileChangeSet(operationEventDetail: $0) != nil }, "details: \(details)")
         #expect(!details.contains { $0.contains(Self.mark) }, "details: \(details)")
@@ -768,24 +589,21 @@ struct EditContentReadRuleTests {
         let fixture = try Fixture()
 
         let details = try await fixture.progressDetails(
-            of: Self.edit(Self.openFile, find: Self.uniqueFind), under: fixture.rule(.readFileInFolder))
+            of: Self.edit(Self.openFile, find: Self.uniqueFind), under: Self.otherRule)
 
         #expect(details.contains { $0.contains(Self.mark) }, "details: \(details)")
     }
 
-    @Test(
-        "a folder rule lets an edit outside the folder give its content",
-        arguments: [Denial.readFileInFolder, .readsInFolder])
-    func anEditOutsideTheDeniedFolderGivesTheContent(_ denial: Denial) async throws {
+    @Test("a rule on another operation lets an edit give its content")
+    func anEditUnderAnotherRuleGivesTheContent() async throws {
         let fixture = try Fixture()
-        let rule = fixture.rule(denial)
 
         let failed = try await fixture.snippet(
             "tools.files.edit({ path: \(Self.literal(Self.openFile)), find: [\(Self.literal(Self.similarFind))], "
-                + "replace: [\(Self.literal(Self.replacement))] })", under: rule)
+                + "replace: [\(Self.literal(Self.replacement))] })", under: Self.otherRule)
         let applied = try await fixture.snippet(
             "tools.files.edit({ path: \(Self.literal(Self.openFile)), find: [\(Self.literal(Self.uniqueFind))], "
-                + "replace: [\(Self.literal(Self.replacement))] })", under: rule)
+                + "replace: [\(Self.literal(Self.replacement))] })", under: Self.otherRule)
 
         #expect(failed.contains(Self.mark), "output: \(failed)")
         #expect(applied.contains(Self.mark), "output: \(applied)")

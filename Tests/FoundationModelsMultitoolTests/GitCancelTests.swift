@@ -100,7 +100,7 @@ struct GitCancelTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
         let outcome = await Self.inCancelledTask(repository) { opened throws(LibGit2Error) in
-            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil, omitting: nil)
+            try opened.commitPatch(forRevision: Self.headRevision, limitedTo: nil)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -191,7 +191,7 @@ struct GitCancelTests {
     @Test("the print of a patch stops at a cancel")
     func thePrintOfAPatchStopsAtACancel() async throws {
         let outcome = try await Self.inCancelledTaskWithHeadDiff { diff throws(LibGit2Error) in
-            try LibGit2Repository.patchText(of: diff, omitting: nil)
+            try LibGit2Repository.patchText(of: diff)
         }
 
         #expect(Self.error(of: outcome) == LibGit2.cancelled)
@@ -347,7 +347,7 @@ struct GitCancelTests {
 
         let codes = try await Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            let graph = FilesGraph(context: FileContext(root: root, deniedPaths: .none), folderWatch: .none)
+            let graph = FilesGraph(context: FileContext(root: root), folderWatch: .none)
             return try await GraphQLReply.run("{ files { items { path } } }", on: graph).codes
         }.value
 
@@ -380,7 +380,7 @@ struct GitCancelTests {
     @Test("the glob and the grep of the files end with the cancel", arguments: FileSearch.allCases)
     func theGlobAndTheGrepOfTheFilesEndWithTheCancel(_ search: FileSearch) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
-        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory), deniedPaths: .none)
+        let context = FileContext(root: TestSupport.canonicalDirectory(repository.workDirectory))
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -419,7 +419,7 @@ struct GitCancelTests {
     func theLoopOfTheAutomaticDiffOverTheFilesStopsAtACancel() async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
         let status = try context.status().get()
 
         let changes = await Task {
@@ -459,7 +459,7 @@ struct GitCancelTests {
     func eachGitVerbThrowsTheCancel(_ verb: VerbCall) async throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
         try repository.write("changed\n", to: "a.txt")
-        let context = GitContext(root: repository.workDirectory, deniedPaths: .none)
+        let context = GitContext(root: repository.workDirectory)
 
         let isCancellation = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

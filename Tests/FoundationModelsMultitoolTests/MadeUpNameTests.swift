@@ -49,7 +49,7 @@ struct MadeUpNameTests {
         try Data(text.utf8).write(to: root.appendingPathComponent("a.txt"))
         let store = TestSupport.makeTemporaryDirectory(named: "MadeUpNameTests-store")
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .withShell(storeDirectory: store.appendingPathComponent(".shell"), defaultWorkingDirectory: root)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))

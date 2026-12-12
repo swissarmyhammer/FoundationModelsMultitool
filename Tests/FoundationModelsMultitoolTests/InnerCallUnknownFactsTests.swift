@@ -27,14 +27,14 @@ struct InnerCallUnknownFactsTests {
     /// The name of the MCP server of the tests.
     static let serverName = "scripted"
 
-    /// The folder of the read rule: an absolute path, as Rules reads a folder.
+    /// The folder of the paths in the arguments of the calls.
     static let secretFolder = "/work/secrets/"
 
-    /// An absolute path in the folder of the read rule.
+    /// An absolute path in that folder.
     static let secretPath = secretFolder + "key.txt"
 
-    /// The rule "never read files under secrets/".
-    static let readSecrets = PersonRule(actions: [.read], folders: [secretFolder])
+    /// The rule "never read".
+    static let readSecrets = PersonRule(actions: [.read])
 
     /// The rule "never delete".
     static let neverDelete = PersonRule(actions: [.delete])
@@ -42,7 +42,7 @@ struct InnerCallUnknownFactsTests {
     /// The rule about `first-read` only.
     static let neverFirstRead = PersonRule(actions: [], firstRead: true)
 
-    /// The call of the tool of no known kind, with a path in the folder of the read rule.
+    /// The call of the tool of no known kind, with a path in a folder.
     static let unknownKindCall =
         #"tools.\#(UnknownKindTool.group).\#(UnknownKindTool.toolName)({ path: "\#(secretPath)" })"#
 
@@ -52,7 +52,7 @@ struct InnerCallUnknownFactsTests {
     /// The call of the wrapped tool of one operation, which says that it only reads.
     static let wrappedCall = "tools.\(ProbeOperationTool.group).\(ProbeOperationTool.toolName)({})"
 
-    /// The call of the MCP tool with no hints, with a text in the folder of the read rule.
+    /// The call of the MCP tool with no hints, with a text in a folder.
     static let noHintsCall = mcpCall(ScriptedServer.echoToolName)
 
     /// One MCP tool with hints that claim less than each fact.

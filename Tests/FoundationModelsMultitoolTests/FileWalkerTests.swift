@@ -258,11 +258,10 @@ import Testing
             roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns([]),
-            deniedPaths: .none,
             accept: { _, walkRelativePath in walkRelativePath == "b.txt" },
             build: { _, sessionRelativePath in sessionRelativePath }
         )
-        #expect(accepted.found == [nestedFile])
+        #expect(accepted == [nestedFile])
 
         let dropped = await FileWalker.walkAndFilter(
             walkRoot: root,
@@ -270,11 +269,10 @@ import Testing
             roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns([]),
-            deniedPaths: .none,
             accept: { _, _ in true },
             build: { _, sessionRelativePath in sessionRelativePath == rootFile ? nil : sessionRelativePath }
         )
-        #expect(dropped.found == [nestedFile])
+        #expect(dropped == [nestedFile])
     }
 
     /// The visiting walk applies the acceptance predicate against the
@@ -290,7 +288,6 @@ import Testing
             roots: [root],
             respectGitIgnore: false,
             excludePatterns: ExcludePatterns([]),
-            deniedPaths: .none,
             accept: { _, walkRelativePath in walkRelativePath == nestedFile },
             visit: { _, sessionRelativePath in visited.append(sessionRelativePath) }
         )
@@ -304,7 +301,7 @@ import Testing
     /// consulting the validation closure at all.
     @Test func resolveRequestedPathFallsBackToTheSessionRoot() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         let resolved = FileWalker.resolveRequestedPath(nil, in: context) { _ in
             .failure(PathViolation("the fallback must not validate"))
         }
@@ -314,7 +311,7 @@ import Testing
     /// A given requested path resolves to whatever the validation returns.
     @Test func resolveRequestedPathValidatesAGivenPath() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         let resolved = FileWalker.resolveRequestedPath("sub", in: context) { path in
             .success(context.root.appendingPathComponent(path, isDirectory: true))
         }
@@ -325,7 +322,7 @@ import Testing
     /// allowed, and the violation carries the guard's corrective message.
     @Test func boundDirectoryRefusesTheFilesystemRoot() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         let result = FileWalker.boundDirectory(URL(fileURLWithPath: "/"), in: context)
         #expect(throws: PathViolation.self) { try result.get() }
     }
@@ -334,7 +331,7 @@ import Testing
     /// session-relative paths share one prefix model.
     @Test func boundDirectoryCanonicalizesTheSurvivingDirectory() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileWalkerTests")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         let result = FileWalker.boundDirectory(root, in: context)
         #expect(result == .success(TestSupport.canonicalDirectory(root)))
     }

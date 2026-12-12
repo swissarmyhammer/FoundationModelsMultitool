@@ -59,7 +59,7 @@ import Testing
     /// - Throws: whatever `MultiTool.call(arguments:)` throws.
     private static func run(_ code: String) async throws -> String {
         let registry = try MultiTool.Builder(mode: .open).withFiles(
-            root: try makeRoot(), deniedPaths: .none, folderWatch: .none
+            root: try makeRoot(), folderWatch: .none
         ).buildRegistry()
         return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
@@ -281,7 +281,7 @@ import Testing
         // this test for the run's checkout.
         let root = try Self.makeRoot().path
         let registry = try MultiTool.Builder(mode: .open).withFiles(
-            root: URL(fileURLWithPath: root), deniedPaths: .none, folderWatch: .none
+            root: URL(fileURLWithPath: root), folderWatch: .none
         ).buildRegistry()
         let output = try await MultiTool(registry: registry).call(
             arguments: RunCodeArguments(

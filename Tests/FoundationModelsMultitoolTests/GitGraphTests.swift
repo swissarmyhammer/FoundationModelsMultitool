@@ -105,7 +105,7 @@ struct GitGraphTests {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
         let problems = await GraphQLEndpointConformance.problems(
-            of: GitGraph(root: repository.workDirectory, deniedPaths: .none), scope: .sessionFolder, codes: GitGraphError.codes,
+            of: GitGraph(root: repository.workDirectory), scope: .sessionFolder, codes: GitGraphError.codes,
             exceptions: [GraphQLConventionException(rule: .changes, removedBy: Self.noChangeFeedCard)])
         // The repository deletes its folder when it goes, thus it stays to the end of the check.
         withExtendedLifetime(repository) {}
@@ -119,7 +119,7 @@ struct GitGraphTests {
     func theGitCapabilityGivesNoTool() throws {
         let (repository, _) = try GitTestHistory.makeThreeCommits()
 
-        #expect(GitCapability(root: repository.workDirectory, deniedPaths: .none).tools.isEmpty)
+        #expect(GitCapability(root: repository.workDirectory).tools.isEmpty)
     }
 
     // MARK: - Commits
@@ -340,7 +340,7 @@ struct GitGraphTests {
         }
 
         let problems = await GraphQLPageConformance.problems(
-            ofList: "branches", on: GitGraph(root: repository.workDirectory, deniedPaths: .none))
+            ofList: "branches", on: GitGraph(root: repository.workDirectory))
 
         #expect(problems.isEmpty, "problems: \(problems)")
     }
@@ -523,7 +523,7 @@ struct GitGraphTests {
     func aFolderInNoRepositoryGivesGitFailed() async throws {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
-        let reply = try await GraphQLReply.run("{ status { isClean } }", on: GitGraph(root: outside, deniedPaths: .none))
+        let reply = try await GraphQLReply.run("{ status { isClean } }", on: GitGraph(root: outside))
 
         #expect(reply.codes == [GitGraphError.Code.gitFailed.rawValue])
     }
@@ -535,7 +535,7 @@ struct GitGraphTests {
     /// - Returns: The endpoint.
     /// - Throws: When the history cannot be made.
     private static func makeGraph() throws -> GitGraph {
-        GitGraph(root: try GitTestHistory.makeThreeCommits().repository.workDirectory, deniedPaths: .none)
+        GitGraph(root: try GitTestHistory.makeThreeCommits().repository.workDirectory)
     }
 
     /// Runs one document on an endpoint over a repository.
@@ -546,7 +546,7 @@ struct GitGraphTests {
     /// - Returns: The response.
     /// - Throws: What the endpoint throws.
     private static func run(_ document: String, in repository: TemporaryGitRepository) async throws -> GraphQLReply {
-        try await GraphQLReply.run(document, on: GitGraph(root: repository.workDirectory, deniedPaths: .none))
+        try await GraphQLReply.run(document, on: GitGraph(root: repository.workDirectory))
     }
 
     /// Runs one document that must give no error, and reads one object of

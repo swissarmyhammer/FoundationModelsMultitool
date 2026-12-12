@@ -56,7 +56,7 @@ struct DeleteAliasFactTests {
         try Data("hello\n".utf8).write(to: file)
         let recorder = Recorder()
         let registry = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .withInnerCallCheck(recorder.check)
             .buildRegistry()
         let output = try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
@@ -109,7 +109,7 @@ struct DeleteAliasFactTests {
             "deleteDirectory file", "delete_file", "delete files", "rm",
         ])
     func aDeleteOpHasTheFact(_ op: String) throws {
-        let tool = try FilesTool(root: TestSupport.makeTemporaryDirectory(named: "DeleteAliasOp"), deniedPaths: .none)
+        let tool = try FilesTool(root: TestSupport.makeTemporaryDirectory(named: "DeleteAliasOp"))
 
         let operation = OperationLookup.operation(
             of: tool, arguments: GeneratedContent(properties: ["op": op, "path": "a.txt"]))
@@ -137,7 +137,7 @@ struct DeleteAliasFactTests {
 
     @Test("the files tool gives trash file no fact delete", arguments: ["trash file", "trash"])
     func theTrashOpHasNoDeleteFact(_ op: String) throws {
-        let tool = try FilesTool(root: TestSupport.makeTemporaryDirectory(named: "DeleteAliasOp"), deniedPaths: .none)
+        let tool = try FilesTool(root: TestSupport.makeTemporaryDirectory(named: "DeleteAliasOp"))
 
         let operation = OperationLookup.operation(
             of: tool, arguments: GeneratedContent(properties: ["op": op, "path": "a.txt"]))

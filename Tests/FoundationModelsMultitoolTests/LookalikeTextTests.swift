@@ -11,7 +11,6 @@ import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
-import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -146,21 +145,6 @@ struct LookalikeTextTests {
         #expect(check.works.count == 2, "checked: \(check.works.map(\.argumentTexts)), response: \(response)")
     }
 
-    // MARK: - The files that a call reaches
-
-    @Test("the second question of a read names each of two files whose paths look the same", arguments: pairs)
-    func eachReachedFileIsAsked(_ pair: Pair) async throws {
-        let paths = ["/no-such-folder/\(pair.plain)", "/no-such-folder/\(pair.lookalike)"]
-        let asked = Mutex<[[UInt8]]>([])
-        let questions = ReadQuestions()
-        questions.add { reached in asked.withLock { all in all = reached.map { path in Array(path.utf8) } } }
-
-        try await ReadReach.asking(questions) { ReadReach.note(paths) }
-
-        let bytes = asked.withLock { $0 }
-        #expect(Set(bytes) == Set(paths.map { path in Array(path.utf8) }), "asked: \(bytes)")
-    }
-
     // MARK: - The session of a check
 
     /// A session id with a `K`, which the Kelvin sign looks the same as.
@@ -235,7 +219,7 @@ struct LookalikeTextTests {
         try repository.createBranch(named: pair.plain)
 
         let reply = try await GraphQLReply.run(
-            "{ branch(name: \"\(pair.lookalike)\") { name } }", on: GitGraph(root: repository.workDirectory, deniedPaths: .none))
+            "{ branch(name: \"\(pair.lookalike)\") { name } }", on: GitGraph(root: repository.workDirectory))
 
         #expect(reply.data?["branch"] is NSNull, "data: \(String(describing: reply.data))")
     }
@@ -326,7 +310,7 @@ struct LookalikeTextTests {
         try repository.commit(message: "one")
         try repository.stageEntry(at: "\(Self.composed).txt", holding: "one\n")
         try repository.stageEntry(at: "\(Self.decomposed).txt", holding: "two\n")
-        let graph = GitGraph(root: repository.workDirectory, deniedPaths: .none)
+        let graph = GitGraph(root: repository.workDirectory)
         var paths: [[UInt8]] = []
         var after = ""
 

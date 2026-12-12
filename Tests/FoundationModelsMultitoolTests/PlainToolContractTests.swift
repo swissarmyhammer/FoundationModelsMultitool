@@ -80,7 +80,7 @@ import Testing
     /// - Parameter root: the session working directory.
     /// - Returns: the context.
     private static func context(in root: URL) -> FileContext {
-        FileContext(root: root, deniedPaths: .none)
+        FileContext(root: root)
     }
 
     /// Require that a result carries the outside-the-root correction.

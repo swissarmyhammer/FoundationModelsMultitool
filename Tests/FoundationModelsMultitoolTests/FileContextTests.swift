@@ -20,7 +20,7 @@ import Testing
     /// and the guard enforces the session root as the workspace boundary.
     @Test func exposesRootGuardAndReadOnlyFlag() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileContextTests")
-        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
+        let context = FileContext(root: root, readOnly: true)
         #expect(context.root == root)
         #expect(context.readOnly)
         #expect(context.pathGuard.workspaceRoot == root)
@@ -28,7 +28,7 @@ import Testing
 
     /// A `FileContext` permits the mutating verbs unless a caller opts out.
     @Test func defaultsToReadWrite() {
-        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FileContextTests"), deniedPaths: .none)
+        let context = FileContext(root: TestSupport.makeTemporaryDirectory(named: "FileContextTests"))
         #expect(!context.readOnly)
     }
 
@@ -41,7 +41,7 @@ import Testing
         let file = secondary.appendingPathComponent("vendored.txt")
         try "content".write(to: file, atomically: true, encoding: .utf8)
 
-        let context = FileContext(root: root, additionalRoots: [secondary], deniedPaths: .none)
+        let context = FileContext(root: root, additionalRoots: [secondary])
         #expect(context.pathGuard.additionalWorkspaceRoots == [secondary])
         let resolved = try context.pathGuard.validatePath(file.path).get()
         #expect(resolved.lastPathComponent == "vendored.txt")
@@ -54,7 +54,7 @@ import Testing
     /// drains an empty change set.
     @Test func defaultJournalIsDisabledAndDropsRecords() async {
         let root = TestSupport.makeTemporaryDirectory(named: "FileContextTests")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
         #expect(!context.changes.isRecording)
 
         await context.changes.record(FileChange(kind: .add, path: "/tmp/new.txt", newContent: "hello\n"))
@@ -68,7 +68,7 @@ import Testing
     /// same way.
     @Test func recordsChangesWiresARecordingJournalWithACanonicalRoot() {
         let root = TestSupport.makeTemporaryDirectory(named: "FileContextTests")
-        let context = FileContext(root: root, recordsChanges: true, deniedPaths: .none)
+        let context = FileContext(root: root, recordsChanges: true)
         #expect(context.changes.isRecording)
         #expect(context.changes.root == TestSupport.canonicalDirectory(root))
     }

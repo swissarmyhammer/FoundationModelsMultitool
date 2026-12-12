@@ -96,7 +96,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let directory = TestSupport.path(Self.directoryName, in: root)
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: false)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -112,7 +112,7 @@ import Testing
     @Test func directoryWithFilesWithoutRecursiveIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -129,7 +129,7 @@ import Testing
     @Test func recursiveRemovalRemovesTheTree() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
 
@@ -149,7 +149,7 @@ import Testing
             atPath: linkPath,
             withDestinationPath: TestSupport.path(Self.directoryName, in: root)
         )
-        let context = FileContext(root: root, allowSymlinks: true, deniedPaths: .none)
+        let context = FileContext(root: root, allowSymlinks: true)
 
         let result = try await Self.removeDirectory(path: Self.linkName, recursive: true, in: context)
 
@@ -167,7 +167,7 @@ import Testing
     /// A path with nothing at it gives a correction.
     @Test func missingPathIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, in: context)
 
@@ -180,7 +180,7 @@ import Testing
     @Test func regularFileIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let filePath = try TestSupport.seed(Self.fileName, contents: Self.fileContent, in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: Self.fileName, recursive: true, in: context)
 
@@ -193,7 +193,7 @@ import Testing
     @Test func sessionRootIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(path: root.path, recursive: true, in: context)
 
@@ -209,7 +209,7 @@ import Testing
     @Test func additionalWorkspaceRootIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let additional = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
-        let context = FileContext(root: root, additionalRoots: [additional], deniedPaths: .none)
+        let context = FileContext(root: root, additionalRoots: [additional])
 
         let result = try await Self.removeDirectory(path: additional.path, recursive: true, in: context)
 
@@ -223,7 +223,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: outside)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.removeDirectory(
             path: TestSupport.path(Self.directoryName, in: outside),
@@ -255,7 +255,7 @@ import Testing
             atPath: TestSupport.path(folderLinkName, in: root),
             withDestinationPath: outside.path
         )
-        let context = FileContext(root: root, allowSymlinks: true, deniedPaths: .none)
+        let context = FileContext(root: root, allowSymlinks: true)
 
         let result = try await Self.removeDirectory(path: "\(folderLinkName)/\(Self.linkName)", in: context)
 
@@ -268,7 +268,7 @@ import Testing
     @Test func readOnlySessionIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, readOnly: true, deniedPaths: .none)
+        let context = FileContext(root: root, readOnly: true)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
 
@@ -284,7 +284,7 @@ import Testing
     @Test func recordingSessionRecordsADeleteForEachFile() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
         try Self.makeTree(in: root)
-        let context = FileContext(root: root, recordsChanges: true, deniedPaths: .none)
+        let context = FileContext(root: root, recordsChanges: true)
 
         let result = try await Self.removeDirectory(path: Self.directoryName, recursive: true, in: context)
         #expect(result.correction == nil)

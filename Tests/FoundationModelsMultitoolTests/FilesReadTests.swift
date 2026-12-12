@@ -47,7 +47,7 @@ import Testing
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let fileURL = root.appendingPathComponent(name, isDirectory: false)
         try data.write(to: fileURL)
-        return (FileContext(root: root, deniedPaths: .none), fileURL.path)
+        return (FileContext(root: root), fileURL.path)
     }
 
     /// Write `text` (UTF-8) to a file named `name` inside a fresh temporary directory.
@@ -395,7 +395,7 @@ import Testing
     @Test func missingPathIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let missing = root.appendingPathComponent("does-not-exist.txt", isDirectory: false)
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.read(path: missing.path, in: context)
         let message = try #require(result.correction)
@@ -408,7 +408,7 @@ import Testing
     @Test func pathOutsideTheRootIsCorrective() async throws {
         let root = TestSupport.makeTemporaryDirectory(named: "FilesReadTests")
         let (_, outsidePath) = try Self.makeContext(writing: "secret\n")
-        let context = FileContext(root: root, deniedPaths: .none)
+        let context = FileContext(root: root)
 
         let result = try await Self.read(path: outsidePath, in: context)
         let message = try #require(result.correction)

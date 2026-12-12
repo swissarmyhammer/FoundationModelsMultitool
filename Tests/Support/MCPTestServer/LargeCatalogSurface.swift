@@ -143,7 +143,7 @@ public func makeLargeCatalogSurface(
         connectedServers.append(connected)
     }
     let registry = try await MultiTool.Builder(mode: .open)
-        .withFiles(root: root, readOnly: false, deniedPaths: .none, folderWatch: .none)
+        .withFiles(root: root, readOnly: false, folderWatch: .none)
         .withShell(
             storeDirectory: root.appendingPathComponent(shellStoreDirectoryName, isDirectory: true))
         .withMCP(servers: connectedServers)

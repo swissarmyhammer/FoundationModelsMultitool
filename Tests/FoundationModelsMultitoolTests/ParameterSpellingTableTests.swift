@@ -58,9 +58,9 @@ struct ParameterSpellingTableTests {
         let sessions = try SessionsTool(directory: InMemorySessionDirectory())
         let servers = try serversTool()
         return try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
             .withCapability(ShellCapability(storeDirectory: root.appendingPathComponent(".shell")))
-            .withGit(root: root, deniedPaths: .none)
+            .withGit(root: root)
             .withEnvironment(context: InjectedEnvironment.context())
             .withCapability(SnapshotsCapability(store: SnapshotStore(directory: root.appendingPathComponent("snap"))))
             .withWeb(configuration: WebConfiguration(providers: []))
@@ -98,7 +98,7 @@ struct ParameterSpellingTableTests {
     private static func makeOperationTools() throws -> [any OperationDescribing] {
         let root = TestSupport.makeTemporaryDirectory(named: "spelling-table-direct")
         return try [
-            FilesTool(root: root, deniedPaths: .none),
+            FilesTool(root: root),
             ShellTool(
                 runner: ShellRunner(
                     state: ShellState(preferredDirectory: root.appendingPathComponent(".shell")),

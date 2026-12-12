@@ -51,7 +51,7 @@ struct ParameterSpellingSecurityTests {
         try Data(deniedText.utf8).write(to: root.appendingPathComponent(deniedFile))
         try Data("open\n".utf8).write(to: root.appendingPathComponent(openFile))
         let builder = try MultiTool.Builder(mode: .open)
-            .withFiles(root: root, deniedPaths: .none, folderWatch: .none)
+            .withFiles(root: root, folderWatch: .none)
         return try await run(code, in: builder) { $0.contains(deniedFile) }
     }
 
@@ -134,16 +134,13 @@ struct ParameterSpellingSecurityTests {
         }
     }
 
-    /// The arguments of each question as the caller wrote them: with no list of the files that the call touches
-    /// (`ReadReach.pathsKey`).
+    /// The arguments of each question as dictionaries.
     ///
     /// - Parameter seen: The arguments that the check got, as JSON.
     /// - Returns: For each question, its fields.
     /// - Throws: When the arguments of a question are no JSON object.
     private static func writtenFields(of seen: [String]) throws -> [NSDictionary] {
-        try fields(of: seen).map { question in
-            question.filter { $0.key != ReadReach.pathsKey } as NSDictionary
-        }
+        try fields(of: seen).map { question in question as NSDictionary }
     }
 
     /// `includeTrashed` is an alias of the `trashed` that `search sessions`
@@ -184,15 +181,13 @@ struct ParameterSpellingSecurityTests {
             "seen: \(seen), output: \(output)")
     }
 
-    /// A search reads files that its arguments do not name, so the check gets
-    /// the call a second time, with those files (`ReadReach`). The two
-    /// questions have the names of the parameters, and the files under
-    /// `readPaths`: the first one the folder that the call names.
-    @Test("each of the two questions about a read of an operation has the names of its parameters")
-    func theSecondQuestionHasTheNamesOfTheParameters() async throws {
+    /// The question about a search has the names of the parameters of the
+    /// operation, not the spellings of the call.
+    @Test("the question about a read of an operation has the names of its parameters")
+    func theQuestionHasTheNamesOfTheParameters() async throws {
         let root = TestSupport.canonicalDirectory(TestSupport.makeTemporaryDirectory(named: "spelling-reach"))
         try Data("\(Self.deniedText)\n".utf8).write(to: root.appendingPathComponent(Self.openFile))
-        let files = try FilesTool(root: root, deniedPaths: .none)
+        let files = try FilesTool(root: root)
         let builder = MultiTool.Builder(mode: .open).withOperationTool(noun: files.name, tool: files)
 
         let (output, seen) = try await Self.run(
@@ -201,8 +196,7 @@ struct ParameterSpellingSecurityTests {
 
         let questions = try Self.fields(of: seen)
         #expect(
-            questions.map { Set($0.keys) }
-                == Array(repeating: ["pattern", "path", ReadReach.pathsKey], count: 2),
+            questions.map { Set($0.keys) } == [["pattern", "path"]],
             "seen: \(seen), output: \(output)")
     }
 
@@ -322,7 +316,7 @@ struct ParameterSpellingSecurityTests {
     private static func filesVerb(_ name: String) throws -> any Tool {
         let registry = try MultiTool.Builder(mode: .open)
             .withFiles(
-                root: TestSupport.makeTemporaryDirectory(named: "spelling-verb"), deniedPaths: .none,
+                root: TestSupport.makeTemporaryDirectory(named: "spelling-verb"),
                 folderWatch: .none)
             .buildRegistry()
         return try #require(registry.tools["files.\(name)"])

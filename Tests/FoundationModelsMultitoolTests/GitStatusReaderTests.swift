@@ -34,7 +34,7 @@ struct GitStatusReaderTests {
         try repository.stage("src/lib/n.txt")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let status = try GitContext(root: root, deniedPaths: .none).status().get()
+        let status = try GitContext(root: root).status().get()
 
         #expect(
             status
@@ -51,7 +51,7 @@ struct GitStatusReaderTests {
         try repository.write("a\n", to: "a.txt")
         try repository.commit(message: "first")
 
-        let status = try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get()
+        let status = try GitContext(root: repository.workDirectory).status().get()
 
         #expect(
             status
@@ -69,7 +69,7 @@ struct GitStatusReaderTests {
         try repository.write("initial content", to: "initial.txt")
         try repository.commit(message: "Initial commit")
 
-        #expect(try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get().allFiles.isEmpty)
+        #expect(try GitContext(root: repository.workDirectory).status().get().allFiles.isEmpty)
     }
 
     /// A staged new file is in the list of all files. A port of
@@ -82,7 +82,7 @@ struct GitStatusReaderTests {
         try repository.write("staged content", to: "staged.txt")
         try repository.stage("staged.txt")
 
-        #expect(try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get().allFiles == ["staged.txt"])
+        #expect(try GitContext(root: repository.workDirectory).status().get().allFiles == ["staged.txt"])
     }
 
     /// A changed file that is not staged is in the list of all files. A port
@@ -94,7 +94,7 @@ struct GitStatusReaderTests {
         try repository.commit(message: "Initial commit")
         try repository.write("modified", to: "file.txt")
 
-        #expect(try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get().allFiles == ["file.txt"])
+        #expect(try GitContext(root: repository.workDirectory).status().get().allFiles == ["file.txt"])
     }
 
     /// A file that git does not track is in the list of all files. A port of
@@ -106,7 +106,7 @@ struct GitStatusReaderTests {
         try repository.commit(message: "Initial commit")
         try repository.write("untracked content", to: "untracked.txt")
 
-        #expect(try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get().allFiles == ["untracked.txt"])
+        #expect(try GitContext(root: repository.workDirectory).status().get().allFiles == ["untracked.txt"])
     }
 
     /// The list of all files holds each file of the four lists one time, in
@@ -132,7 +132,7 @@ struct GitStatusReaderTests {
         try repository.stage("old.txt")
         try repository.stage("new.txt")
 
-        let status = try GitContext(root: repository.workDirectory, deniedPaths: .none).status().get()
+        let status = try GitContext(root: repository.workDirectory).status().get()
 
         #expect(status.allFiles == ["existing.txt", "new.txt", "staged.txt", "untracked.txt"])
     }
@@ -147,7 +147,7 @@ struct GitStatusReaderTests {
         try repository.stageRename(from: "src/old.txt", to: "src/lib/new.txt")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let status = try GitContext(root: root, deniedPaths: .none).status().get()
+        let status = try GitContext(root: root).status().get()
 
         #expect(status.renamed == ["lib/new.txt"])
         #expect(status.oldPathsOfRenamedFiles == ["lib/new.txt": "old.txt"])
@@ -165,7 +165,7 @@ struct GitStatusReaderTests {
         try repository.stageRename(from: "old.txt", to: "src/new.txt")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let status = try GitContext(root: root, deniedPaths: .none).status().get()
+        let status = try GitContext(root: root).status().get()
 
         #expect(status.renamed == ["new.txt"])
         #expect(status.oldPathsOfRenamedFiles.isEmpty)
@@ -183,7 +183,7 @@ struct GitStatusReaderTests {
         try repository.stageRename(from: "src/old.txt", to: "outside.txt")
         let root = repository.workDirectory.appendingPathComponent("src", isDirectory: true)
 
-        let status = try GitContext(root: root, deniedPaths: .none).status().get()
+        let status = try GitContext(root: root).status().get()
 
         #expect(
             status
@@ -199,7 +199,7 @@ struct GitStatusReaderTests {
         let outside = TestSupport.makeTemporaryDirectory(named: Self.testDirectoryName)
 
         let rejection = try #require(throws: CorrectiveRejection.self) {
-            try GitContext(root: outside, deniedPaths: .none).status().get()
+            try GitContext(root: outside).status().get()
         }
 
         #expect(rejection.correctiveMessage.contains("not in a git repository"))

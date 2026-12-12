@@ -32,7 +32,7 @@ struct FilesBareSessionTests {
         let root = LiveRouterFixture.makeTempDir()
         let fileURL = root.appendingPathComponent(filesBareSessionFileName, isDirectory: false)
         try Data(filesBareSessionFileText.utf8).write(to: fileURL)
-        let capability = try FilesCapability(root: root, deniedPaths: .none, folderWatch: .testProcessWatcher)
+        let capability = try FilesCapability(root: root, folderWatch: .testProcessWatcher)
 
         try await runBareSessionScenario(
             named: filesBareSessionScenarioName,

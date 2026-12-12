@@ -32,6 +32,6 @@ extension FilesFolderWatch {
 
     /// The watch of the session folder with ``TestFolderWatcher/shared``, the
     /// one folder watcher of the test process. A test gives it to
-    /// `withFiles(root:deniedPaths:folderWatch:)` and to `FilesCapability`.
+    /// `withFiles(root:folderWatch:)` and to `FilesCapability`.
     public static let testProcessWatcher = FilesFolderWatch.watcher(TestFolderWatcher.shared)
 }
