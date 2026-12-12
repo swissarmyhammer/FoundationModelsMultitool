@@ -206,6 +206,33 @@ import Testing
         #expect(try RunOutput.decoded([AnyScalar].self, from: output) == [.bool(true), .number(2), .bool(true), .bool(true), .number(2)])
     }
 
+    /// The text of a file whose own lines start like the line numbers of a numbered read.
+    private static let numberedLookingContent = "12: foo\n13: bar\n"
+
+    @Test("a plain read keeps a line that starts like a line number in its text")
+    func aPlainReadKeepsItsLinesAsTheyAre() async throws {
+        let output = try await Self.run(
+            #"""
+            await tools.files.write({ path: "keys.yaml", content: "12: foo\n13: bar\n" });
+            const r = await tools.files.read({ path: "keys.yaml", format: "plain" });
+            return r.slice(0, 100);
+            """#)
+
+        #expect(try RunOutput.decoded(String.self, from: output) == String(Self.numberedLookingContent.dropLast()))
+    }
+
+    @Test("a numbered read has its line numbers removed from its text, and only those")
+    func aNumberedReadStripsOnlyItsLineNumbers() async throws {
+        let output = try await Self.run(
+            #"""
+            await tools.files.write({ path: "keys.yaml", content: "12: foo\n13: bar\n" });
+            const r = await tools.files.read({ path: "keys.yaml" });
+            return r.slice(0, 100);
+            """#)
+
+        #expect(try RunOutput.decoded(String.self, from: output) == String(Self.numberedLookingContent.dropLast()))
+    }
+
     // MARK: - 5. A list-shaped result used as its array
 
     /// The value of the glob-as-array snippet.

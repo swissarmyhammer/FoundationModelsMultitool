@@ -277,8 +277,11 @@ enum EditEngine {
 
         /// The diagnostics of the diff, or `nil` when there is none.
         ///
-        /// Two diagnostics can be here, in this order:
+        /// Three diagnostics can be here, in this order:
         ///
+        /// - When every line of the `find` starts with a line number that ascends
+        ///   by one, as in a numbered read, the note says the line numbers are
+        ///   not part of the file.
         /// - When an expected line and an actual line differ only by Unicode
         ///   confusable punctuation (equal after ``EditMatch/foldConfusables(_:)``
         ///   and a whitespace trim), the note points at the first differing
@@ -877,13 +880,47 @@ enum EditEngine {
         let actual = lineTexts(of: span.text)
         let alignment = LineDiff.alignment(from: expected, to: actual)
         let wholeReplacement = alignment.isWholeReplacement ? LineDiff.wholeReplacementNote : nil
-        let notes = [confusableNote(expected: expected, actual: actual), wholeReplacement].compactMap { $0 }
+        let notes = [
+            lineNumberNote(expected: expected), confusableNote(expected: expected, actual: actual), wholeReplacement,
+        ].compactMap { $0 }
         return NearMiss(
             startLine: span.startLine,
             endLine: span.endLine,
             lines: diffLines(of: alignment),
             note: notes.isEmpty ? nil : notes.joined(separator: " ")
         )
+    }
+
+    /// The note for a `find` whose every line starts with a line number of a numbered read, or `nil`.
+    ///
+    /// The line numbers of `read file` (`12: text`) are not part of the file. A
+    /// `find` that holds them never matches, so the note says to send the lines
+    /// without them. The numbers must ascend by one from line to line, as they
+    /// do in a numbered read, so a `find` of text that merely holds a number does
+    /// not give the note.
+    ///
+    /// - Parameter expected: the `find`'s lines.
+    /// - Returns: the note, or `nil` when the lines do not all carry a line number.
+    private static func lineNumberNote(expected: [String]) -> String? {
+        let numbers = expected.compactMap(leadingLineNumber(of:))
+        guard numbers.count == expected.count, let first = numbers.first,
+            numbers.enumerated().allSatisfy({ $0.element == first + $0.offset })
+        else { return nil }
+        return "Each line of the find starts with a line number, as `read file` shows it. The line numbers are not"
+            + " part of the file: send the lines without them."
+    }
+
+    /// The separator between the line number and the text of a numbered line.
+    private static let lineNumberSeparator = ": "
+
+    /// The line number at the start of a numbered line: ASCII digits, a colon and a space.
+    ///
+    /// - Parameter line: one line.
+    /// - Returns: the number, or `nil` when the line does not start so.
+    private static func leadingLineNumber(of line: String) -> Int? {
+        let digits = line.prefix { $0.isASCII && $0.isNumber }
+        guard !digits.isEmpty, line.dropFirst(digits.count).hasPrefix(lineNumberSeparator) else { return nil }
+        return Int(digits)
     }
 
     /// The confusable-punctuation note for a near-miss, or `nil` when no line pair differs only by confusables.

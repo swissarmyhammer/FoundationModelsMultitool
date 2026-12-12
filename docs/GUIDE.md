@@ -263,7 +263,9 @@ same path guard and the same change journal:
   however similar it is, also when its first and last lines are equal to lines
   of the file. The edit changes nothing, and the status is `nearMiss`: the
   most similar lines come first, one page of them, and a note counts the
-  rest. Send the exact text.
+  rest. A `find` whose lines all start with a line number, as `read file`
+  shows it, gets a note that the line numbers are not part of the file. Send
+  the exact text.
 - `patchFiles` gives one result for each file of the patch. `action` is `added`,
   `modified`, `deleted` or `moved`, `path` is the path of the file, and `movedTo`
   is the new path of a moved file. One patch is one change in the `changes`

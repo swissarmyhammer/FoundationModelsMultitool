@@ -596,6 +596,7 @@ import Testing
         let nearMisses = try #require(resolution.nearMisses, "expected a no-match, got \(resolution)")
         let actual = nearMisses.flatMap(\.lines).filter { $0.change == .actual }.map(\.text)
         #expect(actual.contains("alpha"))
+        #expect(nearMisses.first?.note?.contains("line number") == true)
     }
 }
 
