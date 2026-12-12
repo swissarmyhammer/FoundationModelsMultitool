@@ -42,7 +42,7 @@ import FoundationModels
 /// | Path | What it does |
 /// |---|---|
 /// | `tools.web.search` | Finds pages on the web, and gives one page of ranked hits. |
-/// | `tools.web.read` | Downloads one page, and gives one window of its content. |
+/// | `tools.web.read` | Downloads one page to a file, and gives the path of the file and the start of its content. |
 public struct WebCapability: Capability {
 
     /// The one namespace that each verb of this capability renders under: the
@@ -70,15 +70,22 @@ public struct WebCapability: Capability {
     ///   - sessionConfiguration: The configuration of the one `URLSession` of
     ///     the capability. The default is `.ephemeral`. A test gives a
     ///     configuration whose `protocolClasses` holds a stub.
+    ///   - sessionFolder: The folder of the page files of the session. The
+    ///     default is a new folder that goes away with the capability. A host
+    ///     that wants the files tools to read the pages gives the same object
+    ///     here and its `url` as an additional root of the files capability:
+    ///     `MultiTool.Builder` does both.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations of ``WebTool`` cannot be fused.
     public init(
         configuration: WebConfiguration = .fromEnvironment(),
-        sessionConfiguration: URLSessionConfiguration = .ephemeral
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        sessionFolder: WebSessionFolder = WebSessionFolder()
     ) throws {
         // The one context of the session. The tool holds it, thus the two
         // operations share one session and the page files of the session.
-        let context = WebContext(configuration: configuration, sessionConfiguration: sessionConfiguration)
+        let context = WebContext(
+            configuration: configuration, sessionConfiguration: sessionConfiguration, sessionFolder: sessionFolder)
 
         self.tools = [try WebTool(context: context)]
     }

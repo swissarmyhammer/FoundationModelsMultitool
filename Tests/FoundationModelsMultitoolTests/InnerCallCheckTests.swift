@@ -96,8 +96,8 @@ struct InnerCallCheckTests {
                 .withFiles(root: root, folderWatch: .none)
                 .withCapability(try ShellCapability(runner: runner))
                 .withWeb(
-                    configuration: stub.inPageDirectory(
-                        WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))])),
+                    configuration: 
+                        WebConfiguration(providers: [.braveAPI(.literal(WebRun.testKey))]),
                     sessionConfiguration: stub.sessionConfiguration)
                 .withSessions(try SessionsTool(directory: InMemorySessionDirectory()))
                 .withMCP(servers: [server])

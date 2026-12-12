@@ -92,11 +92,9 @@ final class WebStub: Sendable {
     /// reply.
     static let endlessBodyStart = Data("the start of a body that never ends".utf8)
 
-    /// The folder of the page files of each fetcher of this stub. The stub
-    /// removes it when it goes away: the folder belongs to the test, and
-    /// not to a host.
-    let pageDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("WebStub-\(UUID().uuidString)", isDirectory: true)
+    /// The folder of the page files of each fetcher of this stub. The folder
+    /// goes away with the stub, as it goes away with a session.
+    let sessionFolder = WebSessionFolder()
 
     /// Makes a stub and registers it.
     ///
@@ -112,7 +110,6 @@ final class WebStub: Sendable {
     deinit {
         let identifier = identifier
         _ = Self.registry.withLock { $0.removeValue(forKey: identifier) }
-        try? FileManager.default.removeItem(at: pageDirectory)
     }
 
     /// A new ephemeral session configuration that sends each request to this
@@ -145,38 +142,12 @@ final class WebStub: Sendable {
 
     /// Makes a fetcher whose session sends each request to this stub.
     ///
-    /// The folder of the page files is ``pageDirectory``, also when `policy`
-    /// names another folder.
+    /// The folder of the page files is ``sessionFolder``.
     ///
     /// - Parameter policy: The limits and the user agent of the fetcher.
     /// - Returns: The fetcher.
     func makeFetcher(policy: WebFetchPolicy = WebFetchPolicy()) -> WebFetcher {
-        WebFetcher(
-            sessionConfiguration: sessionConfiguration,
-            policy: inPageDirectory(policy)
-        )
-    }
-
-    /// A policy whose page files go to ``pageDirectory``.
-    ///
-    /// - Parameter policy: The policy of a test.
-    /// - Returns: The same policy, with ``pageDirectory`` as its folder of
-    ///   the page files.
-    func inPageDirectory(_ policy: WebFetchPolicy) -> WebFetchPolicy {
-        var policy = policy
-        policy.pageDirectory = pageDirectory
-        return policy
-    }
-
-    /// A configuration whose page files go to ``pageDirectory``.
-    ///
-    /// - Parameter configuration: The configuration of a test.
-    /// - Returns: The same configuration, with ``pageDirectory`` as the
-    ///   folder of the page files of its fetch policy.
-    func inPageDirectory(_ configuration: WebConfiguration) -> WebConfiguration {
-        var configuration = configuration
-        configuration.fetch = inPageDirectory(configuration.fetch)
-        return configuration
+        WebFetcher(sessionConfiguration: sessionConfiguration, policy: policy, sessionFolder: sessionFolder)
     }
 
     /// Records a request and gives its reply.

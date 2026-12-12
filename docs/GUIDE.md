@@ -87,8 +87,9 @@ capability mounts the `files` noun tool (`FilesTool`), whose six operations
 render under `tools.files`: `search`, `read`, `write`, `edit`, `list`, and
 `trash`. A patch of the files, a new folder and the removal of a folder are
 fields of the `files` GraphQL group only. Each path stays in `root` (and in
-the `additionalRoots` that you give). `withFiles` throws only when the schema
-of the operations cannot be fused.
+the `additionalRoots` that you give, and in the temporary folder of the pages
+that the web capability of the builder downloads, see Web). `withFiles` throws
+only when the schema of the operations cannot be fused.
 
 The `folderWatch` argument is necessary, and it has no default. It tells the
 `files` GraphQL endpoint how to watch `root` for its change feed:
@@ -407,13 +408,22 @@ under `tools.web`:
   ranked hits (title, URL, snippet), with `limit` and `cursor`. It never
   fetches a page.
 - `tools.web.read` (`read web`; the verbs `fetch` and `open` of the family of
-  `read` also run it) reads one URL. It gives the page as markdown, text, or
-  raw content, one window of the page at a time, with `limit` and `cursor`.
-  Each read by URL downloads the page: there is no cache. The `cursor` of the
-  next window reads it from the page file of the session, with no new
-  download. The download has no size limit: the body goes to a file, and a
-  stop of the run ends the download. A host that wants a limit sets
-  `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
+  `read` also run it) downloads one URL **to a file** and answers with the
+  path of the file. The answer has `path`, `url` (after the redirects),
+  `status`, `contentType`, `byteCount`, `title` (an HTML page), `totalCharacters`,
+  and `content`, which is the start of the text of the file as markdown, text,
+  or raw (`format`). The `content` is the whole page when the call has no
+  `limit`; a direct call of a model gets a content that fits in its context,
+  with a mark at the end that says `read file <path> from line N`. The web has
+  no window, no cursor, and no page handle. To read more of a page, read the
+  file with the ordinary read of the files capability (`tools.files.read`),
+  with its windows.
+- Each read downloads the page again: there is no cache by URL. Two reads of
+  one URL make two requests and two files. The download has no size limit
+  (the decision of the user, 2026-12-12: "who cares how big it is. the
+  windowing we need is just to save context in the session"): the body goes to
+  a file, and a stop of the run ends the download. A host that wants a limit
+  sets `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
   there.
 
 The web has no GraphQL group: each operation has tool exposure only.
@@ -423,22 +433,50 @@ the computer itself or on a private network is fetched like any other. A host
 that must restrict a read does it with a rule at the lifecycle event of the
 call of the web tool.
 
-The page files stay, as the output of the shell does. No code removes them:
-not at the end of a session, and not after a crash. The user removes them by
-hand. Each response body and each converted page is one file in
-`<pages>/<fetcher>/`. `<pages>` is `WebFetchPolicy.pageDirectory`. Its
-default is `.web` in the temporary folder of the user. `<fetcher>` is a new
-UUID for the fetcher of each session. A host can show their size from that
-folder. The `page` handle of a result is valid only in its session, while
-that session lives. A handle of another session, or of a session that ended,
-gives a correction.
+**The page file.**
 
-A snippet searches, and then fetches the pages that it selects, in parallel:
+- *Where.* In the temporary folder of the session, outside the project tree:
+  `<temporary folder of the user>/.web/<session id>/`. The session id is a new
+  UUID for each builder, thus two sessions never share a folder. The folder is
+  made at the first download, with the permissions `0700`. `WebSessionFolder`
+  is this folder: `url` is its path.
+- *Its name.* The host and the path of the URL as a slug, the number of the
+  download in the session, and the extension of the format: `docs-swift-org-swift-book-3.md`.
+  The extensions are `md` (markdown), `txt` (text), and for `raw` the type of
+  the body (`html`, `json`, `xml`, else `txt`). The number makes two names
+  different when the URL is the same.
+- *What it holds.* The whole converted text in UTF-8, in the `format` of the
+  call. A body that stopped at `maxBytes` is held as far as it came.
+- *When it goes.* With the session. The folder object is held by the web
+  capability and by the builder that made it. When the last holder releases
+  it, its `deinit` removes the folder and each file in it. There is no count
+  and no age: a number of files or of seconds would be a number with no
+  source. A process that ends in a crash leaves the folder in the temporary
+  folder of the user, where the system removes it.
+- *How the files tools read it.* `MultiTool.Builder.withFiles` adds the
+  session folder to the `additionalRoots` of the files capability, so the path
+  in the answer is accepted by `tools.files.read` and the other file tools,
+  whatever `root` is: the page is the session's own file, not a file of the
+  project. In `withFiles` the order of the two calls does not matter. The
+  folder has no file until a page is fetched. The fetch itself writes only in
+  its own folder, and never in `root` or in a root that a host gave. A host that
+  registers the capabilities with `withCapability` gives the same
+  `WebSessionFolder` to `WebCapability(sessionFolder:)` and its `url` as an
+  additional root to `FilesCapability`.
+
+A snippet searches, then downloads the pages that it selects, in parallel, and
+reads more of one page from its file:
 
 ```js
 const hits = await tools.web.search({ query: "swift structured concurrency", limit: 3 });
-const pages = await Promise.all(hits.items.map(r => tools.web.read({ url: r.url })));
-return pages.map(p => ({ url: p.url, title: p.title, head: String(p.content).slice(0, 400) }));
+const pages = await Promise.all(hits.items.map(r => tools.web.read({ url: r.url, limit: 400 })));
+return pages.map(p => ({ url: p.url, title: p.title, path: p.path, head: p.content }));
+```
+
+```js
+const page = await tools.web.read({ url: "https://example.com/guide", limit: 400 });
+const rest = await tools.files.read({ path: page.path, start: 20, end: 60 });
+return rest;
 ```
 
 `withWeb()` with no arguments uses `WebConfiguration.fromEnvironment()`. That

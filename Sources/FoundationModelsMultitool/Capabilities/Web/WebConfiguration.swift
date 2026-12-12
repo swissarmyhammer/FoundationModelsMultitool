@@ -124,12 +124,11 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// notes that the page is not complete.
     ///
     /// No standard and no service gives the size of a page. The decision of
-    /// the user (2026-12-07) is "No limit, to a file". The body goes to a file
-    /// in ``pageDirectory``, and a cancel ends the download. A body with no
-    /// end fills the disk until the run is cancelled. A body that ends is also
-    /// read into memory whole: for the decode and the conversion, and again
-    /// for each window of its page file. A host that wants a limit sets one
-    /// here.
+    /// the user (2026-12-12) is "who cares how big it is": the page goes to a
+    /// file in the ``WebSessionFolder`` of the session, and a cancel ends the
+    /// download. A body with no end fills the disk until the run is
+    /// cancelled. A body that ends is also read into memory whole, for the
+    /// decode and the conversion. A host that wants a limit sets one here.
     public var maxBytes: Int?
 
     /// The `User-Agent` of a request that does not set its own.
@@ -140,23 +139,6 @@ public struct WebFetchPolicy: Sendable, Equatable {
     /// stops a chain after 20 hops. Apple does not document this limit. The
     /// test `WebRedirectTests.sessionLimitIsMeasured` measures it.
     public var maxRedirects: Int
-
-    /// The folder of the page files: the body of each response, and the
-    /// converted text of each page that `tools.web.read` reads. Each fetcher
-    /// writes in its own folder in it, with a new UUID as its name.
-    ///
-    /// The files follow "Keep everything", as the output of the shell does.
-    /// This is the decision of the user (2026-12-07). Nothing of this package
-    /// removes a file of this folder. A host can count the size of the
-    /// folder, and a person removes the files.
-    public var pageDirectory: URL
-
-    /// The folder of the page files when the host gives none: `.web` in the
-    /// temporary folder of the user, beside the `.shell` folder of the shell
-    /// capability.
-    public static var defaultPageDirectory: URL {
-        UserFolder.inTemporaryFolder(named: ".web")
-    }
 
     /// The redirect limit of the Fetch standard (WHATWG), section 4.5
     /// "HTTP-redirect fetch": "If request's redirect count is 20, then return
@@ -176,18 +158,14 @@ public struct WebFetchPolicy: Sendable, Equatable {
     ///     own. The default is ``packageUserAgent``.
     ///   - maxRedirects: The maximum number of redirect hops. The default is
     ///     ``fetchStandardRedirectLimit``.
-    ///   - pageDirectory: The folder of the page files. The default is
-    ///     ``defaultPageDirectory``.
     public init(
         maxBytes: Int? = nil,
         userAgent: String = WebFetchPolicy.packageUserAgent,
-        maxRedirects: Int = WebFetchPolicy.fetchStandardRedirectLimit,
-        pageDirectory: URL = WebFetchPolicy.defaultPageDirectory
+        maxRedirects: Int = WebFetchPolicy.fetchStandardRedirectLimit
     ) {
         self.maxBytes = maxBytes
         self.userAgent = userAgent
         self.maxRedirects = maxRedirects
-        self.pageDirectory = pageDirectory
     }
 }
 

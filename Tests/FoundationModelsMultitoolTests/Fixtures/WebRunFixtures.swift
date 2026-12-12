@@ -47,7 +47,7 @@ struct WebRun {
         let configuration = WebConfiguration(providers: [.braveAPI(.literal(Self.testKey))])
         let registry = try MultiTool.Builder(mode: .open)
             .withWeb(
-                configuration: stub.inPageDirectory(configuration), sessionConfiguration: stub.sessionConfiguration)
+                configuration: configuration, sessionConfiguration: stub.sessionConfiguration)
             .buildRegistry()
         multiTool = MultiTool(registry: registry)
     }
@@ -71,15 +71,16 @@ struct WebRun {
     }
 
     /// The URL of the `braveAPI` search request of ``query``, as the adapter
-    /// makes it for the first page of `tools.web.search`: the page of
-    /// `ListPaging.defaultSize` hits.
+    /// makes it for the first page of `tools.web.search`.
     ///
+    /// - Parameter count: The number of hits that the page asks for. The
+    ///   default is the page of `ListPaging.defaultSize` hits.
     /// - Returns: The absolute URL text. It holds no key: the key goes in a
     ///   header.
     /// - Throws: When the adapter cannot make the request.
-    static func searchURL() throws -> String {
+    static func searchURL(count: Int = ListPaging.defaultSize) throws -> String {
         let request = try KeyedProviderCase.braveAPI.adapter.request(
-            for: WebSearchQuery(text: query, count: ListPaging.defaultSize), key: testKey)
+            for: WebSearchQuery(text: query, count: count), key: testKey)
         return try #require(request.url?.absoluteString)
     }
 

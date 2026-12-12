@@ -102,7 +102,13 @@ extension MultiTool.Builder {
     ///   - root: the session working directory: the base a relative path
     ///     resolves against, and a place a path can be in.
     ///   - additionalRoots: extra places a path can be in, alongside `root`.
-    ///     Defaults to none.
+    ///     Defaults to none. The builder adds one more: the folder of the
+    ///     pages that the web capability of this builder downloads
+    ///     (``WebSessionFolder``). Thus the files tools read a fetched page
+    ///     by the path that the fetch gave, whatever `root` is: the page is
+    ///     the session's own file, not a file of the project. That folder is the temporary folder of the
+    ///     session, and it goes away with the session. It has no file until
+    ///     a page is fetched.
     ///   - recordsChanges: whether the writes record what they changed. When
     ///     `true`, each `write`, `edit` and `trash` call that lands delivers
     ///     its changes to the session as one `.progress` `OperationEvent`
@@ -139,7 +145,7 @@ extension MultiTool.Builder {
         withCapability(
             try FilesCapability(
                 root: root,
-                additionalRoots: additionalRoots,
+                additionalRoots: additionalRoots.union([webSessionFolder.url]),
                 recordsChanges: recordsChanges,
                 excludePatterns: excludePatterns,
                 folderWatch: folderWatch
@@ -213,6 +219,11 @@ extension MultiTool.Builder {
     /// correction in the result of the operation. The method throws only
     /// when the schema of the operations of `WebTool` cannot be fused.
     ///
+    /// `tools.web.read` downloads a page to a file in the temporary folder of
+    /// the session, and answers with the path. The files capability of this
+    /// builder reads that path (see `withFiles`), in a call before or after
+    /// this one. The folder, with its files, is removed with the session.
+    ///
     /// **The last call wins.** The builder holds at most one web
     /// capability. A second call replaces the earlier web capability at
     /// its position, and gives no error. A different owner of the noun
@@ -238,7 +249,8 @@ extension MultiTool.Builder {
         sessionConfiguration: URLSessionConfiguration = .ephemeral
     ) throws -> Self {
         let capability = try WebCapability(
-            configuration: configuration, sessionConfiguration: sessionConfiguration)
+            configuration: configuration, sessionConfiguration: sessionConfiguration,
+            sessionFolder: webSessionFolder)
         return withCapability(capability, replacing: { $0 is WebCapability })
     }
 

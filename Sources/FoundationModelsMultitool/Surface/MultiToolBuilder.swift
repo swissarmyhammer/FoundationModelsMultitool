@@ -154,6 +154,14 @@ extension MultiTool {
         /// session keeps after `build()`.
         private var source: MultiTool.RegistrySource
 
+        /// The folder of the pages that the web capability of this builder
+        /// downloads. The builder gives it to the web capability, which writes
+        /// the pages, and adds its URL to the additional roots of the files
+        /// capability, which reads them. The folder goes away with the
+        /// session: when the builder and the capabilities that hold this
+        /// object are gone.
+        let webSessionFolder = WebSessionFolder()
+
         /// The servers ``withMCP(servers:)`` recorded, for the shutdown that
         /// follows the session sweep — see ``serverPool``.
         private let pool = MCPServerPool()

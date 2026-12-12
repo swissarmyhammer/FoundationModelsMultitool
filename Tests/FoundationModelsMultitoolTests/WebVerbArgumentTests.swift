@@ -55,9 +55,6 @@ struct WebVerbArgumentTests {
     /// The correction for a bad `format`.
     private static let formatCorrection = "The `format` parameter must be one of: markdown, raw, text."
 
-    /// The correction for a bad `offset`.
-    private static let offsetCorrection = "The `offset` parameter must be a character offset of 0 or more."
-
     /// The correction for a bad `maxCharacters`.
     private static let maxCharactersCorrection =
         "The `maxCharacters` parameter must be a character count of 1 or more."
@@ -65,8 +62,8 @@ struct WebVerbArgumentTests {
     /// The HTTP status of a rate limit.
     private static let tooManyRequestsStatus = 429
 
-    /// The size of the first window of a page that a test reads by its page.
-    private static let windowSize = 4
+    /// The size of the start of the text that a test asks for.
+    private static let startSize = 4
 
     /// A small byte limit for the truncation test.
     private static let smallByteLimit = 64
@@ -278,18 +275,6 @@ extension WebVerbArgumentTests {
         #expect(result.correction == Self.formatCorrection)
     }
 
-    @Test("a negative offset gives the offset correction")
-    func negativeOffsetIsCorrected() async throws {
-        let result = try await WebVerbFixture().fetch(offset: -1)
-        #expect(result.correction == Self.offsetCorrection)
-    }
-
-    @Test("an offset of 0 is accepted")
-    func zeroOffsetIsAccepted() async throws {
-        let result = try await Self.pageFixture().fetch(offset: 0)
-        #expect(result.correction == nil)
-    }
-
     @Test(
         "a maxCharacters of less than 1 gives the maxCharacters correction",
         arguments: [minimumMaxCharacters - 1, -1])
@@ -299,7 +284,7 @@ extension WebVerbArgumentTests {
     }
 
     @Test(
-        "each maxCharacters of 1 or more gives a window of that size",
+        "each maxCharacters of 1 or more gives a start of that size",
         arguments: [minimumMaxCharacters, largeMaxCharacters])
     func boundMaxCharactersIsAccepted(maxCharacters: Int) async throws {
         let result = try await Self.pageFixture().fetch(maxCharacters: maxCharacters)
@@ -308,57 +293,56 @@ extension WebVerbArgumentTests {
     }
 
     /// A host can mount the verb on a session with no `runCode`. A model then
-    /// reads the result, thus the content fits in the budget of the host. One
-    /// emoji has two UTF-16 units, and `nextOffset` counts characters.
-    @Test("the content of a direct call fits in the budget of the host, and nextOffset tells where the rest starts")
+    /// reads the result, thus the content fits in the budget of the host, and
+    /// the mark of the cut names the file that holds the whole page. One emoji
+    /// has two UTF-16 units.
+    @Test("the content of a direct call fits in the budget of the host, and the mark names the file")
     func directCallFitsInTheBudget() async throws {
         let body = String(repeating: "\u{1F389}", count: 1_000)
         let tokens = 900
-        let start = 5
         let fixture = try WebVerbFixture(routes: [
             WebVerbFixture.pageURL: WebVerbFixture.textReply(contentType: "text/plain; charset=utf-8", body: body)
         ])
 
         // No folder: the web tools have no root folder.
         let result = try await withModelTextBudget(.units(tokens), workingDirectory: nil) {
-            try await fixture.fetch(offset: start)
+            try await fixture.fetch()
         }
 
         let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
-        let nextOffset = try #require(result.nextOffset)
         #expect(!shown.isEmpty)
-        #expect(nextOffset == start + shown.count)
-        #expect(result.content.contains("with offset \(nextOffset) and page "))
+        #expect(shown.count < body.count)
+        #expect(result.content.contains("read file \(result.path) from line 1."))
         #expect(result.generatedContent.jsonString.utf16.count <= tokens)
+        #expect(try String(contentsOfFile: result.path, encoding: .utf8) == body)
     }
 
-    /// The result of the full page has no `nextOffset`, and the result of a part
-    /// has one. The mark of the cut names the page, thus the next call reads
-    /// the page file and makes no request.
-    @Test("the result of a cut page fits in the budget of the host together with its nextOffset")
-    func aCutPageFitsWithItsNextOffset() async throws {
+    /// The mark names the line where the reading goes on, thus a page of lines
+    /// continues at the line after the last line that the content shows.
+    @Test("the mark of a cut page of many lines names the line to read on from")
+    func markNamesTheNextLine() async throws {
+        let lines = (1...200).map { "line \($0)" }
+        let tokens = 900
         let fixture = try WebVerbFixture(routes: [
             WebVerbFixture.pageURL: WebVerbFixture.textReply(
-                contentType: "text/plain", body: String(repeating: "a", count: 1_000))
+                contentType: "text/plain", body: lines.joined(separator: "\n"))
         ])
-        let tokens = 900
 
-        // No folder: the web tools have no root folder.
         let result = try await withModelTextBudget(.unitsWithoutEscapes(tokens), workingDirectory: nil) {
             try await fixture.fetch()
         }
 
-        let nextOffset = try #require(result.nextOffset)
-        let page = try #require(result.page)
+        let shown = try #require(shownPart(of: result.content), "the content was: \(result.content)")
+        let shownLines = shown.split(separator: "\n", omittingEmptySubsequences: false).count
         #expect(ModelTextBudget.countWithoutEscapes(result.generatedContent.jsonString) <= tokens)
-        #expect(result.content.contains("Call fetch with offset \(nextOffset) and page \(page) to read on."))
+        #expect(result.content.contains("read file \(result.path) from line \(shownLines)."))
     }
 
     @Test("a direct call with no budget and no maxCharacters gives the full page")
     func directCallWithNoBudgetIsWhole() async throws {
         let result = try await Self.pageFixture().fetch()
         #expect(result.content == Self.pageText)
-        #expect(result.nextOffset == nil)
+        #expect(result.notes == nil)
     }
 
     @Test("a stubbed HTML page gives the URL, the status, the type, the title, and the content")
@@ -374,7 +358,8 @@ extension WebVerbArgumentTests {
         #expect(result.title == "Page Title")
         #expect(result.content == "Hello.\n")
         #expect(result.totalCharacters == result.content.count)
-        #expect(result.nextOffset == nil)
+        #expect(result.byteCount == Self.htmlPage.utf8.count)
+        #expect(result.path.hasSuffix("site-example-page-1.md"))
         #expect(result.notes == nil)
         #expect(result.correction == nil)
     }
@@ -398,6 +383,7 @@ extension WebVerbArgumentTests {
         let correction = try #require(result.correction)
         #expect(correction.hasPrefix("The request to \(WebVerbFixture.pageURL) failed: "))
         #expect(result.content.isEmpty)
+        #expect(result.path.isEmpty)
         #expect(result.url == WebVerbFixture.pageURL)
     }
 
@@ -410,37 +396,42 @@ extension WebVerbArgumentTests {
         let result = try await fixture.fetch()
         #expect(result.notes == ["The download stopped at 64 bytes. The page is not complete."])
         #expect(result.content.count == Self.smallByteLimit)
+        #expect(result.byteCount == Self.smallByteLimit)
         #expect(result.correction == nil)
     }
 
-    // MARK: Page handles
+    // MARK: The page file
 
-    @Test("two fetches of one URL make two requests")
-    func eachFetchMakesARequest() async throws {
+    @Test("two fetches of one URL make two requests and two files")
+    func eachFetchMakesARequestAndAFile() async throws {
         let fixture = try Self.pageFixture()
-        _ = try await fixture.fetch()
-        _ = try await fixture.fetch()
+        let first = try await fixture.fetch()
+        let second = try await fixture.fetch()
         #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL, WebVerbFixture.pageURL])
+        #expect(first.path != second.path)
     }
 
-    @Test("a fetch with the page and the nextOffset of a result reads the next window with no request")
-    func pageAndNextOffsetReadTheNextWindow() async throws {
+    @Test("the path of a result is a file that holds the whole page")
+    func pathHoldsThePage() async throws {
         let fixture = try Self.pageFixture()
-        let first = try await fixture.fetch(maxCharacters: Self.windowSize)
-        let page = try #require(first.page)
-        let offset = try #require(first.nextOffset)
-
-        let second = try await fixture.fetch(offset: offset, page: page)
-
-        #expect(second.content == String(Self.pageText.dropFirst(Self.windowSize)))
-        #expect(fixture.stub.requestedURLs == [WebVerbFixture.pageURL])
+        let result = try await fixture.fetch()
+        #expect(try String(contentsOfFile: result.path, encoding: .utf8) == Self.pageText)
+        withExtendedLifetime(fixture) {}
     }
 
-    @Test("a fetch with a page that no fetch of the session gave gives the unknown page correction")
-    func unknownPageIsCorrected() async throws {
-        let result = try await Self.pageFixture().fetch(page: "no-such-page")
-        #expect(result.correction == WebFetchFailure.unknownPage(page: "no-such-page").correctiveMessage)
-        #expect(result.page == nil)
+    @Test("a maxCharacters cuts the content only: the file holds the whole page, and a note says so")
+    func maxCharactersCutsTheContentOnly() async throws {
+        let fixture = try Self.pageFixture()
+        let result = try await fixture.fetch(maxCharacters: Self.startSize)
+        #expect(result.content == String(Self.pageText.prefix(Self.startSize)))
+        #expect(result.totalCharacters == Self.pageText.count)
+        #expect(try String(contentsOfFile: result.path, encoding: .utf8) == Self.pageText)
+        withExtendedLifetime(fixture) {}
+        #expect(
+            result.notes == [
+                "The content is the first \(Self.startSize) of \(Self.pageText.count) characters. "
+                    + "The whole page is in the file: read file \(result.path)."
+            ])
     }
 
     // MARK: The verbs
@@ -476,9 +467,6 @@ extension WebVerbArgumentTests {
 extension WebVerbArgumentTests {
     // MARK: Bounds in the generation schema
 
-    /// The smallest `offset` of a fetch.
-    private static let minimumOffset = 0
-
     /// The smallest `count` of a search.
     private static let minimumCount = 1
 
@@ -497,12 +485,6 @@ extension WebVerbArgumentTests {
         #expect(doc.contains("(minimum \(Self.minimumCount))"), "doc was: \(doc)")
     }
 
-    @Test("the fetch schema bounds offset to the minimum the verb accepts")
-    func fetchSchemaBoundsOffset() throws {
-        let doc = try Self.renderedDoc(of: Fetch(context: try WebVerbFixture().context))
-        #expect(doc.contains("(minimum \(Self.minimumOffset))"), "doc was: \(doc)")
-    }
-
     @Test("the fetch schema bounds maxCharacters to the minimum the verb accepts")
     func fetchSchemaBoundsMaxCharacters() throws {
         let doc = try Self.renderedDoc(of: Fetch(context: try WebVerbFixture().context))
@@ -511,11 +493,11 @@ extension WebVerbArgumentTests {
 
     /// The one time limit of a fetch is the tool-level timeout of the
     /// `runCode` call, thus the schema gives the model no time limit to set.
-    @Test("the fetch schema has the url, format, offset, maxCharacters, and page fields, and no timeout field")
+    @Test("the fetch schema has the url, format, and maxCharacters fields, and no timeout field, no offset, no page")
     func fetchSchemaHasNoTimeout() throws {
         let data = try JSONEncoder().encode(FetchArguments.generationSchema)
         let schema = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let properties = try #require(schema["properties"] as? [String: Any])
-        #expect(properties.keys.sorted() == ["format", "maxCharacters", "offset", "page", "url"])
+        #expect(properties.keys.sorted() == ["format", "maxCharacters", "url"])
     }
 }

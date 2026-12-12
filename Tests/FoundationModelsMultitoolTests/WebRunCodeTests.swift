@@ -138,10 +138,10 @@ struct WebRunCodeTests {
         let output = try await run.runSnippet(
             """
             const page = await tools.web.read({ url: \(Self.literal(WebVerbFixture.pageURL)) });
-            return [page.content.length === page.totalCharacters, page.totalCharacters, page.nextCursor];
+            return [page.content.length === page.totalCharacters, page.totalCharacters, page.path.length > 0];
             """)
 
-        #expect(output.hasPrefix("[true,\(body.count),null]"), "output was: \(output)")
+        #expect(output.hasPrefix("[true,\(body.count),true]"), "output was: \(output)")
     }
 
     // MARK: - Corrections inside JavaScript

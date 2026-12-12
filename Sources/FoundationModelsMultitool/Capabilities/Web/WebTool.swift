@@ -16,12 +16,11 @@ import FoundationModels
 import FoundationModelsExtras
 import Operations
 
-/// The `web` tool: find pages on the web, and read one page in parts.
+/// The `web` tool: find pages on the web, and download one page to a file.
 ///
-/// The operations are ``operations``. Each answer is the JSON text of a page:
-/// a ``WebSearchPage`` or a ``WebReadPage``. A bad argument and a
-/// failed request each give a page with a `correction`, never a thrown
-/// error.
+/// The operations are ``operations``. Each answer is the JSON text of a
+/// ``WebSearchPage`` or of a ``FetchResult``. A bad argument and a failed
+/// request each give a `correction`, never a thrown error.
 ///
 /// **The tool is a value type.** Each copy shares the one `WebContext` of the
 /// tool: one session and the page files of the session.
@@ -34,9 +33,9 @@ public struct WebTool: Tool, OperationDescribing {
 
     /// The description that the model reads.
     static let toolDescription = """
-        Search the web and read web pages. search web gives a page of ranked hits; read web gives the content of one \
-        page whose url you have, in parts. Each page of a search and each part of a page ends with nextCursor; give \
-        it as cursor to get the next one.
+        Search the web and read web pages. search web gives a page of ranked hits, and ends with nextCursor; give it \
+        as cursor to get the next page. read web downloads one page whose url you have to a file, and gives the path \
+        of the file with the start of its content; read the rest of the page with read file of that path.
         """
 
     /// The operations of the tool, in the order of the schema.
@@ -59,14 +58,19 @@ public struct WebTool: Tool, OperationDescribing {
     ///     variable is set, then the keyless providers.
     ///   - sessionConfiguration: The configuration of the one `URLSession` of
     ///     the tool. The default is `.ephemeral`.
+    ///   - sessionFolder: The folder of the page files of the session. The
+    ///     default is a new folder that goes away with the tool.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(
         configuration: WebConfiguration = .fromEnvironment(),
-        sessionConfiguration: URLSessionConfiguration = .ephemeral
+        sessionConfiguration: URLSessionConfiguration = .ephemeral,
+        sessionFolder: WebSessionFolder = WebSessionFolder()
     ) throws {
         try self.init(
-            context: WebContext(configuration: configuration, sessionConfiguration: sessionConfiguration))
+            context: WebContext(
+                configuration: configuration, sessionConfiguration: sessionConfiguration,
+                sessionFolder: sessionFolder))
     }
 
     /// Makes the `web` tool over a web context.

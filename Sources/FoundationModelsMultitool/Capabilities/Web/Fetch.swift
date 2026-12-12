@@ -6,38 +6,40 @@
 // registry mounts it as a verb: the `web` noun tool calls it for
 // `tools.web.read`.
 //
-// The verb checks its arguments (pipeline step 1), then asks the page reader
-// of the context for one window of the page. The reader does the
-// request, the body, the conversion, the page file, and the window. The verb
-// is synchronous and does not conform to `BackgroundTool` (web.md
-// § "Decisions", item 3).
+// **A fetch downloads the page to a file.** The verb checks its arguments
+// (pipeline step 1), then asks the page reader of the context to download the
+// page. The reader writes the converted text to a file in the temporary folder
+// of the session (`WebSessionFolder`) and gives its path. The answer is that
+// path, the facts of the response (status, content type, byte count, title),
+// and the start of the text. To read more, the model reads the file with the
+// ordinary read of the files capability, with its windows. The web has no
+// window, no offset, no cursor, and no page handle of its own. Two fetches of
+// one URL make two requests and two files.
 //
-// The verb has no time limit of its own. It runs as an inner `tools.web.*`
-// call of `runCode`, thus the tool-level timeout of that call is its one time
-// limit, and the timeout cancels the request.
+// The verb is synchronous and does not conform to `BackgroundTool` (web.md
+// § "Decisions", item 3). It has no time limit of its own. It runs as an
+// inner `tools.web.*` call of `runCode`, thus the tool-level timeout of that
+// call is its one time limit, and the timeout cancels the request.
 //
 // A non-2xx status is a normal result with the status and the content. A bad
-// argument, a network failure, and a type that is not text
-// each stay IN BAND, as a `correction`. The verb never throws for them.
+// argument, a network failure, and a type that is not text each stay IN BAND,
+// as a `correction`. The verb never throws for them.
 //
-// A fetch in a snippet that omits `maxCharacters` gives the full page: a value
-// in a snippet uses no tokens of the model, thus a smaller window only loses
-// data (task `^f06gyk4`). The body goes to a file with no size limit. A host
-// can set `WebFetchPolicy.maxBytes`, and `notes` tells when the download
-// stopped there. A host can also mount the verb directly on a session, through
-// `WebCapability.tools`. A model then reads the result, and the content fits
-// in the budget that the host gives (`ToolContext.modelTextBudget`).
-// `nextOffset` is then the offset of the rest.
-//
-// Each fetch by URL downloads the page: there is no cache. The result names
-// the page file of that download in `page`. A call that gives `page` back with
-// `nextOffset` reads the next window from that file, with no download.
+// The start of the text is the whole text when the call omits `maxCharacters`.
+// A value in a snippet uses no tokens of the model, thus a smaller start only
+// loses data (task `^f06gyk4`). A direct call of a model gets a start that
+// fits in the budget that the host gives (`ToolContext.modelTextBudget`): the
+// content then ends with a mark that names the file and the line to read on
+// from. The body goes to a file with no size limit. A host can set
+// `WebFetchPolicy.maxBytes`, and `notes` tells when the download stopped
+// there.
 
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
 
-/// The arguments of `tools.web.read`: the URL, the format, and the window.
+/// The arguments of `tools.web.read`: the URL, the format, and the size of the
+/// start of the text.
 @Generable
 struct FetchArguments {
     /// The absolute `http` or `https` URL of the page.
@@ -48,46 +50,23 @@ struct FetchArguments {
     @Guide(description: FetchArguments.formatGuide)
     var format: String?
 
-    /// The character offset of the window, or `nil` for 0.
-    ///
-    /// The guide carries ``minimumOffset``, thus a guided generator cannot
-    /// write a negative offset.
-    @Guide(
-        description: "The character offset of the window. Omit it to start at 0. Use nextOffset to read on.",
-        .minimum(FetchArguments.minimumOffset))
-    var offset: Int?
-
-    /// The maximum number of characters in the window, or `nil` for the full
+    /// The maximum number of characters of the content, or `nil` for the full
     /// page.
     ///
     /// The guide carries ``minimumMaxCharacters``, thus a guided generator
     /// cannot write a value that the verb refuses.
     @Guide(
         description:
-            "The maximum number of characters in the window. Omit it to get the full page.",
+            "The maximum number of characters of the content. Omit it to get the full page. The whole page is in "
+            + "the file whatever you give.",
         .minimum(FetchArguments.minimumMaxCharacters))
     var maxCharacters: Int?
-
-    /// The page handle of an earlier result, or `nil` to download the page.
-    @Guide(
-        description:
-            "The page of an earlier result of the same url and format. Give it with nextOffset to read the next "
-            + "window with no new download. Omit it to download the page.")
-    var page: String?
 }
 
 extension FetchArguments {
 
-    /// The smallest accepted `offset`: the first character of the page. The
-    /// offset has no upper end.
-    ///
-    /// The generation schema and the verb's own bound check read this one
-    /// value, thus the two cannot disagree.
-    static let minimumOffset = 0
-
-    /// The smallest accepted `maxCharacters`: a window with no character has
-    /// no use, and its `nextOffset` does not move. The size has no upper end,
-    /// because the caller selects it.
+    /// The smallest accepted `maxCharacters`: a content with no character
+    /// has no use. The size has no upper end, because the caller selects it.
     ///
     /// The generation schema and the verb's own bound check read this one
     /// value, thus the two cannot disagree.
@@ -99,12 +78,17 @@ extension FetchArguments {
         "The format of the content: markdown (the default), text with no markdown marks, or raw with no change."
 }
 
-/// The result of `tools.web.read`: one window of the page, or the
-/// correction that says why there is none.
+/// The result of `tools.web.read`: the file of the downloaded page, the facts
+/// of the response, and the start of the text, or the correction that says
+/// why there is none.
 ///
 /// `correction` and the page are exclusive. A fetch that gives a page has no
-/// correction. A correction has the requested URL, status 0, and no content.
-@Generable(description: "one window of the fetched page, or the correction that says why there is none.")
+/// correction. A correction has the requested URL, status 0, no path, and no
+/// content.
+@Generable(
+    description:
+        "the path of the file that holds the downloaded page, the status, and the start of its text; or the "
+        + "correction that says why there is none.")
 struct FetchResult {
     /// The final URL, after the redirects. On a correction, the requested
     /// URL.
@@ -121,22 +105,24 @@ struct FetchResult {
     /// The title of an HTML page, or `nil`.
     var title: String?
 
-    /// The characters of the window of the converted content.
-    var content: String
+    /// The absolute path of the file that holds the whole page as text, in
+    /// the format of the call. Read it with `read file` to read more than
+    /// `content`. Empty on a correction.
+    var path: String
 
-    /// The number of characters in the full converted content.
+    /// The number of bytes of the body that the download read.
+    var byteCount: Int
+
+    /// The number of characters in the whole text of the file.
     var totalCharacters: Int
 
-    /// The `offset` of the next window, or `nil` at the end of the page.
-    var nextOffset: Int?
+    /// The start of the text of the file: all of it, or the part that the
+    /// call asked for or that fits in the context of the model.
+    var content: String
 
-    /// The handle of the page file of this download. A call with this `page`
-    /// and ``nextOffset`` reads the next window with no new download. `nil`
-    /// on a correction.
-    var page: String?
-
-    /// Facts about the page, for example that the download stopped at the
-    /// byte limit, or `nil` when there are none.
+    /// Facts about the page, for example that the content is the start only,
+    /// or that the download stopped at the byte limit, or `nil` when there are
+    /// none.
     var notes: [String]?
 
     /// Why the fetch gave no page, or `nil` when the page stands.
@@ -145,11 +131,6 @@ struct FetchResult {
 
 extension Fetch {
     // MARK: Bounds
-
-    /// The bound on `offset`: a character offset of
-    /// ``FetchArguments/minimumOffset`` or more.
-    private static let offsetBound = BoundParameter(
-        parameterName: "offset", typeDescription: "character offset", minimum: FetchArguments.minimumOffset)
 
     /// The bound on `maxCharacters`: a character count of
     /// ``FetchArguments/minimumMaxCharacters`` or more.
@@ -183,93 +164,77 @@ extension Fetch {
         "The download stopped at \(byteLimit) bytes. The page is not complete."
     }
 
-    // MARK: Execution
-
-    /// Checks the arguments, fetches the page, and gives one window of it, or
-    /// the correction that says why there is none.
-    ///
-    /// - Parameter arguments: The URL, the format, and the window.
-    /// - Returns: The window, or the correction. Nothing here throws for a bad
-    ///   argument or a failed fetch. The content fits in the budget of the
-    ///   call, when the host gives one.
-    func call(arguments: FetchArguments) async throws -> FetchResult {
-        try await window(arguments, paging: Self.offsetPaging)
-    }
-
-    /// The paging of this verb. The mark of a cut names `offset` and `page`.
-    /// The reader of the call gets the JSON text of the result.
-    private static let offsetPaging = FetchPaging(
-        readingOn: { page, offset in "Call \(verb) with offset \(offset) and page \(page.text) to read on." },
-        text: { result in result.generatedContent.jsonString })
-
-    /// Checks the arguments, fetches the page, and gives one window of it, or
-    /// the correction that says why there is none. The content of a direct
-    /// call fits in the budget of the call, as `paging` gives the result to
-    /// its reader.
-    ///
-    /// ``call(arguments:)`` gives the paging of this verb. The `read web`
-    /// operation of ``WebTool`` gives its own paging, whose mark names a
-    /// cursor.
+    /// The note of a content that is only the start of the text of the file.
     ///
     /// - Parameters:
-    ///   - arguments: The URL, the format, and the window.
-    ///   - paging: The sentence of the mark of a cut, and the text that the
-    ///     reader of the call gets.
-    /// - Returns: The window, or the correction. Nothing here throws for a bad
-    ///   argument or a failed fetch.
+    ///   - shown: The number of characters of the content.
+    ///   - total: The number of characters of the file.
+    ///   - path: The path of the file.
+    /// - Returns: The note.
+    private static func startNote(shown: Int, total: Int, path: String) -> String {
+        "The content is the first \(shown) of \(total) characters. The whole page is in the file: read file \(path)."
+    }
+
+    /// The sentence at the end of a content that was cut to fit in the
+    /// context of the model.
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file.
+    ///   - line: The line of the file where the cut content stops.
+    /// - Returns: The sentence.
+    private static func readingOn(path: String, from line: Int) -> String {
+        "Read the rest of the page with read file \(path) from line \(line)."
+    }
+
+    // MARK: Execution
+
+    /// Checks the arguments, downloads the page to a file, and gives the path
+    /// and the start of the text, or the correction that says why there is
+    /// none.
+    ///
+    /// - Parameter arguments: The URL, the format, and the size of the start.
+    /// - Returns: The result, or the correction. Nothing here throws for a bad
+    ///   argument or a failed fetch. The content fits in the budget of the
+    ///   call, when the host gives one.
     /// - Throws: `CancellationError` when the task of the call is cancelled.
-    func window(_ arguments: FetchArguments, paging: FetchPaging) async throws -> FetchResult {
+    func call(arguments: FetchArguments) async throws -> FetchResult {
         let budget = ToolContext.current?.modelTextBudget
-        let corrective: (String) -> FetchResult = { message in Self.corrective(message, url: arguments.url) }
+        let corrective: (String) -> FetchResult = { message in FetchResult.correction(message, url: arguments.url) }
         let result = await request(from: arguments).resolveAsync(corrective: corrective) { request in
-            await read(request).resolve(corrective: corrective) { Self.result(of: $0) }
+            await context.reader.read(url: request.url, format: request.format, maxCharacters: request.maxCharacters)
+                .resolve(corrective: corrective) { Self.result(of: $0) }
         }
-        return try await Self.fitting(result, from: arguments.offset ?? 0, in: budget, paging: paging)
+        return try await Self.fitting(result, in: budget)
     }
 
-    /// Reads the window of a checked request: from the page file of its
-    /// handle, or from a new download when it has none.
+    /// The JSON text of a result: what the reader of a direct call gets.
     ///
-    /// - Parameter request: The checked request.
-    /// - Returns: The window, or the failure.
-    private func read(_ request: PageRequest) async -> Result<PageWindow, WebFetchFailure> {
-        guard let page = request.page else {
-            return await context.reader.read(
-                url: request.url, format: request.format, offset: request.offset,
-                maxCharacters: request.maxCharacters)
-        }
-        return await context.reader.read(
-            page: page, url: request.url, format: request.format, offset: request.offset,
-            maxCharacters: request.maxCharacters)
+    /// - Parameter result: The result.
+    /// - Returns: The text.
+    static func text(of result: FetchResult) -> String {
+        result.generatedContent.jsonString
     }
 
-    /// Makes the content of a window fit in the budget of a direct call.
+    /// Makes the content of a result fit in the budget of a direct call.
     ///
-    /// The mark of the cut counts UTF-16 units of the window. The `offset` of
-    /// this verb counts characters of the page, thus the sentence in the mark
-    /// and `nextOffset` give the character offset.
+    /// The mark of the cut counts UTF-16 units of the content. It names the
+    /// line of the file where the cut content stops, thus `read file` reads
+    /// on from it.
     ///
     /// - Parameters:
     ///   - result: The full result.
-    ///   - offset: The character offset of the window.
     ///   - budget: The budget of the call, or `nil` for no limit.
-    ///   - paging: The sentence of the mark, and the text that must fit.
     /// - Returns: The result for the reader of the call.
     /// - Throws: `CancellationError` when the task of the call is cancelled.
-    private static func fitting(
-        _ result: FetchResult, from offset: Int, in budget: ModelTextBudget?, paging: FetchPaging
-    ) async throws -> FetchResult {
+    private static func fitting(_ result: FetchResult, in budget: ModelTextBudget?) async throws -> FetchResult {
         try await ModelTextRoom.fit(result, in: budget) { room in
-            // A result with no page is a correction: it has no content to cut.
-            guard try await !room.holds(paging.text(result)), let page = result.page.map(WebPageHandle.init(text:))
-            else { return result }
+            // A result with no path is a correction: it has no content to cut.
+            guard !result.path.isEmpty, try await !room.holds(text(of: result)) else { return result }
             let part = ModelTextRoom.Part(text: result.content) {
-                paging.readingOn(page, pageOffset(of: $0, in: result, from: offset))
+                readingOn(path: result.path, from: line(after: $0, in: result.content))
             }
-            let texts = try await room.fitting([part]) {
-                paging.text(showing($0[0], of: result, from: offset))
-            }
-            return showing(texts[0], of: result, from: offset)
+            let texts = try await room.fitting([part]) { text(of: showing($0[0], of: result)) }
+            return showing(texts[0], of: result)
         }
     }
 
@@ -278,29 +243,27 @@ extension Fetch {
     /// - Parameters:
     ///   - text: The content that fits.
     ///   - result: The full result.
-    ///   - offset: The character offset of the window.
-    /// - Returns: The result. A cut content changes `nextOffset`.
-    private static func showing(
-        _ text: ModelTextRoom.Fitted, of result: FetchResult, from offset: Int
-    ) -> FetchResult {
+    /// - Returns: The result. A cut content ends with the mark of the cut.
+    private static func showing(_ text: ModelTextRoom.Fitted, of result: FetchResult) -> FetchResult {
         guard text.isCut else { return result }
         var shown = result
         shown.content = text.text
-        shown.nextOffset = pageOffset(of: text.end, in: result, from: offset)
         return shown
     }
 
-    /// The character offset in the page of a place in a window.
+    /// The 1-based line of the file where the reading goes on after a place of
+    /// the content.
     ///
     /// - Parameters:
-    ///   - end: The place, in UTF-16 units of the window.
-    ///   - result: The full result, whose content is the window.
-    ///   - offset: The character offset of the window.
-    /// - Returns: The character offset.
-    private static func pageOffset(of end: Int, in result: FetchResult, from offset: Int) -> Int {
-        let content = result.content
-        return offset + content[..<String.Index(utf16Offset: end, in: content)].count
+    ///   - end: The place, in UTF-16 units of the content.
+    ///   - content: The content, which is the start of the file.
+    /// - Returns: The number of line ends before the place, plus 1.
+    private static func line(after end: Int, in content: String) -> Int {
+        content.utf16.prefix(end).count { $0 == newline } + 1
     }
+
+    /// The UTF-16 unit of a line end.
+    private static let newline = UInt16(UnicodeScalar("\n").value)
 
     /// Checks the arguments and makes the request of the reader.
     ///
@@ -317,17 +280,10 @@ extension Fetch {
         else {
             return .failure(CorrectiveRejection(correctiveMessage: Self.formatCorrection))
         }
-        let bounds = [
-            Self.offsetBound.violation(arguments.offset),
-            Self.maxCharactersBound.violation(arguments.maxCharacters)
-        ]
-        if let message = bounds.compactMap({ $0 }).first {
+        if let message = Self.maxCharactersBound.violation(arguments.maxCharacters) {
             return .failure(CorrectiveRejection(correctiveMessage: message))
         }
-        return .success(
-            PageRequest(
-                url: url, format: format, offset: arguments.offset ?? 0,
-                maxCharacters: arguments.maxCharacters, page: arguments.page.map(WebPageHandle.init(text:))))
+        return .success(PageRequest(url: url, format: format, maxCharacters: arguments.maxCharacters))
     }
 
     /// Reads an absolute `http` or `https` URL with a host.
@@ -351,46 +307,22 @@ extension Fetch {
         return url
     }
 
-    /// Makes the result of one window.
+    /// Makes the result of one downloaded page.
     ///
-    /// - Parameter window: The window of the page.
-    /// - Returns: The result, with the truncation note when the body stopped
-    ///   at the byte limit of the host.
-    private static func result(of window: PageWindow) -> FetchResult {
-        FetchResult(
-            url: window.url.absoluteString, status: window.status, contentType: window.contentType,
-            title: window.title, content: window.content, totalCharacters: window.totalCharacters,
-            nextOffset: window.nextOffset, page: window.page.text,
-            notes: window.stoppedAtByteLimit.map { [truncationNote(byteLimit: $0)] }, correction: nil)
+    /// - Parameter page: The page.
+    /// - Returns: The result, with the notes of a start that is not the whole
+    ///   text and of a body that stopped at the byte limit of the host.
+    private static func result(of page: DownloadedPage) -> FetchResult {
+        let path = page.path.path
+        let notes =
+            (page.content.count < page.totalCharacters
+                ? [startNote(shown: page.content.count, total: page.totalCharacters, path: path)] : [])
+            + (page.stoppedAtByteLimit.map { [truncationNote(byteLimit: $0)] } ?? [])
+        return FetchResult(
+            url: page.url.absoluteString, status: page.status, contentType: page.contentType, title: page.title,
+            path: path, byteCount: page.byteCount, totalCharacters: page.totalCharacters, content: page.content,
+            notes: notes.isEmpty ? nil : notes, correction: nil)
     }
-
-    /// A result that holds only a correction: the requested URL, status 0,
-    /// and no content.
-    ///
-    /// - Parameters:
-    ///   - message: The correction that the model reads and acts on.
-    ///   - url: The requested URL text.
-    /// - Returns: The corrective result.
-    private static func corrective(_ message: String, url: String) -> FetchResult {
-        FetchResult(
-            url: url, status: 0, contentType: "", title: nil, content: "", totalCharacters: 0, nextOffset: nil,
-            page: nil, notes: nil, correction: message)
-    }
-}
-
-/// How a read of a page tells its reader where the rest of the page starts.
-///
-/// `tools.web.read` names the page handle and the character offset of the
-/// rest. The `read web` operation of ``WebTool`` names a cursor that holds the
-/// same handle and offset.
-struct FetchPaging: Sendable {
-    /// The sentence at the end of a cut content, from the page handle and
-    /// the character offset of the rest of the page.
-    let readingOn: @Sendable (_ page: WebPageHandle, _ offset: Int) -> String
-
-    /// The text that the reader of the call gets for a result. A cut keeps
-    /// this text in the budget of the call.
-    let text: @Sendable (FetchResult) -> String
 }
 
 /// One checked request of the page reader.
@@ -401,43 +333,34 @@ private struct PageRequest {
     /// The form of the content.
     let format: WebPageFormat
 
-    /// The character offset of the window.
-    let offset: Int
-
-    /// The maximum number of characters in the window, or `nil` to read to
-    /// the end of the page.
+    /// The maximum number of characters of the content, or `nil` for the
+    /// whole text.
     let maxCharacters: Int?
-
-    /// The handle of the page file to read, or `nil` to download the page.
-    let page: WebPageHandle?
 }
 
-/// Fetches one URL, and gives the page as markdown, text, or raw content, in
-/// windows.
+/// Fetches one URL: downloads the page to a file of the session, and gives the
+/// path, the facts of the response, and the start of the text as markdown, text,
+/// or raw content.
 ///
 /// A non-2xx page is a result with its status. A bad argument and a failed fetch each come back
-/// as a `correction`, not as an error. Each call with no `page` downloads the
-/// page. A call with the `page` of a result reads another window of that page
-/// file, with no new download.
+/// as a `correction`, not as an error. Each call downloads the page again: there
+/// is no cache. To read more of the page, read the file with `read file`.
 struct Fetch: Tool {
     /// The name of this engine. No registry mounts it as a verb: it does the
     /// work of `tools.web.read`.
-    let name = Fetch.verb
-
-    /// The text of ``name``, which the mark of a cut also names.
-    private static let verb = "fetch"
+    let name = "fetch"
 
     /// The usage instructions, as the model reads them.
     let description = """
-        fetch downloads one web page and gives its content. Use it to read a page whose URL you \
-        have, for example a url from tools.web.search. The normal pattern is tools.web.search then \
+        fetch downloads one web page to a file and gives the path of the file. Use it to read a page whose \
+        URL you have, for example a url from tools.web.search. The normal pattern is tools.web.search then \
         tools.web.read in one snippet. Promise.all reads pages in parallel, for example await \
         Promise.all(urls.map(url => tools.web.read({ url, limit: 5000 }))). url must be an \
         absolute http or https URL. format is markdown (the default), text, or raw. The content \
         is the full page when you omit maxCharacters. A direct call cuts a content that does not fit \
-        in your context. nextOffset is the offset of the next window, or null at \
-        the end of the page. Give page and nextOffset of a result to read the next window with no new \
-        download. A page with a status that is not 2xx is \
+        in your context. The whole page is in the file at path, whatever the content shows: read more \
+        of it with tools.files.read of that path, with its windows. Each call downloads the page again. \
+        A page with a status that is not 2xx is \
         still a result: read status and content. notes tell when the download stopped at the byte \
         limit. A bad argument, a failed download, or a type that is not text \
         comes back as a correction rather than as an error — read it, correct the call, and ask \

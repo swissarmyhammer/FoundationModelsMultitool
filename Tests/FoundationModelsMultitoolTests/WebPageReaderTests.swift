@@ -2,21 +2,15 @@ import Foundation
 @testable import FoundationModelsMultitool
 import Testing
 
-/// Tests for `WebPageReader`: the conversion of each format, the windows, the
-/// page handle that reads the next window from the page file, the non-2xx
-/// page, the byte limit where a body stopped, and `networkLoadCount`.
+/// Tests for `WebPageReader`: the conversion of each format, the page file
+/// that holds the text, the start of the text, the non-2xx page, the byte
+/// limit where a body stopped, and `networkLoadCount`.
 ///
 /// A `WebStub` answers each request, thus no test uses the network.
 @Suite("WebPageReader")
 struct WebPageReaderTests {
     /// The URL of the page that most tests read.
     private static let pageURL = "https://site.example/page"
-
-    /// The `http` URL that redirects to ``secureURL``.
-    private static let plainURL = "http://a.test/"
-
-    /// The `https` URL that ``plainURL`` redirects to.
-    private static let secureURL = "https://a.test/"
 
     /// The `Content-Type` header name.
     private static let contentType = "Content-Type"
@@ -36,17 +30,15 @@ struct WebPageReaderTests {
     /// The plain text of ``pageHTML``.
     private static let pageText = "Heading\n\nAlpha beta gamma.\n\nDelta epsilon.\n"
 
-    /// A window size that makes more than one window of ``pageMarkdown``.
-    private static let smallWindow = 7
-
-    /// A window size that holds each test page whole.
-    private static let wholeWindow = 200_000
-
-    /// A distance in characters past the end of ``pageMarkdown``.
-    private static let pastEndDistance = 5
+    /// A size of the start that is shorter than ``pageMarkdown``.
+    private static let smallStart = 7
 
     /// The number of loads when two reads each go to the network.
     private static let twoLoads = 2
+
+    /// The number of lines of the large page. With the length of its line it is
+    /// more than 5 MiB, the old default limit of a body.
+    private static let largePageLines = 250_000
 
     /// A byte limit that is smaller than ``pageHTML``.
     private static let smallByteLimit = 16
@@ -59,109 +51,144 @@ struct WebPageReaderTests {
         .respond(status: WebStub.okStatus, headers: [contentType: htmlType], body: Data(html.utf8))
     }
 
-    /// Reads one window of `url`.
+    /// Reads the start of the text of `url`.
     ///
     /// - Parameters:
     ///   - reader: The reader.
     ///   - url: The URL text.
     ///   - format: The format of the content.
-    ///   - offset: The character offset of the window.
-    ///   - maxCharacters: The size of the window.
+    ///   - maxCharacters: The size of the start, or `nil` for the whole text.
     /// - Returns: The result of the read.
     private static func read(
         _ reader: WebPageReader,
-        _ url: String,
-        format: WebPageFormat = .markdown,
-        offset: Int = 0,
-        maxCharacters: Int = wholeWindow
-    ) async throws -> Result<PageWindow, WebFetchFailure> {
-        try await reader.read(
-            url: #require(URL(string: url)), format: format, offset: offset, maxCharacters: maxCharacters
-        )
-    }
-
-    /// Reads one window of a page by its handle.
-    ///
-    /// - Parameters:
-    ///   - reader: The reader.
-    ///   - page: The handle of the page.
-    ///   - url: The URL text that the caller gives with the handle.
-    ///   - format: The format of the content.
-    ///   - offset: The character offset of the window.
-    /// - Returns: The result of the read.
-    private static func read(
-        _ reader: WebPageReader,
-        page: WebPageHandle,
         _ url: String = pageURL,
         format: WebPageFormat = .markdown,
-        offset: Int
-    ) async throws -> Result<PageWindow, WebFetchFailure> {
-        try await reader.read(
-            page: page, url: #require(URL(string: url)), format: format, offset: offset,
-            maxCharacters: smallWindow)
+        maxCharacters: Int? = nil
+    ) async throws -> Result<DownloadedPage, WebFetchFailure> {
+        try await reader.read(url: #require(URL(string: url)), format: format, maxCharacters: maxCharacters)
     }
 
-    // MARK: - Windows
-
-    @Test("the windows from offset 0 through each nextOffset join to the full text")
-    func windowsJoinToFullText() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        var pieces: [String] = []
-        var offset: Int? = 0
-        while let start = offset {
-            let window = try await Self.read(reader, Self.pageURL, offset: start, maxCharacters: Self.smallWindow).get()
-            #expect(window.totalCharacters == Self.pageMarkdown.count)
-            #expect(window.content.count <= Self.smallWindow)
-            pieces.append(window.content)
-            offset = window.nextOffset
-        }
-        #expect(pieces.joined() == Self.pageMarkdown)
-        #expect(pieces.count == (Self.pageMarkdown.count + Self.smallWindow - 1) / Self.smallWindow)
+    /// Reads a page with a new reader over a stub that serves ``htmlReply(_:)``.
+    ///
+    /// - Parameters:
+    ///   - format: The format of the content.
+    ///   - maxCharacters: The size of the start, or `nil`.
+    /// - Returns: The page, and the stub. The folder of the page file goes away
+    ///   with the stub, thus a test that reads the file keeps the stub.
+    private static func readPage(
+        format: WebPageFormat = .markdown, maxCharacters: Int? = nil
+    ) async throws -> (page: DownloadedPage, stub: WebStub) {
+        let stub = WebStub(routes: [pageURL: htmlReply()])
+        let page = try await read(
+            WebPageReader(fetcher: stub.makeFetcher()), format: format, maxCharacters: maxCharacters
+        ).get()
+        return (page, stub)
     }
 
-    @Test("a window gives the final URL, the status, the content type, and the title")
-    func windowGivesResponseFields() async throws {
+    // MARK: - The page file
+
+    @Test("the file of a page holds the whole converted text")
+    func fileHoldsTheText() async throws {
+        let (page, stub) = try await Self.readPage()
+        #expect(try String(contentsOf: page.path, encoding: .utf8) == Self.pageMarkdown)
+        withExtendedLifetime(stub) {}
+    }
+
+    @Test("the file of a page is in the folder of the session")
+    func fileIsInTheSessionFolder() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL).get()
-        #expect(window.url.absoluteString == Self.pageURL)
-        #expect(window.status == WebStub.okStatus)
-        #expect(window.contentType == Self.htmlType)
-        #expect(window.title == "Page Title")
-        #expect(window.content == Self.pageMarkdown)
-        #expect(window.nextOffset == nil)
-        #expect(window.stoppedAtByteLimit == nil)
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        #expect(page.path.deletingLastPathComponent().path == stub.sessionFolder.url.path)
+    }
+
+    @Test("the name of the file is the host and the path of the url, the number of the page, and the extension")
+    func fileName() async throws {
+        let (page, _) = try await Self.readPage()
+        #expect(page.path.lastPathComponent == "site-example-page-1.md")
     }
 
     @Test(
-        "an offset at the end or past the end gives empty content and no next offset",
-        arguments: [0, pastEndDistance]
-    )
-    func offsetPastEndIsEmpty(extra: Int) async throws {
+        "the extension follows the format, and a raw page follows its media type",
+        arguments: [
+            (WebPageFormat.markdown, "md"), (.text, "txt"), (.raw, "html")
+        ])
+    func fileExtension(format: WebPageFormat, expected: String) async throws {
+        let (page, _) = try await Self.readPage(format: format)
+        #expect(page.path.pathExtension == expected)
+    }
+
+    @Test("a page file is only readable by the user")
+    func folderIsPrivate() async throws {
+        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
+        _ = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        let attributes = try FileManager.default.attributesOfItem(atPath: stub.sessionFolder.url.path)
+        #expect(attributes[.posixPermissions] as? Int == UserFolder.privateMode)
+    }
+
+    @Test("the scratch file of the download is removed, only the page file stays")
+    func onlyThePageFileStays() async throws {
+        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: stub.sessionFolder.url.path) == [page.path.lastPathComponent])
+    }
+
+    @Test("two reads of one URL make two requests, two files, and two different names")
+    func eachReadOfAURLMakesARequestAndAFile() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
         let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let window = try await Self.read(reader, Self.pageURL, offset: Self.pageMarkdown.count + extra).get()
-        #expect(window.content.isEmpty)
-        #expect(window.nextOffset == nil)
-        #expect(window.totalCharacters == Self.pageMarkdown.count)
+        let first = try await Self.read(reader).get()
+        let second = try await Self.read(reader).get()
+        #expect(stub.requestedURLs == [Self.pageURL, Self.pageURL])
+        #expect(await reader.networkLoadCount == Self.twoLoads)
+        #expect(first.path != second.path)
+        #expect(FileManager.default.fileExists(atPath: first.path.path))
+        #expect(FileManager.default.fileExists(atPath: second.path.path))
+    }
+
+    // MARK: - The start of the text
+
+    @Test("the start is the whole text when the read gives no size")
+    func startIsWhole() async throws {
+        let (page, _) = try await Self.readPage()
+        #expect(page.content == Self.pageMarkdown)
+        #expect(page.totalCharacters == Self.pageMarkdown.count)
+    }
+
+    @Test("a size cuts the start, and the file still holds the whole text")
+    func sizeCutsTheStartOnly() async throws {
+        let (page, stub) = try await Self.readPage(maxCharacters: Self.smallStart)
+        #expect(page.content == String(Self.pageMarkdown.prefix(Self.smallStart)))
+        #expect(page.totalCharacters == Self.pageMarkdown.count)
+        #expect(try String(contentsOf: page.path, encoding: .utf8) == Self.pageMarkdown)
+        withExtendedLifetime(stub) {}
+    }
+
+    @Test("a page gives the final URL, the status, the content type, the title, and the byte count")
+    func pageGivesResponseFields() async throws {
+        let (page, _) = try await Self.readPage()
+        #expect(page.url.absoluteString == Self.pageURL)
+        #expect(page.status == WebStub.okStatus)
+        #expect(page.contentType == Self.htmlType)
+        #expect(page.title == "Page Title")
+        #expect(page.byteCount == Self.pageHTML.utf8.count)
+        #expect(page.stoppedAtByteLimit == nil)
     }
 
     // MARK: - Formats
 
     @Test("the text format gives the page with no markdown marks")
     func textFormatHasNoMarks() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL, format: .text).get()
-        #expect(window.content == Self.pageText)
-        #expect(window.title == "Page Title")
+        let (page, _) = try await Self.readPage(format: .text)
+        #expect(page.content == Self.pageText)
+        #expect(page.title == "Page Title")
     }
 
     @Test("the raw format of an HTML page gives the HTML with no change")
     func rawFormatGivesHTML() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL, format: .raw).get()
-        #expect(window.content == Self.pageHTML)
-        #expect(window.totalCharacters == Self.pageHTML.count)
+        let (page, stub) = try await Self.readPage(format: .raw)
+        #expect(page.content == Self.pageHTML)
+        #expect(try String(contentsOf: page.path, encoding: .utf8) == Self.pageHTML)
+        withExtendedLifetime(stub) {}
     }
 
     @Test("an application/xhtml+xml page is converted as HTML")
@@ -171,8 +198,8 @@ struct WebPageReaderTests {
             body: Data(Self.pageHTML.utf8)
         )
         let stub = WebStub(routes: [Self.pageURL: reply])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL).get()
-        #expect(window.content == Self.pageMarkdown)
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        #expect(page.content == Self.pageMarkdown)
     }
 
     @Test("a text type that is not HTML is used as is in each format", arguments: [WebPageFormat.markdown, .text, .raw])
@@ -182,9 +209,9 @@ struct WebPageReaderTests {
             status: WebStub.okStatus, headers: [Self.contentType: "application/json"], body: Data(json.utf8)
         )
         let stub = WebStub(routes: [Self.pageURL: reply])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL, format: format).get()
-        #expect(window.content == json)
-        #expect(window.title == nil)
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), format: format).get()
+        #expect(page.content == json)
+        #expect(page.title == nil)
     }
 
     @Test("a non-2xx page gives its status and its converted body")
@@ -194,23 +221,36 @@ struct WebPageReaderTests {
             status: WebStub.notFoundStatus, headers: [Self.contentType: Self.htmlType], body: Data(html.utf8)
         )
         let stub = WebStub(routes: [Self.pageURL: reply])
-        let window = try await Self.read(WebPageReader(fetcher: stub.makeFetcher()), Self.pageURL).get()
-        #expect(window.status == WebStub.notFoundStatus)
-        #expect(window.content == "No such page.\n")
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        #expect(page.status == WebStub.notFoundStatus)
+        #expect(page.content == "No such page.\n")
     }
 
-    @Test("a body that stops at the byte limit gives that limit on the window")
+    @Test("a body that stops at the byte limit gives that limit on the page")
     func truncatedBodyGivesTheLimit() async throws {
         let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
         let fetcher = stub.makeFetcher(policy: WebFetchPolicy(maxBytes: Self.smallByteLimit))
-        let window = try await Self.read(WebPageReader(fetcher: fetcher), Self.pageURL, format: .raw).get()
-        #expect(window.stoppedAtByteLimit == Self.smallByteLimit)
-        #expect(window.content == String(Self.pageHTML.prefix(Self.smallByteLimit)))
+        let page = try await Self.read(WebPageReader(fetcher: fetcher), format: .raw).get()
+        #expect(page.stoppedAtByteLimit == Self.smallByteLimit)
+        #expect(page.byteCount == Self.smallByteLimit)
+        #expect(page.content == String(Self.pageHTML.prefix(Self.smallByteLimit)))
+    }
+
+    @Test("a body that is larger than the old limit of 5 MiB is downloaded whole: no size limit by default")
+    func largeBodyIsWhole() async throws {
+        let line = "a line of a large page\n"
+        let text = String(repeating: line, count: Self.largePageLines)
+        let reply = WebStubReply.respond(
+            status: WebStub.okStatus, headers: [Self.contentType: "text/plain"], body: Data(text.utf8))
+        let stub = WebStub(routes: [Self.pageURL: reply])
+        let page = try await Self.read(WebPageReader(fetcher: stub.makeFetcher())).get()
+        #expect(page.byteCount == text.utf8.count)
+        #expect(try String(contentsOf: page.path, encoding: .utf8) == text)
     }
 
     // MARK: - Failures
 
-    @Test("a type that is not text gives the content-type failure at each read")
+    @Test("a type that is not text gives the content-type failure at each read, and no page file")
     func notTextFailsAtEachRead() async throws {
         let reply = WebStubReply.respond(
             status: WebStub.okStatus, headers: [Self.contentType: "application/pdf"], body: Data("%PDF-1.7".utf8)
@@ -218,135 +258,17 @@ struct WebPageReaderTests {
         let stub = WebStub(routes: [Self.pageURL: reply])
         let reader = WebPageReader(fetcher: stub.makeFetcher())
         let failure = WebFetchFailure.notText(contentType: "application/pdf")
-        let first = try await Self.read(reader, Self.pageURL)
+        let first = try await Self.read(reader)
         #expect(throws: failure) { try first.get() }
-        let second = try await Self.read(reader, Self.pageURL)
+        let second = try await Self.read(reader)
         #expect(throws: failure) { try second.get() }
         #expect(await reader.networkLoadCount == Self.twoLoads)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: stub.sessionFolder.url.path).isEmpty)
     }
 
     @Test("the unconvertible failure names the URL and the reason")
     func unconvertibleMessage() {
         let failure = WebFetchFailure.unconvertible(url: Self.pageURL, reason: "the parser stopped")
         #expect(failure.correctiveMessage == "The page at \(Self.pageURL) could not be converted: the parser stopped")
-    }
-
-    // MARK: - Page handles
-
-    @Test("two reads of one URL make two requests")
-    func eachReadOfAURLMakesARequest() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        _ = try await Self.read(reader, Self.pageURL).get()
-        _ = try await Self.read(reader, Self.pageURL).get()
-        #expect(stub.requestedURLs == [Self.pageURL, Self.pageURL])
-    }
-
-    @Test("two reads of one URL give two page handles")
-    func eachReadGivesItsOwnHandle() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.pageURL).get()
-        let second = try await Self.read(reader, Self.pageURL).get()
-        #expect(first.page != second.page)
-    }
-
-    @Test("a window by its page handle reads the page file and makes no request")
-    func windowByHandleMakesNoRequest() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.pageURL, maxCharacters: Self.smallWindow).get()
-        let offset = try #require(first.nextOffset)
-
-        let second = try await Self.read(reader, page: first.page, offset: offset).get()
-
-        #expect(second.content == String(Self.pageMarkdown.dropFirst(Self.smallWindow).prefix(Self.smallWindow)))
-        #expect(stub.requestedURLs == [Self.pageURL])
-    }
-
-    @Test("a window by the handle of a URL that redirects accepts the requested URL and the final URL")
-    func windowByHandleOfARedirect() async throws {
-        let stub = try WebStub(routes: [
-            Self.plainURL: .redirect(location: #require(URL(string: Self.secureURL))),
-            Self.secureURL: Self.htmlReply()
-        ])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.plainURL, maxCharacters: Self.smallWindow).get()
-
-        let byRequested = try await Self.read(reader, page: first.page, Self.plainURL, offset: Self.smallWindow).get()
-        let byFinal = try await Self.read(reader, page: first.page, Self.secureURL, offset: Self.smallWindow).get()
-
-        #expect(byRequested == byFinal)
-        #expect(stub.requestedURLs == [Self.plainURL, Self.secureURL])
-    }
-
-    @Test("a handle that no read of the session gave is the unknown page failure")
-    func unknownHandleFails() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let handle = WebPageHandle(text: "no-such-page")
-
-        let result = try await Self.read(reader, page: handle, offset: 0)
-
-        #expect(throws: WebFetchFailure.unknownPage(page: handle.text)) { try result.get() }
-        #expect(stub.requestedURLs.isEmpty)
-    }
-
-    /// A person can remove a page file while the session is still open.
-    @Test("a handle whose page file a person removed is the unreadable page failure")
-    func removedPageFileFails() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.pageURL).get()
-        try FileManager.default.removeItem(at: stub.pageDirectory)
-
-        let result = try await Self.read(reader, page: first.page, offset: 0)
-
-        let failure = try #require(throws: WebFetchFailure.self) { try result.get() }
-        #expect(failure.correctiveMessage.hasPrefix("The file of the page \(first.page.text) does not read: "))
-    }
-
-    @Test("the handle of a page with another URL is the other page failure")
-    func handleOfAnotherURLFails() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.pageURL).get()
-
-        let result = try await Self.read(reader, page: first.page, Self.secureURL, offset: 0)
-
-        let failure = WebFetchFailure.otherPage(
-            page: first.page.text, url: Self.pageURL, format: WebPageFormat.markdown.rawValue)
-        #expect(throws: failure) { try result.get() }
-    }
-
-    @Test("the handle of a page in another format is the other page failure")
-    func handleOfAnotherFormatFails() async throws {
-        let stub = WebStub(routes: [Self.pageURL: Self.htmlReply()])
-        let reader = WebPageReader(fetcher: stub.makeFetcher())
-        let first = try await Self.read(reader, Self.pageURL).get()
-
-        let result = try await Self.read(reader, page: first.page, format: .raw, offset: 0)
-
-        let failure = WebFetchFailure.otherPage(
-            page: first.page.text, url: Self.pageURL, format: WebPageFormat.markdown.rawValue)
-        #expect(throws: failure) { try result.get() }
-    }
-
-    @Test("the other page failure names the page, its URL and its format")
-    func otherPageMessage() {
-        let failure = WebFetchFailure.otherPage(page: "p1", url: Self.pageURL, format: "markdown")
-        #expect(
-            failure.correctiveMessage
-                == "The page p1 holds \(Self.pageURL) in the markdown format. Use that url and that format with "
-                + "it, or read the url again with no page and no cursor.")
-    }
-
-    @Test("the unknown page failure names the page")
-    func unknownPageMessage() {
-        let failure = WebFetchFailure.unknownPage(page: "p1")
-        #expect(
-            failure.correctiveMessage
-                == "No read of this session gave the page p1. Use the page, or the cursor, of the result whose "
-                + "next part you read, or read the url again with no page and no cursor.")
     }
 }

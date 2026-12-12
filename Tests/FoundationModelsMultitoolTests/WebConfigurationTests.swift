@@ -144,7 +144,6 @@ struct WebConfigurationTests {
     func fetchPolicyDefaults() {
         let policy = WebConfiguration.keyless.fetch
         #expect(policy.maxBytes == nil)
-        #expect(policy.pageDirectory == WebFetchPolicy.defaultPageDirectory)
         #expect(policy.maxRedirects == WebFetchPolicy.fetchStandardRedirectLimit)
         #expect(policy.userAgent.contains("FoundationModelsMultitool"))
     }

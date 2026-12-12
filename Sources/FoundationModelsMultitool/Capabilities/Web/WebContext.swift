@@ -2,11 +2,12 @@
 // to add or change").
 //
 // The context holds one `WebFetcher`, one `WebPageReader`, and one
-// `WebSearchChain`. All three come from one `WebConfiguration` and one
-// `URLSessionConfiguration`. The reader and the chain use the same fetcher,
-// thus each request of the capability goes through one session. The web
-// capability gives the same context to `search` and to `fetch`, thus the page
-// files of the reader are the page files of the session.
+// `WebSearchChain`. All three come from one `WebConfiguration`, one
+// `URLSessionConfiguration`, and one `WebSessionFolder`. The reader and the
+// chain use the same fetcher, thus each request of the capability goes
+// through one session. The web capability gives the same context to `search`
+// and to `fetch`, thus the page files of the reader are the page files of the
+// session.
 //
 // The context also maps each `WebSearchProvider` case to its adapter.
 
@@ -21,8 +22,8 @@ final class WebContext: Sendable {
     /// The fetcher that sends each request of the capability.
     let fetcher: WebFetcher
 
-    /// The reader that loads and converts the pages of `fetch`, and keeps the
-    /// handle of each page file.
+    /// The reader that loads the pages of `fetch`, converts them, and writes
+    /// the page files.
     let reader: WebPageReader
 
     /// The chain that tries the search providers of `search` in order.
@@ -38,8 +39,15 @@ final class WebContext: Sendable {
     ///     environment that the API keys come from.
     ///   - sessionConfiguration: The configuration of the one session. A test
     ///     gives a configuration whose `protocolClasses` holds a stub.
-    init(configuration: WebConfiguration, sessionConfiguration: URLSessionConfiguration) {
-        let fetcher = WebFetcher(sessionConfiguration: sessionConfiguration, policy: configuration.fetch)
+    ///   - sessionFolder: The folder of the page files of the session. The
+    ///     default is a new folder object, which removes its folder when the
+    ///     context goes away.
+    init(
+        configuration: WebConfiguration, sessionConfiguration: URLSessionConfiguration,
+        sessionFolder: WebSessionFolder = WebSessionFolder()
+    ) {
+        let fetcher = WebFetcher(
+            sessionConfiguration: sessionConfiguration, policy: configuration.fetch, sessionFolder: sessionFolder)
         self.fetcher = fetcher
         reader = WebPageReader(fetcher: fetcher)
         searchChain = WebSearchChain(

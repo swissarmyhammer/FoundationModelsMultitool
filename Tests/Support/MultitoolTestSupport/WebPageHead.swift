@@ -18,6 +18,11 @@ struct WebPageHead: Decodable, Equatable {
     /// The first characters of the content of the page.
     let head: String
 
+    /// The path of the file that holds the whole page, or `nil` when the
+    /// snippet does not return it. A fetch that gave a page has a file at this
+    /// path.
+    var path: String?
+
     /// Why the fetch gave no page, or `nil` when the page stands.
     ///
     /// The goal snippet of web.md does not return it. The live suite
