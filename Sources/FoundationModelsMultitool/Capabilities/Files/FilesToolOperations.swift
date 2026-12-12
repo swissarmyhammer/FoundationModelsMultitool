@@ -78,7 +78,8 @@ extension SearchFiles {
         if let correction = hits.correction {
             return .corrected(correction)
         }
-        var page = FilesPage.cut(hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
+        var page = try await FilesPage.cut(
+            hits.items, id: \.pageID, item: { $0 }, list: pageList, limit: limit, cursor: cursor)
         page.counts(matches: hits.matchCount, files: hits.fileCount)
         page.skipped = hits.skipped
         return page
@@ -132,11 +133,12 @@ extension SearchFiles {
         } catch {
             return .refused(error)
         }
-        let result = try await Glob(context: context).call(arguments: arguments)
+        let (result, cursors) = try await Glob(context: context).pageWithCursors(arguments: arguments)
         if let correction = result.correction {
             return .corrected(correction)
         }
-        var page = FilesPage(items: result.files.map(FileSearchItem.path), nextCursor: result.nextCursor)
+        let whole = Page(items: result.files, nextCursor: result.nextCursor, cursors: cursors)
+        var page = try await FilesPage.fit(whole, in: ToolContext.current?.modelTextBudget, item: FileSearchItem.path)
         page.skipped = result.skipped
         return page
     }
@@ -418,7 +420,7 @@ extension ListFiles {
             return .corrected(correction)
         }
         let list = PageList(Self.opString, parts: [FilesToolAnswer.listPart(path)])
-        return .cut(result.entries, id: { $0 }, item: { $0 }, list: list, limit: limit, cursor: cursor)
+        return try await .cut(result.entries, id: { $0 }, item: { $0 }, list: list, limit: limit, cursor: cursor)
     }
 }
 

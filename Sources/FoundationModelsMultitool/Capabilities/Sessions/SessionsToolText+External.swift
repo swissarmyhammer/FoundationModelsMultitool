@@ -105,7 +105,7 @@ extension SessionsToolText {
 
     /// The `limit` guide of `read external session`.
     static let externalReadLimit = """
-        Optional. With offset or entry, the most messages to give, and 0 or less gives 1. With none of the two, \
+        Optional. With offset or entry, the most messages to give. \(SessionsToolText.sizeBelowOne) With none of the two, \
         another name of turns. The default is \(SessionsToolInput.defaultPageSize). When the items do not all fit in \
         your context, the read gives the first ones that fit, and the next call for the rest.
         """

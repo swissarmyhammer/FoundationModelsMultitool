@@ -30,6 +30,11 @@ struct MCPServersGraphAPI: API {
         "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. "
         + "Only a person gives them: a call of a model gets \(MCPServersRefusal.Kind.secretValueRefused.code)."
 
+    /// The shape of an env value: a stated exception of the group check. The
+    /// tool takes each env value as the text NAME=value, the endpoint as an
+    /// object with a name and a value, and the two store the same env.
+    private static let envShape = "Each value is an object with a name and a value (the tool takes NAME=value text)."
+
     /// The text of the `first` argument of a page.
     private static let firstDescription = "The most servers of the page. The default is \(ListPaging.defaultSize)."
 
@@ -321,7 +326,8 @@ struct MCPServersGraphAPI: API {
             InputField("id", at: \.id).description(MCPServerRegistry.nameRule)
             InputField("command", at: \.command).description("STDIO: the absolute path of the program.")
             InputField("args", at: \.args).description("STDIO: the arguments of the program.")
-            InputField("env", at: \.env).description("STDIO: the plain env values. Give a secret in envSecrets.")
+            InputField("env", at: \.env)
+                .description("STDIO: the plain env values. \(envShape) Give a secret in envSecrets.")
             InputField("url", at: \.url).description("HTTP: the http or https url.")
             InputField("headers", at: \.headers)
                 .description(
@@ -345,7 +351,8 @@ struct MCPServersGraphAPI: API {
             InputField("command", at: \.command)
                 .description("The new program. On an HTTP server, it changes the server to STDIO.")
             InputField("args", at: \.args).description("The new arguments.")
-            InputField("env", at: \.env).description("The new plain env values: they replace the whole env.")
+            InputField("env", at: \.env)
+                .description("The new plain env values: they replace the whole env. \(envShape)")
             InputField("url", at: \.url).description("The new url. On a STDIO server, it changes the server to HTTP.")
             InputField("headers", at: \.headers).description("The new headers: they replace all headers.")
             InputField(MCPServersGraph.headerSecretsField, at: \.headerSecrets).description(secretDescription)

@@ -180,10 +180,12 @@ extension SessionsVisibility {
     ///     ``query(of:callerFolder:timeZone:)``.
     ///   - filter: The filter of the arguments, from ``filter(of:)``, or `nil`.
     /// - Returns: The request for the searcher of the host.
-    /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute.
+    /// - Throws: ``SessionsRefusal`` for a folder argument that is not absolute,
+    ///   and with the code `INVALID_PAGE_SIZE` for a limit under 1.
     func queryRequest(
         for arguments: SessionSearchArguments, query: SearchQuery, filter: SearchQuery?
     ) throws(SessionsRefusal) -> SessionQueryRequest {
+        let limit = try SessionsToolInput.pageSize(arguments.limit) ?? SessionsToolInput.defaultPageSize
         let expression = query.expression.adding(try Self.addedTerms(of: arguments))
         let canMatchExternalSession =
             expression.canMatchExternalSession && (filter?.expression.canMatchExternalSession ?? true)
@@ -192,7 +194,7 @@ extension SessionsVisibility {
             visible: nil,
             preferredFolder: arguments.callerFolder,
             session: arguments.session,
-            limit: SessionsToolInput.listLimit(arguments.limit) ?? SessionsToolInput.defaultPageSize,
+            limit: limit,
             cursor: arguments.cursor,
             includesExternalSessions: arguments.session == nil && canMatchExternalSession,
             filter: filter)

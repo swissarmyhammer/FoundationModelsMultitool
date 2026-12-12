@@ -64,10 +64,8 @@ struct SessionsToolSearchTests {
     private static let defaultLimit = 10
 
     /// A limit of a call, and the limit of its request: each limit of 1 or
-    /// more stays, and a smaller one is 1.
-    static let limits = [
-        (given: 0, asked: 1), (given: 1, asked: 1), (given: 99, asked: 99), (given: 5_000, asked: 5_000),
-    ]
+    /// more stays.
+    static let limits = [(given: 1, asked: 1), (given: 99, asked: 99), (given: 5_000, asked: 5_000)]
 
     /// A tag of the filter case.
     private static let tag = "release"
@@ -471,6 +469,16 @@ struct SessionsToolSearchTests {
     @Test("search sessions has no largest limit", arguments: limits)
     func aLargeLimitStays(_ limit: (given: Int, asked: Int)) async throws {
         #expect(try await Self.request([("limit", limit.given)]).limit == limit.asked)
+    }
+
+    @Test("search sessions with a limit below 1 gives INVALID_PAGE_SIZE and asks no searcher", arguments: [0, -1])
+    func aLimitBelowOneIsInvalidPageSize(_ limit: Int) async throws {
+        let searcher = RecordingQuerySearcher()
+
+        let output = try await Self.callAsCaller([("query", "budget"), ("limit", limit)], searcher: searcher)
+
+        #expect(output.hasPrefix("INVALID_PAGE_SIZE"), "output was: \(output)")
+        #expect(await searcher.queryRequests.isEmpty)
     }
 
     // MARK: - The session names

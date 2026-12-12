@@ -514,8 +514,9 @@ struct SessionsGraphUntagInput: Codable, Sendable {
 
 /// The `ForkSessionInput` input object of `Mutation.forkSession` (D205).
 struct SessionsGraphForkInput: Codable, Sendable {
-    /// The session to fork, in any letter case.
-    let id: ToolkitID
+    /// The session to fork, in any letter case, or `nil` for the caller
+    /// session, which the fork cuts at the calling tool call.
+    let id: ToolkitID?
 
     /// The first prompt of the fork, or `nil` for none.
     let message: String?

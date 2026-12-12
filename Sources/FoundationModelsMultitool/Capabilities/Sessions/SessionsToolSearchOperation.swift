@@ -88,7 +88,7 @@ struct SearchSessions {
     /// The most sessions to give.
     @Guide(
         description: """
-            Optional. The most sessions of this server to give. 0 or less gives 1. The default is \
+            Optional. The most sessions of this server to give. \(SessionsToolText.sizeBelowOne) The default is \
             \(SessionsToolInput.defaultPageSize). The sessions of other agents do not count. When the sessions do not \
             all fit in your context, the answer has the first ones that fit, and the next call for the rest.
             """)

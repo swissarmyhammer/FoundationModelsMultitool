@@ -354,12 +354,19 @@ struct SessionQueryRequestTests {
     }
 
     @Test(
-        "the limit is the limit of the call, at least 1, or the default",
-        arguments: [(nil, SessionsToolInput.defaultPageSize), (0, 1), (5000, 5000)])
+        "the limit is the limit of the call, with no maximum, or the default",
+        arguments: [(nil, SessionsToolInput.defaultPageSize), (1, 1), (5000, 5000)])
     func theLimitHasTheRuleOfTheSearch(limit: Int?, expected: Int) async throws {
         let request = try await Self.request(of: Self.word) { $0.limit = limit }
 
         #expect(request.limit == expected)
+    }
+
+    @Test("a limit below 1 is the shared INVALID_PAGE_SIZE", arguments: [0, -1])
+    func aLimitBelowOneIsInvalidPageSize(limit: Int) async throws {
+        await #expect(throws: SessionsRefusal.self) {
+            _ = try await Self.request(of: Self.word) { $0.limit = limit }
+        }
     }
 
     // MARK: - The folder

@@ -78,24 +78,29 @@ struct SessionsGraphResolver: Sendable {
     /// first. The query never marks a message read (D72): only the `read
     /// inbox` op of the `sessions` tool and the `updateMessage` mutation do.
     ///
+    /// This field is the legacy mirror of `read inbox`, which gives each unread
+    /// message: it has no default size, and it goes with `read inbox`. The pages
+    /// of `ListPaging.defaultSize` with a cursor are `Query.messages` with the
+    /// filter `not:read`.
+    ///
     /// - Parameters:
     ///   - context: The context of the call, which gives the visibility.
     ///   - arguments: The session id and the limit.
     /// - Returns: The messages, at most the limit of them, or each message for
     ///   no limit. None when no session has the id or the viewer cannot see it.
-    /// - Throws: ``SessionsRefusal`` for an id that is not a session id, or
-    ///   an error of the directory.
+    /// - Throws: ``SessionsRefusal`` for an id that is not a session id, for a
+    ///   limit under 1 (`INVALID_PAGE_SIZE`), or an error of the directory.
     func inbox(
         context: SessionsGraphContext, arguments: SessionsGraphInboxArguments
     ) async throws -> [SessionsGraphMessage] {
         let id = try SessionsToolInput.requiredSessionID(
             arguments.sessionId.text, parameter: SessionsToolText.sessionIDParameter)
+        let size = try SessionsToolInput.pageSize(arguments.limit)
         guard let target = try await SessionsGraphSession.visible(id, in: context) else {
             return []
         }
         let messages = try await context.sessions.directory.inbox(of: id, markRead: false)
-        let limit = SessionsToolInput.listLimit(arguments.limit) ?? messages.count
-        return messages.prefix(limit).map { SessionsGraphMessage($0, to: target) }
+        return messages.prefix(size ?? messages.count).map { SessionsGraphMessage($0, to: target) }
     }
 
     /// Resolves the field ``SessionNames/messageField``: one message to a
@@ -399,7 +404,10 @@ struct SessionsGraphAPI: API {
         Field("inbox", at: SessionsGraphResolver.inbox) {
             Argument("sessionId", at: \.sessionId).description("The session whose messages to read.")
             Argument("limit", at: \.limit)
-                .description("The most messages to give, 1 or more. None: each message.")
+                .description(
+                    "The most messages to give. \(SessionsToolText.sizeBelowOne) None: each message. This field is the "
+                        + "old form of `read inbox`, and it goes with it; the pages with a cursor are "
+                        + "`messages` with the filter `not:read`.")
         }
         .description(
             "The unread messages to a session, the oldest first. The query does not mark them read: only the "

@@ -1,9 +1,14 @@
 // `SessionsPageSizeTests` — the size of a page of the lists of the sessions
 // capability (^p0ja6sb).
 //
-// No list has a number of its own. The endpoint gives each item when the call
-// names no count. The tool gives the items that fit in the context of the
-// model, and the next call that gives the rest.
+// No list has a number of its own. A list of the tool or of the endpoint with
+// no count gives a page of `ListPaging.defaultSize` and the cursor of the next
+// page; a count has no maximum, and a count below 1 gives the shared
+// `INVALID_PAGE_SIZE`. The tool gives the items that fit in the context of the
+// model, and the next call that gives the rest. Two lists of the endpoint
+// have no default, and state it: `inbox`, the legacy form of `read inbox`
+// (the page form is `messages` with `not:read`), and the messages of a session
+// transcript, which are the lines of one text from an offset.
 
 import Foundation
 import FoundationModels
@@ -128,6 +133,9 @@ struct SessionsPageSizeTests {
                 sessions: (1...count).map { number in
                     var session = Host.typedSession
                     session.sourceID = "external-\(number)"
+                    session.path = "-work-project/external-\(number).jsonl"
+                    // The rows come newest first: the first session is the newest.
+                    session.lastDate = Fixtures.fixedDate.addingTimeInterval(-TimeInterval(number))
                     return session
                 },
                 hostPageSize: hostPageSize, cursorNamesLastRow: true,
@@ -733,7 +741,8 @@ struct SessionsPageSizeTests {
             document: { _, count in
                 "{ externalSessions(automated: false \(count)) { sessions { sourceId } nextCursor } }"
             },
-            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor"),
+            count: "first", path: ["externalSessions", "sessions"], cursor: "nextCursor",
+            givesEachItemWithNoCount: false),
         EndpointList(
             document: { id, count in
                 "{ session(id: \"\(id)\") { messages(offset: 1 \(count)) { messages { number } nextOffset } } }"
@@ -779,11 +788,128 @@ struct SessionsPageSizeTests {
         #expect(!result.hasNext)
     }
 
+    @Test(
+        "a list of the endpoint with no count gives a page of 10 and the cursor of the next page",
+        arguments: endpointLists.filter { !$0.givesEachItemWithNoCount })
+    func theEndpointWithNoCountGivesAPageOfTen(_ list: EndpointList) async throws {
+        let result = try await Self.read(list, count: nil)
+
+        #expect(result.items == Self.defaultPage)
+        #expect(result.hasNext)
+    }
+
     @Test("a count of the endpoint over the old maximum gives that count", arguments: endpointLists)
     func aLargeCountOfTheEndpointGivesThatCount(_ list: EndpointList) async throws {
         let result = try await Self.read(list, count: Self.largeLimit)
 
         #expect(result.items == Self.largeLimit)
         #expect(result.hasNext == (list.cursor != nil))
+    }
+
+    // MARK: - A count below 1
+
+    @Test(
+        "a limit of the tool below 1 gives INVALID_PAGE_SIZE, and no page",
+        arguments: ToolList.allCases, [0, -1])
+    func aLimitBelowOneOfTheToolIsInvalidPageSize(_ list: ToolList, _ limit: Int) async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(list, in: world, [("limit", limit)])
+
+        #expect(answer.hasPrefix("INVALID_PAGE_SIZE"), "answer: \(answer)")
+    }
+
+    @Test("a limit below 1 is refused also when turns wins")
+    func aLimitBelowOneIsRefusedBesideTurns() async throws {
+        let world = try World(Self.fewItems)
+
+        let answer = try await Self.call(.turns, in: world, [("turns", Self.firstPage), ("limit", 0)])
+
+        #expect(answer.hasPrefix("INVALID_PAGE_SIZE"), "answer: \(answer)")
+    }
+
+    @Test("a count of the endpoint below 1 gives INVALID_PAGE_SIZE", arguments: endpointLists)
+    func aCountBelowOneOfTheEndpointIsInvalidPageSize(_ list: EndpointList) async throws {
+        let world = try World(Self.fewItems)
+        let document = list.document(world.sessions[0].id.ulidString, "\(list.count): 0")
+
+        let reply = try await GraphQLReply.run(document, on: world.graph)
+
+        #expect(reply.codes == ["INVALID_PAGE_SIZE"], "errors: \(reply.messages)")
+    }
+
+    // MARK: - A host whose cursor names the last row (card ^ws6qak9)
+
+    /// The date of the session that gets a new record between two pages: after the date of each row of the world.
+    private static let dateOfNewRecord = Fixtures.fixedDate.addingTimeInterval(TimeInterval(1))
+
+    /// The ids of the external sessions of an answer of `list external sessions`.
+    ///
+    /// - Parameter answer: The answer.
+    /// - Returns: The ids, in order.
+    private static func externalIDs(in answer: String) -> [String] {
+        ToolList.externalSessions.items(in: answer)
+    }
+
+    /// Reads the first page of the external sessions, then changes the index of the host, then reads the second page.
+    ///
+    /// - Parameters:
+    ///   - world: The world.
+    ///   - change: What happens to the index of the host between the two calls.
+    /// - Returns: The ids of the first page, and of the second page.
+    /// - Throws: What the tool throws.
+    private static func pagesAround(
+        _ world: World, change: (FakeExternalSessionHost) -> Void
+    ) async throws -> ([String], [String]) {
+        let page: Fields = [("limit", firstPage)]
+        let first = try await call(.externalSessions, in: world, page)
+        let cursor = try #require(ToolList.externalSessions.next(in: first), "answer: \(first)")
+
+        change(world.host)
+        let second = try await call(.externalSessions, in: world, page + [cursor])
+
+        return (externalIDs(in: first), externalIDs(in: second))
+    }
+
+    @Test("the row of the cursor goes away between two pages: the second page loses no row")
+    func theRowOfTheCursorGoesAway() async throws {
+        let world = try World(Self.fewItems)
+        let ids = world.host.sessions.map(\.sourceID)
+        let last = world.host.sessions[Self.firstPage - 1]
+
+        let (first, second) = try await Self.pagesAround(world) { host in
+            host.send(ExternalSessionChange(changed: [], removed: [last.id], indexState: FakeExternalSessionHost.completeIndex))
+        }
+
+        #expect(first.last == last.sourceID)
+        #expect(second == Array(ids[Self.firstPage..<Self.firstTwoPages]))
+    }
+
+    @Test("a row that goes away before the cursor between two pages moves no row of the second page")
+    func aRowBeforeTheCursorGoesAway() async throws {
+        let world = try World(Self.fewItems)
+        let ids = world.host.sessions.map(\.sourceID)
+        let before = world.host.sessions[0]
+
+        let (_, second) = try await Self.pagesAround(world) { host in
+            host.send(ExternalSessionChange(changed: [], removed: [before.id], indexState: FakeExternalSessionHost.completeIndex))
+        }
+
+        #expect(second == Array(ids[Self.firstPage..<Self.firstTwoPages]))
+    }
+
+    @Test("an older session that gets a new record goes to the start, and the second page repeats no row of the first")
+    func anOlderSessionWithANewRecordRepeatsNoRow() async throws {
+        let world = try World(Self.fewItems)
+        let ids = world.host.sessions.map(\.sourceID)
+        var renewed = try #require(world.host.sessions.last)
+        renewed.lastDate = Self.dateOfNewRecord
+
+        let (first, second) = try await Self.pagesAround(world) { host in
+            host.send(ExternalSessionChange(changed: [renewed], indexState: FakeExternalSessionHost.completeIndex))
+        }
+
+        #expect(Set(first).isDisjoint(with: second))
+        #expect(second == Array(ids[Self.firstPage..<Self.firstTwoPages]))
     }
 }

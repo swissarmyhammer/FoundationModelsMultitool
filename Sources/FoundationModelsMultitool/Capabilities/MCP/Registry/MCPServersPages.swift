@@ -27,6 +27,11 @@ struct MCPServerPage: Sendable {
     /// The row of each server of a search in the unified search, in the order
     /// of `items`.
     var rows: [SearchRow] = []
+
+    /// The page of the servers with the cursor after each of them, so that a
+    /// page that does not fit the room of the call is cut to its first servers
+    /// and still names the next call.
+    var entries: Page<MCPServerEntry>
 }
 
 /// The list of the servers: the pages of `list mcp servers` and of
@@ -222,7 +227,7 @@ enum MCPServerSearch {
         let page = try await registry.searchPage(query: parsed, filter: filterQuery, first: limit, after: cursor)
         return MCPServerPage(
             items: page.items.map(\.item.entry), nextCursor: page.nextCursor, unknownKeys: page.unknownKeys,
-            total: page.total, rows: page.items.map { $0.row(noun: noun) })
+            total: page.total, rows: page.items.map { $0.row(noun: noun) }, entries: page.map(\.item.entry))
     }
 }
 

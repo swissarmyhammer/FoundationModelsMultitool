@@ -47,7 +47,7 @@ extension ListSessions {
     ///
     /// The list holds the live and the recorded sessions. It holds a session
     /// in the Trash only when the filter names `trashed` (`is:trashed`). A
-    /// `limit` under 1 is 1. With no `limit`, the page has
+    /// `limit` under 1 gives `INVALID_PAGE_SIZE`. With no `limit`, the page has
     /// ``SessionsToolInput/defaultPageSize`` sessions. A page that does not
     /// fit in the room of the call gives its first sessions that fit.
     ///
@@ -68,7 +68,7 @@ extension ListSessions {
                 SessionsToolText.listing(
                     of: page.items, callerID: context.callerID, next: page.nextCursor, unknownKeys: page.unknownKeys)
             }
-            let whole = try page(SessionsToolInput.listLimit(limit) ?? SessionsToolInput.defaultPageSize)
+            let whole = try page(try SessionsToolInput.pageSize(limit) ?? SessionsToolInput.defaultPageSize)
             return try await SessionsToolPageText.fitted(count: whole.items.count, whole: text(whole)) { count in
                 text(try page(count))
             }

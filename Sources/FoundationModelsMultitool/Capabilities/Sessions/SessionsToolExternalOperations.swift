@@ -349,7 +349,7 @@ struct ReadExternalSession {
     /// The most turns to give.
     @Guide(
         description: """
-            Optional. The most turns to give. 0 or less gives 1. The default is \(SessionsToolInput.defaultPageSize). \
+            Optional. The most turns to give. \(SessionsToolText.sizeBelowOne) The default is \(SessionsToolInput.defaultPageSize). \
             When the turns do not all fit in your context, the read gives the first ones that fit, and the next call \
             starts at the first turn that it does not give.
             """)
@@ -431,11 +431,14 @@ extension ReadExternalSession {
     /// - Throws: What ``SessionsToolContext/readExternalSession(_:with:isFull:)`` throws, and
     ///   ``SessionsRefusal`` with the code `INVALID_CURSOR` for a cursor whose turn changed.
     private func turnText(from cursor: TranscriptCursor?, in context: SessionsToolContext) async throws -> String {
-        let count = turns ?? limit ?? SessionsToolInput.defaultPageSize
+        // Both are validated: a `turns` that wins must not hide a `limit` below 1.
+        let validTurns = try SessionsToolInput.pageSize(turns)
+        let validLimit = try SessionsToolInput.pageSize(limit)
+        let count = validTurns ?? validLimit ?? SessionsToolInput.defaultPageSize
         let previous = cursor.map { $0.number - 1 }
         let arguments = ExternalSessionReadArguments(
             source: source, id: id, fromTurn: previous ?? fromTurn,
-            turns: previous == nil ? count : SessionsToolInput.listLimit(count).map(Self.withTurnBefore))
+            turns: previous == nil ? count : Self.withTurnBefore(count))
         let isFull = ToolContext.current?.modelTextBudget.map { budget in
             Self.fullCheck(in: budget, readsTurnBefore: cursor != nil)
         }
@@ -724,7 +727,7 @@ extension SessionsToolContext {
     ) async throws -> ExternalSessionReading {
         let updates = try externalSessionUpdates(source: arguments.source, id: arguments.id, with: host)
         let fromTurn = max(arguments.fromTurn ?? 1, 1)
-        let turnLimit = SessionsToolInput.listLimit(arguments.turns) ?? .max
+        let turnLimit = try SessionsToolInput.pageSize(arguments.turns) ?? .max
         var turns: [ExternalSessionReading.Turn] = []
         var turnBefore = ExternalSessionReading.Turn(number: fromTurn - 1, lines: [])
         var turnNumber = 0
@@ -860,7 +863,7 @@ extension SessionsToolContext {
                 arguments.folder, callerFolder: arguments.callerFolder,
                 outcome: SessionsToolText.externalNotListedSentence),
             automated: arguments.automated ?? false,
-            limit: SessionsToolInput.listLimit(arguments.limit),
+            limit: try SessionsToolInput.pageSize(arguments.limit),
             cursor: arguments.cursor)
     }
 
