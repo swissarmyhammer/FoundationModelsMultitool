@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: 9d80
+comments:
+- actor: claude-code
+  id: 01m9n25k46ahz8rpzmbagm2k3y
+  text: 'Closed by the sweep (2026-12-12), OBSOLETE: Query.files(path, first, after) gives a FilePage (Goldens/files.graphql:490; FilesGraphGroupTests "files gives one level of the tree"); the conformance check runs through GraphQLCatalogGroupConformance. The stale `list` row (FileNames.swift:40,48) moved to card 7pwgsht. Open question for the user: does GraphQL need an anchor on `File` for updateFile.find? tools.files.read gives anchors today.'
+  timestamp: 2026-12-12T12:03:15.206311+00:00
+position_column: done
+position_ordinal: fffffffffffb80
 title: 'The files verbs and the files endpoint: list files has no field, and the differences'
 ---
 ## Why

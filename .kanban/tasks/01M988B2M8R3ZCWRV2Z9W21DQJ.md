@@ -27,8 +27,25 @@ comments:
   id: 01m9dyk224s02n6eecrdkmtsqt
   text: Extras step 4 (our branch `extras-step4` 0d7d35bd) removes `GraphQLCatalogConformance.problems(tool:endpoint:)`, so the known issue "limit takes no first" is no longer in a test after the step-4 window. This card stays open; the fix needs its own test.
   timestamp: 2026-12-09T17:46:01.156211+00:00
-position_column: todo
-position_ordinal: '9480'
+- actor: claude-code
+  id: 01m9n3f84enp5dx0tysdyxcz9m
+  text: |-
+    Lane lane-paging (base 6ac8c8e9): audit of each box against code and tests.
+    Found missing in code, done in this lane: the text budget cut of the pages of `list files`, `search files` (by name and by text) and of `list mcp servers`, `search mcp servers`, `list diagnostics` (the pages of these did not fit-cut at all; they now use Extras Page.fitted, and the cursor names the first item that was cut: files: FilesPage.fit, glob: GlobMatches.cursors, mcp: MCPServersToolText.fittedPage). `searchTools` now pages (limit, cursor, default 10, fit) - see ^7pwgsht. `externalSessions` of the endpoint gave each session: now the default 10 - see ^5q8wzr9.
+    Tests added per operation (default 10, a given count, cursor, a new item between two calls, a page that the budget cuts): FilesPagesTests (list files, search files by name, search files by text), the pages of the tool in MCPServersCatalogTests (list, search), SessionsPageSizeTests (endpoint lists with no count, below 1), SearchToolsPagesTests.
+    Not a list (text of lines of one text, keep offset/limit): files.read, git.show, git.blame, the transcript `Session.messages`. `shell.listCommands` is an internal function (ShellState.listCommands, used by grepHistory), not an operation.
+    Open boxes are in the report of the lane (web.search between two calls; search sessions and list external sessions cursors are the cursors of the host).
+  timestamp: 2026-12-12T12:26:00.206061+00:00
+- actor: claude-code
+  id: 01m9n48rshms91wxebte78w4fz
+  text: |-
+    ### implement - changed
+    - evidence: commit 3ed0a49d (branch lane-paging, not pushed): budget cut of the pages of list files, search files (name and text), list mcp servers, search mcp servers, list diagnostics, with tests for each (default 10, a given count, cursor, a new item between two calls, the budget). Earlier boxes of the card are in ^5q8wzr9 (sessions) and ^7pwgsht (search tools).
+    - Status of each box: (1) every operation follows the rule: git.log, git.commit files, shell.grepHistory, files.glob/grep/list (search files, list files), list sessions and list external sessions (tool and endpoint), search sessions, list mcp servers, search tools: DONE with tests; web.search: default, a given count, cursor and the cut are tested, but "a new item between two calls" is NOT: its cursor holds the rank of the hit and the url, and the order of the hits is the order of the provider, which this package does not control (a new hit above the cursor shifts the next page by one); needs a decision; search sessions and list external sessions: the cursor is the cursor of the searcher and of the host, so the stable cursor is theirs (ACPAgent); this package proves the pass-through and, with the keyset fake of ^ws6qak9, the use of it. shell.listCommands is not an operation. (2) goldens, guide, descriptions: the goldens and descriptions of the sessions, mcpServers and shared parameters say the rule; the two SKILL.md files say it without the number. (3) siblings that read these results: ACPAgent and TestudoApp, see the break notes on ^5q8wzr9; the result of list files, search files and the mcp lists now ends the page early under a budget and names the cursor of the first cut item.
+    - next: /review
+  timestamp: 2026-12-12T12:39:56.465725+00:00
+position_column: done
+position_ordinal: ffffffffffff8780
 title: Each list gives pages of 10 with a cursor
 ---
 ## Why

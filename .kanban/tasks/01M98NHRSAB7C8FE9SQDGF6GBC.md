@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: a380
+comments:
+- actor: claude-code
+  id: 01m9n24gb4z4j58rkvn4rq5das
+  text: 'Closed by the sweep (2026-12-12), DONE: FileNames.swift:52 makes the canonical verb remove, with the words remove, delete, rm, del, unlink, erase (line 83); the tool verb is trash file. Test: FileNamesTests.'
+  timestamp: 2026-12-12T12:02:39.588472+00:00
+position_column: done
+position_ordinal: fffffffffff580
 title: The files operation delete has the canonical name remove
 ---
 ## Why

@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: 9c80
+comments:
+- actor: claude-code
+  id: 01m9n25g8chgw9ypeta5q2fsz2
+  text: 'Closed by the sweep (2026-12-12), DONE (decided): the tool has secretHeaderNames and secretEnvNames with no alias (test theSecretNamesHaveNoAlias, MCPServersCatalogTests.swift:719); the endpoint keeps headerSecrets/envSecrets as name plus value; UNTRUSTED_CLIENT is gone, only a secret value is gated. Open point (tool env is [String], endpoint env is {name value}) moved to card 7pwgsht.'
+  timestamp: 2026-12-12T12:03:12.268986+00:00
+position_column: done
+position_ordinal: fffffffffff980
 title: 'The mcpServers tool and its endpoint: the names of the secrets and of env'
 ---
 ## Why

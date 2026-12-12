@@ -6,6 +6,10 @@ comments:
   id: 01m9b7hbm7je6e2zx2b40c0k3c
   text: 'Coordinator decisions (2026-12-08): GAP 1: a model must not answer a question or a PERMISSION request through `graphql`. Extras gives a field mark for "only a person"; `answer` carries it, and our gate pre-pass (M3b) enforces it with a coded error, refusing a call with no viewer (a model). GAP 2: the item gives `sessionId: ID!`, not `session: Session`. A reference across groups is a later composer card.'
   timestamp: 2026-12-08T16:24:39.303906+00:00
+- actor: claude-code
+  id: 01m9n30g53njf9n2azdfdsazwx
+  text: 'The user''s decision (2026-12-12), changes the design: "this is not a real requirement -- i full plan on having other coordinator agents be able to answer elicitation as well as the user". So NO person-only mark and NO Extras ''viewer required'' field mark: `answer` is on `sah` and a model (a coordinator agent) may call it under the ordinary rule gate like any other mutation. The session link is a plain sessionId: ID! (card y5nt93a). Remaining here: the builder seam for a host group with no tool (withGraphQLGroup), the name/version/duplicate checks and tests, elicitations server-wide (no SESSION_REQUIRED; UNKNOWN_GROUP lists it for every session), the merge of the standard types. Depends on the host''s group (ACPAgent) and Extras SHARED-SURFACES.'
+  timestamp: 2026-12-12T12:17:56.899995+00:00
 depends_on:
 - 01M9ASADAWR2BJ09HED5Q9VA7N
 position_column: todo

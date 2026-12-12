@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: '9780'
+comments:
+- actor: claude-code
+  id: 01m9n24dx3xyv3ekrtamqbh00k
+  text: 'Closed by the sweep (2026-12-12), OBSOLETE: the shell has no GraphQL endpoint by decision. ShellNames.swift:12; run, read and search state exposure: .tool (ShellToolOperations.swift:80,126,173); execute goes through the tool permission path with host deny rules and hooks. A GraphQL execute would be a new decision.'
+  timestamp: 2026-12-12T12:02:37.091478+00:00
+position_column: done
+position_ordinal: fffffffffff380
 title: The shell verbs have a GraphQL endpoint on the permission path of the tool
 ---
 ## Why

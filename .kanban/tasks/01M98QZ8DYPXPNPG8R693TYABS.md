@@ -10,8 +10,12 @@ comments:
     - The file item becomes a `SearchableMetadata` with exactly the keys `name`, `path`, `kind` (file/folder), `ext`, `modified`; the tool text states them.
     - Use `ListPaging` / `PageList` with the filter in the list parts; the shared pieces (a coded INVALID_QUERY, a list-filter helper of the registry, a public filter part format and `PageRequest.after(in:)` of Extras) come; until then each own piece is ONE function, so the change is one line.
   timestamp: 2026-12-07T23:53:25.328271+00:00
-position_column: todo
-position_ordinal: a580
+- actor: claude-code
+  id: 01m9n24k8c6vcskd83wgnqryq3
+  text: 'Closed by the sweep (2026-12-12), DONE: Query.files(first: Int = 10, after) gives a FilePage { items nextCursor } (Goldens/files.graphql:490-500; FilesGraphTreePageTests "a page size below 1 gives INVALID_PAGE_SIZE"); list files takes limit and cursor (FilesToolOperations.swift:401-405); the glob cap of 10000 is gone.'
+  timestamp: 2026-12-12T12:02:42.572553+00:00
+position_column: done
+position_ordinal: fffffffffff680
 title: The list of files gives pages of 10 with a cursor
 ---
 ## Why

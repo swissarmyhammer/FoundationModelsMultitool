@@ -1,8 +1,13 @@
 ---
 assignees:
 - claude-code
-position_column: todo
-position_ordinal: 9b80
+comments:
+- actor: claude-code
+  id: 01m9n25hp090zmh4jz06f06ny3
+  text: 'Closed by the sweep (2026-12-12), OBSOLETE: SessionsConformanceTests "the group sessions and the tool conform to the group check" covers the whole tool; score is gone; the search page has items, unknownKeys, nextCursor with default 10; read external session is exposure: .graphQL. The one open item (read inbox known issue, SessionsConformanceTests.swift:35) moved to card 7pwgsht.'
+  timestamp: 2026-12-12T12:03:13.728982+00:00
+position_column: done
+position_ordinal: fffffffffffa80
 title: 'The sessions tool and its endpoint: the missing field and the differences'
 ---
 ## Why

@@ -18,8 +18,23 @@ comments:
   id: 01m9fwnydd25kn83hvj6bhrk8z
   text: 'ACPAgent: its host cursor names the last row (a9282f06, date + path via Extras ListPaging.page). Two tests that change the list between pages are on ACPAgent lane/cursor-b2 472b7567 (from watcher/one). Our second box can now be done against that id.'
   timestamp: 2026-12-10T11:51:07.437078+00:00
-position_column: todo
-position_ordinal: aa80
+- actor: claude-code
+  id: 01m9n40mhz6r46wj11hbsw3zh0
+  text: 'Lane lane-paging (commit d2ca84b2): the Multitool half. The fake `FakeExternalSessionHost` with `cursorNamesLastRow: true` now pages as the real host of ACPAgent (ExternalSessionIndexSupport.swift: pageDate in milliseconds from displayDate, then pageID = the path, both descending; the cursor names the last row by that pair; the next page starts at the first row after it). Three new cases in SessionsPageSizeTests over it: the row of the cursor goes away between two pages, a row before the cursor goes away, an older session gets a new record and goes to the start: the second page loses no row and repeats no row of the first. The ACPAgent half (the host cursor holds the date and the path) is in ACPAgent main since the cursor of ExternalSessionIndexSupport.swift (read only here); the box of the real host type stays for a test in ACPAgent or in TestudoApp, because Multitool has no dependency on the host type.'
+  timestamp: 2026-12-12T12:35:29.983297+00:00
+- actor: claude-code
+  id: 01m9n40sfzntbre11ty8kmskbp
+  text: 'Correction of the comment above: "in ACPAgent main" is not checked. What I read (read only) is the checkout of ../FoundationModelsACPAgent, whose ExternalSessionIndexSupport.swift has `pageDate` and `pageID` with the order of `LocatedExternalSession.pageOrder`; whether it is on the main of ACPAgent is for the coordinator to confirm.'
+  timestamp: 2026-12-12T12:35:35.039298+00:00
+- actor: claude-code
+  id: 01m9n4g47bmrpnv068j2qrtz4f
+  text: |-
+    ### implement - changed
+    - evidence: commit e426e0e4 (the id d2ca84b2 above is from before a squash of a fixup). Full run of the final head: 5792 tests in 441 suites passed, 1 known issue (read inbox, stated).
+    - next: /review
+  timestamp: 2026-12-12T12:43:57.547581+00:00
+position_column: done
+position_ordinal: ffffffffffff8980
 title: The cursor of list external sessions must name the last row, not its place (ACPAgent)
 ---
 From box `SessionsToolExternalOperations.swift:213` of card 01M96RTSA310CA972S1P0JA6SB.
