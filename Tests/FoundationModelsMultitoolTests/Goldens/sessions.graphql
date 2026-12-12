@@ -718,12 +718,14 @@ type EmptyTrashPayload {
   ids: [ID!]!
 }
 
-"""The session to fork, and the first prompt of the fork."""
+"""
+The session to fork, or none for your own session, and the first prompt of the fork.
+"""
 input ForkSessionInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. A short id or a slug names only a session that you can see. An id of a session that you cannot see is NOT_FOUND. With an id, the fork has the history of that session up to its last completed turn. With no id: your own session, the caller session. A call that runs in no session gives MISSING_CALLER. The fork has your history up to this tool call, not the call.
   """
-  id: ID!
+  id: ID
 
   """The first prompt of the fork. With none, the fork waits for a message."""
   message: String
@@ -819,13 +821,13 @@ type RemoveSharePayload {
 }
 
 """
-The session to share, and the options of the new share. Each option that you do not give has its default. A share always stays updated.
+The session to share, or none for your own, and the options of the new share. Each option that you do not give has its default. A share always stays updated.
 """
 input AddShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND. With no id: your own session, the caller session. A call that runs in no session gives MISSING_CALLER.
   """
-  id: ID!
+  id: ID
 
   """True to put the thoughts of the agent in the share."""
   thoughts: Boolean = true
@@ -840,13 +842,13 @@ input AddShareInput {
 }
 
 """
-The shared session, and the options to change. An option that is absent or null stays.
+The shared session, or none for your own, and the options to change. An option that is absent or null stays.
 """
 input UpdateShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND. With no id: your own session, the caller session. A call that runs in no session gives MISSING_CALLER.
   """
-  id: ID!
+  id: ID
 
   """
   True to put the thoughts of the agent in the share, false to leave them out.
@@ -864,12 +866,12 @@ input UpdateShareInput {
   anyoneWithLink: Boolean
 }
 
-"""The shared session whose share to stop."""
+"""The shared session whose share to stop, or none for your own session."""
 input RemoveShareInput {
   """
-  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND.
+  The session: its id in any letter case or its short id, with or without @, or @ and its slug. An id of a session that you cannot see is NOT_FOUND. With no id: your own session, the caller session. A call that runs in no session gives MISSING_CALLER.
   """
-  id: ID!
+  id: ID
 }
 
 """One change of one session."""
@@ -1385,10 +1387,10 @@ type Mutation {
   ): EmptyTrashPayload!
 
   """
-  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. A source in the Trash gives TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
+  Forks a session: a new session of the kind FORK, in the folder of the source, with the history of the source up to its last completed turn. With no id, it forks your own session at this tool call: the fork has your history up to this call, not the call. With a message, the fork starts work at once and can change files. A fork of a source that is not live opens the source too, and the messages that wait in its inbox can then start a turn of the source. A source in the Trash gives TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork.
   """
   forkSession(
-    """The session and the first prompt of the fork."""
+    """The session, or none for your own, and the first prompt of the fork."""
     input: ForkSessionInput!
   ): Session!
 
@@ -1417,26 +1419,26 @@ type Mutation {
   ): [Message!]!
 
   """
-  Shares a session as a read-only link over iCloud sharing. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.
+  Shares a session as a read-only link over iCloud sharing. With no id, it shares your own session. A session that has a share gives SHARE_EXISTS, with no change. Gives the share: the link and the state, not the content. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   addShare(
-    """The session and the options of the share."""
+    """The session, or none for your own, and the options of the share."""
     input: AddShareInput!
   ): SessionShare!
 
   """
-  Changes the options of the share of a session and replaces its content with the session now. An input with only the id takes a new snapshot. The link does not change. A session with no share gives NOT_SHARED. Gives the share. SHARING_UNAVAILABLE when this server cannot share a session.
+  Changes the options of the share of a session, or of your own session with no id, and replaces its content with the session now. An input with only the id takes a new snapshot. The link does not change. A session with no share gives NOT_SHARED. Gives the share. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   updateShare(
-    """The shared session and the options to change."""
+    """The shared session, or none for your own, and the options to change."""
     input: UpdateShareInput!
   ): SessionShare!
 
   """
-  Stops the share of a session with no undo: its link opens nothing, and a new share has a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the id. SHARING_UNAVAILABLE when this server cannot share a session.
+  Stops the share of a session, or of your own session with no id, with no undo: its link opens nothing, and a new share has a new link. Copies that people saved stay. A session with no share gives NOT_SHARED. Gives the id. SHARING_UNAVAILABLE when this server cannot share a session.
   """
   removeShare(
-    """The shared session."""
+    """The shared session, or none for your own."""
     input: RemoveShareInput!
   ): RemoveSharePayload!
 

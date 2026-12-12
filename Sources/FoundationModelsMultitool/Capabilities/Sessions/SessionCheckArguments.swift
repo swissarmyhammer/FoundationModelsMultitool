@@ -42,6 +42,11 @@ enum SessionCheckArguments {
         RemoveShare.opString,
     ]
 
+    /// The operations of the mutations whose absent `id` is the caller session.
+    private static let callerMutations: Set<String> = [
+        ForkSession.opString, AddShare.opString, EditShare.opString, RemoveShare.opString,
+    ]
+
     /// The operations whose `id` is a session: ``callerOperations``, and the
     /// operations whose call with no `id` does not act on the caller session.
     private static let idOperations = callerOperations.union([
@@ -84,6 +89,37 @@ enum SessionCheckArguments {
         } else {
             return argumentsJSON
         }
+        return ArgumentsObject.json(arguments)
+    }
+
+    /// The arguments of the check of a mutation that takes an optional `id`,
+    /// with the caller session as its `id` when the call gives none.
+    ///
+    /// The mutation acts on the caller session when it gets no `id`
+    /// (``SessionsGraphContext/targetSession(_:of:)``), so each check, the
+    /// field check and each check of a read that the mutation also does, must
+    /// see that session as the session of the call, before the first check
+    /// runs. A null `id` and a blank `id` are no `id` here: the endpoint reads
+    /// a null as none, and refuses a blank one.
+    ///
+    /// - Parameters:
+    ///   - opString: The op string of the first operation of the mutation.
+    ///   - argumentsJSON: The arguments of the field, with the names of the
+    ///     parameters of the operation.
+    ///   - caller: The caller session, or `nil` for a call with none. The
+    ///     endpoint then refuses a call with no `id`, so the arguments get no
+    ///     session.
+    /// - Returns: The arguments. Those of another operation, those that name a
+    ///   session, and those of a call with no caller session stay as they are.
+    static func ofCallerMutation(_ opString: String, argumentsJSON: String, caller: ULID?) -> String {
+        guard callerMutations.contains(opString), let caller else {
+            return argumentsJSON
+        }
+        var arguments = ArgumentsObject.object(of: argumentsJSON)
+        guard arguments[idKey].map(isBlank) ?? true else {
+            return argumentsJSON
+        }
+        arguments[idKey] = caller.ulidString
         return ArgumentsObject.json(arguments)
     }
 
@@ -269,6 +305,25 @@ enum SessionCheckArguments {
 }
 
 extension GraphQLFieldWork {
+    /// This work, when it is the work of a root field of the `sessions`
+    /// endpoint that takes an optional `id`, with the caller session as its
+    /// `id` when the call gives none
+    /// (``SessionCheckArguments/ofCallerMutation(_:argumentsJSON:caller:)``).
+    /// A nested field keeps its arguments: its `id` is the `id` of its item,
+    /// and an item is not the caller session. A work of another endpoint stays
+    /// as it is.
+    ///
+    /// - Parameter caller: The caller session, or `nil` for a call with none.
+    /// - Returns: The work.
+    func withCallerSession(_ caller: ULID?) -> GraphQLFieldWork {
+        guard endpoint == SessionsGraph.endpointName, !field.contains(".") else {
+            return self
+        }
+        return mappingArguments(
+            { SessionCheckArguments.ofCallerMutation(operation.op, argumentsJSON: $0, caller: caller) },
+            operation: operation, otherOperations: Array(operations.dropFirst()))
+    }
+
     /// This work with each session of its arguments proved
     /// (``SessionCheckArguments/ofField(_:argumentsJSON:)``). A work of
     /// another endpoint stays as it is.

@@ -131,7 +131,8 @@ The `sessions` tool has these operations: `search sessions`, `read session`, `re
 | Move a session to the Trash, or restore it | `graphql`: `mutation { sessions { trash(input: { id: "v2w4abc" }) { id } } }`, and `restore` with the same input |
 | Delete sessions in the Trash for good | `graphql`: `mutation { sessions { emptyTrash(input: { ids: ["v2w4abc"] }) { count ids } } }` |
 | Fork a session | `graphql`: `mutation { sessions { fork(input: { id: "v2w4abc", message: "try the other approach" }) { id } } }` |
-| Share a session, show, update or stop its share | `graphql`: the fields `addShare`, `share`, `updateShare` and `removeShare` |
+| Fork your own session from here | `graphql`: `mutation { sessions { fork(input: { message: "try the other approach" }) { id } } }`. With no `id`, the fork has your history up to this call. |
+| Share a session, show, update or stop its share | `graphql`: the fields `addShare`, `share`, `updateShare` and `removeShare`. With no `id`, `addShare`, `updateShare` and `removeShare` act on your own session. |
 | Read the turns of a session of another agent | `{"op": "read external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "fromTurn": 1, "turns": 10}` |
 | Read the messages of a session of another agent | `{"op": "read external session", "source": "claude-code", "id": "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f", "offset": 1, "limit": 20}` |
 | List or count the sessions of other agents | `graphql`: the fields `externalSessions` and `externalSessionCounts` |

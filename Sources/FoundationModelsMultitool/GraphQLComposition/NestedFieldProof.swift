@@ -337,14 +337,18 @@ struct ProvenArgumentsCheck: GraphQLFieldCheck {
     /// document reaches (`ReadReach`).
     let reads: ReadQuestions
 
-    /// Gives the host check the proven work, with the arguments in the names of its operations
+    /// Gives the host check the proven work, with the caller session as the session of a mutation that names none
+    /// (``GraphQLFieldWork/withCallerSession(_:)``), with the arguments in the names of its operations
     /// (``GraphQLFieldWork/worksByParameterNames``) and with each session proved
-    /// (``GraphQLFieldWork/withProvedSessions``).
+    /// (``GraphQLFieldWork/withProvedSessions``). The caller session comes first: the work of a read that the
+    /// mutation also does gets its session from the `id` of the mutation.
     ///
     /// - Parameter work: The work that the gate gives.
     /// - Returns: The first denial of the host check, or `nil`.
     func check(_ work: GraphQLFieldWork) async -> GraphQLFieldDenial? {
-        for named in proof.provenWork(of: work).worksByParameterNames.map(\.withProvedSessions) {
+        let caller = ToolContext.current?.sessionID
+        let proven = proof.provenWork(of: work).withCallerSession(caller)
+        for named in proven.worksByParameterNames.map(\.withProvedSessions) {
             if let denial = await hostCheck.check(named) {
                 return denial
             }

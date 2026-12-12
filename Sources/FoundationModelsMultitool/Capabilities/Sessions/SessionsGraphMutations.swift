@@ -267,6 +267,29 @@ extension SessionsGraphContext {
         sessions.viewer == nil ? actions.callerID : nil
     }
 
+    /// The session that a mutation with an optional `id` acts on: the session
+    /// that the `id` names, or, with no `id`, the caller session. A model has
+    /// no other way to name its own session.
+    ///
+    /// The check of the rules reads the same session
+    /// (``SessionCheckArguments/ofCallerMutation(_:argumentsJSON:caller:)``).
+    ///
+    /// - Parameters:
+    ///   - id: The `id` argument, or `nil` for the caller session.
+    ///   - mutation: The mutation, for the corrective of a call with no
+    ///     caller session.
+    /// - Returns: The session id. A full id is not checked against the
+    ///   directory: the caller checks it.
+    /// - Throws: ``SessionsRefusal`` with the code `MISSING_CALLER` for a call
+    ///   with no `id` and no caller session, and what
+    ///   ``referencedSession(_:scope:)`` throws.
+    func targetSession(_ id: ToolkitID?, of mutation: SessionsGraphMutation) async throws -> ULID {
+        guard let id else {
+            return try actions.callerID(for: mutation.toolOpString ?? mutation.name)
+        }
+        return try await referencedSession(id)
+    }
+
     /// The summary of a session that the directory must hold.
     ///
     /// - Parameter id: The session id.
@@ -458,7 +481,9 @@ extension SessionsGraphResolver {
 
     /// Resolves `Mutation.forkSession` (D205): the fork has the history of
     /// the source up to its last completed turn. A running turn is not
-    /// copied, and it continues in the source. A fork from a client opens a
+    /// copied, and it continues in the source. With no `id`, the source is
+    /// the caller session, and the cut is the calling tool call: the fork has
+    /// the history up to this call, not the call. A fork from a client opens a
     /// tab only on that client, and a fork by the agent opens no tab.
     ///
     /// - Parameters:
@@ -472,9 +497,11 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await Self.coding {
             let forker = try context.actor(of: .fork)
-            let source = try await context.existingSummary(try await context.referencedSession(arguments.input.id)).id
+            let id = arguments.input.id
+            let source = try await context.existingSummary(try await context.targetSession(id, of: .fork)).id
+            let cut: SessionForkCut = id == nil ? .callingToolCall : .lastCompletedTurn
             let fork = try await context.actions.fork(
-                session: source, at: .lastCompletedTurn, firstPrompt: arguments.input.message, by: forker)
+                session: source, at: cut, firstPrompt: arguments.input.message, by: forker)
             context.sessions.noteChange(of: fork, as: .added)
             return SessionsGraphSession(fork)
         }
@@ -687,6 +714,10 @@ extension SessionsGraphAPI {
     /// The text of the description of the `id` of an input object.
     static let idDescription = "\(referenceDescription) An id of a session that you cannot see is NOT_FOUND."
 
+    /// The text that tells what an absent `id` means, for each mutation that takes an optional `id`.
+    static let callerIDDescription =
+        "With no id: your own session, the caller session. A call that runs in no session gives MISSING_CALLER."
+
     /// The text of the description of the `message` of a send or a reply.
     private static let messageDescription = "The full text. The target sees only this text."
 
@@ -804,11 +835,13 @@ extension SessionsGraphAPI {
     /// - Returns: The input object.
     static func forkInput() -> SchemaType {
         Input(SessionsGraphForkInput.self, as: SessionsGraphMutation.fork.inputName) {
-            InputField("id", at: \.id).description(idDescription)
+            InputField("id", at: \.id).description(
+                "\(idDescription) With an id, the fork has the history of that session up to its last completed turn. "
+                    + "\(callerIDDescription) The fork has your history up to this tool call, not the call.")
             InputField("message", at: \.message)
                 .description("The first prompt of the fork. With none, the fork waits for a message.")
         }
-        .description("The session to fork, and the first prompt of the fork.")
+        .description("The session to fork, or none for your own session, and the first prompt of the fork.")
     }
 
     /// The `SendMessageInput` input object.
@@ -892,12 +925,15 @@ extension SessionsGraphAPI {
                 description: "Removes tags from a session. Gives the session with the tags that stay."),
         ] + trashMutationFields() + [
             mutationField(
-                .fork, at: SessionsGraphResolver.forkSession, input: "The session and the first prompt of the fork.",
+                .fork, at: SessionsGraphResolver.forkSession,
+                input: "The session, or none for your own, and the first prompt of the fork.",
                 description: "Forks a session: a new session of the kind FORK, in the folder of the source, with the "
-                    + "history of the source up to its last completed turn. With a message, the fork starts work at "
-                    + "once and can change files. A fork of a source that is not live opens the source too, and the "
-                    + "messages that wait in its inbox can then start a turn of the source. A source in the Trash gives "
-                    + "TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. Gives the fork."),
+                    + "history of the source up to its last completed turn. With no id, it forks your own session at "
+                    + "this tool call: the fork has your history up to this call, not the call. With a message, the "
+                    + "fork starts work at once and can change files. A fork of a source that is not live opens the "
+                    + "source too, and the messages that wait in its inbox can then start a turn of the source. A "
+                    + "source in the Trash gives TRASHED_SESSION, and a server that cannot fork gives FORK_UNSUPPORTED. "
+                    + "Gives the fork."),
             mutationField(
                 .send, at: SessionsGraphResolver.sendMessage, input: "The address and the text.",
                 description: "Sends a message from you to a session, an agent, a folder or a tag. "
