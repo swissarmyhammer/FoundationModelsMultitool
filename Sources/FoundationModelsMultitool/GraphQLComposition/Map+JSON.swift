@@ -7,7 +7,7 @@
 // time. Do not decode a `Map` in another way.
 //
 // It calls itself for each level of the JSON. A caller of a text of a model or
-// of a client checks the text first (`JSONTextCheck`).
+// of a client checks the depth of the text first (`GraphQLCrashGuard`).
 
 import Foundation
 import GraphQL
@@ -15,8 +15,8 @@ import GraphQL
 extension Map {
     /// Decodes JSON in a time that grows with its size, not with 2 to the power of its depth.
     ///
-    /// It calls itself for each level of the JSON, and it keeps one of two values of a duplicate key. So check a
-    /// text of a model or of a client first (``JSONTextCheck``).
+    /// It calls itself for each level of the JSON. So check the depth of a text of a model or of a client first
+    /// (``GraphQLCrashGuard``).
     ///
     /// This moves to FoundationModelsExtras; it is removed here then.
     ///

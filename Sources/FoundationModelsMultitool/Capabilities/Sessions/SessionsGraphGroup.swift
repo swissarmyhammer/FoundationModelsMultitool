@@ -12,7 +12,7 @@
 
 import FoundationModelsExtras
 
-extension SessionsGraph: StaticallyMarkedGroupSource {
+extension SessionsGraph: SchemaOnlyGroupSource {
     /// The columns of the catalog noun `session` in the group: the search
     /// and the Trash.
     static let catalogColumns: Set<GraphQLCatalogColumn> = [.search, .trash]
@@ -25,7 +25,6 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
     /// with a verb and a noun declares the operation of the tool that does
     /// its work. Each other field is not a verb and a noun, and keeps its
     /// name: `inbox`, `message` and `messages` read messages and mark none read.
-    /// Their marks are in `SessionsGraphMarks.swift`.
     static let extraQueryFields: [GraphQLCatalogGroup.ExtraField] = [
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "share", verb: ShowShare.verb, noun: ShowShare.noun),
         GraphQLCatalogGroup.ExtraField(root: .query, packageField: "inbox"),
@@ -61,10 +60,9 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
         return extraQueryFields + mutations
     }()
 
-    /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
+    /// The group of this endpoint, with the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: group(marks: fieldMarks))
+        groupNameHints.applied(to: group())
     }
 
     /// The name hints of the group and of this endpoint alone
@@ -79,23 +77,18 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
-    /// process built one time (``SessionsGraphAPI/builtSchema``), so the gate builds no schema for a call.
-    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SessionsGraphAPI.builtSchema)
-
     /// The name hints of the group and of each endpoint, from the noun
     /// tables of the `sessions` tool (``GroupNameHints``). They read only the
-    /// static SDL, marks and tables, so they are the same for each directory,
-    /// and the process makes them one time, as ``endpointFieldMarks``.
-    static let endpointNameHints = describedNameHints(marks: endpointFieldMarks)
+    /// static SDL and tables, so they are the same for each directory, and the
+    /// process makes them one time.
+    static let endpointNameHints = describedNameHints()
 
-    /// The name hints of the group with some marks, from the noun tables of
-    /// the `sessions` tool (``GroupNameHints``). They read only static values.
+    /// The name hints of the group, from the noun tables of the `sessions`
+    /// tool (``GroupNameHints``). They read only static values.
     ///
-    /// - Parameter marks: The marks of the group.
     /// - Returns: The hints.
-    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
-        GroupNameHints(of: describedGroup(marks: marks), tables: SessionNames.tables)
+    static func describedNameHints() -> GroupNameHints {
+        GroupNameHints(of: describedGroup(), tables: SessionNames.tables)
     }
 
     /// The schema-only form of the group `sessions`: the same group as
@@ -110,18 +103,16 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
         try makeSchemaOnlyGroup()
     }
 
-    /// The group of this endpoint, with some marks. The group gives this
-    /// endpoint for each session, because the host has one directory of
-    /// sessions.
+    /// The group of this endpoint. The group gives this endpoint for each
+    /// session, because the host has one directory of sessions.
     ///
-    /// - Parameter marks: The marks of the group.
     /// - Returns: The group.
-    func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
-        Self.group(marks: marks, endpoint: { [self] _ in self })
+    func group() -> GraphQLCatalogGroup {
+        Self.group(endpoint: { [self] _ in self })
     }
 
-    /// The group `sessions`, of the form `catalog`, with some marks, over an
-    /// endpoint resolver.
+    /// The group `sessions`, of the form `catalog`, over an endpoint
+    /// resolver.
     ///
     /// The standard fields come from the noun table ``SessionNames/session``
     /// and ``catalogColumns``: `list`, `show`, `search`, `cursor`, `add`,
@@ -130,14 +121,10 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
     /// the group is the SDL of the endpoint, which is the same for each
     /// directory.
     ///
-    /// - Parameters:
-    ///   - marks: The marks of the group.
-    ///   - endpoint: Gives the endpoint of the group for the id of a session,
-    ///     or for `nil`.
+    /// - Parameter endpoint: Gives the endpoint of the group for the id of a
+    ///   session, or for `nil`.
     /// - Returns: The group.
-    static func group(
-        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
-    ) -> GraphQLCatalogGroup {
+    static func group(endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint) -> GraphQLCatalogGroup {
         GraphQLCatalogGroup(
             name: endpointName,
             owner: GraphQLCatalogGroup.multitoolOwner,
@@ -147,7 +134,7 @@ extension SessionsGraph: StaticallyMarkedGroupSource {
             standardFields: GraphQLCatalogGroup.standardFields(of: SessionNames.session, columns: catalogColumns),
             declaredExtraFields: declaredExtraFields,
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName, extraFeeds: extraFeeds),
-            fieldMarks: marks,
+            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

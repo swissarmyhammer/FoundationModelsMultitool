@@ -92,13 +92,9 @@ public struct FilesGraph: GraphQLEndpoint {
     /// feeds.
     let changes: FilesGraphChangeFeed
 
-    /// The marks of the fields: the marks of the group `files`
-    /// (``marks(of:)``). The gate reads them, and the group gives the same.
-    public let fieldMarks: GraphQLFieldMarks
-
     /// The name hints of the group `files` and of this endpoint alone, from
     /// the noun table of a file (``GroupNameHints``). The initializer makes
-    /// them one time, after the marks.
+    /// them one time.
     let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
@@ -106,10 +102,6 @@ public struct FilesGraph: GraphQLEndpoint {
     public var nameHints: [String: String] {
         groupNameHints.package
     }
-
-    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
-    /// process built one time (``FilesGraphAPI/builtSchema``), so the gate builds no schema for a call.
-    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: FilesGraphAPI.builtSchema)
 
     /// Makes the endpoint over the file context of a files capability.
     ///
@@ -124,13 +116,7 @@ public struct FilesGraph: GraphQLEndpoint {
         resolver = FilesGraphResolver(context: context)
         changes = FilesGraphChangeFeed(
             context: context, folderWatch: folderWatch, batchLogger: batchLogger)
-        fieldMarks = Self.describedMarks()
-        groupNameHints = Self.describedNameHints(marks: fieldMarks)
-    }
-
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
+        groupNameHints = Self.describedNameHints()
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -148,13 +134,8 @@ public struct FilesGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
-    /// does not validate or cannot run never reaches the engine. A wrong
-    /// name gets its correction with the real name of a name hint of the
-    /// endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
+    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -169,10 +150,7 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedRun(query: query, variables: variables) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: context)
@@ -185,17 +163,14 @@ public struct FilesGraph: GraphQLEndpoint {
     /// cursor. The log keeps the newest change of each path, and no count
     /// (``IDChangeLog``).
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the refusal
+    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -203,10 +178,7 @@ public struct FilesGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedFeed(query: query, variables: variables) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: context)
@@ -251,9 +223,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         /// The code of ``FilesGraphError/invalidFile(correction:)``.
         case invalidFile = "INVALID_FILE"
 
-        /// The code of ``FilesGraphError/editNeedsRead``.
-        case editNeedsRead = "FILE_EDIT_NEEDS_READ"
-
         /// The code of ``FilesGraphError/watchNotStarted``.
         case watchNotStarted = "WATCH_NOT_STARTED"
     }
@@ -287,11 +256,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
     /// text is not in the file. The correction says how to correct the call.
     case invalidFile(correction: String)
 
-    /// `FILE_EDIT_NEEDS_READ`: a check of the host denies the read of a file
-    /// that the call edits by its content (``FileReadAccess``). The call
-    /// looked at no file.
-    case editNeedsRead
-
     /// `WATCH_NOT_STARTED`: the folder watcher could not start the watch of
     /// the session folder, so the change feed gives no change of the disk.
     /// Each `changes` subscription ends with it. The error of the watcher goes
@@ -308,7 +272,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
         case .readOnly: Code.readOnly.rawValue
         case .fileExists: Code.fileExists.rawValue
         case .invalidFile: Code.invalidFile.rawValue
-        case .editNeedsRead: Code.editNeedsRead.rawValue
         case .watchNotStarted: Code.watchNotStarted.rawValue
         }
     }
@@ -336,8 +299,6 @@ enum FilesGraphError: CodedError, Equatable, PathRefusalCoding {
             "\(reason) To change a file that is there, call updateFile."
         case .invalidFile(let correction):
             correction
-        case .editNeedsRead:
-            FileReadAccess.editRefusalReason
         case .watchNotStarted:
             "The watch of the session folder cannot start, so no change of the disk can come. "
                 + "Query the files to see the changes."

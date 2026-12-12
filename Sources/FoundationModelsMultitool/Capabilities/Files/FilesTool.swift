@@ -63,9 +63,6 @@ public struct FilesTool: Tool, OperationDescribing {
     /// The session context of each operation.
     let context: FileContext
 
-    /// The check of ``checkingContentReads(with:)``, or `nil`.
-    private var contentReadCheck: InnerCallCheck?
-
     /// Makes the `files` tool over one session root.
     ///
     /// The arguments are the arguments of ``FilesCapability``, and they have
@@ -119,30 +116,6 @@ public struct FilesTool: Tool, OperationDescribing {
             namesOperationsInTexts: true)
     }
 
-    /// A copy of the tool whose direct calls ask `check` about `read file`
-    /// before they edit a file by its content.
-    ///
-    /// A host checks a direct call of the tool itself, with the one operation
-    /// of the call, for example `edit file`. The answer of an edit by content
-    /// also tells about the text of the file, which a rule on `read file` must
-    /// stop. So the tool asks `check` about `read file` of that file, as a call
-    /// inside a `runCode` snippet does
-    /// (`MultiTool.Builder.withInnerCallCheck(_:)`): give the same check to
-    /// the two. On a denial a find/replace edit, and a patch that updates the
-    /// file, change nothing and give one refusal with the code
-    /// `FILE_EDIT_NEEDS_READ`. A write of the whole content still runs.
-    ///
-    /// A call inside a snippet, and ``perform(_:)``, do not ask this check:
-    /// the check of the registry sees them.
-    ///
-    /// - Parameter check: The check of the host.
-    /// - Returns: The tool. It shares each state with this tool.
-    public func checkingContentReads(with check: @escaping InnerCallCheck) -> FilesTool {
-        var tool = self
-        tool.contentReadCheck = check
-        return tool
-    }
-
     /// The model-facing name of the tool: `files`.
     public var name: String {
         operationTool.name
@@ -191,11 +164,7 @@ public struct FilesTool: Tool, OperationDescribing {
     /// - Throws: The error of `OperationTool.call(arguments:)`, or of
     ///   ``normalized(_:)``.
     public func call(arguments: GeneratedContent) async throws -> String {
-        let payload = try normalized(arguments)
-        guard let contentReadCheck else {
-            return try await operationTool.call(arguments: payload)
-        }
-        return try await ReadAccess.asking(contentReadCheck) { try await operationTool.call(arguments: payload) }
+        try await operationTool.call(arguments: normalized(arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.

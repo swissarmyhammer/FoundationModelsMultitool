@@ -204,14 +204,6 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// The scope of the endpoint (``endpointScope``).
     public let scope = endpointScope
 
-    /// The marks of the fields (``endpointFieldMarks``): the operation of the
-    /// `sessions` tool of each root field, and the read of each nested field
-    /// that gives the content of a transcript or of a message. The gate reads
-    /// them, and the group `sessions` (``catalogGroup``) gives the same marks.
-    public var fieldMarks: GraphQLFieldMarks {
-        Self.endpointFieldMarks
-    }
-
     /// The directory that each call reads.
     private let directory: any SessionDirectory
 
@@ -402,11 +394,6 @@ public final class SessionsGraph: GraphQLEndpoint {
         Self.read(storedMessageSource)
     }
 
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
-    }
-
     /// The schema of the endpoint in SDL. The schema is built once for each
     /// process; when that build fails, the text is empty and each call throws
     /// the error of the build.
@@ -422,13 +409,8 @@ public final class SessionsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
-    /// does not validate or cannot run never reaches the engine. A wrong
-    /// name gets its correction with the real name of a name hint of the
-    /// endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
+    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -442,10 +424,7 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedRun(query: query, variables: variables) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: context(of: viewer))
@@ -456,17 +435,14 @@ public final class SessionsGraph: GraphQLEndpoint {
     /// one response for each change, and ends with one `RESYNC_REQUIRED`
     /// response when a change after the cursor is lost.
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the refusal
+    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -474,10 +450,7 @@ public final class SessionsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedFeed(query: query, variables: variables) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: context(of: viewer))

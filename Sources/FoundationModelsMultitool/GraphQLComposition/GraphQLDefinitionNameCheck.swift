@@ -18,10 +18,10 @@ enum GraphQLDefinitionNameCheck {
     /// Tells if a document has two operations or two fragments of one name, or an operation with no name beside
     /// another one.
     ///
-    /// - Parameter query: The document, which is in the limits (``GraphQLDocumentLimits``).
+    /// - Parameter query: The document, which is in the limits (``GraphQLCrashGuard``).
     /// - Returns: True when it does. False for a text that does not parse: the parser of the door gives its error.
     static func hasUnclearName(query: String) -> Bool {
-        guard let document = try? GraphQLDocumentLimits.parse(query) else {
+        guard let document = try? GraphQLCrashGuard.parse(query) else {
             return false
         }
         let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }

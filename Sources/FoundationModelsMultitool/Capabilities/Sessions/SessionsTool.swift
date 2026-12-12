@@ -117,10 +117,6 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// The `sessions` endpoint of the directory of the tool.
     private let endpoint: SessionsGraph
 
-    /// The check of the host for the reads of content of a direct call, or
-    /// `nil` for no check — see ``checkingContentReads(with:)``.
-    var contentReadCheck: InnerCallCheck?
-
     /// Makes the `sessions` tool over `directory`.
     ///
     /// The tool keeps `exporter`, `searcher`, `sharer`, `externalSessionHost`
@@ -249,33 +245,15 @@ public struct SessionsTool: Tool, OperationDescribing {
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
-    /// - Returns: The plain-text answer of the operation, a corrective
-    ///   text, or the denial of a read of content
-    ///   (``checkingContentReads(with:)``).
-    /// - Throws: The error of `OperationTool.call(arguments:)`, and
-    ///   `CancellationError` when the call was cancelled during a check.
+    /// - Returns: The plain-text answer of the operation, or a corrective
+    ///   text.
+    /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
         if let corrective = payloadReader.retiredFormCorrective(of: arguments) {
             return corrective
         }
-        let payload = payloadReader.payload(of: arguments)
-        if let denial = try await contentReadDenial(of: payload) {
-            return denial
-        }
-        guard let contentReadCheck else {
-            return try await answer(to: payload)
-        }
-        return try await ReadAccess.asking(contentReadCheck) { try await answer(to: payload) }
-    }
-
-    /// Runs the operation of a payload.
-    ///
-    /// - Parameter payload: The payload that the operation tool runs.
-    /// - Returns: The plain-text answer of the operation, or a corrective
-    ///   text.
-    /// - Throws: The error of `OperationTool.call(arguments:)`.
-    private func answer(to payload: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: payload))
+        return OperationToolAnswer.plainText(
+            of: try await operationTool.call(arguments: payloadReader.payload(of: arguments)))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.

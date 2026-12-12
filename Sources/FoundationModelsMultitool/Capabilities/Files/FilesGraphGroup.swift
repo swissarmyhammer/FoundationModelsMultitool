@@ -36,90 +36,18 @@ extension FilesGraph: SchemaOnlyGroupSource {
     /// and not standard, each with the same name in the group.
     static let extraMutationFields = ["removeFile", "patchFiles", "addFolder", "removeFolder"]
 
-    /// The operations of the fields of the group whose set is not the set of
-    /// the catalog contract, by the name of the field in the group: the
-    /// operation of the `files` tool that does the work of the field
-    /// (``FileNames/toolOperationVerbs``). `show` is not here: it runs `list
-    /// files` (``otherReadOperations``), and the content of a file is the
-    /// nested field `File.text`. `addFolder` runs `write file`: no operation of the tool
-    /// makes a folder alone, but `write file` makes each folder of its path,
-    /// so a folder is a part of the work of `write file`. `removeFile` and
-    /// `removeFolder` delete for good, with no Trash: they run `trash file`
-    /// and `edit file`, whose patch deletes a file, so a rule about a delete
-    /// sees them.
-    static let markOperations: [String: [String]] = [
-        GraphQLCatalogGroup.Standard.add: [WriteFile.opString],
-        "addFolder": [WriteFile.opString],
-        "glob": [SearchFiles.opString],
-        "grep": [SearchFiles.opString],
-        "patchFiles": [EditFile.opString],
-        "removeFile": [TrashFile.opString, EditFile.opString],
-        "removeFolder": [TrashFile.opString, EditFile.opString],
-    ]
-
-    /// The fields of the endpoint that give the content of a file, each as
-    /// `Type.field`. Each one runs `read file` (``FileContentMarks``). The
-    /// `snippet` of a row of the unified search is the line of a hit.
-    static let contentFields = [
-        "File.text", "FileDiff.diff", "GrepLine.text", "FileSearchHit.text", "SearchRow.snippet",
-    ]
-
-    /// The fields that give the facts of files and are not the field of an
-    /// operation, each with the operation that they read under, by the
-    /// coordinate of the field: the item, the diffs and the feed give the
-    /// paths and the facts that `list files` gives. The content is the nested
-    /// field `File.text` and `FileDiff.diff`.
-    static let otherReadOperations: [String: [String]] = [
-        "Query.file": [ListFiles.opString],
-        "Query.diffs": [ListFiles.opString],
-        "Query.diff": [ListFiles.opString],
-        "Subscription.changes": [ListFiles.opString],
-    ]
-
-    /// The root fields of the endpoint that give no data, each as
-    /// `Type.field`: the cursor. Each one gets a mark with no operation.
-    static let readFields = ["Query.cursor"]
-
-    /// The marks of the endpoint and of its group: the marks that the group
-    /// derives from the operations of the `files` tool
-    /// (`GraphQLCatalogGroup.derivedFieldMarks(tool:operations:selections:personOnly:parentOnly:)`),
-    /// the marks of ``otherReadOperations`` and of ``readFields``, and the
-    /// mark `read file` of each field of ``contentFields``.
-    ///
-    /// - Parameter group: The group of the endpoint with no marks.
-    /// - Returns: The marks.
-    static func marks(of group: GraphQLCatalogGroup) -> GraphQLFieldMarks {
-        let tool = FileContentMarks.describingTool()
-        let derived = GraphQLToolFieldMarks.derivedMarks(of: group, tool: tool, operations: markOperations)
-        let roots = GraphQLToolFieldMarks.addingReads(
-            otherReadOperations, tool: tool,
-            to: derived.merging(GraphQLToolFieldMarks.readMarks(of: readFields)) { group, _ in group })
-        return GraphQLFieldMarks(
-            roots.merging(FileContentMarks.marks(of: contentFields, tool: tool)) { root, _ in root })
-    }
-
-    /// The marks of the group (``marks(of:)``). They read only static values.
-    ///
-    /// - Returns: The marks.
-    static func describedMarks() -> GraphQLFieldMarks {
-        marks(of: describedGroup(marks: .none))
-    }
-
     /// The name hints of the group and of this endpoint alone, from the noun
     /// table of a file (``GroupNameHints``). They read only static values.
     ///
-    /// - Parameter marks: The marks of the group.
     /// - Returns: The hints.
-    static func describedNameHints(marks: GraphQLFieldMarks) -> GroupNameHints {
+    static func describedNameHints() -> GroupNameHints {
         GroupNameHints(
-            of: describedGroup(marks: marks), operationVerbs: FileNames.toolOperationVerbs,
-            fieldVerbs: FileNames.namedFieldVerbNames)
+            of: describedGroup(), fieldVerbs: FileNames.namedFieldVerbNames)
     }
 
-    /// The group of this endpoint, with the marks of the endpoint
-    /// (``fieldMarks``) and the name hints of ``groupNameHints``.
+    /// The group of this endpoint, with the name hints of ``groupNameHints``.
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: group(marks: fieldMarks))
+        groupNameHints.applied(to: group())
     }
 
     /// The schema-only form of the group `files`: the same group as
@@ -134,30 +62,25 @@ extension FilesGraph: SchemaOnlyGroupSource {
         try makeSchemaOnlyGroup()
     }
 
-    /// The group of this endpoint, with some marks. It gives this endpoint for
-    /// each session: a host maps the `sessionFolder` group to the endpoint of
-    /// the folder of a session with `with(endpoint:)`.
+    /// The group of this endpoint. It gives this endpoint for each session: a
+    /// host maps the `sessionFolder` group to the endpoint of the folder of a
+    /// session with `with(endpoint:)`.
     ///
-    /// - Parameter marks: The marks of the group.
     /// - Returns: The group.
-    func group(marks: GraphQLFieldMarks) -> GraphQLCatalogGroup {
-        Self.group(marks: marks, endpoint: { [self] _ in self })
+    func group() -> GraphQLCatalogGroup {
+        Self.group(endpoint: { [self] _ in self })
     }
 
-    /// The group `files`, with some marks, over an endpoint resolver.
+    /// The group `files` over an endpoint resolver.
     ///
     /// The standard fields come from the noun table and the columns, with no
     /// field of ``standardFieldExceptions``. The group is a catalog with
     /// changes.
     ///
-    /// - Parameters:
-    ///   - marks: The marks of the group.
-    ///   - endpoint: Gives the endpoint of the group for the id of a session,
-    ///     or for `nil`.
+    /// - Parameter endpoint: Gives the endpoint of the group for the id of a
+    ///   session, or for `nil`.
     /// - Returns: The group.
-    static func group(
-        marks: GraphQLFieldMarks, endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint
-    ) -> GraphQLCatalogGroup {
+    static func group(endpoint: @escaping @Sendable (String?) -> any GraphQLEndpoint) -> GraphQLCatalogGroup {
         let standard = GraphQLCatalogGroup.standardFields(
             of: FileNames.file, columns: catalogColumns,
             endpointFields: [FileNames.contractSearchField: FileNames.searchField])
@@ -174,7 +97,7 @@ extension FilesGraph: SchemaOnlyGroupSource {
             extraFields: GraphQLCatalogGroup.Fields(
                 query: sameName(extraQueryFields), mutation: sameName(extraMutationFields)),
             feeds: GraphQLCatalogGroup.feeds(ofGroup: endpointName),
-            fieldMarks: marks,
+            fieldMarks: .none,
             endpoint: endpoint)
     }
 }

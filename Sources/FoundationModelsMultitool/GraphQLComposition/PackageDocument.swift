@@ -190,7 +190,7 @@ private struct Writing {
     func document(operation: OperationDefinition, body: String, variables: [String: Map]) throws -> PackageDocument {
         let keyword = operation.operation.rawValue
         let fragments = fragmentTexts.map { fragment in " " + fragment }.joined()
-        let parsed = try GraphQLDocumentLimits.parse(trusted: keyword + " " + body + fragments)
+        let parsed = try GraphQLCrashGuard.parse(trusted: keyword + " " + body + fragments)
         let readNames = Set(
             parsed.definitions.compactMap { definition in definition as? OperationDefinition }
                 .flatMap { readOperation in VariableReads.variables(readBy: readOperation, in: parsed) }

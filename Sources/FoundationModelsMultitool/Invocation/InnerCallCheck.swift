@@ -6,10 +6,9 @@
 // the whole snippet. This hook gives the host each call before it runs: its
 // path, its op, its arguments as JSON, what it does (``OperationFact``), and
 // the operation that it runs (``OperationDescriptor``), when the tool tells it.
-// The arguments have no secret value: `SecretArgumentPaths` removes each one.
-// When it put a mark in them, the call says so (`InnerCall.hidesText`): a rule
-// that needs the text must refuse the call. A built-in verb takes no secret
-// value, so each text of it stays (`InnerCallFacts.takesNoSecretValue(_:)`).
+// The hand-off is plain: the whole call and its document text, one time. A
+// `graphql` call comes as one call, with every fact, as any other tool call.
+// The check reads the arguments as the tool runs with them.
 // The host gives the check with `MultiTool.Builder.withInnerCallCheck(_:)`.
 // With no check, each call runs as before.
 //
@@ -26,20 +25,9 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
-import GraphQL
 import Logging
-import ULID
 
 /// One call inside a `runCode` snippet, before it runs.
-///
-/// A call that gives the content of other reads comes to the check one more
-/// time for each of them, with the operation of that read: a call of
-/// `tools.sessions.read` comes as `read session`, and then as `read message`.
-/// A direct call of a `sessions` tool with a check
-/// (`SessionsTool.checkingContentReads(with:)`) gives the check those other
-/// reads, because the host checks the call itself. It also gives the call
-/// itself when the host does not see its session in a proved form, for example
-/// a call that names no session.
 public struct InnerCall: Sendable, Equatable {
     /// The path of the call in the snippet, for example `shell.run` or
     /// `files.trash`. The call of a sandbox global has the name of the global,
@@ -52,31 +40,9 @@ public struct InnerCall: Sendable, Equatable {
 
     /// The arguments of the call as JSON: the object that the tool runs with,
     /// after the merge of positional values, the renames of other names (for
-    /// example `cmd` is `command`) and the joins. Each secret value has the
-    /// mark of ``SecretArgumentPaths`` in its place: the check of the host runs
-    /// before the door that refuses a secret value of a model.
-    ///
-    /// Each text of a built-in verb of this package (`shell.run`,
-    /// `files.write`) stays as it is, also when it names a field of a secret
-    /// value: such a verb takes no secret value of this package, and a rule
-    /// must read its command or its path. Only the value of an argument with
-    /// the name of such a field, which the verb does not read, has the mark.
-    ///
-    /// A call of the `sessions` tool names its session here in a proved form,
-    /// so that a rule that is limited to one session can compare it. A call
-    /// that names no session and acts on the caller session has the id of the
-    /// caller session. A session id has the form of `ULID`. A name that is not
-    /// a session id is under `sessionReference`, and the call then has no
-    /// session id: such a rule must select the call (fail closed).
-    ///
+    /// example `cmd` is `command`) and the joins. A `graphql` call has its
+    /// whole document text here, one time.
     public let argumentsJSON: String
-
-    /// `true` when ``SecretArgumentPaths`` put a mark in ``argumentsJSON``,
-    /// which can hide a text that a rule needs. A model can give no secret
-    /// value, so each mark of such a call counts. A check with such a rule must
-    /// deny the call (fail closed), with a code of its own. It is `false` for a
-    /// built-in verb.
-    public let hidesText: Bool
 
     /// `true` when the call changes nothing that the user, another session or
     /// a later call can see: its ``facts`` are not empty and hold only `read`
@@ -86,9 +52,9 @@ public struct InnerCall: Sendable, Equatable {
 
     /// `true` when the call is unresolved: it has each fact of
     /// `OperationFact`, because what it does is not known (a tool of an MCP
-    /// server, a tool of no known kind, a GraphQL document that is not only
-    /// queries, an operation that changes something and declares no facts) or
-    /// because it can do each thing (a shell command).
+    /// server, a tool of no known kind, a GraphQL document, an operation that
+    /// changes something and declares no facts) or because it can do each
+    /// thing (a shell command).
     ///
     /// A host whose rules have a fact that `OperationFact` does not have
     /// gives that fact to such a call too. With FoundationModelsRules, the
@@ -123,12 +89,9 @@ public struct InnerCall: Sendable, Equatable {
     ///   - argumentsJSON: The arguments of the call as JSON.
     ///   - facts: What the call does.
     ///   - operation: The operation that the call runs, or `nil`. The default is `nil`.
-    ///   - hidesText: Whether a mark of the arguments can hide a text that a rule needs. The default is `false`.
     public init(
-        path: String, op: String, argumentsJSON: String, facts: [OperationFact], operation: OperationDescriptor? = nil,
-        hidesText: Bool = false
+        path: String, op: String, argumentsJSON: String, facts: [OperationFact], operation: OperationDescriptor? = nil
     ) {
-        self.hidesText = hidesText
         self.path = path
         self.op = op
         self.argumentsJSON = argumentsJSON
@@ -186,66 +149,20 @@ struct InnerCallGate: Sendable {
     /// The logger of the run.
     let logger: Logging.Logger
 
-    /// Asks the check about one call, and about each other read of the
-    /// content that it gives (``ContentReadingTool``). The call runs only when
-    /// the check allows each one and the run is not cancelled.
+    /// Asks the check about one call of a tool, with the facts and the operation of the tool. The call runs only when
+    /// the check allows it and the run is not cancelled.
     ///
     /// - Parameters:
     ///   - tool: The tool of the call, for its facts and its operation.
     ///   - arguments: The arguments of the call, from which an operation tool
     ///     resolves its operation.
     ///   - argumentsJSON: The arguments of the call as JSON.
-    ///   - caller: The session that makes the call, or `nil` for none.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String, caller: ULID?) async throws {
-        let facts = InnerCallFacts.facts(of: tool, argumentsJSON: argumentsJSON)
-        let operation = OperationLookup.operation(of: tool, arguments: arguments)
-        let checked =
-            operation.flatMap { operation in
-                ContentReads.tool(in: tool)?
-                    .checkedArgumentsJSON(of: operation, argumentsJSON: argumentsJSON, caller: caller)
-            } ?? argumentsJSON
-        // A built-in verb takes no secret value of this package, so no text of it changes. Each other tool can be a
-        // door of one (`graphql`, the `mcpServers` verbs, a tool of a host), so the redaction fails closed for it.
-        let redaction =
-            InnerCallFacts.takesNoSecretValue(tool)
-            ? SecretArgumentPaths.markingSecretKeys(ofBuiltInArguments: checked)
-            : SecretArgumentPaths.redaction(ofJSONText: checked)
-        try await pass(facts: facts, operation: operation, redacted: redaction)
-        if let operation {
-            try await passContentReads(of: tool, operation: operation, argumentsJSON: argumentsJSON, caller: caller)
-        }
-    }
-
-    /// Asks the check about each other read of the content that a call gives:
-    /// for each one, the same call with the operation of that read
-    /// (``ContentReadingTool``). Thus a rule on a read stops each call that
-    /// gives its content, also a call of another operation.
-    ///
-    /// - Parameters:
-    ///   - tool: The tool of the call.
-    ///   - operation: The operation of the call.
-    ///   - argumentsJSON: The arguments of the call as JSON, with the names of
-    ///     the parameters of `operation`.
-    ///   - caller: The session that makes the call, or `nil` for none.
-    /// - Throws: ``InnerCallDenied`` for the first denied read, and
-    ///   `CancellationError` when the run was cancelled during a check.
-    func passContentReads(
-        of tool: any Tool, operation: OperationDescriptor, argumentsJSON: String, caller: ULID?
-    ) async throws {
-        guard let reader = ContentReads.tool(in: tool) else {
-            return
-        }
-        for read in reader.contentReads(of: operation, argumentsJSON: argumentsJSON, caller: caller) {
-            let name = InnerCallName(
-                path: callName.path, tool: callName.tool, op: read.operation.opString,
-                identifierField: callName.identifierField)
-            try await InnerCallGate(check: check, callName: name, logger: logger)
-                .pass(
-                    facts: read.facts, operation: read.operation,
-                    redacted: SecretArgumentPaths.redaction(ofJSONText: read.argumentsJSON))
-        }
+    func pass(_ tool: any Tool, arguments: GeneratedContent, argumentsJSON: String) async throws {
+        try await pass(
+            facts: InnerCallFacts.facts(of: tool), operation: OperationLookup.operation(of: tool, arguments: arguments),
+            argumentsJSON: argumentsJSON)
     }
 
     /// Asks the check about one call with known facts. The call runs only when
@@ -254,16 +171,12 @@ struct InnerCallGate: Sendable {
     /// - Parameters:
     ///   - facts: What the call does.
     ///   - operation: The operation that the call runs, or `nil`.
-    ///   - redacted: The arguments of the call as JSON with no secret value, and
-    ///     whether a mark in them hides a text (``InnerCall/hidesText``).
+    ///   - argumentsJSON: The arguments of the call as JSON.
     /// - Throws: ``InnerCallDenied`` for a denied call, and `CancellationError`
     ///   when the run was cancelled during the check.
-    func pass(
-        facts: [OperationFact], operation: OperationDescriptor?, redacted: (text: String, hidesText: Bool)
-    ) async throws {
+    func pass(facts: [OperationFact], operation: OperationDescriptor?, argumentsJSON: String) async throws {
         let call = InnerCall(
-            path: callName.path, op: callName.op, argumentsJSON: redacted.text, facts: facts, operation: operation,
-            hidesText: redacted.hidesText)
+            path: callName.path, op: callName.op, argumentsJSON: argumentsJSON, facts: facts, operation: operation)
         try await ask(call)
     }
 
@@ -306,14 +219,11 @@ enum InnerCallFacts {
 
     /// The facts of one call of a tool.
     ///
-    /// - Parameters:
-    ///   - tool: The tool of the call.
-    ///   - argumentsJSON: The arguments of the call as JSON, which a GraphQL
-    ///     tool reads for its document.
+    /// - Parameter tool: The tool of the call.
     /// - Returns: The facts: the table of the built-in tools, the operation of
     ///   a tool of one operation (a verb of an operation tool, or a
-    ///   `SingleOperationTool` of the host), the facts of a GraphQL document,
-    ///   else ``unknown``.
+    ///   `SingleOperationTool` of the host), else ``unknown``. A `graphql`
+    ///   call has ``unknown``: it is one call, whatever its document says.
     ///
     /// A tool of an MCP server has ``unknown``, whatever its hints say. A hint
     /// (`readOnlyHint`, `destructiveHint`, `openWorldHint`) is the claim of
@@ -321,23 +231,14 @@ enum InnerCallFacts {
     /// removes a fact (the rule gate fails closed, the decision of the user,
     /// 2026-12-07). A tool inside a wrapper has ``unknown`` too: the wrapper
     /// can do more than the tool beneath it.
-    static func facts(of tool: any Tool, argumentsJSON: String) -> [OperationFact] {
+    static func facts(of tool: any Tool) -> [OperationFact] {
         if let builtIn = builtInFacts(of: tool) {
             return builtIn
         }
-        switch tool {
-        case let single as any SingleOperationTool:
+        if let single = tool as? any SingleOperationTool {
             return facts(of: single.operation)
-        case let graphQL as GraphQLTool:
-            return graphQLFacts(of: argumentsJSON) { document in
-                let facts = Set(graphQL.graphQLEndpoints.flatMap { GraphQLQueryFacts.facts(of: document, on: $0) })
-                return OperationFact.allCases.filter(facts.contains)
-            }
-        case let unified as UnifiedGraphQLTool:
-            return graphQLFacts(of: argumentsJSON) { GraphQLQueryFacts.facts(of: $0, on: unified.groups) }
-        default:
-            return unknown
         }
+        return unknown
     }
 
     /// The facts of the operation of a tool of one operation.
@@ -361,22 +262,6 @@ enum InnerCallFacts {
         ObjectIdentifier(SearchToolsTool.self): [.read]
     ]
 
-    /// Whether a tool is a built-in verb of this package that takes no secret
-    /// value: `searchTools`, and each verb of the `files`, `shell`, `web` and
-    /// `snapshots` noun tools. Each other tool can be a door of a secret value:
-    /// `graphql`, the verbs of `mcpServers` and of `sessions`, a tool of an MCP
-    /// server and a tool of a host.
-    ///
-    /// - Parameter tool: The tool.
-    /// - Returns: `true` for such a verb.
-    static func takesNoSecretValue(_ tool: any Tool) -> Bool {
-        guard let verb = tool as? OperationVerbTool else {
-            return builtInFacts(of: tool) != nil
-        }
-        let parent = verb.parent
-        return parent is FilesTool || parent is ShellTool || parent is WebTool || parent is SnapshotsTool
-    }
-
     /// The facts of a built-in tool of this package that is not an
     /// operation: what a call of it does.
     ///
@@ -384,32 +269,5 @@ enum InnerCallFacts {
     /// - Returns: The facts, or `nil` for a tool that is not in the table.
     static func builtInFacts(of tool: any Tool) -> [OperationFact]? {
         builtInFactsTable[ObjectIdentifier(type(of: tool))]
-    }
-
-    /// The facts of a call of a GraphQL tool: the facts of its queries
-    /// (``GraphQLQueryFacts``) for a document with only queries, else
-    /// ``unknown``. A document that is not only queries, that does not parse,
-    /// or that is over a limit (``GraphQLDocumentLimits``, then it is not
-    /// parsed) has each fact. So have arguments that cannot be read
-    /// (``JSONTextCheck``).
-    ///
-    /// - Parameters:
-    ///   - argumentsJSON: The arguments of the call as JSON.
-    ///   - queryFacts: Gives the facts of a document of queries.
-    /// - Returns: The facts.
-    static func graphQLFacts(
-        of argumentsJSON: String, queryFacts: (Document) -> [OperationFact]
-    ) -> [OperationFact] {
-        guard JSONTextCheck.refusal(ofJSONText: argumentsJSON) == nil,
-            let data = argumentsJSON.data(using: .utf8),
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let document = object["query"] as? String,
-            let parsed = try? GraphQLDocumentLimits.parse(document)
-        else {
-            return unknown
-        }
-        let operations = parsed.definitions.compactMap { $0 as? OperationDefinition }
-        let onlyQueries = !operations.isEmpty && operations.allSatisfy { $0.operation == .query }
-        return onlyQueries ? queryFacts(parsed) : unknown
     }
 }

@@ -14,7 +14,7 @@ import ULID
 
 extension MultiTool {
     /// What the model tool `graphql` and `tools.graphql` read from one registry: the description, the composed
-    /// endpoint, the group set of the session, and the field checks of the host.
+    /// endpoint, and the group set of the session.
     struct GraphQLSurface: Sendable {
         /// The description of the tool: the contract and the map of the groups.
         let description: String
@@ -26,13 +26,6 @@ extension MultiTool {
         /// The groups that the session has: the groups of the registry.
         let sessionGroups: Set<String>
 
-        /// The field checks of the host, for example the deny rules.
-        let checks: [any GraphQLFieldCheck]
-
-        /// The inner-call check of the host. When the host has no field check, it is the one check that can be asked
-        /// about the reads that the answer of a call of the model tool shows (`ReadAccess`).
-        let innerCallCheck: InnerCallCheck?
-
         /// Makes the surface of a registry: it composes the groups and generates the description.
         ///
         /// - Parameter registry: The registry.
@@ -41,8 +34,6 @@ extension MultiTool {
             description = UnifiedGraphQLTool.description(of: groups)
             endpoint = Self.endpoint(of: groups)
             sessionGroups = Set(groups.map(\.name))
-            checks = registry.graphQLFieldChecks
-            innerCallCheck = registry.innerCallCheck
         }
 
         /// The folder hook of the gate: none. The caller of the tool is the agent of the session, and the session
@@ -90,20 +81,10 @@ extension MultiTool {
                 return try refusal.responseJSON()
             }
             let context = ToolContext.current
-            let gate = ComposedGraphQLGate(
-                checks: checks, isChildRun: context?.parentSessionID != nil, sessionGroups: sessionGroups,
-                folderCheck: Self.folderCheck)
+            let gate = ComposedGraphQLGate(sessionGroups: sessionGroups, folderCheck: Self.folderCheck)
             let endpoint = composed.with(session: context?.sessionID.ulidString, gate: gate)
-            let run: @Sendable () async throws -> String = {
-                try await endpoint.execute(
-                    query: query, variables: variables, operationName: operationName, viewer: nil)
-            }
-            // A field check asks about the reads in each group. A `tools.graphql` call of a snippet has the question
-            // of its binding. A direct call of the tool with no field check asks the inner-call check here.
-            guard checks.isEmpty, !ReadAccess.isAsking, let innerCallCheck else {
-                return try await run()
-            }
-            return try await ReadAccess.asking(innerCallCheck, during: run)
+            return try await endpoint.execute(
+                query: query, variables: variables, operationName: operationName, viewer: nil)
         }
     }
 }

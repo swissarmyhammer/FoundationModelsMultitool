@@ -88,45 +88,8 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         groupNameHints.package
     }
 
-    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
-    /// process built one time (``GitGraphAPI/builtSchema``), so the gate builds no schema for a call.
-    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: GitGraphAPI.builtSchema)
-
     /// The root resolver over the git context of the session folder.
     private let resolver: GitGraphResolver
-
-    /// The fields of the endpoint that give the content of a file, each as
-    /// `Type.field`: the diffs, the lines of a blame and the content of an
-    /// entity change. Each one runs `read file` of the `files` tool
-    /// (``FileContentMarks``).
-    static let contentFields = [
-        "GitCommit.diff", "GitStatusFile.diff", "GitBlameLine.text", "GitEntityChange.beforeContent",
-        "GitEntityChange.afterContent",
-    ]
-
-    /// The fields that read the repository, each with the verb of its read, by
-    /// the coordinate of the field: each root field, and the nested fields that
-    /// do the work of another read (the blame of a commit and the changes of a
-    /// branch). No operation tool has an operation of git
-    /// (``GraphQLToolFieldMarks/verbReadMarks(_:noun:)``).
-    static let readVerbs = [
-        "Query.status": "status", "Query.branches": "branches", "Query.branch": "branches",
-        "Query.commit": "commit", "Query.commits": "log", "Query.changes": "changes", "Query.blame": "blame",
-        "Query.diff": "diff", "GitCommit.blame": "blame", "GitBranch.changes": "changes",
-    ]
-
-    /// The marks of the fields: the read of a verb of each field of
-    /// ``readVerbs``, and the mark `read file` of each field of
-    /// ``contentFields``. The group gives the same.
-    static let endpointFieldMarks = GraphQLFieldMarks(
-        GraphQLToolFieldMarks.verbReadMarks(readVerbs, noun: endpointName)
-            .merging(FileContentMarks.marks(of: contentFields, tool: FileContentMarks.describingTool())) { root, _ in
-                root
-            })
-
-    /// The marks of the fields (``endpointFieldMarks``). The group gives the
-    /// same.
-    public let fieldMarks = endpointFieldMarks
 
     /// Makes the endpoint over a session folder.
     ///
@@ -147,7 +110,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Parameter context: The git context of the session folder.
     init(context: GitContext) {
         resolver = GitGraphResolver(git: context)
-        groupNameHints = Self.describedNameHints(marks: Self.endpointFieldMarks)
+        groupNameHints = Self.describedNameHints()
     }
 
     /// The root query fields of the endpoint. Each one is a field of the group
@@ -157,7 +120,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// The group `git` of the namespace: a graph with no changes. The endpoint
     /// has no change feed (card 01M9AX34RMMMEDS0S7HDC0CPE0).
     public var catalogGroup: GraphQLCatalogGroup {
-        groupNameHints.applied(to: Self.group(marks: fieldMarks, endpoint: { [self] _ in self }))
+        groupNameHints.applied(to: Self.group(endpoint: { [self] _ in self }))
     }
 
     /// The schema-only form of the group `git`: the same group as
@@ -170,11 +133,6 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// - Throws: The error of the build of the schema.
     public static func schemaOnlyGroup() throws -> GraphQLCatalogGroup {
         try makeSchemaOnlyGroup()
-    }
-
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -192,11 +150,8 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a document that does not parse, does not validate or cannot run never
-    /// reaches the engine. A wrong name gets its correction with the real
-    /// name of a name hint of the endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash never reaches it (``GraphQLCrashGuard``). A wrong
+    /// name gets its correction with the real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
@@ -210,10 +165,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedRun(query: query, variables: variables) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: GitGraphContext())
@@ -223,17 +175,14 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
     /// Starts one GraphQL subscription. The schema has no subscription, thus
     /// the stream gives one response with the error, and ends.
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one response with the refusal
+    /// (``GraphQLCrashGuard``), and the stream ends with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -241,10 +190,7 @@ public struct GitGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedFeed(query: query, variables: variables) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
                 formattedWith: .sortedKeys, context: GitGraphContext())

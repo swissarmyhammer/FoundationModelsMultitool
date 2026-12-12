@@ -5,8 +5,9 @@
 // The tool runs one document on the one endpoint `sah` of the session, with
 // no viewer: a model tool call has no client. It runs in the task of the tool
 // call, so a package resolver reads `ToolContext.current` with the session of
-// the model. The gate of each call has the field checks of the host, the
-// group set of the session, and the child-run test of the tool context.
+// the model. The gate of each call has the group set of the session. A rule of
+// the host sees the whole call as one event of the session, not field by
+// field.
 //
 // Its description is the map of the groups. It is generated from the
 // `mapLine` of each group, and it is made again only when the registry
@@ -24,10 +25,9 @@ import GraphQL
 /// its description, `tools.*` and the search at the same submission boundary.
 ///
 /// Each call runs on the composed endpoint of the groups of the current registry (``ComposedGraphQLEndpoint``):
-/// - with no viewer, so a field that only a person can select gives `PERSON_ONLY`;
+/// - with no viewer, the client of a model tool call;
 /// - with the session of the tool context, which the endpoint resolver of each group gets;
-/// - with the gate of the call: the field checks of the host (`MultiTool.Builder.withGraphQLFieldChecks(_:)`), the
-///   groups of the session, and `isChildRun` when the session of the tool context has a parent session.
+/// - with the gate of the call: the groups of the session.
 ///
 /// A subscription gives `SUBSCRIPTION_NOT_IN_TOOL`, and variables that are not a JSON object give
 /// `INVALID_VARIABLES`, as for each GraphQL model tool (`GraphQLTool.answer`). Introspection runs as standard GraphQL.
@@ -50,17 +50,6 @@ public struct UnifiedGraphQLTool: Tool {
     /// The box that holds the current registry bundle, which this tool shares with `runCode` and `searchTools`.
     private let holder: MultiTool.RegistryHolder
 
-    /// The groups of the current registry, which the facts of a call of a snippet read (``GraphQLQueryFacts``).
-    var groups: [GraphQLCatalogGroup] {
-        holder.current.registry.graphQLGroups
-    }
-
-    /// The composed schema of the current registry, which a document of a call of a snippet runs against, or `nil`
-    /// when the registry has no group or its groups do not compose one schema.
-    var composedSchema: GraphQLSchema? {
-        try? holder.current.graphQL.endpoint.get().executableSchema
-    }
-
     /// Makes the tool over a holder.
     ///
     /// - Parameter holder: The box whose current bundle each call reads.
@@ -70,14 +59,14 @@ public struct UnifiedGraphQLTool: Tool {
 
     /// Runs the document of the arguments on the composed endpoint of the session.
     ///
-    /// A document or a variable value over a limit of the package gives `DOCUMENT_LIMIT` before any parse
-    /// (``GraphQLDocumentLimits``): the check of a subscription below parses the document.
+    /// A document that the parser or the engine cannot read without a crash gives a refusal before any parse
+    /// (``GraphQLCrashGuard``): the check of a subscription below parses the document.
     ///
     /// - Parameter arguments: The decoded arguments of the call.
     /// - Returns: The GraphQL response (`{data, errors}`) as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example an error from the JSON encoder.
     public func call(arguments: GraphQLArguments) async throws -> String {
-        if let limit = GraphQLDocumentLimits.refusal(query: arguments.query, variables: arguments.variables) {
+        if let limit = GraphQLCrashGuard.refusal(query: arguments.query, variables: arguments.variables) {
             return try limit.responseJSON()
         }
         let surface = holder.current.graphQL

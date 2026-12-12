@@ -199,10 +199,6 @@ extension Patch {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
         let parsed = PatchParser.parse(arguments.patch)
-        if let hunks = try? parsed.get(), !(await canReadUpdatedFiles(of: hunks)) {
-            return Self.corrective(FileReadAccess.editRefusal)
-        }
-
         return await parsed.resolveAsync(corrective: Self.corrective) { hunks in
             let capturingContent = context.changes.capturesChanges(through: toolContext)
             return await answer(
@@ -210,22 +206,6 @@ extension Patch {
                     hunks, using: context.pathGuard, capturingContent: capturingContent, steps: steps),
                 through: toolContext)
         }
-    }
-
-    /// Tells if the running call can read each file that a patch updates: the
-    /// source of each Update section. A move reads its source too, and takes
-    /// its content to another path.
-    ///
-    /// - Parameter hunks: The sections of the patch.
-    /// - Returns: `true` when each check of the host allows `read file` of
-    ///   each of those files.
-    private func canReadUpdatedFiles(of hunks: [PatchParser.Hunk]) async -> Bool {
-        for case .updateFile(let path, _, _) in hunks {
-            guard await FileReadAccess.canRead(path, using: context.pathGuard) else {
-                return false
-            }
-        }
-        return true
     }
 
     /// Commits the files that an engine result changed to the journal, and

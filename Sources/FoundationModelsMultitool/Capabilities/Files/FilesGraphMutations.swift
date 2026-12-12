@@ -206,8 +206,7 @@ extension FilesGraphResolver {
     ///   - arguments: The input.
     /// - Returns: The file after the write.
     /// - Throws: The refusals of ``write(in:_:)``,
-    ///   ``FilesGraphError/editNeedsRead`` for each call but one with only the
-    ///   content, when the caller cannot read the file, the `NOT_FOUND` of the
+    ///   the `NOT_FOUND` of the
     ///   toolkit for a path where there is nothing, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a call with the
     ///   content and the edits or with none of them, for a correction of the
@@ -226,7 +225,6 @@ extension FilesGraphResolver {
                     arguments: EditArguments(
                         path: path, find: input.find, replace: input.replace, replacesAll: input.replacesAll,
                         occurrence: input.occurrence, content: input.content))
-            try Self.requireNoReadRefusal(result.correction)
             let url = try existingURL(of: path)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcomes)
@@ -316,8 +314,7 @@ extension FilesGraphResolver {
     /// - Returns: The status and the result of each file of the patch.
     /// - Throws: The refusals of ``write(in:_:)``,
     ///   ``FilesGraphError/pathRefused(reason:)`` when the guard refuses a
-    ///   path of the patch, ``FilesGraphError/editNeedsRead`` when the patch
-    ///   updates a file that the caller cannot read, and
+    ///   path of the patch, and
     ///   ``FilesGraphError/invalidFile(correction:)`` for a correction of the
     ///   verb or a patch that did not apply.
     func patchFiles(
@@ -345,7 +342,6 @@ extension FilesGraphResolver {
             }
             let result = await Patch(context: self.context)
                 .apply(PatchArguments(patch: patch), steps: steps)
-            try Self.requireNoReadRefusal(result.correction)
             try Self.require(no: result.correction)
             try Self.requireApplied(status: result.status, outcomes: result.outcome.map { [$0] } ?? [])
             if let note = result.note { await context.warnings.add(note) }
@@ -522,18 +518,6 @@ extension FilesGraphResolver {
     static func require(no correction: String?) throws {
         if let correction {
             throw FilesGraphError.invalidFile(correction: correction)
-        }
-    }
-
-    /// Gives the refusal of an edit by content with its own code.
-    ///
-    /// - Parameter correction: The correction of the `edit` or the `patch`
-    ///   verb, or `nil`.
-    /// - Throws: ``FilesGraphError/editNeedsRead`` for
-    ///   ``FileReadAccess/editRefusal``.
-    private static func requireNoReadRefusal(_ correction: String?) throws {
-        if correction == FileReadAccess.editRefusal {
-            throw FilesGraphError.editNeedsRead
         }
     }
 
@@ -734,8 +718,7 @@ extension FilesGraphAPI {
                 "Changes a file, as edit file of tools.files does. With content, it replaces the whole file. With find and "
                     + "replace, it edits the file. Gives the file, NOT_FOUND when nothing "
                     + "is at the path, or INVALID_FILE when the call gives the two, gives none of them, or gives an "
-                    + "edit that did not apply. FILE_EDIT_NEEDS_READ when you cannot read the file and the call does "
-                    + "not give only the content." + refusals),
+                    + "edit that did not apply." + refusals),
             Field("removeFile", at: FilesGraphResolver.removeFile) {
                 Argument("input", at: \.input).description("The file.")
             }
@@ -749,8 +732,7 @@ extension FilesGraphAPI {
                 "Applies a patch envelope that can change more than one file. Gives "
                     + "the result of each file, or INVALID_FILE when the patch did not apply. When a write fails, the "
                     + "patch undoes its other writes. The correction gives the location of each file that the failed "
-                    + "write could not remove or put back. If the undo also fails, the correction says so. "
-                    + "FILE_EDIT_NEEDS_READ when the patch updates a file that you cannot read."
+                    + "write could not remove or put back. If the undo also fails, the correction says so."
                     + refusals),
             Field("addFolder", at: FilesGraphResolver.addFolder) {
                 Argument("input", at: \.input).description("The folder.")

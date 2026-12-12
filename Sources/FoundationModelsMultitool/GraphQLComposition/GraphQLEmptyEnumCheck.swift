@@ -20,7 +20,7 @@ enum GraphQLEmptyEnumCheck {
     /// Tells if the variables of a call give "" for an enum, at any depth.
     ///
     /// - Parameters:
-    ///   - query: The document, which is in the limits (``GraphQLDocumentLimits``).
+    ///   - query: The document, which is in the limits (``GraphQLCrashGuard``).
     ///   - variables: The values of the variables, which are in the limits.
     ///   - schema: Gives the schema of the door. It is read only for a call with variables.
     /// - Returns: True when they do, and when the schema does not build (fail closed). False for a document that
@@ -34,7 +34,7 @@ enum GraphQLEmptyEnumCheck {
         guard let schema = try? schema() else {
             return true
         }
-        guard let document = try? GraphQLDocumentLimits.parse(query) else {
+        guard let document = try? GraphQLCrashGuard.parse(query) else {
             return false
         }
         return document.definitions.compactMap { definition in definition as? OperationDefinition }

@@ -366,7 +366,8 @@ extension MultiTool {
     ///   - store: The store of the session (see ``FullTextStore``).
     ///   - verdicts: The answer of the check of the host for each id that the
     ///     code of the snippet states, or `nil` for no check (see
-    ///     ``SandboxGlobalGate/fullTextVerdicts(of:)``).
+    ///     ``SandboxGlobalGate/fullTextVerdicts(of:)``). An id that the code
+    ///     does not state was not handed off, and gives its text.
     /// - Returns: one host function, named ``fullTextGlobalName``.
     static func makeFullTextHostFunctions(
         reading store: FullTextStore, allowedBy verdicts: [String: Result<Void, InnerCallDenied>]?
@@ -375,10 +376,7 @@ extension MultiTool {
             HostFunction(name: fullTextGlobalName) { arguments in
                 guard case .string(let id)? = arguments.first else { throw SandboxGlobalError.malformedFullTextID }
                 guard let text = store.text(withID: id) else { throw SandboxGlobalError.fullTextGone(id: id) }
-                if let verdicts {
-                    guard let verdict = verdicts[id] else { throw SandboxGlobalError.fullTextIDNotStated(id: id) }
-                    try verdict.get()
-                }
+                try verdicts?[id]?.get()
                 return .string(text)
             },
         ]
@@ -744,10 +742,6 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
     /// The session does not have the full text of this id.
     case fullTextGone(id: String)
 
-    /// The host checks each read of a full text before the snippet runs, and
-    /// the code of the snippet does not state this id.
-    case fullTextIDNotStated(id: String)
-
     /// A human-readable description of the failure, satisfying
     /// `CustomStringConvertible`.
     ///
@@ -772,9 +766,6 @@ enum SandboxGlobalError: Error, Equatable, CustomStringConvertible {
         case .fullTextGone(let id):
             return "no full text has the id \"\(id)\" in this session now. "
                 + "Run the snippet that made the result again."
-        case .fullTextIDNotStated(let id):
-            return "the code of this snippet does not state the id \"\(id)\". "
-                + "Write the id in the call as one string literal: \(MultiTool.fullTextGlobalName)(\"\(id)\")."
         }
     }
 }

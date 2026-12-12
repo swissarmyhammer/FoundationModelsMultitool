@@ -778,14 +778,9 @@ extension Execute {
     static let blankCommandCorrection =
         "The command is empty, thus there is nothing to run. Give the command line to run."
 
-    /// The byte a null is. No environment value may hold one.
+    /// The byte a null is. No environment value can hold one: `execve` takes each entry as one NUL-terminated C
+    /// string, so a null inside a value silently truncates it, and everything after the null goes away.
     private static let nullByte = UInt8(ascii: "\0")
-
-    /// The byte a line feed is. No environment value may hold one.
-    private static let lineFeedByte = UInt8(ascii: "\n")
-
-    /// The byte a carriage return is. No environment value may hold one.
-    private static let carriageReturnByte = UInt8(ascii: "\r")
 
     /// What a command that the system refuses for its length says to the model.
     ///
@@ -803,88 +798,20 @@ extension Execute {
             + "Write a long command to a file and run that file, or give a smaller environment."
     }
 
-    /// The correction that names the one environment value this verb refuses,
-    /// or `nil` when every value can go to the child.
+    /// The correction that names the one environment value that cannot go to
+    /// a child process, or `nil` when every value can.
     ///
     /// The entries are read in the order of their names, thus a map holding
     /// more than one bad value names the same one on every call. A dictionary
     /// carries no order of its own, and a message that moved from call to call
-    /// would make one mistake read as several.
+    /// would make one mistake read as several. The test reads the UTF-8 bytes.
     ///
     /// - Parameter environment: The extra environment the call asked for.
     /// - Returns: The correction, or `nil` to run the command.
     static func environmentRefusal(in environment: [String: String]) -> String? {
-        for name in environment.keys.sorted() {
-            guard let value = environment[name],
-                let defect = EnvironmentValueDefect.allCases.first(where: { $0.stands(in: value) })
-            else { continue }
-            return defect.correction(forValueNamed: name)
-        }
-        return nil
-    }
-
-    /// One way an environment value cannot go to a child process.
-    ///
-    /// Two checks that the policy of the sibling made on a value, kept as data
-    /// rather than as a chain of `if` statements: they differ in what they look
-    /// for and in what the message calls them, and in nothing else.
-    /// ``allCases`` is read in declaration order. The length of a value has no
-    /// check here: the system counts it with the command.
-    ///
-    /// The two checks prevent an injection. `execve` takes each entry as one
-    /// NUL-terminated C string, so a null inside a value silently truncates it
-    /// and everything after the null goes away. A carriage return or a line
-    /// feed inside a value ends the line of every reader that takes the
-    /// environment back as text, so one value can write what reads as a second
-    /// variable.
-    enum EnvironmentValueDefect: Sendable, Equatable, CaseIterable {
-
-        /// The value holds a null byte.
-        case embeddedNull
-
-        /// The value holds a carriage return or a line feed.
-        case embeddedLineBreak
-
-        /// Whether `value` carries this defect.
-        ///
-        /// Each test reads the UTF-8 bytes and never the characters, because
-        /// Swift reads a CR LF PAIR as ONE
-        /// grapheme cluster, which equals neither `"\r"` nor `"\n"` — a search
-        /// for either Character therefore passes a value holding that pair,
-        /// which is exactly the value this check exists to stop.
-        ///
-        /// - Parameter value: The environment value to examine.
-        /// - Returns: `true` when the value carries this defect.
-        func stands(in value: String) -> Bool {
-            switch self {
-            case .embeddedNull:
-                return value.utf8.contains(Execute.nullByte)
-            case .embeddedLineBreak:
-                return value.utf8.contains(Execute.lineFeedByte)
-                    || value.utf8.contains(Execute.carriageReturnByte)
-            }
-        }
-
-        /// What this defect says to the model.
-        ///
-        /// One shape for the two cases, thus each message names the check that
-        /// failed, and the model reads one sentence pattern however the value
-        /// went wrong.
-        ///
-        /// - Parameter name: The name of the environment variable.
-        /// - Returns: The correction.
-        func correction(forValueNamed name: String) -> String {
-            "The environment value for \(name) \(summary). A value must hold no null byte, no "
-                + "carriage return and no line feed. Nothing was run."
-        }
-
-        /// What the correction calls this defect.
-        private var summary: String {
-            switch self {
-            case .embeddedNull: return "holds a null byte"
-            case .embeddedLineBreak: return "holds a carriage return or a line feed"
-            }
-        }
+        guard let name = environment.keys.sorted().first(where: { environment[$0]?.utf8.contains(nullByte) == true })
+        else { return nil }
+        return "The environment value for \(name) holds a null byte. A value must hold no null byte. Nothing was run."
     }
 
     /// The parsed extra environment, or the correction that says why the text
@@ -899,10 +826,6 @@ extension Execute {
     /// - Returns: The parsed map, or the correction.
     static func parsedEnvironment(_ text: String?) -> EnvironmentParse {
         guard let text, !text.isEmpty else { return .parsed([:]) }
-        // A key that the text gives two times would give one of its two values, and a rule of a host reads both.
-        if let refusal = JSONTextCheck.refusal(ofJSONText: text) {
-            return .invalid("environment: \(refusal.message) \(refusal.correction ?? "") Nothing was run.")
-        }
         guard let data = text.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data),
             let entries = object as? [String: Any]
@@ -974,7 +897,7 @@ struct Execute: Tool {
         workingDirectory to run it somewhere else, and environment as a JSON object of string \
         values to add variables. A command that is empty or too long for the system, an \
         environment that is not a JSON object of strings, an environment value \
-        holding a null byte, a carriage return or a line feed each come back as a \
+        holding a null byte each come back as a \
         correction rather than as an error — read it, correct the call, and ask again.
         """
 

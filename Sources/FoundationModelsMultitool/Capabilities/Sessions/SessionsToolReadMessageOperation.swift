@@ -33,28 +33,6 @@ struct ReadMessage {
 }
 
 extension ReadMessage {
-    /// The arguments of a read of a transcript, in the names of `read
-    /// message`: the `id` of `read message` is a message, so the session of the
-    /// read is its `sessionId`, and there is no `id`.
-    ///
-    /// The check of a GraphQL field and the check of a call of the tool both
-    /// give `read message` these arguments.
-    ///
-    /// - Parameter argumentsJSON: The arguments of the read, a JSON object
-    ///   with the session as `id`, or as `session` for a search.
-    /// - Returns: The arguments, with the session as `sessionId` when the
-    ///   read names one.
-    static func argumentsJSON(ofSessionRead argumentsJSON: String) -> String {
-        var arguments = ArgumentsObject.object(of: argumentsJSON)
-        // A search of one session names it `session`, where its rename did not make it `id`.
-        let session = arguments.removeValue(forKey: "id") ?? arguments["session"]
-        arguments["session"] = nil
-        if let session {
-            arguments[SessionsToolText.sessionIDParameter] = session
-        }
-        return ArgumentsObject.json(arguments)
-    }
-
     /// Gives the message, or a corrective when no message to the session has
     /// the id.
     ///

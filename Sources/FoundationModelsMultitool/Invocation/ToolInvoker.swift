@@ -238,7 +238,7 @@ public enum ToolInvoker {
             arguments = try decodedArguments(of: tool, from: validated(content, for: tool).normalized)
         } catch let failure as ToolInvokerError {
             return ToolInvokerRefusal(failure).toolAnswer
-        } catch let limit as GraphQLDocumentRefusal {
+        } catch let limit as GraphQLCrashRefusal {
             return limit.toolAnswer
         }
         return try await callNatively(tool, arguments: arguments)
@@ -317,9 +317,9 @@ public enum ToolInvoker {
     ///   value that was read as another value.
     /// - Throws: `ToolInvokerError` when the schema does not decode, when two
     ///   names of the call give one parameter different values, or when layer
-    ///   1 refuses the arguments. `GraphQLDocumentRefusal` when a tool that
-    ///   takes a GraphQL document gets one over a limit, or a variables text
-    ///   with a duplicate key: before the check of the host, the decode and
+    ///   1 refuses the arguments. `GraphQLCrashRefusal` when a tool that
+    ///   takes a GraphQL document gets one that the parser or the engine cannot
+    ///   read without a crash: before the check of the host, the decode and
     ///   the tool read it.
     private static func validated<T: Tool>(
         _ content: GeneratedContent, for tool: T
@@ -331,7 +331,7 @@ public enum ToolInvoker {
             encodingContainersInStrings(wrappingStringsInStringArrays(renamed, against: schema), against: schema),
             against: schema, except: resolved)
         try validate(normalized, against: schema, toolName: tool.name, resolvedField: resolved)
-        if let limit = GraphQLDocumentLimits.refusal(ofCall: tool, arguments: normalized) {
+        if let limit = GraphQLCrashGuard.refusal(ofCall: tool, arguments: normalized) {
             throw limit
         }
         return (normalized, notes)
@@ -765,15 +765,15 @@ public enum ToolInvoker {
     /// - Returns: The arguments. Arguments whose keys are all ASCII stay as
     ///   they are: each parameter name of a tool of Swift that has a
     ///   look-alike is ASCII, and its look-alike is not.
-    /// - Throws: ``JSONTextRefusal/overLimit`` for arguments that have such a
-    ///   key and are deeper than ``GraphQLDocumentLimits/mostJSONDepth``: the
+    /// - Throws: ``GraphQLCrashRefusal`` for arguments that have such a
+    ///   key and are deeper than ``GraphQLCrashGuard/mostJSONDepth``: the
     ///   walk that writes the keys calls itself for each level.
     private static func spelledAsDeclared(
         _ content: GeneratedContent, for tool: any Tool
     ) throws -> GeneratedContent {
         guard holdsKeyThatIsNotASCII(content) else { return content }
-        guard GraphQLDocumentLimits.isWithin(content, levels: GraphQLDocumentLimits.mostJSONDepth) else {
-            throw JSONTextRefusal.overLimit
+        guard GraphQLCrashGuard.isWithin(content, levels: GraphQLCrashGuard.mostJSONDepth) else {
+            throw GraphQLCrashRefusal(limit: .jsonDepth)
         }
         return spelling(parameterNames(of: tool.parameters), in: content)
     }

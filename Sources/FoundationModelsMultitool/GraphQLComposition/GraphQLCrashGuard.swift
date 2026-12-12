@@ -1,14 +1,33 @@
-// `GraphQLDocumentLimits` — the limits of a GraphQL document of a model or of
-// a client, and the one parse of this package (card ^pv9dcj6).
+// `GraphQLCrashGuard` — what stops a document of a model from ending the
+// process, and the one parse of this package (card ^pv9dcj6; reduced by card
+// ^7bgcnjr).
 //
-// The parser of GraphQL 4.4.0 calls itself for each level of a document, and
-// so do the name rewrite, the gate and the engine. A deep document overflows
-// the stack, and that ends the process. Thus each door that takes a document
-// checks its text BEFORE any parse, with a scan that does not call itself and
-// does not use the parser, and refuses with the code `DOCUMENT_LIMIT`.
+// This is not a policy about what a model may ask. Each check here stops a
+// crash of the process, and a document that does not trip one is not limited:
+//
+// - The parser of GraphQL 4.4.0 calls itself for each level of a document, and
+//   so do the validation and the engine, so a deep document overflows the
+//   stack. ``mostSelectionDepth`` and ``mostValueDepth`` bound the nesting, also
+//   through fragment spreads.
+// - The release of the chain of tokens of a document calls itself for each
+//   token, and a comment is a token: 100,000 comments overflow the stack, so
+//   ``mostTokens`` bounds the count.
+// - The lexer reads the byte after a `\`, and the four bytes after `\u`, with
+//   no check of the end of the text, and traps. The scan refuses a string that
+//   ends inside an escape.
+// - GraphQL 4.4.0 gives each operation type of a `schema` definition the kind
+//   of an operation definition, and a rule of its validation then force-casts
+//   it, so the validation of `schema{query:A}` traps. The scan refuses a
+//   definition or an extension of the type system.
+// - Two definitions of one name, and the value "" for an enum in the variables,
+//   trap in the validation and in `lexicalDistance`
+//   (``GraphQLDefinitionNameCheck``, ``GraphQLEmptyEnumCheck``).
+//
+// Each door that takes a document checks its text BEFORE any parse, with a
+// scan that does not call itself and does not use the parser.
 //
 // Each parse of this package is in this file, so that a new parse takes the
-// check (`GraphQLDocumentLimitDoorTests` reads the sources for this):
+// check:
 //
 // - ``parse(_:)`` checks first. Each text of a model or of a client goes
 //   through it.
@@ -16,25 +35,10 @@
 //   wrote from a checked document (the package documents), and for an SDL of a
 //   group of the host or of Extras.
 //
-// Extras and the engine parse too, with no step of this package inside: in
-// `GraphQLArguments.selectsSubscription`, `GraphQLRun.respond` and
-// `GraphQLGate.check`. So the check runs before each call of them: at the
-// `execute` and the `subscribe` of each endpoint, in the `graphql` tool, and
-// in `ToolInvoker` for each tool that takes `GraphQLArguments`.
-//
-// The scan also refuses a string that ends inside an escape: the lexer of
-// GraphQL 4.4.0 reads the byte after a `\`, and the four bytes after `\u`,
-// with no check of the end of the text, and traps.
-//
-// The scan also refuses a definition or an extension of the type system (card
-// ^1g46jpr): GraphQL 4.4.0 gives each operation type of a `schema` definition
-// the kind of an operation definition, and a rule of its validation then
-// force-casts it, so the validation of `schema{query:A}` traps. No door runs
-// such a definition, so the scan refuses each one, before any parse. It knows
-// one by its keyword at the start of a definition and by the token after it:
-// with another token, the parser stops with an error. So a text that is no
-// document, for example the code `input.set(…)`, gets the answer of the check
-// of a secret value.
+// Extras and the engine parse too, with no step of this package inside, so the
+// check runs before each call of them: at the `execute` and the `subscribe` of
+// each endpoint, in the `graphql` tool, and in `ToolInvoker` for each tool that
+// takes `GraphQLArguments`.
 //
 // A scan reads a text as the parser reads it: a bracket in a string, in a block
 // string or in a comment does not count. A quoted string goes on past a raw
@@ -42,19 +46,8 @@
 // no document can count differently; the parser then stops with an error before
 // it goes deeper than the scan counted.
 //
-// A door that runs the engine also refuses a document in which a name selects
-// no one definition (``GraphQLDefinitionNameCheck``): the validation of GraphQL
-// 4.4.0 traps on equal operations. `ToolInvoker` refuses it for each tool that
-// takes `GraphQLArguments`, also a tool of a host with no endpoint, which can
-// run the gate or the engine itself.
-//
-// The check of a JSON text, which also refuses an object that gives one key two
-// times, is `JSONTextCheck`; its depth scan is here. A document with one name
-// two times needs no check: the redaction and the check of a secret value read
-// each value of it, and the validation of the engine refuses it.
-//
-// Extras gets these limits later. Then this check goes, and each caller uses
-// the check of Extras. Keep the limits in this one file.
+// Extras gets these guards later. Then this file goes, and each caller uses
+// the guard of Extras. Keep them in this one file.
 
 import Foundation
 import FoundationModels
@@ -62,7 +55,7 @@ import FoundationModelsExtras
 import GraphQL
 
 /// The limits of a GraphQL document of a model or of a client, and the one parse of this package.
-enum GraphQLDocumentLimits {
+enum GraphQLCrashGuard {
     /// The most tokens of one document, with each comment as one token.
     ///
     /// Source of the number: graphql-java, class `graphql.parser.ParserOptions`, the default
@@ -106,12 +99,12 @@ enum GraphQLDocumentLimits {
     static let mostValueDepth = 10
 
     /// The deepest nesting of JSON text that this package reads with code that calls itself for each level: the
-    /// arguments of a call, and the redaction of a secret value. JSON of a call has no document limit, so the bound
+    /// arguments of a call, and the variables of a GraphQL call. JSON of a call has no document limit, so the bound
     /// is the one measured bound of recursion here: ``mostSelectionDepth``, whose levels cost the most stack.
     static let mostJSONDepth = mostSelectionDepth
 
     /// The deepest nesting of the variables of a call: the object of the variables, then one value.
-    private static let mostVariablesDepth = mostValueDepth + 1
+    static let mostVariablesDepth = mostValueDepth + 1
 
     /// The key of the document in the arguments of a GraphQL tool.
     private static let queryKey = "query"
@@ -125,9 +118,9 @@ enum GraphQLDocumentLimits {
     ///
     /// - Parameter document: The text.
     /// - Returns: The refusal, or `nil` for a text in the limits with no definition of the type system.
-    static func refusal(ofDocument document: String) -> GraphQLDocumentRefusal? {
+    static func refusal(ofDocument document: String) -> GraphQLCrashRefusal? {
         var scan = DocumentTextScan(document)
-        return scan.exceededLimit().map { limit in GraphQLDocumentRefusal(limit: limit) }
+        return scan.exceededLimit().map { limit in GraphQLCrashRefusal(limit: limit) }
     }
 
     /// Checks a document and the values of its variables.
@@ -136,12 +129,12 @@ enum GraphQLDocumentLimits {
     ///   - query: The document.
     ///   - variables: The values of the variables.
     /// - Returns: The refusal, or `nil` for a call in the limits.
-    static func refusal(query: String, variables: [String: Map]) -> GraphQLDocumentRefusal? {
+    static func refusal(query: String, variables: [String: Map]) -> GraphQLCrashRefusal? {
         if let refusal = refusal(ofDocument: query) {
             return refusal
         }
         let areWithin = variables.values.allSatisfy { value in isWithin(value, levels: mostValueDepth) }
-        return areWithin ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
+        return areWithin ? nil : GraphQLCrashRefusal(limit: .valueDepth)
     }
 
     /// Checks a call at a door that runs the engine: the limits, then a name that selects no one definition
@@ -155,16 +148,16 @@ enum GraphQLDocumentLimits {
     /// - Returns: The refusal, or `nil` when the engine can run the call.
     static func refusal(
         query: String, variables: [String: Map], schema: () throws -> GraphQLSchema
-    ) -> GraphQLDocumentRefusal? {
+    ) -> GraphQLCrashRefusal? {
         if let refusal = refusal(query: query, variables: variables) {
             return refusal
         }
         guard !GraphQLDefinitionNameCheck.hasUnclearName(query: query) else {
-            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
+            return GraphQLCrashRefusal(limit: .unclearDefinitionName)
         }
         let givesEmptyEnum = GraphQLEmptyEnumCheck.givesEmptyEnumValue(
             query: query, variables: variables, schema: schema)
-        return givesEmptyEnum ? GraphQLDocumentRefusal(limit: .emptyEnumValue) : nil
+        return givesEmptyEnum ? GraphQLCrashRefusal(limit: .emptyEnumValue) : nil
     }
 
     /// Checks a call of an endpoint, as ``refusal(query:variables:schema:)``.
@@ -176,19 +169,18 @@ enum GraphQLDocumentLimits {
     /// - Returns: The refusal, or `nil` when the engine can run the call.
     static func refusal(
         query: String, variables: [String: Map], on endpoint: any GraphQLEndpoint
-    ) -> GraphQLDocumentRefusal? {
+    ) -> GraphQLCrashRefusal? {
         refusal(query: query, variables: variables) {
             try buildSchema(source: endpoint.schema)
         }
     }
 
     /// Checks the arguments of a GraphQL tool before their decode, which reads a JSON text of the variables: the
-    /// document in `query`, and the value in `variables`, as an object or as JSON text, which goes through
-    /// ``JSONTextCheck``.
+    /// document in `query`, and the value in `variables`, as an object or as JSON text.
     ///
     /// - Parameter arguments: The arguments.
-    /// - Returns: The refusal, or `nil` for arguments in the limits with no duplicate key in a variables text.
-    static func refusal(ofArguments arguments: GeneratedContent) -> GraphQLDocumentRefusal? {
+    /// - Returns: The refusal, or `nil` for arguments that the decode can read without a crash.
+    static func refusal(ofArguments arguments: GeneratedContent) -> GraphQLCrashRefusal? {
         guard case .structure(let properties, _) = arguments.kind else {
             return nil
         }
@@ -199,17 +191,9 @@ enum GraphQLDocumentLimits {
             return nil
         }
         guard case .string(let text) = variables.kind else {
-            return isWithin(variables, levels: mostVariablesDepth) ? nil : GraphQLDocumentRefusal(limit: .valueDepth)
+            return isWithin(variables, levels: mostVariablesDepth) ? nil : GraphQLCrashRefusal(limit: .valueDepth)
         }
-        guard !text.utf8.contains(0) else {
-            return GraphQLDocumentRefusal(limit: .zeroByte)
-        }
-        return JSONTextCheck.refusal(ofJSONText: text, levels: mostVariablesDepth).map { refusal in
-            switch refusal {
-            case .overLimit: GraphQLDocumentRefusal(limit: .valueDepth)
-            case .duplicateKey: GraphQLDocumentRefusal(limit: .duplicateKey)
-            }
-        }
+        return isWithin(json: text, levels: mostVariablesDepth) ? nil : GraphQLCrashRefusal(limit: .jsonDepth)
     }
 
     /// Checks a call of a tool that takes a GraphQL document: a tool whose arguments are `GraphQLArguments`, for
@@ -221,7 +205,7 @@ enum GraphQLDocumentLimits {
     ///   - tool: The tool of the call.
     ///   - arguments: The arguments of the call.
     /// - Returns: The refusal, or `nil` for a tool that takes no document and for a call that the engine can run.
-    static func refusal(ofCall tool: any Tool, arguments: GeneratedContent) -> GraphQLDocumentRefusal? {
+    static func refusal(ofCall tool: any Tool, arguments: GeneratedContent) -> GraphQLCrashRefusal? {
         let levels = decoratorLevels(of: tool)
         guard levels.contains(where: { level in takesGraphQLArguments(level) }) else {
             return nil
@@ -233,7 +217,7 @@ enum GraphQLDocumentLimits {
             return nil
         }
         guard !GraphQLDefinitionNameCheck.hasUnclearName(query: call.query) else {
-            return GraphQLDocumentRefusal(limit: .unclearDefinitionName)
+            return GraphQLCrashRefusal(limit: .unclearDefinitionName)
         }
         let endpoints = levels.flatMap { level in (level as? any GraphQLEndpointTool)?.graphQLEndpoints ?? [] }
         return endpoints.lazy.compactMap { endpoint in
@@ -316,8 +300,9 @@ enum GraphQLDocumentLimits {
     /// Tells if the arrays and objects of a JSON text are at most `levels` deep. It reads the brackets outside the
     /// strings, and parses nothing.
     ///
-    /// A text with a zero byte is never in the limit. JSON in UTF-8 has none, and the decoder of Foundation reads such
-    /// a text as UTF-16 or UTF-32, where a quote of this scan can be half of another character.
+    /// A text with a zero byte is never in the limit, so that the scan is sound for the text that the decoder reads.
+    /// JSON in UTF-8 has none, and the decoder of Foundation reads such a text as UTF-16 or UTF-32, where a quote of
+    /// this scan can be half of another character, and the brackets that it counts are not the brackets of the text.
     ///
     /// - Parameters:
     ///   - text: The text, which can have a Markdown code fence around it.
@@ -359,7 +344,7 @@ enum GraphQLDocumentLimits {
     ///
     /// - Parameter document: The text.
     /// - Returns: The document.
-    /// - Throws: ``GraphQLDocumentRefusal`` for a text over a limit or with a definition of the type system, or the
+    /// - Throws: ``GraphQLCrashRefusal`` for a text over a limit or with a definition of the type system, or the
     ///   error of the parser.
     static func parse(_ document: String) throws -> Document {
         if let refusal = refusal(ofDocument: document) {
@@ -380,21 +365,24 @@ enum GraphQLDocumentLimits {
 
 }
 
-/// The refusal of a document, or of its variables, over a limit of ``GraphQLDocumentLimits``, of a document that the
-/// parser or the engine cannot read without a trap (a cut-off escape, a definition of the type system, a name of
-/// two definitions), or of a variables text with a duplicate key. Its text holds no part of the document.
-struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
-    /// Why a document does not run: a limit that it is over, a text that the parser or the engine cannot read, or a
-    /// duplicate key in its variables text.
+/// The refusal of a document, or of its variables, that the parser or the engine cannot read without a crash of the
+/// process: a nesting or a count that overflows the stack, a cut-off escape, a definition of the type system, a name
+/// of two definitions, a value "" for an enum. Its text holds no part of the document.
+struct GraphQLCrashRefusal: CodedError, Equatable, CustomStringConvertible, LocalizedError {
+    /// Why a document does not run.
     enum Limit: Equatable, Sendable {
-        /// ``GraphQLDocumentLimits/mostTokens``.
+        /// ``GraphQLCrashGuard/mostTokens``.
         case tokens
 
-        /// ``GraphQLDocumentLimits/mostSelectionDepth``.
+        /// ``GraphQLCrashGuard/mostSelectionDepth``.
         case selectionDepth
 
-        /// ``GraphQLDocumentLimits/mostValueDepth``.
+        /// ``GraphQLCrashGuard/mostValueDepth``.
         case valueDepth
+
+        /// A JSON text is deeper than ``GraphQLCrashGuard/mostJSONDepth`` levels, or the scan cannot read it (a zero
+        /// byte). The variables text of a GraphQL call has ``GraphQLCrashGuard/mostVariablesDepth``.
+        case jsonDepth
 
         /// A string ends inside an escape. The lexer of the parser traps on it.
         case cutOffEscape
@@ -408,33 +396,19 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
 
         /// A variable gives "" for an enum. The engine traps on it (``GraphQLEmptyEnumCheck``).
         case emptyEnumValue
-
-        /// An object in the JSON text of the variables gives one key two times.
-        case duplicateKey
-
-        /// The JSON text of the variables holds a zero byte.
-        case zeroByte
     }
-
-    /// The code of a document that is over a limit, or that the parser or the engine cannot read.
-    /// FoundationModelsACPAgent uses the same code.
-    static let limitCode = "DOCUMENT_LIMIT"
 
     /// Why the document does not run.
     let limit: Limit
 
-    /// The code: ``limitCode``, `GRAPHQL_VALIDATION_FAILED` for a name of two definitions, `INVALID_VARIABLES` for a
-    /// value of a variable, or the code of a duplicate key (``JSONTextRefusal/duplicateKey``).
+    /// The code: `INVALID_VARIABLES` for a value of a variable, else `GRAPHQL_VALIDATION_FAILED`.
     var code: String {
         switch limit {
-        case .tokens, .selectionDepth, .valueDepth, .cutOffEscape, .typeSystemDefinition, .zeroByte:
-            Self.limitCode
-        case .unclearDefinitionName:
-            GraphQLToolkitError.graphQLValidationFailed(detail: "").code
         case .emptyEnumValue:
             GraphQLToolkitError.invalidVariables(received: "").code
-        case .duplicateKey:
-            JSONTextRefusal.duplicateKey.code
+        case .tokens, .selectionDepth, .valueDepth, .jsonDepth, .cutOffEscape, .typeSystemDefinition,
+            .unclearDefinitionName:
+            GraphQLToolkitError.graphQLValidationFailed(detail: "").code
         }
     }
 
@@ -443,12 +417,14 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
         let reason =
             switch limit {
             case .tokens:
-                "it has more than \(GraphQLDocumentLimits.mostTokens) tokens, with its comments"
+                "it has more than \(GraphQLCrashGuard.mostTokens) tokens, with its comments"
             case .selectionDepth:
-                "its selection sets are more than \(GraphQLDocumentLimits.mostSelectionDepth) levels deep, also "
+                "its selection sets are more than \(GraphQLCrashGuard.mostSelectionDepth) levels deep, also "
                     + "through its fragment spreads (a fragment that spreads itself has no deepest level)"
             case .valueDepth:
-                "a value in it or in its variables is more than \(GraphQLDocumentLimits.mostValueDepth) levels deep"
+                "a value in it or in its variables is more than \(GraphQLCrashGuard.mostValueDepth) levels deep"
+            case .jsonDepth:
+                "its JSON text, for example the text of its variables, is too deep to read"
             case .cutOffEscape:
                 "a string in it ends inside an escape: after `\\` comes one character, and after `\\u` come four"
             case .typeSystemDefinition:
@@ -458,10 +434,6 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
                     + "beside another one"
             case .emptyEnumValue:
                 "a variable gives an empty string for a value of an enum"
-            case .duplicateKey:
-                "an object in the JSON text of its variables gives one key two times, or a bad key"
-            case .zeroByte:
-                "the JSON text of its variables holds a zero byte"
             }
         return "The document did not run: \(reason)."
     }
@@ -469,7 +441,7 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
     /// What the caller can do.
     var correction: String? {
         switch limit {
-        case .tokens, .selectionDepth, .valueDepth:
+        case .tokens, .selectionDepth, .valueDepth, .jsonDepth:
             "Send a smaller document with less nesting, or send the work as more than one document."
         case .cutOffEscape:
             "Complete the escape and close the string, then send the document again."
@@ -479,10 +451,6 @@ struct GraphQLDocumentRefusal: CodedError, Equatable, CustomStringConvertible, L
             "Give each operation and each fragment its own name, then send the document again."
         case .emptyEnumValue:
             "Send one of the values of the enum, null, or leave the variable out."
-        case .duplicateKey:
-            JSONTextRefusal.duplicateKey.correction
-        case .zeroByte:
-            "Remove the zero byte from the text of the variables, then send the call again."
         }
     }
 
@@ -606,14 +574,14 @@ private struct DocumentTextScan {
     /// Reads the text, and stops at the first limit that it is over, or at the first definition of the type system.
     ///
     /// - Returns: The limit, or `nil` for a text in the limits with no such definition.
-    mutating func exceededLimit() -> GraphQLDocumentRefusal.Limit? {
+    mutating func exceededLimit() -> GraphQLCrashRefusal.Limit? {
         var tokens = 0
         while let token = nextToken() {
             if hasCutOffEscape {
                 return .cutOffEscape
             }
             tokens += 1
-            if tokens > GraphQLDocumentLimits.mostTokens {
+            if tokens > GraphQLCrashGuard.mostTokens {
                 return .tokens
             }
             guard token != .comment else {
@@ -623,15 +591,15 @@ private struct DocumentTextScan {
                 return .typeSystemDefinition
             }
             read(token)
-            if selectionDepth > GraphQLDocumentLimits.mostSelectionDepth {
+            if selectionDepth > GraphQLCrashGuard.mostSelectionDepth {
                 return .selectionDepth
             }
-            if valueDepth > GraphQLDocumentLimits.mostValueDepth {
+            if valueDepth > GraphQLCrashGuard.mostValueDepth {
                 return .valueDepth
             }
             previous = token
         }
-        return fragments.isWithin(GraphQLDocumentLimits.mostSelectionDepth) ? nil : .selectionDepth
+        return fragments.isWithin(GraphQLCrashGuard.mostSelectionDepth) ? nil : .selectionDepth
     }
 
     /// Takes one token into the search for a definition of the type system.
@@ -995,5 +963,44 @@ private struct FragmentGraph {
             }
         }
         return operations.allSatisfy { operation in operation.depth(through: depths) <= limit }
+    }
+}
+
+extension GraphQLEndpoint {
+    /// Runs a document on the engine of this endpoint, after the check of the crash guard.
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - run: Runs the document on the engine of the endpoint.
+    /// - Returns: The response of the refusal for a document that the engine cannot read without a crash, else the
+    ///   response of `run`.
+    /// - Throws: An error of the JSON encoder, or the error of `run`.
+    func guardedRun(
+        query: String, variables: [String: Map], run: () async throws -> String
+    ) async throws -> String {
+        if let refusal = GraphQLCrashGuard.refusal(query: query, variables: variables, on: self) {
+            return try refusal.responseJSON()
+        }
+        return try await run()
+    }
+
+    /// Starts a subscription on the engine of this endpoint, after the check of the crash guard. A refused document
+    /// gives a stream with the one response of the refusal, which then ends.
+    ///
+    /// - Parameters:
+    ///   - query: The subscription document.
+    ///   - variables: The values of the variables of the document.
+    ///   - run: Starts the subscription on the engine of the endpoint.
+    /// - Returns: The stream of the refusal for a document that the engine cannot read without a crash, else the
+    ///   stream of `run`.
+    /// - Throws: An error of the JSON encoder, or the error of `run`.
+    func guardedFeed(
+        query: String, variables: [String: Map], run: () async throws -> AsyncThrowingStream<String, Error>
+    ) async throws -> AsyncThrowingStream<String, Error> {
+        if let refusal = GraphQLCrashGuard.refusal(query: query, variables: variables, on: self) {
+            return .single(try refusal.responseJSON())
+        }
+        return try await run()
     }
 }

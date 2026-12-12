@@ -46,10 +46,8 @@
 // and the journal never keeps it.
 //
 // **The model reads the progress event.** Its `detail` goes into the model
-// input of the next submission. So when a check of the host denies `read file`
-// of a changed file (`FileReadAccess`), the changes of that event have no old
-// text and no new text. The display diff and the attached record go only to the
-// host, and keep them.
+// input of the next submission. The display diff and the attached record go
+// only to the host.
 
 import Foundation
 import FoundationModelsExtras
@@ -171,9 +169,7 @@ actor FileChangeJournal {
     /// never both.
     ///
     /// The two deliveries reach different readers, so neither replaces the
-    /// other. The model reads the event, so its changes have no text when a
-    /// check of the host denies the read of a changed file
-    /// (``detailForModel(of:full:)``). The order they are made in
+    /// other. The model reads the event. The order they are made in
     /// decides nothing:
     /// the host posts a run's report after that run's close record, whatever
     /// order the tool wrote the two calls in.
@@ -203,33 +199,12 @@ actor FileChangeJournal {
                 op: context.op,
                 correlationID: context.completionToken,
                 kind: .progress,
-                detail: await detailForModel(of: changes, full: envelope)
+                detail: envelope
             )
         )
         context.attach(
             ToolCallAttachment(
                 schemaName: FileChangeSet.operationEventDetailKey, contentJSON: envelope))
-    }
-
-    /// The detail of the progress event, which the model reads.
-    ///
-    /// - Parameters:
-    ///   - changes: the changes of the event.
-    ///   - full: the envelope with the text of the changes.
-    /// - Returns: `full` when the changes have no text or each check of the
-    ///   host allows `read file`, else the envelope of the same changes with
-    ///   no text.
-    private func detailForModel(of changes: [FileChange], full: String) async -> String {
-        guard changes.contains(where: { $0.oldContent != nil || $0.newContent != nil }) else {
-            return full
-        }
-        guard let first = changes.first, !(await FileReadAccess.canRead(first.path)) else {
-            return full
-        }
-        let hidden = changes.map { change in
-            FileChange(kind: change.kind, path: change.path, destinationPath: change.destinationPath)
-        }
-        return FileChangeSet(root: root, changes: hidden).encodedOperationEventDetail()
     }
 
     // MARK: Display diff

@@ -27,8 +27,7 @@ struct MCPServersGraphAPI: API {
 
     /// The text of the secret inputs.
     private static let secretDescription =
-        "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference. "
-        + "Only a person gives them: a call of a model gets \(MCPServersRefusal.Kind.secretValueRefused.code)."
+        "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference."
 
     /// The shape of an env value: a stated exception of the group check. The
     /// tool takes each env value as the text NAME=value, the endpoint as an

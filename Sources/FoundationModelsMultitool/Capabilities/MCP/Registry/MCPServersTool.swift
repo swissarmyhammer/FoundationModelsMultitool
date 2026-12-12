@@ -6,16 +6,15 @@
 // This package reads the group; a host reads the endpoint, for example the
 // GraphQL tunnel of FoundationModelsACPAgent.
 //
-// Two rules keep the user in control:
+// A rule keeps the user in control: an add, or an edit that changes the
+// command, the args or the url, makes the host run another program or reach
+// another server. The tool asks the user to approve it before it saves. A
+// decline changes nothing.
 //
-// - An add, or an edit that changes the command, the args or the url, makes
-//   the host run another program or reach another server. The tool asks the
-//   user to approve it before it saves. A decline changes nothing.
-// - The model never gives a secret value. It names the header or the env
-//   variable that needs a secret, and the Keychain port of the host asks the
-//   user for the value outside the transcript. A result shows the name of a
-//   secret, never its value. A call that gives `headerSecrets` or `envSecrets`
-//   gets `SECRET_VALUE_REFUSED`.
+// A secret stays in the Keychain. The model names the header or the env
+// variable that needs a secret, and the Keychain port of the host asks the
+// user for the value outside the transcript. A result shows the name of a
+// secret, never its value.
 
 import Foundation
 import FoundationModels
@@ -169,74 +168,19 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// Resolves `arguments` to one operation and dispatches it.
     ///
     /// - Parameter arguments: The payload of the model.
-    /// - Returns: The plain-text answer, or a corrective text:
-    ///   `SECRET_VALUE_REFUSED` for arguments that give a secret value.
+    /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        if let refusal = Self.secretValueRefusal(of: arguments) {
-            return refusal
-        }
-        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
     ///
     /// - Parameter arguments: The payload with the `op` key and the fields.
-    /// - Returns: The plain-text answer, or a corrective text:
-    ///   `SECRET_VALUE_REFUSED` for arguments that give a secret value.
+    /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The refusal of `OperationTool.perform(_:)`.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        if let refusal = Self.secretValueRefusal(of: arguments) {
-            return refusal
-        }
-        return OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
-    }
-
-    /// The answer for a call of a verb of this tool in a `runCode` snippet whose values give a secret value, or
-    /// `nil` for each other call. A snippet can give more values than the verb reads, for example a second object, and
-    /// the call drops them. A secret value there is refused too, so the model does not think that it was stored.
-    ///
-    /// - Parameters:
-    ///   - tool: The tool of the call.
-    ///   - values: Each value that the snippet gave to the call.
-    /// - Returns: The code and the correction of the refusal, or `nil`.
-    static func secretValueRefusal(ofSnippetCall tool: any Tool, values: [InterpreterValue]) -> String? {
-        guard let verb = tool as? OperationVerbTool, verb.parent is MCPServersTool else {
-            return nil
-        }
-        return secretValueRefusal(ofValues: values)
-    }
-
-    /// The answer for values of a snippet that give a secret value, or `nil` for each other values.
-    ///
-    /// - Parameter values: The values.
-    /// - Returns: The code and the correction of the refusal, or `nil`.
-    static func secretValueRefusal(ofValues values: [InterpreterValue]) -> String? {
-        guard let content = try? ArgumentMarshaler.marshalArguments(.object([snippetValuesKey: .array(values)]))
-        else {
-            return nil
-        }
-        return secretValueRefusal(of: content)
-    }
-
-    /// The key under which ``secretValueRefusal(ofValues:)`` reads the values of a call as one object.
-    private static let snippetValuesKey = "values"
-
-    /// The answer for arguments that give a secret value, or `nil` for each other arguments.
-    ///
-    /// No operation of the tool has an input for a secret value, and the tool has no viewer: each call is a call of
-    /// the agent (the user's D100 (d)). The operation tool drops a key that an operation does not have, so the model
-    /// would think that the secret was stored. So the tool refuses the whole call before it resolves an operation:
-    /// it asks the user nothing and changes nothing.
-    ///
-    /// - Parameter arguments: The payload of the call.
-    /// - Returns: The code and the correction of ``MCPServersRefusal/secretValueRefused``, or `nil`.
-    private static func secretValueRefusal(of arguments: GeneratedContent) -> String? {
-        guard ModelSecretValueCheck.givesSecretValue(toolArguments: arguments) else {
-            return nil
-        }
-        let refusal = MCPServersRefusal.secretValueRefused
-        return "\(refusal.code): \(refusal.correction ?? refusal.message)"
+        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
     }
 }
 

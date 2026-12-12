@@ -58,21 +58,9 @@ import GraphQL
 /// `cursor` and `changes` of the session, the take and the rollback. It never
 /// gets the timeline of the key on disk, which can be the timeline of another
 /// work tree or of another writer. A caller whose snapshots are not available
-/// gets the same refusal from each field, for each session that it names: a
-/// caller that the store does not trust acts on nothing. The caller is the
-/// session of the group endpoint, of the tool context or of the hooks; a call
-/// with none of them has no caller. A rollback needs the session key open for
-/// the session: a released or unknown session gives the `NOT_FOUND` of the
-/// toolkit.
-///
-/// A person (a viewer with the trust `.userDevice`) is not a caller: their
-/// call can carry a session whose snapshots are not available, and they still
-/// read and roll back a healthy session. Each other call, with no viewer (a
-/// model) or with another trust, has its callers (fail closed). A session
-/// whose snapshots are not available stays refused for each viewer, a person
-/// also, when a field reads or changes it. This rule rests on the trust
-/// `.userDevice`, which is an open question of the user: a stdio connection
-/// with no header gets that trust.
+/// gets the same refusal from each field, for each session that it names. A
+/// rollback needs the session key open for the session: a released or unknown
+/// session gives the `NOT_FOUND` of the toolkit.
 ///
 /// An open limit of this rule: a session that is not an owner of the store key
 /// can still read the timeline of the key from disk. That is a session that
@@ -84,8 +72,7 @@ import GraphQL
 ///
 /// There is one kind of connection: a client with a valid token has full
 /// access. Thus the agent and each client read and roll back each session
-/// whose snapshots are available, and get the `owner` of each snapshot. Only
-/// the refusal of a caller, above, is different for a person.
+/// whose snapshots are available, and get the `owner` of each snapshot.
 ///
 /// A document is strict (Extras SHARED-SURFACES, "GraphQL is strict"): each
 /// field and argument has one name. A wrong name fails validation, with a
@@ -119,13 +106,9 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// Reads the diff of one file of one snapshot, for `Snapshot.changes`.
     private let diff: SnapshotsGraphDiffProvider
 
-    /// The marks of the fields: the marks of the group `snapshots`
-    /// (``marks(of:)``). The gate reads them, and the group gives the same.
-    public let fieldMarks: GraphQLFieldMarks
-
     /// The name hints of the group `snapshots` and of this endpoint alone,
     /// from the noun table of a snapshot (``GroupNameHints``). The
-    /// initializer makes them one time, after the marks.
+    /// initializer makes them one time.
     let groupNameHints: GroupNameHints
 
     /// The name hints of this endpoint alone (``GroupNameHints/package``): a door in front of the endpoint gives them
@@ -133,10 +116,6 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     public var nameHints: [String: String] {
         groupNameHints.package
     }
-
-    /// The schema of the endpoint, which the gate at its door checks each document against: the schema that the
-    /// process built one time (``SnapshotsGraphAPI/builtSchema``), so the gate builds no schema for a call.
-    static let gateSchema = GraphQLGateSchema.package(named: endpointName, built: SnapshotsGraphAPI.builtSchema)
 
     /// The session of the call: the session that the group `snapshots` gives
     /// to this endpoint (``serving(session:)``), or `nil` for a call with no
@@ -211,13 +190,7 @@ public struct SnapshotsGraph: GraphQLEndpoint {
             store: store, sessionKey: sessionKey, hostSession: hostSession, storeOwner: storeOwner)
         changes = SnapshotsGraphChangeFeed.feed(of: store, sessionKey: sessionKey, hostSession: hostSession)
         self.diff = diff ?? { key, index, path in try await store.diff(sessionKey: key, index: index, path: path) }
-        fieldMarks = Self.describedMarks()
-        groupNameHints = Self.describedNameHints(marks: fieldMarks)
-    }
-
-    /// The schema that runs the documents, so that the gate reads each default as the resolver gets it.
-    public var executableSchema: GraphQLSchema? {
-        Self.runningSchema
+        groupNameHints = Self.describedNameHints()
     }
 
     /// The schema of the endpoint in SDL. The schema is built once for each
@@ -235,21 +208,15 @@ public struct SnapshotsGraph: GraphQLEndpoint {
 
     /// Runs one GraphQL document.
     ///
-    /// The gate runs at the door for each call, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a mutation of a call with no viewer and no `ToolContext` has no known
-    /// origin, and gives `UNKNOWN_CALLER`; a document that does not parse,
-    /// does not validate or cannot run never reaches the engine. A wrong
-    /// name gets its correction with the real name of a name hint of the
-    /// endpoint (``nameHints``).
+    /// A document that the engine cannot read without a crash never reaches
+    /// it (``GraphQLCrashGuard``). A wrong name gets its correction with the
+    /// real name of a name hint of the endpoint (``nameHints``).
     ///
     /// - Parameters:
     ///   - query: The GraphQL document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it, and a person (the trust `.userDevice`)
-    ///     is not a caller whose snapshots must be available.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -257,13 +224,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> String {
         let hints = nameHints
-        return try await gatedRun(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedRun(query: query, variables: variables) {
             try await api().respond(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
+                formattedWith: .sortedKeys, context: context)
         }
     }
 
@@ -271,18 +235,15 @@ public struct SnapshotsGraph: GraphQLEndpoint {
     /// stream gives one response for each new snapshot, and ends with one
     /// `RESYNC_REQUIRED` response when a change after the cursor is lost.
     ///
-    /// The gate runs at the door first, and its denial is final
-    /// (``gateRefusal(query:variables:operationName:viewer:nameHints:gateSchema:)``):
-    /// a denied document gives one response with the denial, and the stream
-    /// ends with no run of the engine.
+    /// A document that the engine cannot read without a crash gives one
+    /// response with the refusal (``GraphQLCrashGuard``), and the stream ends
+    /// with no run of the engine.
     ///
     /// - Parameters:
     ///   - query: The subscription document.
     ///   - variables: The values of the variables of the document.
     ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client that makes the call, or `nil` for the agent. The
-    ///     gate at the door reads it, and a person (the trust `.userDevice`)
-    ///     is not a caller whose snapshots must be available.
+    ///   - viewer: The client that makes the call, or `nil` for the agent.
     /// - Returns: The GraphQL response of each event as JSON text.
     /// - Throws: A fault that is not a GraphQL error, for example the error of
     ///   a schema build that failed.
@@ -290,13 +251,10 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?
     ) async throws -> AsyncThrowingStream<String, Error> {
         let hints = nameHints
-        return try await gatedFeed(
-            query: query, variables: variables, operationName: operationName, viewer: viewer, nameHints: hints,
-            gateSchema: Self.gateSchema
-        ) {
+        return try await guardedFeed(query: query, variables: variables) {
             try await api().subscribe(
                 to: query, variables: variables, operationName: operationName, nameHints: hints,
-                formattedWith: .sortedKeys, context: context(of: viewer))
+                formattedWith: .sortedKeys, context: context)
         }
     }
 
@@ -314,20 +272,12 @@ public struct SnapshotsGraph: GraphQLEndpoint {
         return graph
     }
 
-    /// The context of one call: the session of the call, the callers, if a
-    /// person makes it, and the change feed, the diff provider and the
-    /// resolver of this endpoint. The callers are read here, in the task of
-    /// the call.
+    /// The context of one call: the session of the call, and the change feed, the diff provider and the resolver
+    /// of this endpoint.
     ///
-    /// - Parameter viewer: The client that makes the call, or `nil` for the
-    ///   agent.
     /// - Returns: The context.
-    private func context(of viewer: GraphQLViewer?) -> SnapshotsGraphContext {
-        let hookSession = HookSession.current
-        let callers = [callSession, ToolContext.current?.sessionID.ulidString, hookSession?.sessionID]
-        return SnapshotsGraphContext(
-            changes: changes, diff: diff, callSession: callSession, callers: Set(callers.compactMap(\.self)),
-            isOfAPerson: viewer.isPerson, hookSession: hookSession, resolver: resolver)
+    private var context: SnapshotsGraphContext {
+        SnapshotsGraphContext(changes: changes, diff: diff, callSession: callSession, resolver: resolver)
     }
 
     /// The Graphiti engine of a call: the schema of the process and the

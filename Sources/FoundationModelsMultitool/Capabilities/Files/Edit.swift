@@ -260,11 +260,6 @@ extension Edit {
     func call(arguments: EditArguments) async throws -> EditResult {
         let toolContext = ToolContext.current
         if context.readOnly { return Self.corrective(Self.readOnlySessionMessage) }
-        let writesWholeContent = arguments.content != nil && !arguments.hasPairs
-        if !writesWholeContent, !(await FileReadAccess.canRead(arguments.path, using: context.pathGuard)) {
-            return Self.corrective(FileReadAccess.editRefusal)
-        }
-
         let url: URL
         switch context.pathGuard.validate(arguments.path, for: .edit) {
         case .success(let location): url = location

@@ -19,9 +19,9 @@
 //   `search` of each search group, after the pre-pass
 //   (`ComposedGraphQLSchema+Search.swift`).
 // - All or nothing (M3b): a planning run writes the package document of each
-//   group selection and runs no package. The gate pre-pass (`GroupPrePass`)
+//   group selection and runs no package. The scope check (`GroupScopeCheck`)
 //   checks each one. Only when nothing denies does the delegating run send the
-//   checked documents, and it does not run the gate again.
+//   documents.
 
 import FoundationModelsExtras
 import GraphQL
@@ -60,34 +60,18 @@ extension ComposedGraphQLSchema {
     /// A run after ``close()`` gives one error with the code ``ComposedGraphQLEndpointClosed/closedCode``, and no
     /// group runs.
     ///
-    /// The root field `search` (``ComposedUnifiedSearch``) runs after the gate pre-pass of the group selections: its
+    /// The root field `search` (``ComposedUnifiedSearch``) runs after the scope check of the group selections: its
     /// root checks refuse the whole call one time, and then the standard `search` of each search group runs at the
     /// same time, each as one call on this schema with the viewer, the session and the gate of this call
     /// (``searchOutcomes(of:in:)``).
     ///
-    /// A document or a variable value over a limit of the package (at most 15,000 tokens with the comments,
-    /// selection sets at most 30 deep, values at most 10 deep) gets `DOCUMENT_LIMIT` before any parse, and no group
-    /// runs.
+    /// A document that the parser or the engine cannot read without a crash (``GraphQLCrashGuard``) gets a refusal
+    /// before any parse, and no group runs.
     ///
-    /// A call with no viewer or with an `.external` viewer whose document or variables give a secret value gets
-    /// `SECRET_VALUE_REFUSED` first (``ModelSecretValueCheck``): before the parse, the pre-pass and the checks of the
-    /// host, so no error text and no check holds the value.
-    ///
-    /// A document whose response key has two meanings (``ResponseKeyConflict``) gets `GRAPHQL_VALIDATION_FAILED`,
-    /// and no group runs and no check of the host sees it: the engine would run it with other arguments than the
-    /// ones that the checks see.
-    ///
-    /// All or nothing: before any group runs, the gate pre-pass runs the folder hook of the host for a call that has a
-    /// session, then checks the scope of each group selection, then runs `GraphQLGate.check` on each package document.
-    /// The first denial is the response, with no `data`, and no group runs. A call with no viewer is a call of a model,
-    /// so a field that only a person can select gives `PERSON_ONLY`. The gate reads the marks of the endpoint of each
-    /// package (``GraphQLEndpoint/fieldMarks``); the `fieldMarks` of its ``GraphQLCatalogGroup`` must be equal to
-    /// them. An error of the planning run, for example a package document that the composer cannot write, also refuses
-    /// the whole call: no group runs, also when the other groups have no error.
-    ///
-    /// An answer of the run can show what another read gives (``ReadAccess``), only when each check of the gate allows
-    /// that read: the title and the folder of a session that no argument names, for example a match of an ambiguous
-    /// reference (``SessionShowAccess``), and the content of a file in the error of a mutation (``FileReadAccess``).
+    /// All or nothing: before any group runs, the scope check runs the folder hook of the host for a call that has a
+    /// session, then checks the scope of each group selection. The first denial is the response, with no `data`, and
+    /// no group runs. An error of the planning run, for example a package document that the composer cannot write,
+    /// also refuses the whole call: no group runs, also when the other groups have no error.
     ///
     /// - Parameters:
     ///   - query: The document.
@@ -96,8 +80,8 @@ extension ComposedGraphQLSchema {
     ///   - viewer: The client that makes the call, or `nil` for the agent of the session itself. Each package
     ///     document runs with it.
     ///   - session: The session of the call, or `nil`. The endpoint resolver of each group gets it.
-    ///   - gate: The gate of the call: the checks, the child-run flag, the groups of the session and the folder hook
-    ///     that the pre-pass reads. It has no default: the caller states it.
+    ///   - gate: The gate of the call: the groups of the session and the folder hook that the scope check reads. It has
+    ///     no default: the caller states it.
     ///   - formatting: The formatting of the JSON text, for example `.sortedKeys`. Slashes are never escaped.
     /// - Returns: The response as JSON text.
     /// - Throws: An error that is not a GraphQL error, for example an error from the JSON encoder.
@@ -106,32 +90,7 @@ extension ComposedGraphQLSchema {
         session: String?, gate: ComposedGraphQLGate,
         formattedWith formatting: GraphQLJSONEncoder.OutputFormatting = []
     ) async throws -> String {
-        try await ReadAccess.asking(gate.checks, viewer: viewer) {
-            try await executeAsking(
-                query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
-                gate: gate, formattedWith: formatting)
-        }
-    }
-
-    /// Runs one document as ``execute(query:variables:operationName:viewer:session:gate:formattedWith:)`` does,
-    /// inside the questions that it bound. The search of a group of the root field `search` is a run of this form:
-    /// it is inside the questions of its call, so a second binding would ask each check two times.
-    ///
-    /// - Parameters:
-    ///   - query: The document.
-    ///   - variables: The values of the variables of the document.
-    ///   - operationName: The operation of the document to run, or `nil`.
-    ///   - viewer: The client of the call, or `nil`.
-    ///   - session: The session of the call, or `nil`.
-    ///   - gate: The gate of the call.
-    ///   - formatting: The formatting of the JSON text.
-    /// - Returns: The response as JSON text.
-    /// - Throws: An error that is not a GraphQL error.
-    func executeAsking(
-        query: String, variables: [String: Map], operationName: String?, viewer: GraphQLViewer?, session: String?,
-        gate: ComposedGraphQLGate, formattedWith formatting: GraphQLJSONEncoder.OutputFormatting
-    ) async throws -> String {
-        if let limit = GraphQLDocumentLimits.refusal(query: query, variables: variables, schema: { schema }) {
+        if let limit = GraphQLCrashGuard.refusal(query: query, variables: variables, schema: { schema }) {
             return try limit.responseJSON()
         }
         let groups: [GraphQLCatalogGroup]
@@ -143,16 +102,13 @@ extension ComposedGraphQLSchema {
         let refusal = { (errors: [GraphQLError]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
         }
-        if let secretRefusal = ModelSecretValueCheck.refusal(query: query, variables: variables, viewer: viewer) {
-            return try refusal([GroupPrePass.responseError(of: secretRefusal)])
-        }
         let request = GraphQLRequest(query: query, operationName: operationName, variables: variables)
         let document: Document
         let typenameAlias: String
         let planning: GraphQLResult
         let planningRun: GroupRunContext
         do {
-            document = try GraphQLDocumentLimits.parse(query)
+            document = try GraphQLCrashGuard.parse(query)
             typenameAlias = PackageDocument.typenameAlias(avoidingKeysOf: document)
             planningRun = GroupRunContext(
                 viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .planning)
@@ -163,20 +119,16 @@ extension ComposedGraphQLSchema {
         guard planning.errors.isEmpty else {
             return try refusal(coded(GraphQLResult(errors: planning.errors), groups: groups).errors)
         }
-        if let conflict = ResponseKeyConflict.first(in: document, on: schema) {
-            return try refusal([GroupPrePass.responseError(of: conflict)])
-        }
         let planningKeys = planning.data?.dictionary.map { data in Array(data.keys) } ?? []
         let searchRequests = planningRun.searchRequests(inOrderOf: planningKeys)
         let delegations: [String: GroupDelegation]
         do {
-            let prePass = GroupPrePass(
-                viewer: viewer, session: session, gate: gate, gateSchemas: gateSchemas, packageSchemas: packageSchemas)
-            delegations = try await prePass.delegations(
+            let scopeCheck = GroupScopeCheck(viewer: viewer, session: session, gate: gate)
+            delegations = try await scopeCheck.delegations(
                 of: planningRun.plans(inOrderOf: planningKeys),
                 searching: searchRequests.isEmpty ? [] : unifiedSearch.groups)
         } catch let denial as any CodedError {
-            return try refusal([GroupPrePass.responseError(of: denial)])
+            return try refusal([GroupScopeCheck.responseError(of: denial)])
         }
         let searches: [String: UnifiedSearchOutcome]
         do {
@@ -184,7 +136,7 @@ extension ComposedGraphQLSchema {
                 of: searchRequests,
                 in: UnifiedSearchCall(viewer: viewer, session: session, gate: gate))
         } catch {
-            return try refusal([GroupPrePass.responseError(of: error)])
+            return try refusal([GroupScopeCheck.responseError(of: error)])
         }
         let run = GroupRunContext(
             viewer: viewer, session: session, typenameAlias: typenameAlias, phase: .delegating(delegations),

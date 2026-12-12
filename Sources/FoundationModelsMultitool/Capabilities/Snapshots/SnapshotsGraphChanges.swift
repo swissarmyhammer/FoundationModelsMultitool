@@ -278,28 +278,25 @@ struct SnapshotsGraphChangesArguments: Codable, Sendable {
 
 extension SnapshotsGraphContext {
     /// The session of a subscription: the session that `sessionId` names, or
-    /// else the session of the call when it is a caller. For a person
-    /// (``isOfAPerson``), only the named session.
+    /// else the session of the call.
     ///
     /// - Parameter arguments: The arguments of the subscription.
     /// - Returns: The session, or `nil` for none.
     func subscribedSession(of arguments: SnapshotsGraphChangesArguments) -> String? {
-        arguments.sessionId?.text ?? (isOfAPerson ? nil : callSession)
+        arguments.sessionId?.text ?? callSession
     }
 
-    /// Refuses a subscription whose caller has snapshots that are not
-    /// available (``requireCaller()``), or whose session has them
-    /// (``subscribedSession(of:)``); a subscription with no session has no
-    /// session to refuse.
+    /// Refuses a subscription whose session has snapshots that are not
+    /// available (``subscribedSession(of:)``); a subscription with no session
+    /// has no session to refuse.
     ///
     /// The start of a subscription runs it, and each change again: the state
     /// of the session can change while the subscription runs.
     ///
     /// - Parameter arguments: The arguments of the subscription.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of a caller or
-    ///   of the session are not available.
+    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of the session
+    ///   are not available.
     func requireSubscriber(of arguments: SnapshotsGraphChangesArguments) async throws {
-        try await requireCaller()
         if let session = subscribedSession(of: arguments) {
             try await resolver.requireAvailable(session)
         }
@@ -312,15 +309,11 @@ extension SnapshotsGraphResolver {
     /// Resolves `Query.cursor`: the cursor of the newest change.
     ///
     /// - Parameters:
-    ///   - context: The context of the call, which holds the change feed and
-    ///     the callers.
+    ///   - context: The context of the call, which holds the change feed.
     ///   - arguments: No argument.
     /// - Returns: The cursor.
-    /// - Throws: `SNAPSHOTS_NOT_AVAILABLE` when the snapshots of a caller are
-    ///   not available (``SnapshotsGraphContext/requireCaller()``), and the
-    ///   error of the cursor of the log.
+    /// - Throws: The error of the cursor of the log.
     func cursor(context: SnapshotsGraphContext, arguments _: NoArguments) async throws -> String {
-        try await context.requireCaller()
         return try await context.changes.readyLog.cursor(for: .trusted)
     }
 

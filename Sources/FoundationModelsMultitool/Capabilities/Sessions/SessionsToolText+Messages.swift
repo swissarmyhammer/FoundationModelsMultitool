@@ -83,25 +83,20 @@ extension SessionsToolText {
 
     /// The corrective of a reference that names more than one session (D199
     /// (d), D200 (e)): the call did nothing, and it gives the number of the
-    /// matches and the id of each one. A match in `shown` shows with its name
-    /// and its folder too.
+    /// matches, and the id, the folder and the name of each one.
     ///
     /// - Parameters:
     ///   - reference: The reference, as written.
     ///   - matches: The sessions that match.
-    ///   - shown: The ids of the matches whose name and folder the caller
-    ///     can read.
     ///   - outcome: The sentence that tells what the call did not do:
     ///     ``notSentSentence`` for a message, ``notChangedSentence`` for a
     ///     session operation.
     /// - Returns: The corrective.
     static func ambiguousReference(
-        _ reference: String, matches: [SessionSummary], showing shown: Set<ULID>, outcome: String
+        _ reference: String, matches: [SessionSummary], outcome: String
     ) -> String {
         let lines = matches.map { match in
-            shown.contains(match.id)
-                ? singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
-                : singleLine("- \(match.id)")
+            singleLine("- \(match.id): folder \(word: match.workingDirectory.path), name \(name(of: match))")
         }
         let count = CountedNoun.text(matches.count, singular: "session", plural: "sessions")
         let heading = singleLine(

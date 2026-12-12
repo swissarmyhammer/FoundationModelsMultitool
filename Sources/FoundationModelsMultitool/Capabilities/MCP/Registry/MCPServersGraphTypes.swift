@@ -485,10 +485,6 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
-        /// A call with no viewer (a model), or with an `.external` viewer, gave a secret value (the user's D100 (d)),
-        /// or has a text that the redaction hides, so that no check of the host can read it.
-        case secretValueRefused
-
         /// The code of the kind.
         var code: String {
             switch self {
@@ -497,32 +493,12 @@ struct MCPServersRefusal: CodedError {
             case .secretDeclined: "SECRET_DECLINED"
             case .noSecretStore: "NO_SECRET_STORE"
             case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
-            case .secretValueRefused: "SECRET_VALUE_REFUSED"
             }
         }
     }
 
     /// The code of each refusal, for the conformance check.
     static let codes = Kind.allCases.map(\.code)
-
-    /// The refusal of a secret value from a call with no viewer, that is, from a model, or from a viewer with the
-    /// trust `.external` (the user's D100 (d): "No secret value goes through the endpoint or the tool: the user types
-    /// a secret in the Settings scene, and the agent asks the user with an elicitation"). The text does not hold the
-    /// value.
-    ///
-    /// It also refuses such a call that gives no secret value, when the redaction hides a text of its arguments, for
-    /// example a text that names a field of a secret value, in two places: at the composed endpoint when the host has
-    /// a field check (`SecretFreeArgumentsCheck`), and for a call inside a snippet of a GraphQL tool of a host that
-    /// can take a secret value, also with no field check
-    /// (`ModelSecretValueCheck.refusal(ofSnippetCall:argumentsJSON:)`).
-    static let secretValueRefused = MCPServersRefusal(
-        kind: .secretValueRefused,
-        message: "Only a person can give the value of a secret, in the app. Nothing changed.",
-        correction: "Do not give the value of a secret in headerSecrets or envSecrets. Use the mcpServers tool "
-            + "(add mcp server or edit mcp server), and give the NAME of each secret in secretHeaderNames or "
-            + "secretEnvNames: then the user types each value outside this conversation. Or give the "
-            + "\(MCPSecretKey.keychainPrefix)<name> reference of a secret that the Keychain has already, in headers "
-            + "or env. Nothing changed. Do not ask the user to type the secret in this conversation.")
 
     /// The kind.
     let kind: Kind
