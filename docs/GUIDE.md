@@ -856,8 +856,8 @@ snippet are of one run. Calls in flight from two or more runs are not linked to
 one of them. A question that no run can answer ends with `cancel`: for example
 a call on a bare `LanguageModelSession`, which has no `ToolContext`.
 
-The question tells the host that the server asks: its `typedSource` is
-`.mcpServer(<name of the server>)`, and its `source` text is that name.
+The question tells the host that the server asks: its `source` is
+`.mcpServer(<name of the server>)`.
 
 `userPresence` is a required argument of `MCPServer`, with no default. Each
 host must tell if a person can answer. With `.interactive`, the client
@@ -1376,7 +1376,7 @@ camelCase of the verb:
 | `form` | `await tools.ask.form({ message, requestedSchema })` | the object of the fields |
 
 Each operation goes to `ToolContext.elicit`, and each question has the
-`typedSource` `.model` and the `source` text `model`. Each answer is
+`source` `.model`. Each answer is
 `{ action, content, reason }`. `action` is `"accept"`,
 `"decline"` or `"cancel"`. Read `action` first: `content` is `null` unless the
 user accepted. `reason` is the reason of a decline or a cancel, and `null` when
@@ -1386,7 +1386,7 @@ give a corrective text, and no question goes to the user. `form` has no
 `url`: a model has no URL flow to complete.
 
 A wrapped tool asks with `ToolContext.current?.elicit(_:)`. When its request
-has no `typedSource`, the question gets `.tool(<name of that tool>)`, also
+has no `source`, the question gets `.tool(<name of that tool>)`, also
 when a snippet of `runCode` made the call. The approval question of the
 `mcpServers` tool has `.tool("mcpServers")`.
 

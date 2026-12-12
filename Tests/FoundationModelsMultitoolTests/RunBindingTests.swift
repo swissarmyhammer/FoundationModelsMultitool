@@ -141,7 +141,7 @@ struct RunBindingTests {
                     "return await tools.\(QuestionAskingTool.toolName)();", over: registry, under: stub.context)
                 let request = try #require(await sink.observedRequest)
 
-                #expect(request.typedSource == .tool(QuestionAskingTool.toolName))
+                #expect(request.source == .tool(QuestionAskingTool.toolName))
             }
         }
     }

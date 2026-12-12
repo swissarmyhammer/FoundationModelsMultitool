@@ -141,7 +141,7 @@ extension MCPElicitationTests {
                     _ = try await runSnippet(Self.elicitEchoSnippet, over: registry, under: stub.context)
                     let request = try #require(await sink.observedRequest)
 
-                    #expect(request.typedSource == .mcpServer(Self.serverName))
+                    #expect(request.source == .mcpServer(Self.serverName))
                     #expect(request.source == Self.serverName)
                 }
             }
@@ -161,7 +161,7 @@ extension MCPElicitationTests {
                 await run.session.respond(elicitationId: request.elicitationId.description, response: .decline)
                 _ = try await call.value
 
-                #expect(request.typedSource == .mcpServer(Self.serverName))
+                #expect(request.source == .mcpServer(Self.serverName))
                 #expect(request.source == Self.serverName)
             }
         }

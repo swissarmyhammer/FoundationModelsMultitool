@@ -61,7 +61,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
         }
         let request = ElicitationRequest(
             message: message, elicitationId: ULID(), requestedSchema: ElicitationRequestedSchema(properties: [:]),
-            source: toolName, typedSource: .tool(toolName))
+            source: .tool(toolName))
         guard let answer = try? await context.elicit(request) else {
             return false
         }
