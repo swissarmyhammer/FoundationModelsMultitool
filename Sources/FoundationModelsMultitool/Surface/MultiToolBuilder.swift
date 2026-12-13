@@ -393,9 +393,10 @@ extension MultiTool {
         /// session replaces the tool through the staged swap: the mounted tool reads the current registry of its
         /// session, so a registry staged on the `RegistryStaging` of the mount (see
         /// `Registry.makeSessionToolsAndStaging(selection:embedder:sample:)`) that holds another tool of this
-        /// name, of the same type, makes each call after the swap reach that tool. The name, the description and
-        /// the schema that the model reads stay those of the first registration. When a staged registry has no
-        /// tool of the name, or one of another type, the calls of the mounted tool fail with a corrective error.
+        /// name, of the same type, makes each call after the swap reach that tool, and makes the model read the
+        /// description and the schema of that tool. The name stays. When a staged registry has no tool of the
+        /// name, or one of another type, the calls of the mounted tool fail with a corrective error, and the model
+        /// reads that the session does not offer the tool.
         ///
         /// - Parameter tool: the tool to mount as a direct tool only.
         @discardableResult

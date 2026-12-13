@@ -1583,8 +1583,23 @@ session, as for each other direct tool.
   the current registry of its session. A registry that a refresher stages (see
   below) with another tool of the same name, of the same type, makes each call
   after the swap reach that tool. This is how a host that builds a new tool for
-  each grant of a session keeps one mount. The name, the description and the
-  schema that the model reads stay those of the first registration.
+  each grant of a session keeps one mount.
+- The model reads what the session can use. From the swap, the description and
+  the schema (`parameters`, and `includesSchemaInInstructions`) that the model
+  reads for the tool are those of the replacement, as the SDK reads them at
+  each request. The name stays: it is the same tool. A session that no swap
+  reached still shows the text of the first registration. Until a swap is
+  applied, the model reads the first registration. When the session offers no
+  tool of the name, or one of another type, the model reads that the tool is
+  not offered in this session, because a call of it would fail. The recording of
+  a session keeps the old tool block until the host records a new one
+  (`replaceTools(_:)` of the `RoutedSession` of the Router), and each swap that
+  changes the text costs one full prefill of the history. The type of the arguments is
+  the type of the first registration, so it is fixed for the mount: a
+  replacement may change what its schema says (the description, the choices of
+  a property), and its schema must still describe the arguments of the type. A
+  call that the schema lets through and the type cannot decode fails with the
+  error of the decode, and does not crash.
 - There is no fallback to the first tool. When the staged registry has no
   tool of the name, or one of another type, a call fails with an error that
   names the tool (and both types), and the host finds no operation for the

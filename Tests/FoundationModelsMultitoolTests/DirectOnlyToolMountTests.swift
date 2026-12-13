@@ -57,7 +57,23 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
     /// Where the canceler of a run notes the label, or `nil` for a tool with no canceler.
     let cancelLog: CancelLog?
 
+    /// The ops that the schema of the tool offers for `op`, or `nil` for the schema of ``LabeledCallArguments``.
+    let schemaOps: [String]?
+
     var description: String { "Starts things. The tool \(label)." }
+
+    /// The schema of the tool: the one of its arguments, or the same object with `op` limited to ``schemaOps``.
+    var parameters: GenerationSchema {
+        guard let schemaOps else { return LabeledCallArguments.generationSchema }
+        let op = DynamicGenerationSchema.Property(
+            name: "op", description: "The operation to do.", schema: DynamicGenerationSchema(name: "op", anyOf: schemaOps))
+        let root = DynamicGenerationSchema(name: "LabeledCallArguments", properties: [op])
+        do {
+            return try GenerationSchema(root: root, dependencies: [])
+        } catch {
+            preconditionFailure("The schema of the fixture tool is invalid: \(error)")
+        }
+    }
 
     /// The descriptor of one operation of the tool.
     ///
@@ -81,13 +97,15 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
     ///   - exposures: The exposure of each operation: the first is `start thing`, the second `list thing`. The
     ///     default is one operation that states `.tool`.
     ///   - cancelLog: Where the canceler of a run notes the label. The default is none.
+    ///   - schemaOps: The ops that the schema offers for `op`. The default is the schema of the arguments.
     init(
         name: String = Self.toolName, label: String, exposures: [OperationExposure] = [.tool],
-        cancelLog: CancelLog? = nil
+        cancelLog: CancelLog? = nil, schemaOps: [String]? = nil
     ) {
         self.name = name
         self.label = label
         self.cancelLog = cancelLog
+        self.schemaOps = schemaOps
         self.operationDescriptors = zip([Self.startOp, Self.graphQLOp], exposures).map {
             Self.descriptor($0, label: label, exposure: $1)
         }
@@ -494,6 +512,97 @@ struct DirectOnlyToolMountTests {
 
         let text = "\(try #require(error))"
         #expect(text.contains("OtherTypeTool") && text.contains("LabeledOperationTool"))
+    }
+
+    // MARK: - What the model reads
+
+    /// The schema of `tool` as the model reads it, as sorted JSON.
+    private static func schemaText(of tool: any Tool) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(tool.parameters), as: UTF8.self)
+    }
+
+    /// The schema of a fixture tool whose `op` is limited to `ops`, as the model reads it.
+    private static func schemaText(offering ops: [String]) throws -> String {
+        try schemaText(of: LabeledOperationTool(label: "reference", schemaOps: ops))
+    }
+
+    /// Stages a registry whose direct-only tool is labeled `label` and offers `ops`, and runs the boundary.
+    private static func swap(_ mount: Mount, to label: String, offering ops: [String]) async throws {
+        mount.staging.stage(
+            try builder(with: LabeledOperationTool(label: label, schemaOps: ops)).buildRegistry())
+        let runCode = try #require(mount.tools.first { $0.name == MultiTool.runCodePath } as? any SubmissionBoundaryTool)
+        await runCode.submissionWillBegin()
+    }
+
+    @Test("after the swap the model reads the description of the replacement tool")
+    func swapShowsTheModelTheReplacementDescription() async throws {
+        let mount = try Self.mount(labeled: "first")
+
+        try await Self.swap(mount, to: "second")
+
+        #expect(try Self.mountedTool(of: mount.tools).description == "Starts things. The tool second.")
+    }
+
+    @Test("after the swap the model reads the schema of the replacement tool")
+    func swapShowsTheModelTheReplacementSchema() async throws {
+        let mount = try Self.mount(labeled: "first")
+
+        try await Self.swap(mount, to: "second", offering: ["start other thing"])
+
+        #expect(
+            try Self.schemaText(of: try Self.mountedTool(of: mount.tools))
+                == (try Self.schemaText(offering: ["start other thing"])))
+    }
+
+    @Test("after the swap the model reads the name of the first tool")
+    func swapKeepsTheName() async throws {
+        let mount = try Self.mount(labeled: "first")
+
+        try await Self.swap(mount, to: "second")
+
+        #expect(try Self.mountedTool(of: mount.tools).name == LabeledOperationTool.toolName)
+    }
+
+    @Test("a session that no swap reached still shows the first description and schema")
+    func otherSessionShowsTheFirstText() async throws {
+        let swapped = try Self.mount(labeled: "first")
+        let untouched = try Self.mount(labeled: "first")
+
+        try await Self.swap(swapped, to: "second", offering: ["start other thing"])
+
+        let tool = try Self.mountedTool(of: untouched.tools)
+        #expect(tool.description == "Starts things. The tool first.")
+        #expect(try Self.schemaText(of: tool) == (try Self.schemaText(of: LabeledOperationTool(label: "first"))))
+    }
+
+    @Test("a staged registry that is not applied yet leaves the model the first description")
+    func stagedRegistryNotAppliedLeavesTheFirstDescription() throws {
+        let mount = try Self.mount(labeled: "first")
+
+        mount.staging.stage(try Self.builder(with: LabeledOperationTool(label: "second")).buildRegistry())
+
+        #expect(try Self.mountedTool(of: mount.tools).description == "Starts things. The tool first.")
+    }
+
+    @Test("after a swap to a schema of other ops a direct call reaches the replacement")
+    func swapToAnotherSchemaKeepsTheCallWorking() async throws {
+        let mount = try Self.mount(labeled: "first")
+
+        try await Self.swap(mount, to: "second", offering: [LabeledOperationTool.startOp])
+
+        #expect(
+            try await Self.mountedTool(of: mount.tools).perform(Self.payload) == "second:\(LabeledOperationTool.startOp)")
+    }
+
+    @Test("when the registry has no tool of the name, the model reads that the tool is not offered")
+    func noToolShowsThatTheToolIsNotOffered() async throws {
+        let mount = try Self.mount(labeled: "first")
+        try await Self.swapToNoTool(mount)
+
+        let tool = try Self.mountedTool(of: mount.tools)
+        #expect(tool.description == "The tool \"\(tool.name)\" is not offered in this session. Do not call it.")
     }
 
     // MARK: - A run that a swap leaves

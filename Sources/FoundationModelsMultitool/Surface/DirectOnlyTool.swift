@@ -74,15 +74,23 @@ final class RunInstances<Instance: Sendable>: Sendable {
 }
 
 extension MultiTool {
-    /// A direct-only tool as the session mounts it: the tool that the first registry gave, which answers the name,
-    /// the description and the schema that the model reads at the start of the session, and each other member of
-    /// which goes to the tool that the current registry of the holder gives under the same name.
+    /// A direct-only tool as the session mounts it: the tool that the first registry gave, which answers the name
+    /// and which the members fall back to, and each other member of which goes to the tool that the current
+    /// registry of the holder gives under the same name.
     ///
-    /// The model reads the name, the description and the schema one time, as the SDK makes the tool definitions
-    /// of each request from the live tools, so a replacement keeps them: it is a tool of the same type under the
-    /// same name.
+    /// **What the model reads.** The name is the name of the mounted tool: a replacement is the same tool. The
+    /// description, the schema and `includesSchemaInInstructions` are those of the current tool, so a session whose
+    /// grant replaced the tool shows the model the replacement, and a session that no swap reached shows the first
+    /// registration. The SDK makes the tool definitions of each request from the live tools, so the members read
+    /// the holder at each request. The type of the arguments is ``Base/Arguments``, fixed for the mount, so the
+    /// schema is the replacement's own and the type that decodes a call is not: a replacement must give a schema
+    /// that describes ``Base/Arguments``, and a call that the type cannot decode fails with the error of the decode.
     ///
-    /// **When the session offers no tool to call.** There is no fallback to the mounted tool.
+    /// **The recording and the cost.** The recording of a session keeps the old tool block until the host records a
+    /// new one (`replaceTools(_:)` of the `RoutedSession` of the Router), and each swap that changes the text costs one
+    /// full prefill of the history, as a change of the description of the `runCode` tool does.
+    ///
+    /// **When the session offers no tool to call.** There is no fallback to the mounted tool for a CALL.
     /// - When the current registry has no direct-only tool of the name, `call(arguments:)` and `perform(_:)`
     ///   throw ``DirectOnlyToolUnavailable``, whose text names the tool and says that the session no longer
     ///   offers it. The operation lookup answers with no operation (`operationDescriptors` is empty and
@@ -105,7 +113,8 @@ extension MultiTool {
         /// The output of ``Base``.
         typealias Output = Base.Output
 
-        /// The tool of the first registry, which this mount gives for the members that are fixed for a session.
+        /// The tool of the first registry: it gives the name, and the members that are read for the session fall
+        /// back to it when the session offers no tool of the name, or one of another type.
         let mounted: Base
 
         /// The holder of the mounted doors. Its current registry names the tool that a call reaches.
@@ -148,14 +157,27 @@ extension MultiTool {
         /// The name of the mounted tool.
         var name: String { mounted.name }
 
-        /// The description of the mounted tool.
-        var description: String { mounted.description }
+        /// The description of the current tool, or a text that tells the model that the session does not offer the
+        /// tool when the session has no tool of the name, or has one of another type: the model reads what it can use,
+        /// and a call of the tool would fail.
+        var description: String {
+            guard let tool = try? current() else { return Self.notOfferedDescription(of: mounted.name) }
+            return tool.description
+        }
 
-        /// The schema of the mounted tool.
-        var parameters: GenerationSchema { mounted.parameters }
+        /// What the model reads for a tool that the session does not offer.
+        ///
+        /// - Parameter name: The name of the tool.
+        /// - Returns: The description.
+        static func notOfferedDescription(of name: String) -> String {
+            "The tool \"\(name)\" is not offered in this session. Do not call it."
+        }
 
-        /// Whether the schema of the mounted tool is in the instructions.
-        var includesSchemaInInstructions: Bool { mounted.includesSchemaInInstructions }
+        /// The schema of the current tool.
+        var parameters: GenerationSchema { settingsTool.parameters }
+
+        /// Whether the schema of the current tool is in the instructions.
+        var includesSchemaInInstructions: Bool { settingsTool.includesSchemaInInstructions }
 
         /// Runs the call on the current tool.
         ///
