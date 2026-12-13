@@ -1563,6 +1563,36 @@ of always-on tools is the names of the three doors and of
 - The list is stable for a mount. A staged registry is rebuilt from the same
   registrations, so a swap does not change it.
 
+#### A direct tool only
+
+`withDirectOnlyTool(_:)` registers an `OperationDescribing` tool that is a
+direct tool and nothing else. It has no verb: it is not in `tools.*` of a
+snippet, not in the catalog that `searchTools` and `help()` read, and the
+description of `runCode` does not name it. Use it for a tool that is not a
+capability of a snippet, for example the tool that starts an agent, which a
+snippet must not call. The registry mounts it after the direct tools of the
+nouns (`registry.directOnlyTools`), and a direct call is one event of the
+session, as for each other direct tool.
+
+- `buildRegistry()` fails with `MultiToolBuilderError` of kind
+  `.noModelOperation` when the tool has no operation with tool exposure, and
+  with `.duplicateName` when its name is the name of a door, of the direct tool
+  of a noun or of another direct-only tool. A second registration of one name
+  in a builder is that failure, not a replacement.
+- A session replaces the tool through the staged swap. The mounted tool reads
+  the current registry of its session. A registry that a refresher stages (see
+  below) with another tool of the same name, of the same type, makes each call
+  after the swap reach that tool. This is how a host that builds a new tool for
+  each grant of a session keeps one mount. The name, the description and the
+  schema that the model reads stay those of the first registration.
+- There is no fallback to the first tool. When the staged registry has no
+  tool of the name, or one of another type, a call fails with an error that
+  names the tool (and both types), and the host finds no operation for the
+  call. The staging cannot refuse the registry, so the call does.
+- A background run stays with the tool that started it: the cancel and the
+  collect instruction of a completion token go to the instance that was
+  current when the host first asked for that token, also after a swap.
+
 ### A new registry in a live session
 
 `registry.makeSessionToolsAndStaging(selection:embedder:sample:)` gives
@@ -1581,7 +1611,8 @@ use the new registry.
   tool definitions are at the start of the prompt. Thus the package makes the
   descriptions one time at each swap, and never at each turn.
 - A swap keeps the list of the mounted tools: the same names in the same
-  order. Stage a registry in the mode of the first registry. A swap does not
+  order. The only tool that a swap replaces is a direct-only tool of the same
+  name. Stage a registry in the mode of the first registry. A swap does not
   add or remove `searchTools`, so a change between direct mode and discovery
   mode needs new tools from `makeSessionToolsAndStaging` and a
   `replaceTools(_:)` call.

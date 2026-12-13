@@ -55,6 +55,10 @@ extension MultiTool {
             /// under it. Kept as the capability, and not as its tools, so a
             /// rebuild can ask an `MCPCapability` for its current tools.
             case capability(any Capability)
+
+            /// A tool that the model calls directly and a snippet does not reach: it renders no entry and
+            /// gives no verb. Recorded by `Builder.withDirectOnlyTool(_:)`.
+            case directOnly(any OperationDescribing)
         }
 
         /// One tool queued for rendering, after the capabilities of
@@ -166,7 +170,7 @@ extension MultiTool {
         ///
         /// - Returns: the rendered catalog paired with its live tool
         ///   instances, the GraphQL catalog groups of its capabilities,
-        ///   and its direct tools (``directTools()``), in
+        ///   and its direct tools (``directToolLists()``), in
         ///   `.directMode() == false` (both `runCode` and `searchTools`
         ///   surfaced).
         /// - Throws: `ToolModeError.openModeInSandbox` when ``mode`` is
@@ -189,7 +193,7 @@ extension MultiTool {
         ///   for a GraphQL catalog group, of a capability or of the host, that
         ///   ``validatedGroups(_:)`` refuses. `MultiToolBuilderError` of kind
         ///   `.duplicateName` when two direct tools, or a direct tool and a
-        ///   door, have one name (``directTools()``).
+        ///   door, have one name (``directToolLists()``).
         public func buildRegistry() throws -> MultiTool.Registry {
             try validateToolMode()
             let groupsToExamine = ownedGroups()
@@ -253,12 +257,14 @@ extension MultiTool {
 
             let graphQLGroups = try Self.validatedGroups(groupsToExamine)
 
+            let direct = try directToolLists()
             return MultiTool.Registry(
                 surface: APISurface(entries: entries),
                 tools: toolsByPath,
                 graphQLGroups: graphQLGroups,
                 innerCallCheck: innerCallCheck,
-                directTools: try directTools()
+                directTools: direct.nounTools,
+                directOnlyTools: direct.directOnlyTools
             )
         }
 
@@ -438,6 +444,8 @@ extension MultiTool {
                             toolPositions: firstPosition..<pending.count
                         )
                     )
+                case .directOnly:
+                    continue
                 }
             }
             return Expansion(pending: pending, claims: claims)

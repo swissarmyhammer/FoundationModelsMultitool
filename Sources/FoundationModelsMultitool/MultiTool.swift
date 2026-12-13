@@ -59,6 +59,16 @@ extension MultiTool {
         /// `makeSessionTools(selection:embedder:sample:)` mounts them after the three doors.
         public let directTools: [any OperationDescribing]
 
+        /// The tools that the host registered with `Builder.withDirectOnlyTool(_:)`, in the order of the
+        /// registrations. `buildRegistry()` refuses a tool with no operation with tool exposure.
+        ///
+        /// A model calls them directly and a snippet does not reach them: they are in no verb, in no
+        /// `tools.*` path and in no catalog. `makeSessionTools(selection:embedder:sample:)` mounts them after
+        /// the ``directTools``. A mounted one reads the tool of the current registry of its session, so a swap
+        /// that stages a registry with another tool of the same name makes the next call reach that tool, and a
+        /// swap that stages none makes the call fail with a corrective error.
+        public let directOnlyTools: [any OperationDescribing]
+
         /// Creates a registry pairing a rendered surface with its live tool
         /// instances.
         ///
@@ -85,13 +95,17 @@ extension MultiTool {
         ///     `MultiTool.Builder.buildRegistry()` refuses a name that two of them, or one of
         ///     them and a door, would have. This initializer does not examine the names, so
         ///     the host that builds the list by hand keeps each name unique.
+        ///   - directOnlyTools: the direct-only tools that `makeSessionTools(selection:embedder:sample:)`
+        ///     mounts after the ``directTools`` — see ``directOnlyTools``. Defaults to `[]`. The names
+        ///     are examined as those of ``directTools`` are.
         public init(
             surface: APISurface,
             tools: [String: any Tool],
             isDirectMode: Bool = false,
             graphQLGroups: [GraphQLCatalogGroup] = [],
             innerCallCheck: InnerCallCheck? = nil,
-            directTools: [any OperationDescribing] = []
+            directTools: [any OperationDescribing] = [],
+            directOnlyTools: [any OperationDescribing] = []
         ) {
             self.surface = surface
             self.tools = tools
@@ -99,6 +113,7 @@ extension MultiTool {
             self.graphQLGroups = graphQLGroups
             self.innerCallCheck = innerCallCheck
             self.directTools = directTools
+            self.directOnlyTools = directOnlyTools
         }
 
         /// Returns a copy of this registry in **direct mode**: `runCode` is
@@ -116,7 +131,8 @@ extension MultiTool {
         public func directMode() -> Registry {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,
-                innerCallCheck: innerCallCheck, directTools: directTools)
+                innerCallCheck: innerCallCheck, directTools: directTools,
+                directOnlyTools: directOnlyTools)
         }
 
         /// The session-facing operations this registry surfaces —
@@ -140,7 +156,7 @@ extension MultiTool {
                 isDirectMode
                 ? [MultiTool.runCodePath, MultiTool.graphQLPath]
                 : [MultiTool.runCodePath, MultiTool.searchToolsPath, MultiTool.graphQLPath]
-            return doors + directTools.map(\.name)
+            return doors + (directTools + directOnlyTools).map(\.name)
         }
 
         /// Whether this registry surfaces `searchTools` discovery — `false` in
@@ -313,7 +329,7 @@ extension MultiTool {
                         shape: RegistryBundleShape(
                             bindsSearchTools: false, discovery: .none, embedder: embedder)))
                 let doors: [any Tool] = [MultiTool(holder: holder), UnifiedGraphQLTool(holder: holder)]
-                return (doors + direct, holder)
+                return (doors + direct + directOnlyMounts(sharing: holder), holder)
             }
             let holder = RegistryHolder(
                 current: RegistryBundle(
@@ -331,7 +347,32 @@ extension MultiTool {
             // one sample generator, so the two doors cannot answer differently.
             let runCode = MultiTool(holder: holder, searchTools: searchTools)
             let doors: [any Tool] = [searchTools, runCode, UnifiedGraphQLTool(holder: holder)]
-            return (doors + direct, holder)
+            return (doors + direct + directOnlyMounts(sharing: holder), holder)
+        }
+
+        /// The mounted form of each of the ``directOnlyTools``, in order: each one reads the tool of the current
+        /// registry of `holder`, so a staged registry with a replacement tool reaches the next call.
+        ///
+        /// - Parameter holder: The holder that the mounted doors share.
+        /// - Returns: The tools to mount after the direct tools.
+        private func directOnlyMounts(sharing holder: RegistryHolder) -> [any Tool] {
+            directOnlyTools.map { Self.directOnlyMount(of: $0, sharing: holder) }
+        }
+
+        /// The mounted form of one direct-only tool. Generic, to keep the concrete type of `tool`: the mount
+        /// conforms to the protocols that the type conforms to.
+        private static func directOnlyMount<T: OperationDescribing>(
+            of tool: T, sharing holder: RegistryHolder
+        ) -> any Tool {
+            DirectOnlyTool(tool, holder: holder)
+        }
+
+        /// The direct-only tool of the name, or `nil`.
+        ///
+        /// - Parameter name: The name of the tool.
+        /// - Returns: The tool of ``directOnlyTools`` with that name.
+        func directOnlyTool(named name: String) -> (any OperationDescribing)? {
+            directOnlyTools.first { $0.name == name }
         }
     }
 }

@@ -91,6 +91,11 @@ public struct MultiToolBuilderError: Error, Sendable, Equatable, CustomStringCon
         /// `<name>:<version>` with commas, so such a version reads in two
         /// ways. The error names the group.
         case illegalGroupVersion
+
+        /// A tool that `Builder.withDirectOnlyTool(_:)` recorded has no operation with tool exposure. A model
+        /// reaches a direct-only tool with a direct call and nowhere else, so the tool would be mounted for no
+        /// call. The error names the tool.
+        case noModelOperation
     }
 
     /// What kind of failure this was.
@@ -365,6 +370,37 @@ extension MultiTool {
         @discardableResult
         public func withGraphQLGroup(_ group: GraphQLCatalogGroup) -> Self {
             source.hostGroups.append(group)
+            return self
+        }
+
+        /// Queues `tool` as a direct tool only: the model calls it directly, and no snippet of `runCode` reaches
+        /// it.
+        ///
+        /// `Registry.makeSessionTools(selection:embedder:sample:)` mounts the tool after the three doors and the
+        /// direct tools of the nouns (``withOperationTool(noun:tool:)``), and the host checks a direct call at its
+        /// tool-call event, as one event for each call, as for each other direct tool. The tool is no verb: it
+        /// renders no `tools.<name>` in a snippet, it is not in the catalog that `searchTools`, `help()` and
+        /// `docs()` read, and the description of `runCode` does not name it. It owns no noun, and it has no GraphQL
+        /// group here: a host that wants one gives it with ``withGraphQLGroup(_:)``. Use it for a tool that is not a
+        /// capability of a snippet, for example the tool that starts an agent.
+        ///
+        /// `buildRegistry()` fails when the tool has no operation with tool exposure
+        /// (`MultiToolBuilderError` of kind `.noModelOperation`), because a model could never call it, and when
+        /// its name is the name of a door, of the direct tool of a noun or of another direct-only tool
+        /// (`.duplicateName`).
+        ///
+        /// **A replacement for a live session.** A second registration of a name in one builder is a failure. A
+        /// session replaces the tool through the staged swap: the mounted tool reads the current registry of its
+        /// session, so a registry staged on the `RegistryStaging` of the mount (see
+        /// `Registry.makeSessionToolsAndStaging(selection:embedder:sample:)`) that holds another tool of this
+        /// name, of the same type, makes each call after the swap reach that tool. The name, the description and
+        /// the schema that the model reads stay those of the first registration. When a staged registry has no
+        /// tool of the name, or one of another type, the calls of the mounted tool fail with a corrective error.
+        ///
+        /// - Parameter tool: the tool to mount as a direct tool only.
+        @discardableResult
+        public func withDirectOnlyTool(_ tool: any OperationDescribing) -> Self {
+            source.registrations.append(.directOnly(tool))
             return self
         }
 

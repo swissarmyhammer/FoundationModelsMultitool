@@ -23,7 +23,9 @@ struct ToolParameterDescriptionTests {
 
     /// The tool types with no parameters of their own: the schema comes from
     /// an MCP server or from the tool that the type wraps.
-    private static let forwardingTypes: [any Tool.Type] = [MCPTool.self, RunToCompletionInnerTool<MCPTool>.self]
+    private static let forwardingTypes: [any Tool.Type] = [
+        MCPTool.self, RunToCompletionInnerTool<MCPTool>.self, MultiTool.DirectOnlyTool<SessionsTool>.self,
+    ]
 
     /// The engines of the noun tools and of the GraphQL groups of the
     /// package: `Tool` types that no registry mounts. A noun tool and an
