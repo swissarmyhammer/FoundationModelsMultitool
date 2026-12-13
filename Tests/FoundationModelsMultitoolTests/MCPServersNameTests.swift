@@ -55,9 +55,9 @@ struct MCPServersNameTests {
         return Set(nested)
     }
 
-    /// The names of the endpoint for a client: the headers, whose values are
-    /// keychain references. The tool has no input for a header.
-    private static let clientNames: Set = ["headers"]
+    /// The names of the endpoint for a client: none. The headers of a server
+    /// are keychain references in the tool and in the endpoint alike.
+    private static let clientNames: Set<String> = []
 
     /// The names of a page: `limit` and `cursor` in the tool are `first` and
     /// `after` in the endpoint (the catalog contract).

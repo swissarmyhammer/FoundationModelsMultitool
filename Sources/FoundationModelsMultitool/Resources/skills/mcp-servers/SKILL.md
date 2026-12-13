@@ -22,6 +22,7 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 | Find a server | `{"op": "search mcp servers", "query": "github"}` |
 | Add a program | `{"op": "add mcp server", "id": "github", "command": "/opt/homebrew/bin/github-mcp", "env": ["GITHUB_TOKEN=keychain:mcp.github.token"]}` |
 | Add a remote server | `{"op": "add mcp server", "id": "linear", "url": "https://mcp.linear.app/mcp"}` |
+| Add a remote server with a token | `{"op": "add mcp server", "id": "linear", "url": "https://mcp.linear.app/mcp", "headers": ["Authorization=keychain:mcp.linear.token"]}` |
 | Change a server | `{"op": "edit mcp server", "id": "github", "args": ["--read-only"]}` |
 | Turn a server off or on | `{"op": "disable mcp server", "id": "github"}`, `{"op": "enable mcp server", "id": "github"}` |
 | Connect a faulted server again | `{"op": "enable mcp server", "id": "github"}` |
@@ -41,7 +42,7 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 ## The rules
 
 - The user approves each server that you add, and each new `command`, `args` or `url`. A decline changes nothing. Do not try again unless the user asks.
-- Never put a secret in a field, and never ask the user to type a secret in this conversation. A secret is the name of an item of the Keychain, written `keychain:<name>`.
+- Never put a secret in a field, and never ask the user to type a secret in this conversation. A secret is the name of an item of the Keychain, written `keychain:<name>`, in `env` or in `headers`. The user adds the item in the app or in Keychain Access and tells you its name; if no item exists yet, add the server without the secret and ask the user to add the item.
 - `env` holds each variable as `NAME=value`. A given `env` replaces the whole old env.
 - A change between `command` and `url` removes the old settings, with no undo.
 - `trash mcp server` moves the server and its settings to the Trash, and deletes nothing. `restore mcp server` puts it back at its old place; give `trashID` when the Trash has more than one record of the name. A restore of a name that a live server has is refused. To keep a server in the list, use `disable mcp server`. A trash disconnects the server in each session that runs now, as a disable does: a call of one of its tools is then refused with `MCP_SERVER_TRASHED`; do not call it again, and ask the user to restore the server. A restore connects the server again only when it is on. A new server with the name of a trashed server does not connect in a session that runs now.

@@ -22,7 +22,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
     public let name = endpointName
 
     /// The version of the schema.
-    static let schemaVersion = "3"
+    static let schemaVersion = "4"
 
     /// The version of the schema (``schemaVersion``).
     public let version = schemaVersion

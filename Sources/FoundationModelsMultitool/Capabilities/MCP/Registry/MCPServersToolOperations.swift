@@ -56,6 +56,19 @@ private enum MCPServersParameterText {
         Keychain. They replace the WHOLE env: each old variable that you do not give is removed.
         """
 
+    /// The `headers` guide of `add mcp server`.
+    static let headers = """
+        Optional. The http headers of a remote server, each as NAME=keychain:<item>. The value is always the name of \
+        an item of the Keychain, never a secret: the user adds the item in the app or in Keychain Access and tells \
+        you its name.
+        """
+
+    /// The `headers` guide of `edit mcp server`.
+    static let editedHeaders = """
+        Optional. The new http headers, each as NAME=keychain:<item>, the name of an item of the Keychain. They \
+        replace the WHOLE set of headers.
+        """
+
     /// The `url` guide of `add mcp server`.
     static let url = "Optional. The http or https url of a remote MCP server."
 
@@ -291,6 +304,10 @@ struct AddMCPServer {
     @Guide(description: MCPServersParameterText.url)
     var url: String?
 
+    /// The http headers.
+    @Guide(description: MCPServersParameterText.headers)
+    var headers: [String]?
+
     /// False to add the server turned off.
     @Guide(description: MCPServersParameterText.enabled)
     var enabled: Bool?
@@ -308,7 +325,7 @@ extension AddMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             var entry = try MCPServersToolText.entry(
-                name: id, command: command, args: args, env: env, url: url)
+                name: id, command: command, args: args, env: env, url: url, headers: headers)
             entry.enabled = enabled ?? true
             entry.tags = try MCPServerEntry.checkedTags(tags ?? [])
             try await context.registry.validate(entry)
@@ -355,6 +372,10 @@ struct EditMCPServer {
     @Guide(description: MCPServersParameterText.editedURL)
     var url: String?
 
+    /// The new http headers.
+    @Guide(description: MCPServersParameterText.editedHeaders)
+    var headers: [String]?
+
     /// The new switch.
     @Guide(description: MCPServersParameterText.editedEnabled)
     var enabled: Bool?
@@ -378,6 +399,7 @@ extension EditMCPServer {
         await context.answer {
             let update = MCPServerUpdate(
                 name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
+                headers: try headers.map(MCPServersToolText.headerMap),
                 enabled: enabled, addTags: addTags, removeTags: removeTags)
             let changed = try await context.registry.changed(named: id, with: update)
             if update.changesWhatRuns {
@@ -987,17 +1009,34 @@ enum MCPServersToolText {
     ///   for both or neither of a command and a url, and
     ///   ``MCPServersToolRefusal`` for an env value with no `=`.
     static func entry(
-        name: String, command: String?, args: [String]?, env: [String]?, url: String?
+        name: String, command: String?, args: [String]?, env: [String]?, url: String?, headers: [String]? = nil
     ) throws -> MCPServerEntry {
         switch (command, url) {
-        case (let command?, nil):
+        case (let command?, nil) where headers == nil:
             return MCPServerEntry(
                 name: name, transport: .stdio(command: command, args: args ?? [], env: try envMap(env ?? [])))
         case (nil, let url?) where args == nil && env == nil:
-            return MCPServerEntry(name: name, transport: .http(url: url, headers: [:]))
+            return MCPServerEntry(name: name, transport: .http(url: url, headers: try headerMap(headers ?? [])))
         default:
             throw MCPServerRegistryError.conflictingTransport(server: name)
         }
+    }
+
+    /// The map of http headers written as `NAME=keychain:<item>`.
+    ///
+    /// - Parameter pairs: The headers.
+    /// - Returns: The map.
+    /// - Throws: ``MCPServersToolRefusal`` for a header with no `=` or no name.
+    static func headerMap(_ pairs: [String]) throws -> [String: String] {
+        var map: [String: String] = [:]
+        for pair in pairs {
+            guard let separator = pair.firstIndex(of: "="), separator != pair.startIndex else {
+                throw MCPServersToolRefusal(
+                    text: "Write each header as NAME=keychain:<item>. Nothing changed.")
+            }
+            map[String(pair[..<separator])] = String(pair[pair.index(after: separator)...])
+        }
+        return map
     }
 
     /// The map of env values written as `NAME=value`.

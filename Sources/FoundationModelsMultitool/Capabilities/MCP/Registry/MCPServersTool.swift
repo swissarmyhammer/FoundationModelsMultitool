@@ -164,7 +164,10 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
+        if let corrective = Self.removedSecretInputCorrective(of: arguments) {
+            return corrective
+        }
+        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -173,7 +176,34 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The refusal of `OperationTool.perform(_:)`.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
+        if let corrective = Self.removedSecretInputCorrective(of: arguments) {
+            return corrective
+        }
+        return OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
+    }
+
+    /// The inputs that gave a secret before a secret became a `keychain:<name>` reference.
+    private static let removedSecretInputs: Set<String> = [
+        "headerSecrets", "envSecrets", "secretHeaderNames", "secretEnvNames",
+    ]
+
+    /// The corrective for a call that gives a removed secret input, or `nil` for each other call.
+    ///
+    /// The operation tool drops a key that an operation does not have, and the call would then add a server without
+    /// its secret and look done. This is no guard against the caller: it tells a caller of an older shape what to
+    /// send now.
+    ///
+    /// - Parameter arguments: The payload of the call.
+    /// - Returns: The corrective, or `nil`.
+    private static func removedSecretInputCorrective(of arguments: GeneratedContent) -> String? {
+        guard case .structure(let properties, _) = arguments.kind,
+            let removed = removedSecretInputs.intersection(properties.keys).sorted().first
+        else {
+            return nil
+        }
+        return "\(removed) is gone, and nothing changed. A secret is the name of an item of the Keychain: give "
+            + "\(MCPKeychainReference.prefix)<name> as the value in headers (NAME=keychain:<name>) or in env "
+            + "(NAME=keychain:<name>). The item is made in the app or in Keychain Access, never in this conversation."
     }
 }
 

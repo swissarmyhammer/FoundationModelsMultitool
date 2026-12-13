@@ -64,12 +64,12 @@ struct MCPServersGraphTests {
 
     // MARK: - The endpoint contract
 
-    @Test("the endpoint is mcpServers, version 3, with the server scope, one endpoint for each registry")
+    @Test("the endpoint is mcpServers, version 4, with the server scope, one endpoint for each registry")
     func theEndpointFacts() {
         let setup = Setup()
 
         #expect(setup.graph.name == "mcpServers")
-        #expect(setup.graph.version == "3")
+        #expect(setup.graph.version == "4")
         #expect(setup.graph.scope == .server)
         #expect(MCPServersGraph.endpoint(of: setup.registry) === setup.graph)
     }

@@ -46,7 +46,7 @@ struct ComposedGraphQLDoctorTests {
         RealGroup(name: EnvironmentGraph.endpointName, scope: .server, version: "1"),
         RealGroup(name: FilesGraph.endpointName, scope: .sessionFolder, version: "1"),
         RealGroup(name: GitGraph.endpointName, scope: .sessionFolder, version: "1"),
-        RealGroup(name: MCPServersGraph.endpointName, scope: .server, version: "3"),
+        RealGroup(name: MCPServersGraph.endpointName, scope: .server, version: "4"),
         RealGroup(name: SessionsGraph.endpointName, scope: .server, version: "6"),
         RealGroup(name: SnapshotsGraph.endpointName, scope: .server, version: "1"),
     ]
@@ -56,7 +56,7 @@ struct ComposedGraphQLDoctorTests {
         #"[{"name":"environment","owner":"FoundationModelsMultitool","scope":"server","version":"1"},"#
         + #"{"name":"files","owner":"FoundationModelsMultitool","scope":"sessionFolder","version":"1"},"#
         + #"{"name":"git","owner":"FoundationModelsMultitool","scope":"sessionFolder","version":"1"},"#
-        + #"{"name":"mcpServers","owner":"FoundationModelsMultitool","scope":"server","version":"3"},"#
+        + #"{"name":"mcpServers","owner":"FoundationModelsMultitool","scope":"server","version":"4"},"#
         + #"{"name":"sessions","owner":"FoundationModelsMultitool","scope":"server","version":"6"},"#
         + #"{"name":"snapshots","owner":"FoundationModelsMultitool","scope":"server","version":"1"}]"#
 

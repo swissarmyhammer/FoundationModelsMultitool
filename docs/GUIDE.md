@@ -733,7 +733,7 @@ endpoint takes the name of each field alone:
   the new settings to each running session that had the server
   (`MCPServerConnections.edit(_:to:)`). A server that is on makes a new connect
   with them at once, and the old connection closes. A server that is off keeps
-  them, and an enable connects it with them, never with the old address, the old
+  them, and an enable connects it with them, never with the old address or the old
   program. No live object keeps the old settings. The host gives
   `MCPSessionConnections(logger:transports:)` the maker of a transport factory
   from an entry, because the host resolves each `keychain:` reference. A port
