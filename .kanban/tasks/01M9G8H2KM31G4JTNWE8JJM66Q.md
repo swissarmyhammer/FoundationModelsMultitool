@@ -19,8 +19,8 @@ comments:
     WHAT TestudoApp MUST DO before this card can run: write the Keychain item itself for an MCP header/env secret (as for a web key, ACPAgent making `SecretItemName.mcpServer(_:_:)` public), send only `keychain:<name>` in `headers`/`env`, drop `headerSecrets`/`envSecrets` from MCPServerDraft.valueInput, and update D239/D100/ARCHITECTURE. ACPAgent then drops the headerSecrets use in TestJudgeProductTests:93. After that this card removes the inputs from the endpoint schema, registry add/update, tool-door corrective, docs/GUIDE.md, goldens, tests, and MCPServerSecrets if nothing else uses it.
     Worktree lane-secretsapi untouched; no commit.
   timestamp: 2026-12-12T16:23:16.970886+00:00
-position_column: doing
-position_ordinal: '8280'
+position_column: done
+position_ordinal: ffffffffffffa880
 title: Remove headerSecrets and envSecrets when the app stores MCP secrets itself (TestudoApp ^nkrzg3q)
 ---
 Coordinator: when TestudoApp writes MCP secrets into iCloud Keychain itself and sends only the keychain: reference (its card ^nkrzg3q), REMOVE the headerSecrets and envSecrets inputs of addMCPServer/updateMCPServer (no alias). Then the only secret path is a keychain: reference. Waits for TestudoApp's word. #break #mcp #security #waits-on-testudoapp
