@@ -133,12 +133,12 @@ struct MCPServerRegistryTests {
             testDescription: "a literal header value",
             entry: MCPServerEntry(
                 name: "remote", transport: .http(url: "https://example.com/mcp", headers: ["Authorization": "abc"])),
-            error: .literalSecret(server: "remote", key: .header("Authorization"))),
+            error: .literalSecret(server: "remote", header: "Authorization")),
         InvalidCase(
             testDescription: "a keychain reference with no name",
             entry: MCPServerEntry(
                 name: "remote", transport: .http(url: "https://example.com/mcp", headers: ["Token": "keychain:"])),
-            error: .literalSecret(server: "remote", key: .header("Token"))),
+            error: .literalSecret(server: "remote", header: "Token")),
     ]
 
     @Test("add refuses a server that breaks a rule, and saves nothing", arguments: invalidCases)
@@ -166,7 +166,7 @@ struct MCPServerRegistryTests {
 
     @Test("an error text names the key of a literal secret but never its value")
     func anErrorTextHasNoSecretValue() {
-        let error = MCPServerRegistryError.literalSecret(server: "remote", key: .header("Authorization"))
+        let error = MCPServerRegistryError.literalSecret(server: "remote", header: "Authorization")
 
         #expect(error.description.contains("Authorization"))
         #expect(error.description.contains("keychain:"))

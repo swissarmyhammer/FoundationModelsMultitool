@@ -136,21 +136,6 @@ struct MCPServersCatalogTests {
             edits.withLock { $0.map(\.server) }
         }
 
-        /// The name of each change of the secrets, in order.
-        private let secretChanges = Mutex<[String]>([])
-
-        /// The name of each change of the secrets.
-        var secretsChangedNames: [String] {
-            secretChanges.withLock { $0 }
-        }
-
-        /// Records the change of the secrets.
-        ///
-        /// - Parameter server: The name of the servers.
-        func secretsChanged(of server: String) async {
-            secretChanges.withLock { $0.append(server) }
-        }
-
         /// True: the recording port stands for a port with a maker.
         var connectsWithNewSettings: Bool {
             true
@@ -192,8 +177,7 @@ struct MCPServersCatalogTests {
         init(_ entries: [MCPServerEntry], connections: RecordingConnections = RecordingConnections()) throws {
             storage = InMemoryMCPServerStorage(entries)
             self.connections = connections
-            registry = MCPServerRegistry(
-                storage: storage, secrets: MCPSecretFixtures.RecordingSecrets(), connections: connections)
+            registry = MCPServerRegistry(storage: storage, connections: connections)
             tool = try MCPServersTool(registry: registry) { _ in true }
             graph = MCPServersGraph.endpoint(of: registry)
         }
@@ -714,17 +698,6 @@ struct MCPServersCatalogTests {
         let shown = try await setup.call("show mcp server", [("name", "github")])
 
         #expect(shown.hasPrefix("- github"), "shown: \(shown)")
-    }
-
-    @Test("the secret names of the tool have no alias, so a name never looks like a value of the endpoint")
-    func theSecretNamesHaveNoAlias() throws {
-        let setup = try Setup([])
-
-        let aliases = setup.tool.operationDescriptors.flatMap(\.parameters)
-            .filter { ["secretHeaderNames", "secretEnvNames"].contains($0.name) }
-            .flatMap(\.aliases)
-
-        #expect(aliases == [])
     }
 
     // MARK: - The review of 2026-12-07

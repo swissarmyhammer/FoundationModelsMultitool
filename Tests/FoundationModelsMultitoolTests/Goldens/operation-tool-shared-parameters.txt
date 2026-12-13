@@ -51,7 +51,7 @@ mcpServers.command
   reason: An edit can remove the url and the headers.
   text:
     add: Optional. The absolute path of the program, for example /opt/homebrew/bin/npx.
-    edit: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, also the secret ones.
+    edit: Optional. The new absolute path of the program. On a server with a url, it removes the url and each header.
 
 mcpServers.cursor
   operations: list mcp servers, search mcp servers, list diagnostics
@@ -69,8 +69,8 @@ mcpServers.env
   operations: add mcp server, edit mcp server
   reason: An edit removes each variable that the call does not give, also each secret one.
   text:
-    add: Optional. The env variables that are not secret, each as NAME=value.
-    edit: Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in secretEnvNames in the same call, and the user gives its value again.
+    add: Optional. The env variables, each as NAME=value. A secret is keychain:<name>, the name of an item of the Keychain.
+    edit: Optional. The new env variables, each as NAME=value. A secret is keychain:<name>, the name of an item of the Keychain. They replace the WHOLE env: each old variable that you do not give is removed.
 
 mcpServers.filter
   operations: list mcp servers, search mcp servers
@@ -89,16 +89,6 @@ mcpServers.limit
   text:
     Optional. The most servers of the page. The default is 10.
 
-mcpServers.secretEnvNames
-  operations: add mcp server, edit mcp server
-  text:
-    Optional. The NAMES of the env variables whose secret value the user must give now, for example API_TOKEN. Never a value: the user types each value outside this conversation.
-
-mcpServers.secretHeaderNames
-  operations: add mcp server, edit mcp server
-  text:
-    Optional. The NAMES of the headers whose secret value the user must give now, for example Authorization. Never a value: the user types each value outside this conversation.
-
 mcpServers.tags
   operations: add mcp server, tag mcp server, untag mcp server
   reason: An add gives the tags, a tag adds them, and an untag removes only the named ones.
@@ -112,7 +102,7 @@ mcpServers.url
   reason: An edit can remove the command, the arguments and the env.
   text:
     add: Optional. The http or https url of a remote MCP server.
-    edit: Optional. The new http or https url. On a server with a command, it removes the command, its arguments and its whole env, also the secret variables.
+    edit: Optional. The new http or https url. On a server with a command, it removes the command, its arguments and its whole env.
 
 sessions.anyoneWithLink
   operations: add share, edit share

@@ -1,10 +1,10 @@
 // `MCPServersToolTests` — the behavioral suite of the `mcpServers` tool: each
-// operation, the approval of the user for a change of what runs, the secrets
-// that the user gives outside the transcript, the verb aliases, and the
-// endpoint of the tool.
+// operation, the approval of the user for a change of what runs, the
+// `keychain:` references of the env, the verb aliases, and the endpoint of the
+// tool.
 //
-// Each case uses its own registry, a stub approver that records each question,
-// and the recording Keychain port of `MCPServerSecretsTests`.
+// Each case uses its own registry and a stub approver that records each
+// question.
 
 import Foundation
 import FoundationModels
@@ -31,47 +31,8 @@ struct MCPServersToolTests {
         MCPSessionConnections(transports: { _ in { throw MCPServerError.neverConnected } })
     }
 
-    /// The server ``github`` with its secret env variable `TOKEN`, as a
-    /// reference.
-    private static let githubWithToken = MCPServerEntry(
-        name: "github",
-        transport: .stdio(
-            command: "/usr/local/bin/github-mcp", args: ["--stdio"],
-            env: ["LOG": "info", "TOKEN": MCPSecretKey.env("TOKEN").keychainReference(server: "github")]))
-
-    /// The value that the recording Keychain port gives for each request.
-    private static let secretValue = MCPSecretFixtures.token
-
-    /// The fields of an add of an http server with two secret headers:
-    /// `Authorization`, then `X-Second`.
-    private static var twoSecretHeaders: [(String, any ConvertibleToGeneratedContent)] {
-        secretHeaders(["Authorization", "X-Second"])
-    }
-
-    /// The fields of an add of an http server with the secret header
-    /// `Authorization`.
-    private static var oneSecretHeader: [(String, any ConvertibleToGeneratedContent)] {
-        secretHeaders(["Authorization"])
-    }
-
-    /// The fields of an add of the http server `remote` with secret headers.
-    ///
-    /// - Parameter names: The names of the secret headers.
-    /// - Returns: The fields.
-    private static func secretHeaders(_ names: [String]) -> [(String, any ConvertibleToGeneratedContent)] {
-        [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", names)]
-    }
-
-    /// Adds `remote` with the secret header `Authorization` through a tool
-    /// over a registry, with an approver that approves.
-    ///
-    /// - Parameter registry: The registry.
-    /// - Returns: The answer of the tool.
-    /// - Throws: An error of the tool.
-    private static func addWithOneSecret(in registry: MCPServerRegistry) async throws -> String {
-        let tool = try MCPServersTool(registry: registry) { _ in true }
-        return try await tool.call(arguments: SessionsToolFixtures.payload("add mcp server", oneSecretHeader))
-    }
+    /// The reference of the secret env variable `TOKEN` of ``github``.
+    private static let tokenReference = "keychain:github-token"
 
     /// The questions that a stub approver got, in order.
     final class Questions: Sendable {
@@ -91,64 +52,11 @@ struct MCPServersToolTests {
         }
     }
 
-    /// A Keychain port that gives each secret, and then saves a server with
-    /// the same name in the storage, as another change at the same time
-    /// does. So the add after the questions is a `duplicateName` refusal of
-    /// the registry, after a write.
-    private final class NameTakingSecrets: MCPServerSecrets {
-        /// The port that keeps each value.
-        private let kept = MCPSecretFixtures.RecordingSecrets()
-
-        /// The storage that gets the server with the same name.
-        private let storage: InMemoryMCPServerStorage
-
-        /// Makes the port.
-        ///
-        /// - Parameter storage: The storage that gets the server with the
-        ///   same name.
-        init(storage: InMemoryMCPServerStorage) {
-            self.storage = storage
-        }
-
-        /// Stores the value in ``kept``.
-        func store(_ value: String, server: String, key: MCPSecretKey) async throws -> String {
-            try await kept.store(value, server: server, key: key)
-        }
-
-        /// Gives the secret, and then saves a server with the name.
-        func request(server: String, key: MCPSecretKey) async throws -> String? {
-            let reference = try await kept.request(server: server, key: key)
-            try await storage.saveServers([
-                MCPServerEntry(name: server, transport: .http(url: "https://example.com/other", headers: [:]))
-            ])
-            return reference
-        }
-    }
-
-    /// The tool, its registry, its storage, its Keychain port and the
-    /// questions of its approver, for one case.
+    /// The tool, its registry, its storage and the questions of its approver,
+    /// for one case.
     private struct Setup {
-        /// What the user does when the Keychain port asks for the secrets.
-        enum SecretAnswers {
-            /// The user gives each secret.
-            case givesEach
-
-            /// The host does not ask, or the user declines each secret.
-            case givesNone
-
-            /// The user gives the first secret, and declines each later one.
-            case givesFirstThenDeclines
-
-            /// The user gives the first secret, and each later question
-            /// fails.
-            case givesFirstThenFails
-        }
-
         /// The storage.
         let storage: InMemoryMCPServerStorage
-
-        /// The Keychain port that keeps each given value.
-        let secrets: MCPSecretFixtures.RecordingSecrets
 
         /// The registry.
         let registry: MCPServerRegistry
@@ -164,39 +72,18 @@ struct MCPServersToolTests {
         /// - Parameters:
         ///   - entries: The first servers.
         ///   - userApproves: The answer of the approver.
-        ///   - secretAnswers: What the user does when the Keychain port
-        ///     asks for the secrets. The default gives each secret.
         ///   - connections: The port of the live sessions. The default has
         ///     none.
         init(
             _ entries: [MCPServerEntry] = [MCPServersToolTests.github], userApproves: Bool = true,
-            secretAnswers: SecretAnswers = .givesEach, connections: any MCPServerConnections = NoMCPServerConnections()
+            connections: any MCPServerConnections = NoMCPServerConnections()
         ) throws {
-            secrets = MCPSecretFixtures.RecordingSecrets(userGives: secretAnswers != .givesNone)
             storage = InMemoryMCPServerStorage(entries)
-            registry = MCPServerRegistry(
-                storage: storage, secrets: Self.port(keeping: secrets, for: secretAnswers), connections: connections)
+            registry = MCPServerRegistry(storage: storage, connections: connections)
             let questions = questions
             tool = try MCPServersTool(registry: registry) { message in
                 questions.record(message)
                 return userApproves
-            }
-        }
-
-        /// The Keychain port of a case.
-        ///
-        /// - Parameters:
-        ///   - kept: The port that keeps each given value.
-        ///   - answers: What the user does.
-        /// - Returns: `kept`, or a port over `kept` that gives only the first
-        ///   secret.
-        private static func port(
-            keeping kept: MCPSecretFixtures.RecordingSecrets, for answers: SecretAnswers
-        ) -> any MCPServerSecrets {
-            switch answers {
-            case .givesEach, .givesNone: kept
-            case .givesFirstThenDeclines: MCPSecretFixtures.OneAnswerSecrets(keeping: kept)
-            case .givesFirstThenFails: MCPSecretFixtures.OneAnswerSecrets(keeping: kept, then: .failed)
             }
         }
 
@@ -275,125 +162,31 @@ struct MCPServersToolTests {
         #expect(setup.questions.all.isEmpty)
     }
 
-    @Test("add mcp server with a secret header asks the user through the Keychain port, and shows no value")
-    func addWithASecretHeader() async throws {
+    @Test("add mcp server with a keychain: reference in the env stores the reference and shows no value")
+    func addWithAKeychainReference() async throws {
         let setup = try Setup([])
 
         let output = try await setup.call(
             "add mcp server",
-            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", ["Authorization"])])
+            [("name", "local"), ("command", "/usr/local/bin/local-mcp"), ("env", ["TOKEN=\(Self.tokenReference)"])])
 
-        #expect(output.contains("headers Authorization"), "output was: \(output)")
-        #expect(!output.contains(Self.secretValue), "output was: \(output)")
-        #expect(setup.secrets.stored.withLock { $0 } == ["mcp.remote.header.Authorization": Self.secretValue])
-        #expect(try await setup.stored.first?.transport == .http(
-            url: "https://example.com/mcp", headers: ["Authorization": "keychain:mcp.remote.header.Authorization"]))
+        #expect(output.contains("env TOKEN"), "output was: \(output)")
+        #expect(!output.contains(Self.tokenReference), "output was: \(output)")
+        #expect(try await setup.stored.first?.transport == .stdio(
+            command: "/usr/local/bin/local-mcp", args: [], env: ["TOKEN": Self.tokenReference]))
     }
 
-    @Test("add mcp server where the user declines the first secret says that nothing changed")
-    func addWhereTheUserDeclinesTheFirstSecret() async throws {
-        let setup = try Setup([], secretAnswers: .givesNone)
+    @Test("add mcp server whose save fails says that nothing changed")
+    func addWhoseSaveFails() async throws {
+        let registry = MCPServerRegistry(storage: FailingSaveStorage())
+        let tool = try MCPServersTool(registry: registry) { _ in true }
 
-        let output = try await setup.call("add mcp server", Self.twoSecretHeaders)
+        let answer = try await tool.call(
+            arguments: SessionsToolFixtures.payload(
+                "add mcp server", [("name", "remote"), ("url", "https://example.com/mcp")]))
 
-        #expect(output.contains("Nothing changed."), "output was: \(output)")
-    }
-
-    @Test("add mcp server where the user gives one secret and declines the next does not say that nothing changed")
-    func addWhereTheUserDeclinesTheSecondSecretKeepsNoFalseText() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenDeclines)
-
-        let output = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(!output.contains("Nothing changed."), "output was: \(output)")
-    }
-
-    @Test("add mcp server where the user gives one secret and declines the next names the secret in the Keychain")
-    func addWhereTheUserDeclinesTheSecondSecretNamesTheGivenSecret() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenDeclines)
-
-        let output = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(output.contains("gave the header Authorization of MCP server \"remote\""), "output was: \(output)")
-    }
-
-    @Test("add mcp server where the user gives one secret and declines the next adds no server")
-    func addWhereTheUserDeclinesTheSecondSecretAddsNoServer() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenDeclines)
-
-        _ = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(try await setup.stored.isEmpty)
-    }
-
-    @Test("add mcp server where the user gives one secret and declines the next keeps that value in the Keychain")
-    func addWhereTheUserDeclinesTheSecondSecretKeepsTheGivenValue() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenDeclines)
-
-        _ = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(setup.secrets.stored.withLock { $0 } == [
-            MCPSecretKey.header("Authorization").keychainItemName(server: "remote"): MCPSecretFixtures.newSecret
-        ])
-    }
-
-    @Test("add mcp server whose second question fails after one given secret does not say that nothing changed")
-    func addWhoseSecondQuestionFailsKeepsNoFalseText() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenFails)
-
-        let output = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(!output.contains("Nothing changed."), "output was: \(output)")
-    }
-
-    @Test("add mcp server whose second question fails after one given secret names the secret in the Keychain")
-    func addWhoseSecondQuestionFailsNamesTheGivenSecret() async throws {
-        let setup = try Setup([], secretAnswers: .givesFirstThenFails)
-
-        let output = try await setup.call("add mcp server", Self.twoSecretHeaders)
-
-        #expect(output.contains("gave the header Authorization of MCP server \"remote\""), "output was: \(output)")
-    }
-
-    @Test("add mcp server whose save fails after the user gave a secret names the secret in the Keychain")
-    func addWhoseSaveFailsAfterAGivenSecretNamesIt() async throws {
-        let answer = try await Self.addWithOneSecret(in: MCPServerRegistry(
-            storage: MCPSecretFixtures.FailingSaveStorage(), secrets: MCPSecretFixtures.RecordingSecrets()))
-
-        #expect(answer.contains("gave the header Authorization of MCP server \"remote\""), "answer: \(answer)")
-    }
-
-    @Test("add mcp server that the registry refuses after the user gave a secret names the secret in the Keychain")
-    func addRefusedAfterAGivenSecretNamesIt() async throws {
-        let storage = InMemoryMCPServerStorage([])
-
-        let answer = try await Self.addWithOneSecret(
-            in: MCPServerRegistry(storage: storage, secrets: NameTakingSecrets(storage: storage)))
-
-        #expect(answer.contains("gave the header Authorization of MCP server \"remote\""), "answer: \(answer)")
-    }
-
-    @Test("add mcp server that the registry refuses after the user gave a secret keeps the refusal of the registry")
-    func addRefusedAfterAGivenSecretKeepsTheRefusal() async throws {
-        let storage = InMemoryMCPServerStorage([])
-
-        let answer = try await Self.addWithOneSecret(
-            in: MCPServerRegistry(storage: storage, secrets: NameTakingSecrets(storage: storage)))
-
-        #expect(answer.hasPrefix(MCPServerRegistryError.duplicateName("remote").description), "answer: \(answer)")
-    }
-
-    @Test("add mcp server with a secret that the host does not ask for changes nothing and sends the user to the app")
-    func addWithASecretThatTheHostDoesNotAskFor() async throws {
-        let setup = try Setup([], secretAnswers: .givesNone)
-
-        let output = try await setup.call(
-            "add mcp server",
-            [("name", "remote"), ("url", "https://example.com/mcp"), ("secretHeaderNames", ["Authorization"])])
-
-        #expect(output.contains("add the secret to the MCP server in the app"), "output was: \(output)")
-        #expect(output.contains("Do not ask the user to type the secret"), "output was: \(output)")
-        #expect(try await setup.stored.isEmpty)
+        #expect(answer.hasPrefix("The change of the MCP servers failed:"), "answer: \(answer)")
+        #expect(answer.hasSuffix("Nothing changed."), "answer: \(answer)")
     }
 
     // MARK: - Edit
@@ -485,13 +278,13 @@ struct MCPServersToolTests {
         #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
     }
 
-    @Test("with a port of live sessions, an edit of a secret value alone says that a running session gets it")
-    func anEditOfASecretWithAPortSaysNewSettings() async throws {
-        let setup = try Setup([Self.githubWithToken], connections: Self.portWithMaker)
+    @Test("with a port of live sessions, an edit of the env alone says that a running session gets the new settings")
+    func anEditOfTheEnvWithAPortSaysNewSettings() async throws {
+        let setup = try Setup(connections: Self.portWithMaker)
 
-        let edited = try await setup.call("edit mcp server", [("name", "github"), ("secretEnvNames", ["TOKEN"])])
+        let edited = try await setup.call(
+            "edit mcp server", [("name", "github"), ("env", ["TOKEN=\(Self.tokenReference)"])])
 
-        #expect(try await setup.stored == [Self.githubWithToken])
         #expect(edited.hasSuffix(MCPServersToolText.newSettingsNow), "output was: \(edited)")
     }
 

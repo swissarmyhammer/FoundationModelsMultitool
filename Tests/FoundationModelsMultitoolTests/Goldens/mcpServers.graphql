@@ -315,27 +315,15 @@ input AddMCPServerInput {
   args: [String!]
 
   """
-  STDIO: the plain env values. Each value is an object with a name and a value (the tool takes NAME=value text). Give a secret in envSecrets.
+  STDIO: the env values. Each value is an object with a name and a value (the tool takes NAME=value text). A secret is a keychain: reference.
   """
   env: [MCPServerSettingInput!]
 
   """HTTP: the http or https url."""
   url: String
 
-  """
-  HTTP: the headers. Each value must be a keychain: reference. Give a token in headerSecrets.
-  """
+  """HTTP: the headers. Each value must be a keychain: reference."""
   headers: [MCPServerSettingInput!]
-
-  """
-  HTTP: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
-  """
-  headerSecrets: [MCPServerSettingInput!]
-
-  """
-  STDIO: Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
-  """
-  envSecrets: [MCPServerSettingInput!]
 
   """True to connect the server."""
   enabled: Boolean = true
@@ -361,7 +349,7 @@ input UpdateMCPServerInput {
   args: [String!]
 
   """
-  The new plain env values: they replace the whole env. Each value is an object with a name and a value (the tool takes NAME=value text).
+  The new env values: they replace the whole env. Each value is an object with a name and a value (the tool takes NAME=value text). A secret is a keychain: reference.
   """
   env: [MCPServerSettingInput!]
 
@@ -370,16 +358,6 @@ input UpdateMCPServerInput {
 
   """The new headers: they replace all headers."""
   headers: [MCPServerSettingInput!]
-
-  """
-  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
-  """
-  headerSecrets: [MCPServerSettingInput!]
-
-  """
-  Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference.
-  """
-  envSecrets: [MCPServerSettingInput!]
 
   """
   True turns the server on: the sessions that start after the change have it, and a session that runs now and had it makes a new connect. False turns it off and disconnects it from each session that runs now.

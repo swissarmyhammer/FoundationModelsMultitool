@@ -55,15 +55,9 @@ struct MCPServersNameTests {
         return Set(nested)
     }
 
-    /// The names of the secrets. A model never gives a secret value: it names
-    /// the secret, and the user gives the value.
-    /// The secret names of the tool: a model names a secret, and the user
-    /// gives its value.
-    private static let secretNames: Set = ["secretHeaderNames", "secretEnvNames"]
-
-    /// The names of the endpoint for a client: the secret values
-    /// and the headers, whose values are keychain references.
-    private static let clientNames: Set = ["headerSecrets", "envSecrets", "headers"]
+    /// The names of the endpoint for a client: the headers, whose values are
+    /// keychain references. The tool has no input for a header.
+    private static let clientNames: Set = ["headers"]
 
     /// The names of a page: `limit` and `cursor` in the tool are `first` and
     /// `after` in the endpoint (the catalog contract).
@@ -72,7 +66,7 @@ struct MCPServersNameTests {
     /// The names of `updateMCPServer` that enable and disable do not take:
     /// the verb gives the value of `enabled`.
     private static let switchNames: Set = [
-        "newName", "command", "args", "env", "url", "headers", "headerSecrets", "envSecrets", "enabled", "addTags",
+        "newName", "command", "args", "env", "url", "headers", "enabled", "addTags",
         "removeTags",
     ]
 
@@ -84,12 +78,8 @@ struct MCPServersNameTests {
         NameCase(
             op: "search mcp servers", coordinate: "Query.searchMCPServers", onlyTool: pageNames.tool,
             onlyEndpoint: pageNames.endpoint),
-        NameCase(
-            op: "add mcp server", coordinate: "Mutation.addMCPServer", onlyTool: secretNames,
-            onlyEndpoint: clientNames),
-        NameCase(
-            op: "edit mcp server", coordinate: "Mutation.updateMCPServer", onlyTool: secretNames,
-            onlyEndpoint: clientNames),
+        NameCase(op: "add mcp server", coordinate: "Mutation.addMCPServer", onlyEndpoint: clientNames),
+        NameCase(op: "edit mcp server", coordinate: "Mutation.updateMCPServer", onlyEndpoint: clientNames),
         NameCase(op: "trash mcp server", coordinate: "Mutation.trashMCPServer"),
         NameCase(op: "restore mcp server", coordinate: "Mutation.restoreMCPServer"),
         NameCase(op: "empty trash", coordinate: "Mutation.emptyTrash"),

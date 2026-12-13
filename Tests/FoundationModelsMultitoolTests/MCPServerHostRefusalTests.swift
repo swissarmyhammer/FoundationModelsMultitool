@@ -2,14 +2,12 @@
 // each door of the MCP servers: the `mcpServers` endpoint, the composed `sah`
 // endpoint and the `mcpServers` tool.
 //
-// A host refuses a change from its Keychain port (`MCPServerSecrets`) or from
-// its storage (`MCPServerStorage`) with an Extras `CodedError`: a code, a
-// message for a person and a correction for a model, or no correction.
-// ACPAgent refuses a secret that names the Keychain item of another key
-// (`SECRET_NOT_OWN_ITEM`) or an item that another key names
-// (`SECRET_SHARED_ITEM`) in this way. Each door gives that code, and not
-// `INTERNAL`. A plain Swift error of the host is a fault, and the endpoints
-// give `INTERNAL` for it.
+// A host refuses a change from its storage (`MCPServerStorage`) with an Extras
+// `CodedError`: a code, a message for a person and a correction for a model,
+// or no correction. A host that cannot write its settings file refuses in this
+// way, for example with `STORAGE_READ_ONLY` or `STORAGE_LOCKED`. Each door
+// gives that code, and not `INTERNAL`. A plain Swift error of the host is a
+// fault, and the endpoints give `INTERNAL` for it.
 //
 // Each case uses its own registry. No case reads a clock or waits for a time.
 
@@ -27,40 +25,39 @@ struct MCPServerHostRefusalTests {
 
     // MARK: - Fixtures
 
-    /// A refusal of the host, with the codes of the secret refusals of
-    /// ACPAgent.
+    /// A refusal of the host storage, with a correction for a model or with
+    /// none.
     enum HostRefusal: CodedError, CaseIterable, CustomTestStringConvertible {
-        /// `SECRET_NOT_OWN_ITEM`: the secret names the Keychain item of
-        /// another key. This refusal has a correction for a model.
-        case notOwnItem
+        /// `STORAGE_READ_ONLY`: the settings file cannot be written. This
+        /// refusal has a correction for a model.
+        case readOnly
 
-        /// `SECRET_SHARED_ITEM`: the secret names a Keychain item that
-        /// another key names. This refusal has no correction, thus a model
-        /// reads its message.
-        case sharedItem
+        /// `STORAGE_LOCKED`: another process holds the settings file. This
+        /// refusal has no correction, thus a model reads its message.
+        case locked
 
         /// The code.
         var code: String {
             switch self {
-            case .notOwnItem: "SECRET_NOT_OWN_ITEM"
-            case .sharedItem: "SECRET_SHARED_ITEM"
+            case .readOnly: "STORAGE_READ_ONLY"
+            case .locked: "STORAGE_LOCKED"
             }
         }
 
         /// The text for a person.
         var message: String {
             switch self {
-            case .notOwnItem: "This secret belongs to another setting."
-            case .sharedItem: "Another setting uses this secret also."
+            case .readOnly: "The settings file cannot be written."
+            case .locked: "Another process holds the settings file."
             }
         }
 
         /// The text for a model, or `nil` for none.
         var correction: String? {
             switch self {
-            case .notOwnItem:
-                "Give the secret of this server under its own Keychain item, then send the change again."
-            case .sharedItem: nil
+            case .readOnly:
+                "Ask the user to make the settings file writable, then send the change again."
+            case .locked: nil
             }
         }
 
@@ -96,17 +93,17 @@ struct MCPServerHostRefusalTests {
     /// The url of the http server that an add adds.
     private static let remoteURL = "https://example.com/mcp"
 
-    /// The secret header of an add.
+    /// The header of an add, whose value is a `keychain:` reference.
     private static let headerName = "Authorization"
 
-    /// The secret env variable of an update.
+    /// The env variable of an update, whose value is a `keychain:` reference.
     private static let envName = "TOKEN"
+
+    /// The `keychain:` reference that each change gives.
+    private static let reference = "keychain:remote-token"
 
     /// The field of the tool call that names the server.
     private static let nameField = "name"
-
-    /// The secret value of each change.
-    private static let token = "s3cr3t-t0ken-value"
 
     /// The code of a fault of the endpoint.
     private static let internalCode = GraphQLToolkitError.internalFailure(detail: "").code
@@ -114,66 +111,20 @@ struct MCPServerHostRefusalTests {
     /// The start of the answer of the tool for a fault.
     private static let toolFaultPrefix = "The change of the MCP servers failed:"
 
-    /// The port of the host that refuses the change.
-    enum RefusingPort: CaseIterable, CustomTestStringConvertible {
-        /// The Keychain port refuses the secret value.
-        case keychain
-
-        /// The storage refuses the save.
-        case storage
-
-        /// The name of the case in the test report.
-        var testDescription: String {
-            switch self {
-            case .keychain: "the Keychain port"
-            case .storage: "the storage"
-            }
-        }
-
-        /// A registry that holds ``github``, whose port throws `error`.
-        ///
-        /// - Parameter error: The error of the port.
-        /// - Returns: The registry.
-        func registry(throwing error: any Error) -> MCPServerRegistry {
-            let servers = [MCPServerHostRefusalTests.github]
-            return switch self {
-            case .keychain:
-                MCPServerRegistry(
-                    storage: InMemoryMCPServerStorage(servers),
-                    secrets: MCPServerEditReconnectTests.FailingSecrets(error: error))
-            case .storage:
-                MCPServerRegistry(
-                    storage: MCPSecretFixtures.FailingSaveStorage(servers: servers, error: error),
-                    secrets: MCPSecretFixtures.RecordingSecrets())
-            }
-        }
-
-        /// The answer of the tool for a refusal of this port. The Keychain
-        /// port refuses before a write, so the answer is the answer of the
-        /// refusal. The storage refuses after the write of the secret, so the
-        /// answer also tells that the Keychain keeps the new value.
-        ///
-        /// - Parameters:
-        ///   - refusal: The refusal.
-        ///   - change: The change.
-        /// - Returns: The answer.
-        func toolAnswer(of refusal: HostRefusal, for change: Change) -> String {
-            switch self {
-            case .keychain:
-                refusal.toolAnswer
-            case .storage:
-                "\(refusal.toolAnswer) The user gave \(change.writtenSecret) before the failure, and the Keychain "
-                    + "keeps each new value now. If a server uses one of these secrets already, it uses the new value."
-            }
-        }
+    /// A registry that holds ``github``, whose storage throws `error` at each save.
+    ///
+    /// - Parameter error: The error of the storage.
+    /// - Returns: The registry.
+    private static func registry(throwing error: any Error) -> MCPServerRegistry {
+        MCPServerRegistry(storage: FailingSaveStorage(servers: [github], error: error))
     }
 
-    /// A change with a secret, through each door.
+    /// A change with a `keychain:` reference, through each door.
     enum Change: CaseIterable, CustomTestStringConvertible {
-        /// An add of an http server with a secret header.
+        /// An add of an http server with a header that holds a reference.
         case add
 
-        /// An update of ``github`` with a secret env variable.
+        /// An update of ``github`` with an env variable that holds a reference.
         case update
 
         /// The name of the case in the test report.
@@ -186,14 +137,14 @@ struct MCPServerHostRefusalTests {
 
         /// The input of the mutation.
         private var input: String {
-            let token = MCPServerHostRefusalTests.token
+            let reference = MCPServerHostRefusalTests.reference
             return switch self {
             case .add:
                 "{id: \"\(MCPServerHostRefusalTests.remoteName)\", url: \"\(MCPServerHostRefusalTests.remoteURL)\", "
-                    + "headerSecrets: [{name: \"\(MCPServerHostRefusalTests.headerName)\", value: \"\(token)\"}]}"
+                    + "headers: [{name: \"\(MCPServerHostRefusalTests.headerName)\", value: \"\(reference)\"}]}"
             case .update:
                 "{id: \"\(MCPServerHostRefusalTests.github.name)\", "
-                    + "envSecrets: [{name: \"\(MCPServerHostRefusalTests.envName)\", value: \"\(token)\"}]}"
+                    + "env: [{name: \"\(MCPServerHostRefusalTests.envName)\", value: \"\(reference)\"}]}"
             }
         }
 
@@ -213,15 +164,6 @@ struct MCPServerHostRefusalTests {
             }
         }
 
-        /// The words of the secret that the change writes to the Keychain,
-        /// as the answer of the tool names it.
-        var writtenSecret: String {
-            switch self {
-            case .add: "the header Authorization of MCP server \"remote\""
-            case .update: "the env TOKEN of MCP server \"github\""
-            }
-        }
-
         /// The op of the tool.
         var toolOp: String {
             switch self {
@@ -237,12 +179,11 @@ struct MCPServerHostRefusalTests {
                 [
                     (MCPServerHostRefusalTests.nameField, MCPServerHostRefusalTests.remoteName),
                     ("url", MCPServerHostRefusalTests.remoteURL),
-                    ("secretHeaderNames", [MCPServerHostRefusalTests.headerName]),
                 ]
             case .update:
                 [
                     (MCPServerHostRefusalTests.nameField, MCPServerHostRefusalTests.github.name),
-                    ("secretEnvNames", [MCPServerHostRefusalTests.envName]),
+                    ("env", ["\(MCPServerHostRefusalTests.envName)=\(MCPServerHostRefusalTests.reference)"]),
                 ]
             }
         }
@@ -264,8 +205,7 @@ struct MCPServerHostRefusalTests {
             }
         }
 
-        /// Runs a change of a person (a viewer) through this door on a registry: only a person gives a secret
-        /// value (`MCPSecretValueRefusalTests`).
+        /// Runs a change of a person (a viewer) through this door on a registry.
         ///
         /// - Parameters:
         ///   - change: The change.
@@ -285,13 +225,12 @@ struct MCPServerHostRefusalTests {
         }
     }
 
-    /// One refused change: the port that refuses, the change and the
-    /// refusal.
-    typealias RefusedChange = (port: RefusingPort, change: Change, refusal: HostRefusal)
+    /// One refused change: the change and the refusal.
+    typealias RefusedChange = (change: Change, refusal: HostRefusal)
 
-    /// Each port with each change and each refusal of the host.
-    static let refusedChanges: [RefusedChange] = RefusingPort.allCases.flatMap { port in
-        Change.allCases.flatMap { change in HostRefusal.allCases.map { refusal in (port, change, refusal) } }
+    /// Each change with each refusal of the host.
+    static let refusedChanges: [RefusedChange] = Change.allCases.flatMap { change in
+        HostRefusal.allCases.map { refusal in (change, refusal) }
     }
 
     /// The code, the message and the correction of each error of a reply.
@@ -329,7 +268,7 @@ struct MCPServerHostRefusalTests {
         "each GraphQL door gives the code, the message and the correction of the host",
         arguments: GraphQLDoor.allCases, refusedChanges)
     func theGraphQLDoorKeepsTheRefusal(_ door: GraphQLDoor, _ refused: RefusedChange) async throws {
-        let registry = refused.port.registry(throwing: refused.refusal)
+        let registry = Self.registry(throwing: refused.refusal)
 
         let reply = try await door.reply(to: refused.change, on: registry)
 
@@ -340,27 +279,23 @@ struct MCPServerHostRefusalTests {
         "the mcpServers tool answers with the code and the correction, or the message, of the host",
         arguments: refusedChanges)
     func theToolKeepsTheRefusal(_ refused: RefusedChange) async throws {
-        let answer = try await Self.tool(refused.change, on: refused.port.registry(throwing: refused.refusal))
+        let answer = try await Self.tool(refused.change, on: Self.registry(throwing: refused.refusal))
 
-        #expect(answer == refused.port.toolAnswer(of: refused.refusal, for: refused.change))
+        #expect(answer == refused.refusal.toolAnswer)
     }
 
     // MARK: - A plain fault of the host
 
-    @Test(
-        "each GraphQL door gives INTERNAL for a plain error of the host",
-        arguments: GraphQLDoor.allCases, RefusingPort.allCases)
-    func theGraphQLDoorGivesInternalForAFault(_ door: GraphQLDoor, _ port: RefusingPort) async throws {
-        let reply = try await door.reply(to: .add, on: port.registry(throwing: HostFault()))
+    @Test("each GraphQL door gives INTERNAL for a plain error of the host", arguments: GraphQLDoor.allCases)
+    func theGraphQLDoorGivesInternalForAFault(_ door: GraphQLDoor) async throws {
+        let reply = try await door.reply(to: .add, on: Self.registry(throwing: HostFault()))
 
         #expect(reply.codes == [Self.internalCode], Self.messages(of: reply))
     }
 
-    @Test(
-        "the mcpServers tool answers that the change failed for a plain error of the host",
-        arguments: RefusingPort.allCases)
-    func theToolGivesTheFaultText(_ port: RefusingPort) async throws {
-        let answer = try await Self.tool(.add, on: port.registry(throwing: HostFault()))
+    @Test("the mcpServers tool answers that the change failed for a plain error of the host")
+    func theToolGivesTheFaultText() async throws {
+        let answer = try await Self.tool(.add, on: Self.registry(throwing: HostFault()))
 
         #expect(answer.hasPrefix(Self.toolFaultPrefix), "answer: \(answer)")
     }

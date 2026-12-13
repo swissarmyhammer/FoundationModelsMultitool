@@ -1,6 +1,6 @@
 // `MCPServersGraphTests` — the behavioral suite of the `mcpServers` GraphQL
 // endpoint: the toolkit conformance, the schema golden file, each query and
-// mutation, the coded errors, the secrets, and the change subscription.
+// mutation, the coded errors, the `keychain:` references, and the change subscription.
 //
 // Each case uses its own registry over an `InMemoryMCPServerStorage`. No case
 // reads a clock or waits for a time.
@@ -19,9 +19,6 @@ import Testing
 struct MCPServersGraphTests {
 
     // MARK: - Fixtures
-
-    /// A secret value that no response may hold.
-    private static let token = "s3cr3t-t0ken-value"
 
     /// A stdio server.
     private static let github = MCPServerEntry(
@@ -48,9 +45,6 @@ struct MCPServersGraphTests {
         /// The storage.
         let storage: InMemoryMCPServerStorage
 
-        /// The Keychain port.
-        let secrets = MCPSecretFixtures.RecordingSecrets()
-
         /// The registry.
         let registry: MCPServerRegistry
 
@@ -62,7 +56,7 @@ struct MCPServersGraphTests {
         /// - Parameter entries: The first servers.
         init(_ entries: [MCPServerEntry] = [MCPServersGraphTests.github, MCPServersGraphTests.linear]) {
             storage = InMemoryMCPServerStorage(entries)
-            registry = MCPServerRegistry(storage: storage, reservedNames: ["files"], secrets: secrets)
+            registry = MCPServerRegistry(storage: storage, reservedNames: ["files"])
             graph = MCPServersGraph.endpoint(of: registry)
         }
 
@@ -143,21 +137,32 @@ struct MCPServersGraphTests {
 
     // MARK: - Mutations
 
-    @Test("a person's addMCPServer with a header secret stores the value in the Keychain and shows its reference")
-    func addWithASecret() async throws {
+    @Test("addMCPServer with a keychain: header stores the reference and shows it as a secret")
+    func addWithAKeychainReference() async throws {
         let setup = Setup([])
 
         let reply = try await GraphQLReply.run(
             "mutation { addMCPServer(input: {id: \"remote\", url: \"https://example.com/mcp\", "
-                + "headerSecrets: [{name: \"Authorization\", value: \"\(Self.token)\"}]}) \(Self.selection) }",
+                + "headers: [{name: \"Authorization\", value: \"keychain:remote-token\"}]}) \(Self.selection) }",
             viewer: .testClient, on: setup.graph)
-        let stored = String(decoding: try JSONEncoder().encode(try await setup.storage.loadServers()), as: UTF8.self)
 
         #expect(reply.codes.isEmpty, "messages: \(reply.messages)")
         let header = try #require((try reply.object("addMCPServer")["headers"] as? [[String: Any]])?.first)
-        #expect(header["value"] as? String == "keychain:mcp.remote.header.Authorization")
-        #expect(setup.secrets.stored.withLock { $0 } == ["mcp.remote.header.Authorization": Self.token])
-        #expect(!stored.contains(Self.token))
+        #expect(header["value"] as? String == "keychain:remote-token")
+        #expect(header["secret"] as? Bool == true)
+    }
+
+    @Test("addMCPServer with a headerSecrets input is refused by the schema, and adds nothing")
+    func addWithHeaderSecretsIsRefused() async throws {
+        let setup = Setup([])
+
+        let reply = try await GraphQLReply.run(
+            "mutation { addMCPServer(input: {id: \"remote\", url: \"https://example.com/mcp\", "
+                + "headerSecrets: [{name: \"Authorization\", value: \"abc\"}]}) { name } }",
+            viewer: .testClient, on: setup.graph)
+
+        #expect(!reply.messages.isEmpty, "the schema accepted a headerSecrets input")
+        #expect(try await setup.storage.loadServers().isEmpty)
     }
 
     @Test("updateMCPServer renames, changes the args in place and turns one on; trashMCPServer trashes one")
