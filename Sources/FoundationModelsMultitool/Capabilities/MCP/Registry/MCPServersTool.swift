@@ -11,10 +11,9 @@
 // another server. The tool asks the user to approve it before it saves. A
 // decline changes nothing.
 //
-// A secret stays in the Keychain. The model names the header or the env
-// variable that needs a secret, and the Keychain port of the host asks the
-// user for the value outside the transcript. A result shows the name of a
-// secret, never its value.
+// A secret stays in the Keychain: a header or an env value names a Keychain
+// item as `keychain:<name>` and never holds the secret. A result shows the
+// name of a header or of an env variable, never its value.
 
 import Foundation
 import FoundationModels
@@ -44,10 +43,8 @@ public struct MCPServersTool: Tool, OperationDescribing {
     static let toolDescription = """
         Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, trash, restore, enable, \
         disable, tag and untag, empty the Trash, and list diagnostics. The user approves each server that you add, \
-        and each new command, args or url. Never put a secret in a field, and never ask the user to type a secret \
-        in this conversation: name the header or env variable in secretHeaderNames or secretEnvNames. When the \
-        host cannot ask for the value, make the change with no secret, and ask the user to add the secret to the \
-        MCP server in the app.
+        and each new command, args or url. A secret is never in a field: a field that needs a secret names the item \
+        of the Keychain as keychain:<name>.
         """
 
     /// The approver that asks the user through an elicitation of the
@@ -167,10 +164,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The error of `OperationTool.call(arguments:)`.
     public func call(arguments: GeneratedContent) async throws -> String {
-        if let corrective = Self.secretInputCorrective(of: arguments) {
-            return corrective
-        }
-        return OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
+        OperationToolAnswer.plainText(of: try await operationTool.call(arguments: arguments))
     }
 
     /// Dispatches one operation for a host, as a `runCode` verb does.
@@ -179,30 +173,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Returns: The plain-text answer, or a corrective text.
     /// - Throws: The refusal of `OperationTool.perform(_:)`.
     public func perform(_ arguments: GeneratedContent) async throws -> String {
-        if let corrective = Self.secretInputCorrective(of: arguments) {
-            return corrective
-        }
-        return OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
-    }
-
-    /// The corrective for a call that gives `headerSecrets` or `envSecrets`, or `nil` for each other call.
-    ///
-    /// The operations of this tool have no such input, and the operation tool drops a key that an operation does not
-    /// have: the call would then look as if it stored the secret. This is not a guard: the `mcpServers` endpoint
-    /// takes those inputs and stores them in the Keychain, and this text says where a secret is given on this tool.
-    ///
-    /// - Parameter arguments: The payload of the call.
-    /// - Returns: The corrective, or `nil`.
-    private static func secretInputCorrective(of arguments: GeneratedContent) -> String? {
-        guard case .structure(let properties, _) = arguments.kind,
-            properties.keys.contains(where: { [MCPServersGraph.headerSecretsField, MCPServersGraph.envSecretsField].contains($0) })
-        else {
-            return nil
-        }
-        return "This tool takes no secret value, and nothing changed. Name the header or the env variable that needs "
-            + "a secret in secretHeaderNames or secretEnvNames, and the user gives the value outside this conversation, "
-            + "or use the \(MCPSecretKey.keychainPrefix)<name> reference of a secret that the Keychain has already in "
-            + "headers or env."
+        OperationToolAnswer.plainText(of: try await operationTool.perform(arguments))
     }
 }
 
@@ -231,45 +202,17 @@ struct MCPServersToolContext: Sendable {
     /// Runs the work of an operation, and gives the text of a refusal as
     /// the answer.
     ///
-    /// The work runs in a record of the Keychain writes (``KeychainWrites``).
-    /// A work that fails after a secret value reached the Keychain changed
-    /// that value, and the port cannot remove it. So the text of the
-    /// failure tells which values the Keychain keeps, and does not say that
-    /// nothing changed.
-    ///
     /// - Parameter work: The work.
     /// - Returns: The answer, or the corrective text of a refusal.
     func answer(_ work: () async throws -> String) async -> String {
-        let writes = KeychainWrites()
         do {
-            return try await KeychainWrites.$current.withValue(writes) { try await work() }
+            return try await work()
         } catch {
-            return Self.refusalText(of: error, after: writes.all)
+            return Self.refusalText(of: error)
         }
     }
 
     /// The corrective text of a work that failed.
-    ///
-    /// - Parameters:
-    ///   - error: The error of the work.
-    ///   - writes: The Keychain writes of the work before the error.
-    /// - Returns: The text.
-    private static func refusalText(of error: any Error, after writes: [KeychainWrite]) -> String {
-        guard let kept = MCPServerRegistryError.keptSecretsText(writes, before: "the failure") else {
-            return refusalText(of: error)
-        }
-        switch error {
-        case MCPServerRegistryError.secretDeclinedAfterWrites:
-            // The text of this refusal tells the writes already.
-            return refusalText(of: error)
-        case is MCPServerRegistryError, is MCPServersToolRefusal, is any CodedError:
-            return refusalText(of: error) + " " + kept
-        default:
-            return failureText(of: error, outcome: "No MCP server was added or changed. \(kept)")
-        }
-    }
-
-    /// The corrective text of a work that failed before a Keychain write.
     ///
     /// - Parameter error: The error of the work.
     /// - Returns: The text.
@@ -285,18 +228,8 @@ struct MCPServersToolContext: Sendable {
             // or `INVALID_TAGS`. A model reads the correction of the error when it has one, and else its message.
             "\(refusal.code): \(refusal.correction ?? refusal.message)"
         default:
-            failureText(of: error, outcome: "Nothing changed.")
+            "The change of the MCP servers failed: \(error.localizedDescription). Nothing changed."
         }
-    }
-
-    /// The text of a work that failed with an error that is not a refusal.
-    ///
-    /// - Parameters:
-    ///   - error: The error.
-    ///   - outcome: The text that tells what changed.
-    /// - Returns: The text.
-    private static func failureText(of error: any Error, outcome: String) -> String {
-        "The change of the MCP servers failed: \(error.localizedDescription). \(outcome)"
     }
 
     /// Notes a change of a server for the person (D78 (c)) after it is written. The tool has no viewer: each call is

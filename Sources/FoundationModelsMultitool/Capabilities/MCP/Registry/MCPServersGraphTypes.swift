@@ -33,7 +33,7 @@ struct MCPServersGraphSetting: Codable, Sendable {
     /// - Returns: The settings.
     static func sorted(_ map: [String: String]) -> [Self] {
         map.sorted { $0.key < $1.key }.map {
-            Self(name: $0.key, value: $0.value, secret: MCPSecretKey.isReference($0.value))
+            Self(name: $0.key, value: $0.value, secret: MCPKeychainReference.isReference($0.value))
         }
     }
 }
@@ -298,20 +298,6 @@ struct MCPServersGraphSettingInput: Codable, Sendable {
     }
 }
 
-/// The secret value of each key of an input object.
-///
-/// - Parameters:
-///   - headers: The header secrets.
-///   - env: The env secrets.
-/// - Returns: The value of each key.
-func mcpServersGraphSecrets(
-    headers: [MCPServersGraphSettingInput]?, env: [MCPServersGraphSettingInput]?
-) -> [MCPSecretKey: String] {
-    let headerPairs = (headers ?? []).map { (MCPSecretKey.header($0.name), $0.value) }
-    let envPairs = (env ?? []).map { (MCPSecretKey.env($0.name), $0.value) }
-    return Dictionary(headerPairs + envPairs) { _, later in later }
-}
-
 /// The `AddMCPServerInput` input object.
 struct MCPServersGraphAddInput: Codable, Sendable {
     /// The id: the name of the new server.
@@ -331,12 +317,6 @@ struct MCPServersGraphAddInput: Codable, Sendable {
 
     /// The http headers: each value is a `keychain:` reference.
     let headers: [MCPServersGraphSettingInput]?
-
-    /// The secret header values, which go to the Keychain.
-    let headerSecrets: [MCPServersGraphSettingInput]?
-
-    /// The secret env values, which go to the Keychain.
-    let envSecrets: [MCPServersGraphSettingInput]?
 
     /// True to connect the server. The default is true.
     let enabled: Bool?
@@ -391,12 +371,6 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The new http headers: they replace all headers.
     let headers: [MCPServersGraphSettingInput]?
 
-    /// The secret header values, which go to the Keychain.
-    let headerSecrets: [MCPServersGraphSettingInput]?
-
-    /// The secret env values, which go to the Keychain.
-    let envSecrets: [MCPServersGraphSettingInput]?
-
     /// The new switch.
     let enabled: Bool?
 
@@ -407,10 +381,10 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     let removeTags: [String]?
 
     /// What this input does to the server, for the notice for the person: the rule of
-    /// ``MCPServerUpdate/noticeKind(givesSecrets:)`` on the change that the registry writes (``update``) and the
-    /// secrets, so each field of the input that changes the server counts.
+    /// ``MCPServerUpdate/noticeKind`` on the change that the registry writes (``update``), so each field of the
+    /// input that changes the server counts.
     var noticeKind: PersonNotice.Kind {
-        update.noticeKind(givesSecrets: !mcpServersGraphSecrets(headers: headerSecrets, env: envSecrets).isEmpty)
+        update.noticeKind
     }
 
     /// The change of this input.
@@ -476,12 +450,6 @@ struct MCPServersRefusal: CodedError {
         /// a rule.
         case invalid
 
-        /// The user gave no secret.
-        case secretDeclined
-
-        /// The host cannot store a secret.
-        case noSecretStore
-
         /// The storage of the host has no Trash.
         case unavailable
 
@@ -490,8 +458,6 @@ struct MCPServersRefusal: CodedError {
             switch self {
             case .exists: "MCP_SERVER_EXISTS"
             case .invalid: "INVALID_MCP_SERVER"
-            case .secretDeclined: "SECRET_DECLINED"
-            case .noSecretStore: "NO_SECRET_STORE"
             case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
             }
         }
@@ -529,10 +495,6 @@ struct MCPServersRefusal: CodedError {
             kind = .exists
         case .invalidName, .reservedName, .relativeCommand, .invalidURL, .literalSecret, .conflictingTransport:
             kind = .invalid
-        case .secretDeclined, .secretDeclinedAfterWrites:
-            kind = .secretDeclined
-        case .noSecretStore:
-            kind = .noSecretStore
         case .noTrash:
             kind = .unavailable
         }
@@ -542,13 +504,12 @@ struct MCPServersRefusal: CodedError {
 
 extension MCPServerUpdate {
     /// What this change does to the server, for the notice for the person (D78 (c)): a change of only the switch
-    /// (`enabled`), with no secret, turns the server on or off, and each other change changes it. The `updateMCPServer`
+    /// (`enabled`) turns the server on or off, and each other change changes it. The `updateMCPServer`
     /// mutation and the `edit mcp server` operation use this one rule.
     ///
-    /// - Parameter givesSecrets: True when the change also writes a secret.
     /// - Returns: The kind of the notice.
-    func noticeKind(givesSecrets: Bool) -> PersonNotice.Kind {
-        guard let enabled, self == MCPServerUpdate(enabled: enabled), !givesSecrets else {
+    var noticeKind: PersonNotice.Kind {
+        guard let enabled, self == MCPServerUpdate(enabled: enabled) else {
             return .changed
         }
         return enabled ? .turnedOn : .turnedOff

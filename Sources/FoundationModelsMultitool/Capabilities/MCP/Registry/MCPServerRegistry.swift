@@ -184,9 +184,6 @@ public actor MCPServerRegistry {
     /// The names that the host keeps for its own tools.
     private let reservedNames: Set<String>
 
-    /// The Keychain port of the host, or `nil` when the host gave none.
-    let secrets: (any MCPServerSecrets)?
-
     /// The live connections of the servers in the sessions of the host.
     nonisolated let connections: any MCPServerConnections
 
@@ -232,8 +229,6 @@ public actor MCPServerRegistry {
     ///   - storage: The storage.
     ///   - reservedNames: The names that the host keeps for its own tools,
     ///     for example `files` and `shell`. A server cannot have one.
-    ///   - secrets: The Keychain port of the host, for a change that gives
-    ///     a secret value. With no port, such a change is refused.
     ///   - connections: The live connections of the servers in the sessions
     ///     of the host. The default has no live session.
     ///   - canRunPrograms: True when the host can start the program of a
@@ -242,7 +237,7 @@ public actor MCPServerRegistry {
     ///   - now: Gives the time of a trash of the tool and of the endpoint.
     ///     The default reads the clock of the system.
     public init(
-        storage: any MCPServerStorage, reservedNames: Set<String> = [], secrets: (any MCPServerSecrets)? = nil,
+        storage: any MCPServerStorage, reservedNames: Set<String> = [],
         connections: any MCPServerConnections = NoMCPServerConnections(), canRunPrograms: Bool = true,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
@@ -250,7 +245,6 @@ public actor MCPServerRegistry {
         self.canRunPrograms = canRunPrograms
         self.storage = storage
         self.reservedNames = reservedNames
-        self.secrets = secrets
         self.connections = connections
     }
 
@@ -321,23 +315,6 @@ public actor MCPServerRegistry {
         case search
     }
 
-    /// Gives the live sessions the settings of the stored server of a name
-    /// (``MCPServerConnections/edit(_:to:)``), in the chain of the changes:
-    /// the read of the server and the edit end before a later change starts,
-    /// so the sessions never get settings older than the stored ones. A name
-    /// with no stored server changes nothing. An error of the storage changes
-    /// nothing either.
-    ///
-    /// - Parameter name: The name of the server.
-    func refreshSessions(of name: String) async {
-        _ = try? await oneAtATime {
-            guard let stored = try await self.storage.loadServers().first(where: { $0.name == name }) else {
-                return
-            }
-            await self.connections.edit(name, to: stored)
-        }
-    }
-
     /// Runs one change of the stored list after the change before it ends.
     ///
     /// A change loads the list, changes it and saves it, with an `await` at
@@ -404,6 +381,17 @@ public actor MCPServerRegistry {
 
     /// Changes the given fields of one server, in its place.
     ///
+    /// A change that gives the server as it is writes nothing and gives no
+    /// change. A change with `enabled` true starts a new connect in each live
+    /// session where the connection is faulted or disconnected
+    /// (``MCPServerConnections/reconnect(_:)``), also for a server that is
+    /// on. A change with `enabled` false disconnects the server in each live
+    /// session that has it, and returns when each connection is closed
+    /// (``MCPServerConnections/disconnect(_:refusing:)``). A change of the
+    /// transport gives the new settings to each live session first
+    /// (``MCPServerConnections/edit(_:to:)``). The live sessions know the
+    /// server by the name that it had before the change.
+    ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
@@ -414,36 +402,7 @@ public actor MCPServerRegistry {
     ///   and each error of the storage.
     @discardableResult
     public func update(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
-        try await self.update(named: name, with: update, references: [:])
-    }
-
-    /// Changes the given fields of one server, then sets a reference for
-    /// each secret key, and saves.
-    ///
-    /// A change that gives the server as it is writes nothing and gives no
-    /// change. A change with `enabled` true starts a new connect in each live
-    /// session where the connection is faulted or disconnected
-    /// (``MCPServerConnections/reconnect(_:)``), also for a server that is
-    /// on. A change with `enabled` false disconnects the server in each live
-    /// session that has it, and returns when each connection is closed
-    /// (``MCPServerConnections/disconnect(_:refusing:)``). A change of the
-    /// transport, or a reference of a new secret value, gives the new
-    /// settings to each live session first
-    /// (``MCPServerConnections/edit(_:to:)``). The live sessions know the
-    /// server by the name that it had before the change.
-    ///
-    /// - Parameters:
-    ///   - name: The name of the server.
-    ///   - update: The change.
-    ///   - references: The reference of each secret key.
-    /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
-    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
-    ///   the storage.
-    func update(
-        named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
-    ) async throws -> MCPServerEntry {
-        try await edit(named: name, with: update, references: references).entry
+        try await edit(named: name, with: update).entry
     }
 
     /// The result of one change: the server after it, and whether the
@@ -452,52 +411,44 @@ public actor MCPServerRegistry {
         /// The server after the change.
         let entry: MCPServerEntry
 
-        /// True when the change gave the server a new transport or a
-        /// reference of a new secret value, so the registry called
-        /// ``MCPServerConnections/edit(_:to:)``.
+        /// True when the change gave the server a new transport, so the
+        /// registry called ``MCPServerConnections/edit(_:to:)``.
         let givesNewSettings: Bool
     }
 
-    /// Changes one server as ``update(named:with:references:)`` does, and
-    /// also tells if the change gave the server new settings.
+    /// Changes one server as ``update(named:with:)`` does, and also tells if
+    /// the change gave the server new settings.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
-    ///   - references: The reference of each secret key.
     /// - Returns: The server after the change, and whether it has new
     ///   settings.
-    /// - Throws: What ``update(named:with:references:)`` throws.
-    func edit(
-        named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
-    ) async throws -> Edit {
-        try await oneAtATime { try await self.updateNow(named: name, with: update, references: references) }
+    /// - Throws: What ``update(named:with:)`` throws.
+    func edit(named name: String, with update: MCPServerUpdate) async throws -> Edit {
+        try await oneAtATime { try await self.updateNow(named: name, with: update) }
     }
 
-    /// The work of ``edit(named:with:references:)``, which
-    /// ``oneAtATime(_:)`` runs.
+    /// The work of ``edit(named:with:)``, which ``oneAtATime(_:)`` runs.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
-    ///   - references: The reference of each secret key.
     /// - Returns: The server after the change, and whether it has new
     ///   settings.
-    /// - Throws: What ``update(named:with:references:)`` throws.
-    private func updateNow(
-        named name: String, with update: MCPServerUpdate, references: [MCPSecretKey: String]
-    ) async throws -> Edit {
+    /// - Throws: What ``update(named:with:)`` throws.
+    private func updateNow(named name: String, with update: MCPServerUpdate) async throws -> Edit {
         var servers = try await storage.loadServers()
         let index = try Self.index(of: name, in: servers)
         let old = servers[index]
-        let changed = try update.applied(to: old).setting(references: references)
+        let changed = try update.applied(to: old)
         try check(changed, replacing: name, in: servers)
         if changed != old {
             servers[index] = changed
             try await storage.saveServers(servers)
             publish(.updated(changed, previousName: name))
         }
-        let givesNewSettings = changed.transport != old.transport || !references.isEmpty
+        let givesNewSettings = changed.transport != old.transport
         if givesNewSettings {
             await connections.edit(name, to: changed)
         }
@@ -691,10 +642,9 @@ public actor MCPServerRegistry {
     /// a server that is on starts a new connect, and a server that is off
     /// stays disconnected, and a later call of one of its tools is refused
     /// with ``MCPServerDisabledRefusal/disabledCode``. A server whose settings
-    /// a change of a secret value of the name took away, on or off, gets no
-    /// connect, and a call of one of its tools is refused with
-    /// ``MCPServerDisabledRefusal/editedCode``. A server that the trash of
-    /// another record disconnected does not change.
+    /// an edit took away, on or off, gets no connect, and a call of one of
+    /// its tools is refused with ``MCPServerDisabledRefusal/editedCode``. A
+    /// server that the trash of another record disconnected does not change.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
@@ -927,8 +877,8 @@ public actor MCPServerRegistry {
             guard Self.isWebURL(url) else {
                 throw .invalidURL(server: entry.name, url: url)
             }
-            if let key = headers.keys.sorted().first(where: { !MCPSecretKey.isReference(headers[$0] ?? "") }) {
-                throw .literalSecret(server: entry.name, key: .header(key))
+            if let header = headers.keys.sorted().first(where: { !MCPKeychainReference.isReference(headers[$0] ?? "") }) {
+                throw .literalSecret(server: entry.name, header: header)
             }
         }
     }

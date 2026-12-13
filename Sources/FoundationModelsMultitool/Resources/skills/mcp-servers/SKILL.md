@@ -20,8 +20,8 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 | List the servers with a tag | `{"op": "list mcp servers", "filter": "#work"}` |
 | Show one server and its connections | `{"op": "show mcp server", "id": "github"}` |
 | Find a server | `{"op": "search mcp servers", "query": "github"}` |
-| Add a program | `{"op": "add mcp server", "id": "github", "command": "/opt/homebrew/bin/github-mcp", "secretEnvNames": ["GITHUB_TOKEN"]}` |
-| Add a remote server | `{"op": "add mcp server", "id": "linear", "url": "https://mcp.linear.app/mcp", "secretHeaderNames": ["Authorization"]}` |
+| Add a program | `{"op": "add mcp server", "id": "github", "command": "/opt/homebrew/bin/github-mcp", "env": ["GITHUB_TOKEN=keychain:mcp.github.token"]}` |
+| Add a remote server | `{"op": "add mcp server", "id": "linear", "url": "https://mcp.linear.app/mcp"}` |
 | Change a server | `{"op": "edit mcp server", "id": "github", "args": ["--read-only"]}` |
 | Turn a server off or on | `{"op": "disable mcp server", "id": "github"}`, `{"op": "enable mcp server", "id": "github"}` |
 | Connect a faulted server again | `{"op": "enable mcp server", "id": "github"}` |
@@ -41,9 +41,9 @@ An MCP server gives a session more tools. A server is a program on this Mac (a `
 ## The rules
 
 - The user approves each server that you add, and each new `command`, `args` or `url`. A decline changes nothing. Do not try again unless the user asks.
-- Never put a secret in a field, and never ask the user to type a secret in this conversation. Name each header or env variable that needs a secret in `secretHeaderNames` or `secretEnvNames`. The host asks the user for each value outside the conversation, and the server keeps only a `keychain:` reference.
-- `env` holds only values that are not secret, each as `NAME=value`. A given `env` replaces the whole old env, also each secret variable: name a secret variable again in `secretEnvNames` to keep it.
-- A change between `command` and `url` removes the old settings with their secrets, with no undo.
+- Never put a secret in a field, and never ask the user to type a secret in this conversation. A secret is the name of an item of the Keychain, written `keychain:<name>`.
+- `env` holds each variable as `NAME=value`. A given `env` replaces the whole old env.
+- A change between `command` and `url` removes the old settings, with no undo.
 - `trash mcp server` moves the server and its settings to the Trash, and deletes nothing. `restore mcp server` puts it back at its old place; give `trashID` when the Trash has more than one record of the name. A restore of a name that a live server has is refused. To keep a server in the list, use `disable mcp server`. A trash disconnects the server in each session that runs now, as a disable does: a call of one of its tools is then refused with `MCP_SERVER_TRASHED`; do not call it again, and ask the user to restore the server. A restore connects the server again only when it is on. A new server with the name of a trashed server does not connect in a session that runs now.
 - `empty trash` deletes the records of the Trash for good, with no undo: a name selects each record of that server, and a trash id selects one record. Do it only when the user asks.
 

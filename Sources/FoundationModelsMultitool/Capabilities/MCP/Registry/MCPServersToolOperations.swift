@@ -7,7 +7,7 @@
 //
 // Each answer is plain text, and each refusal is a corrective text. A text
 // names an env variable or a header, and never shows its value: a value can
-// be a secret.
+// be a `keychain:<name>` reference.
 //
 // Each operation that changes a server notes the change for the person after
 // the write (D78 (c), `MCPServersToolContext.noteChange(of:as:)`), with the
@@ -35,8 +35,7 @@ private enum MCPServersParameterText {
 
     /// The `command` guide of `edit mcp server`.
     static let editedCommand = """
-        Optional. The new absolute path of the program. On a server with a url, it removes the url and each header, \
-        also the secret ones.
+        Optional. The new absolute path of the program. On a server with a url, it removes the url and each header.
         """
 
     /// The `args` guide of `add mcp server`.
@@ -46,13 +45,15 @@ private enum MCPServersParameterText {
     static let editedArguments = "Optional. The new arguments of the program. They replace all the old arguments."
 
     /// The `env` guide of `add mcp server`.
-    static let env = "Optional. The env variables that are not secret, each as NAME=value."
+    static let env = """
+        Optional. The env variables, each as NAME=value. A secret is keychain:<name>, the name of an item of the \
+        Keychain.
+        """
 
     /// The `env` guide of `edit mcp server`.
     static let editedEnv = """
-        Optional. The new env variables that are not secret, each as NAME=value. They replace the WHOLE env: each \
-        old variable that you do not give is removed, also each secret one. To keep a secret variable, name it in \
-        secretEnvNames in the same call, and the user gives its value again.
+        Optional. The new env variables, each as NAME=value. A secret is keychain:<name>, the name of an item of the \
+        Keychain. They replace the WHOLE env: each old variable that you do not give is removed.
         """
 
     /// The `url` guide of `add mcp server`.
@@ -61,19 +62,7 @@ private enum MCPServersParameterText {
     /// The `url` guide of `edit mcp server`.
     static let editedURL = """
         Optional. The new http or https url. On a server with a command, it removes the command, its arguments and \
-        its whole env, also the secret variables.
-        """
-
-    /// The `secretHeaderNames` guide.
-    static let secretHeaderNames = """
-        Optional. The NAMES of the headers whose secret value the user must give now, for example Authorization. \
-        Never a value: the user types each value outside this conversation.
-        """
-
-    /// The `secretEnvNames` guide.
-    static let secretEnvNames = """
-        Optional. The NAMES of the env variables whose secret value the user must give now, for example API_TOKEN. \
-        Never a value: the user types each value outside this conversation.
+        its whole env.
         """
 
     /// The `enabled` guide of `add mcp server`.
@@ -309,19 +298,10 @@ struct AddMCPServer {
     /// The tags of the server.
     @Guide(description: MCPServersParameterText.tags)
     var tags: [String]?
-
-    /// The headers that need a secret.
-    @Guide(description: MCPServersParameterText.secretHeaderNames)
-    var secretHeaderNames: [String]?
-
-    /// The env variables that need a secret.
-    @Guide(description: MCPServersParameterText.secretEnvNames)
-    var secretEnvNames: [String]?
 }
 
 extension AddMCPServer {
-    /// Checks the server, asks the user to approve it, asks the user for
-    /// each secret, and saves.
+    /// Checks the server, asks the user to approve it, and saves.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The new server, or a corrective.
@@ -331,11 +311,9 @@ extension AddMCPServer {
                 name: id, command: command, args: args, env: env, url: url)
             entry.enabled = enabled ?? true
             entry.tags = try MCPServerEntry.checkedTags(tags ?? [])
-            let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
-            try await context.registry.validate(try entry.setting(references: entry.schemeReferences(of: keys)))
+            try await context.registry.validate(entry)
             try await context.requireApproval(MCPServersToolText.approval(adding: entry))
-            let references = try await context.registry.requestSecrets(keys, server: id)
-            let added = try await context.registry.add(try entry.setting(references: references))
+            let added = try await context.registry.add(entry)
             context.noteChange(of: added, as: .added)
             return "Added MCP server \(MCPServersToolText.line(added))\n\(MCPServersToolText.nextSession)"
         }
@@ -348,7 +326,7 @@ extension AddMCPServer {
     verb: "edit", noun: "mcp server",
     description: """
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
-        between command and url removes the old settings, each with its secrets and with no undo. The other fields \
+        between command and url removes the old settings, with no undo. The other fields \
         stay. A new command, args or url needs the approval of the user.
         """, exposure: .both)
 struct EditMCPServer {
@@ -388,19 +366,11 @@ struct EditMCPServer {
     /// The tags to remove.
     @Guide(description: MCPServersParameterText.removeTags)
     var removeTags: [String]?
-
-    /// The headers that need a new secret.
-    @Guide(description: MCPServersParameterText.secretHeaderNames)
-    var secretHeaderNames: [String]?
-
-    /// The env variables that need a new secret.
-    @Guide(description: MCPServersParameterText.secretEnvNames)
-    var secretEnvNames: [String]?
 }
 
 extension EditMCPServer {
-    /// Checks the change, asks the user to approve a change of what runs,
-    /// asks the user for each secret, and saves.
+    /// Checks the change, asks the user to approve a change of what runs, and
+    /// saves.
     ///
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server after the change, or a corrective.
@@ -409,17 +379,12 @@ extension EditMCPServer {
             let update = MCPServerUpdate(
                 name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
                 enabled: enabled, addTags: addTags, removeTags: removeTags)
-            let keys = MCPServersToolText.secretKeys(headers: secretHeaderNames, env: secretEnvNames)
             let changed = try await context.registry.changed(named: id, with: update)
-            _ = try changed.setting(references: changed.schemeReferences(of: keys))
             if update.changesWhatRuns {
                 try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
             }
-            let saved = try await context.registry.withSessionsRefreshedOnFailure(of: changed.name) {
-                let references = try await context.registry.requestSecrets(keys, server: changed.name)
-                return try await context.registry.edit(named: id, with: update, references: references)
-            }
-            context.noteChange(of: saved.entry, as: update.noticeKind(givesSecrets: !keys.isEmpty))
+            let saved = try await context.registry.edit(named: id, with: update)
+            context.noteChange(of: saved.entry, as: update.noticeKind)
             let applies = MCPServersToolText.applies(
                 enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
             return "Changed MCP server \(MCPServersToolText.line(saved.entry))\n\(applies)"
@@ -713,7 +678,7 @@ enum MCPServersToolText {
     ///   - enabled: The new switch, or `nil` when the change does not give
     ///     one.
     ///   - newSettings: True when the change gives the server new settings:
-    ///     a new transport or a new secret value. The default is false.
+    ///     a new transport. The default is false.
     ///   - registry: The registry, whose port tells if a switch changes the
     ///     sessions that run now.
     /// - Returns: ``nextSession`` with no port of live sessions. Else
@@ -746,19 +711,14 @@ enum MCPServersToolText {
     static let restoreConnectsAgain = """
         Each session that starts after the change has the server. Each server that the trash of this record \
         disconnected in a session that runs now makes a new connect; when the connect succeeds, its tools come back at \
-        the next message. A server that another trash disconnected does not change. A server whose secret got a new \
-        value while it was in the Trash does not connect in a session that runs now: a call of one of its tools is \
-        refused with \(MCPServerDisabledRefusal.editedCode), and a new session has the server.
+        the next message. A server that another trash disconnected does not change.
         """
 
     /// What a restore of a server that is off does now: each server that the
     /// trash of the record disconnected stays disconnected.
     static let restoreStaysOff = """
         The server is off. Each server that the trash of this record disconnected in a session that runs now stays \
-        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode). A \
-        server whose secret got a new value while it was in the Trash is refused with \
-        \(MCPServerDisabledRefusal.editedCode): an enable does not connect it in a session that runs now, and a new \
-        session has the server.
+        disconnected, and a call of one of its tools is refused with \(MCPServerDisabledRefusal.disabledCode).
         """
 
     /// The text of what a restore applies to, after the switch of the
@@ -1055,15 +1015,5 @@ enum MCPServersToolText {
             map[String(pair[..<separator])] = String(pair[pair.index(after: separator)...])
         }
         return map
-    }
-
-    /// The secret keys of the names that the model gave.
-    ///
-    /// - Parameters:
-    ///   - headers: The header names.
-    ///   - env: The env names.
-    /// - Returns: The keys, the headers first.
-    static func secretKeys(headers: [String]?, env: [String]?) -> [MCPSecretKey] {
-        (headers ?? []).map(MCPSecretKey.header) + (env ?? []).map(MCPSecretKey.env)
     }
 }

@@ -4,11 +4,9 @@
 // Each field of the group delegates to a root field of the `mcpServers`
 // endpoint, thus the endpoint, its resolvers and its goldens do not change.
 //
-// A secret value goes in `headerSecrets` and `envSecrets`, and only to the
-// Keychain: the answers of the `mcpServers` tool name each env variable and
-// each header and do not show a value. A GraphQL read of `env` shows a plain
-// value as it is; `headers` and each secret show only the `keychain:`
-// reference.
+// The answers of the `mcpServers` tool name each env variable and each header
+// and do not show a value. A GraphQL read shows a value as it is: a secret is
+// a `keychain:<name>` reference.
 
 import FoundationModelsExtras
 

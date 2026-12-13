@@ -103,54 +103,18 @@ public struct MCPServerEntry: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-/// The key of one secret of a server: a header name or an env name.
-public enum MCPSecretKey: Codable, Equatable, Hashable, Sendable, CustomStringConvertible {
-    /// A header of an http server.
-    case header(String)
-
-    /// An env variable of a stdio server.
-    case env(String)
-
-    /// The prefix of a reference to a secret in the Keychain (D101).
-    public static let keychainPrefix = "keychain:"
-
-    /// The words of the key in a text: `header Authorization` or
-    /// `env TOKEN`.
-    public var description: String {
-        switch self {
-        case .header(let name): "header \(name)"
-        case .env(let name): "env \(name)"
-        }
-    }
-
-    /// The name of the Keychain item of this key of a server:
-    /// `mcp.<server>.header.<name>` or `mcp.<server>.env.<name>`. A host
-    /// that stores a secret uses this name, so each host makes the same
-    /// reference.
-    ///
-    /// - Parameter server: The name of the server.
-    /// - Returns: The name of the Keychain item.
-    public func keychainItemName(server: String) -> String {
-        switch self {
-        case .header(let name): "mcp.\(server).header.\(name)"
-        case .env(let name): "mcp.\(server).env.\(name)"
-        }
-    }
-
-    /// The reference to the Keychain item of this key of a server:
-    /// `keychain:` and ``keychainItemName(server:)``.
-    ///
-    /// - Parameter server: The name of the server.
-    /// - Returns: The reference.
-    public func keychainReference(server: String) -> String {
-        Self.keychainPrefix + keychainItemName(server: server)
-    }
+/// The `keychain:<name>` reference to a secret in the Keychain (D101). The
+/// config names a Keychain item and never holds the value: the host reads the
+/// item when it connects the server.
+public enum MCPKeychainReference {
+    /// The prefix of a reference to a secret in the Keychain.
+    public static let prefix = "keychain:"
 
     /// Tells if `value` is a `keychain:<name>` reference with a name.
     ///
     /// - Parameter value: An env value or a header value.
     /// - Returns: True for a reference.
     public static func isReference(_ value: String) -> Bool {
-        value.hasPrefix(keychainPrefix) && value.count > keychainPrefix.count
+        value.hasPrefix(prefix) && value.count > prefix.count
     }
 }

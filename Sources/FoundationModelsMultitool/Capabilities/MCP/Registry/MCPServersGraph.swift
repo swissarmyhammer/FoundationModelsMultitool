@@ -3,9 +3,9 @@
 // `MCPServerRegistry` that the `mcpServers` tool changes.
 //
 // Each client and the agent read and change the servers: there is one kind of
-// connection, and a client with a valid token has full access. A secret value
-// of a mutation goes only to the Keychain port of the registry, and each
-// response shows only the `keychain:` reference.
+// connection, and a client with a valid token has full access. A secret is a
+// `keychain:<name>` reference in a header or an env value: the config names a
+// Keychain item and never holds the value.
 
 import Foundation
 import FoundationModelsExtras
@@ -27,16 +27,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The version of the schema (``schemaVersion``).
     public let version = schemaVersion
 
-    /// The input field of the secret header values of `addMCPServer` and `updateMCPServer`.
-    static let headerSecretsField = "headerSecrets"
-
-    /// The input field of the secret env values of `addMCPServer` and `updateMCPServer`.
-    static let envSecretsField = "envSecrets"
-
-    /// The mutation that adds a server. Its input takes the fields of a secret value.
+    /// The mutation that adds a server.
     static let addServerMutation = "addMCPServer"
 
-    /// The mutation that changes a server. Its input takes the fields of a secret value.
+    /// The mutation that changes a server.
     static let updateServerMutation = "updateMCPServer"
 
     /// The argument of ``addServerMutation`` and ``updateServerMutation`` that holds the input object.
@@ -358,8 +352,7 @@ struct MCPServersGraphResolver: Sendable {
     ) async throws -> MCPServersGraphServer {
         try await context.coded {
             let input = arguments.input
-            let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            let entry = try await context.registry.add(try input.entry(), secrets: secrets)
+            let entry = try await context.registry.add(try input.entry())
             context.noteChange(of: entry, as: .added)
             return try await context.server(entry)
         }
@@ -380,8 +373,7 @@ struct MCPServersGraphResolver: Sendable {
     ) async throws -> MCPServersGraphServer {
         try await context.coded {
             let input = arguments.input
-            let secrets = mcpServersGraphSecrets(headers: input.headerSecrets, env: input.envSecrets)
-            let entry = try await context.registry.update(named: input.id, with: input.update, secrets: secrets)
+            let entry = try await context.registry.update(named: input.id, with: input.update)
             context.noteChange(of: entry, as: input.noticeKind)
             return try await context.server(entry)
         }

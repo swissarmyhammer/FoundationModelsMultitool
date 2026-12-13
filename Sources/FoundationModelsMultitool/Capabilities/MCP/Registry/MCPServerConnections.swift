@@ -36,7 +36,7 @@ public struct MCPServerConnection: Equatable, Sendable {
 /// connection that must not stay, and a restore decides if a trashed server
 /// connects again. A port that compiles with no implementation of one of them
 /// could keep a server connected that the user turned off or trashed, or
-/// connected with its old address, program or secret.
+/// connected with its old address or program.
 public protocol MCPServerConnections: Sendable {
     /// The connections of one server, one for each live session that has it.
     ///
@@ -91,10 +91,9 @@ public protocol MCPServerConnections: Sendable {
     /// Puts back the servers that the trash of one record disconnected in the
     /// live sessions, after a restore of that record. A server that is on
     /// starts a new connect, and a server that is off stays disconnected with
-    /// the refusal of a disable. A server whose settings a change of a secret
-    /// value took away (``secretsChanged(of:)``), on or off, gets no connect:
-    /// a call of one of its tools is refused with
-    /// ``MCPServerDisabledRefusal/editedCode``.
+    /// the refusal of a disable. A server whose settings an edit took away
+    /// (see ``edit(_:to:)``), on or off, gets no connect: a call of one of
+    /// its tools is refused with ``MCPServerDisabledRefusal/editedCode``.
     ///
     /// - Parameters:
     ///   - server: The name of the server.
@@ -109,13 +108,13 @@ public protocol MCPServerConnections: Sendable {
 
     /// Gives the new settings of one server to each live session that has
     /// it, after a change of its transport (the url, the headers, the
-    /// command, the args or the env) or of the value of one of its secrets.
+    /// command, the args or the env).
     ///
     /// The call returns when no connection of the server in a live session
-    /// uses the old settings, and the port keeps no reference to them, for
-    /// example to the old secret. When ``connectsWithNewSettings`` is true,
-    /// a server whose `entry` is on connects again with the new settings,
-    /// and a later enable of a server that is off connects it with them.
+    /// uses the old settings, and the port keeps no reference to them. When
+    /// ``connectsWithNewSettings`` is true, a server whose `entry` is on
+    /// connects again with the new settings, and a later enable of a server
+    /// that is off connects it with them.
     /// When it is false, the server is disconnected in the live sessions,
     /// a call of one of its tools is refused with
     /// ``MCPServerDisabledRefusal/editedCode``, and a later ``reconnect(_:)``
@@ -131,20 +130,6 @@ public protocol MCPServerConnections: Sendable {
     ///     before the change.
     ///   - entry: The server after the change.
     func edit(_ server: String, to entry: MCPServerEntry) async
-
-    /// Tells the port that a secret value of a name changes in the Keychain.
-    /// The registry calls it before and after each write, so a restore that
-    /// runs while a write waits finds the old settings gone. After the call,
-    /// each `keychain:` reference of the name can give the new value. Each
-    /// server of the name that a trash took out of a live session loses its
-    /// settings, which can hold the old value, and a later restore of its
-    /// record does not connect it: a call of one of its tools is refused with
-    /// ``MCPServerDisabledRefusal/editedCode``, and a new session has the
-    /// server. A server of the name in a live session does not change: an
-    /// edit (``edit(_:to:)``) gives it its new settings.
-    ///
-    /// - Parameter server: The name whose secret values change.
-    func secretsChanged(of server: String) async
 }
 
 /// The port of a host with no live session: no connection, no change.
@@ -206,9 +191,4 @@ public struct NoMCPServerConnections: MCPServerConnections {
     ///   - server: The name of the server.
     ///   - entry: The server after the change.
     public func edit(_ server: String, to entry: MCPServerEntry) async {}
-
-    /// Does nothing: no session has a connection.
-    ///
-    /// - Parameter server: The name whose secret values change.
-    public func secretsChanged(of server: String) async {}
 }

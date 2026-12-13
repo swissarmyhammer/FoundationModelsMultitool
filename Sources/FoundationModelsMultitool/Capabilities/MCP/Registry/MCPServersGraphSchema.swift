@@ -25,10 +25,6 @@ struct MCPServersGraphAPI: API {
     /// The text of the id of a server.
     private static let idDescription = "The id of the MCP server: its name."
 
-    /// The text of the secret inputs.
-    private static let secretDescription =
-        "Secret values. Each goes to the Keychain of this Mac, and the server keeps only its keychain: reference."
-
     /// The shape of an env value: a stated exception of the group check. The
     /// tool takes each env value as the text NAME=value, the endpoint as an
     /// object with a name and a value, and the two store the same env.
@@ -326,14 +322,11 @@ struct MCPServersGraphAPI: API {
             InputField("command", at: \.command).description("STDIO: the absolute path of the program.")
             InputField("args", at: \.args).description("STDIO: the arguments of the program.")
             InputField("env", at: \.env)
-                .description("STDIO: the plain env values. \(envShape) Give a secret in envSecrets.")
+                .description("STDIO: the env values. \(envShape) A secret is a keychain: reference.")
             InputField("url", at: \.url).description("HTTP: the http or https url.")
             InputField("headers", at: \.headers)
                 .description(
-                    "HTTP: the headers. Each value must be a keychain: reference. Give a token in headerSecrets.")
-            InputField(MCPServersGraph.headerSecretsField, at: \.headerSecrets)
-                .description("HTTP: \(secretDescription)")
-            InputField(MCPServersGraph.envSecretsField, at: \.envSecrets).description("STDIO: \(secretDescription)")
+                    "HTTP: the headers. Each value must be a keychain: reference.")
             InputField("enabled", at: \.enabled).defaultValue(true).description("True to connect the server.")
             InputField("tags", at: \.tags).description("The tags of the server.")
         }
@@ -351,11 +344,10 @@ struct MCPServersGraphAPI: API {
                 .description("The new program. On an HTTP server, it changes the server to STDIO.")
             InputField("args", at: \.args).description("The new arguments.")
             InputField("env", at: \.env)
-                .description("The new plain env values: they replace the whole env. \(envShape)")
+                .description(
+                    "The new env values: they replace the whole env. \(envShape) A secret is a keychain: reference.")
             InputField("url", at: \.url).description("The new url. On a STDIO server, it changes the server to HTTP.")
             InputField("headers", at: \.headers).description("The new headers: they replace all headers.")
-            InputField(MCPServersGraph.headerSecretsField, at: \.headerSecrets).description(secretDescription)
-            InputField(MCPServersGraph.envSecretsField, at: \.envSecrets).description(secretDescription)
             InputField("enabled", at: \.enabled)
                 .description(
                     "True turns the server on: the sessions that start after the change have it, and a session "

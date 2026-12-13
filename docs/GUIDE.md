@@ -729,20 +729,12 @@ endpoint takes the name of each field alone:
   answer of a switch says that the change applies to the sessions that start
   after it.
 - With a port of live sessions, an edit of the settings of a server (the url,
-  the headers, the command, the args, the env, or a new value of a secret) gives
+  the headers, the command, the args or the env) gives
   the new settings to each running session that had the server
   (`MCPServerConnections.edit(_:to:)`). A server that is on makes a new connect
   with them at once, and the old connection closes. A server that is off keeps
   them, and an enable connects it with them, never with the old address, the old
-  program or the old secret. No live object keeps the old settings. When a new
-  value of a secret is stored and the change then fails (a save that fails, or a
-  second secret that the user declines), each running session gets the settings
-  of the stored server, with the new value. Each new value of a secret of a name
-  (an add, an edit, a rename or a question to the user) also takes the old
-  settings away from each server of the name that a trash took out of a session:
-  a restore of its record does not connect it in that session, a call is refused
-  with `MCP_SERVER_EDITED`, and a new session has the server. An edit that
-  stores no secret leaves a trashed server as it is. The host gives
+  program. No live object keeps the old settings. The host gives
   `MCPSessionConnections(logger:transports:)` the maker of a transport factory
   from an entry, because the host resolves each `keychain:` reference. A port
   with no maker cannot connect with the new settings: an edit closes the
@@ -798,17 +790,15 @@ endpoint takes the name of each field alone:
 - `diagnostics` gives each rule that a stored server breaks, because a person can
   edit the settings file: `INVALID_NAME`, `RESERVED_NAME`, `RELATIVE_COMMAND`,
   `INVALID_URL` (each `ERROR`) and `LITERAL_SECRET` (`WARNING`).
-- A secret value goes to the Keychain only. The tool takes the NAMES of the
-  secrets in `secretHeaderNames` and `secretEnvNames`, and the host asks the
-  user for the values. The endpoint takes the VALUES in `headerSecrets` and
-  `envSecrets`, and its `headers` hold only `keychain:` references. A config
-  file names a Keychain item (`keychain:<name>`) and never holds a value
-  (`LITERAL_SECRET`). The `mcpServers` tool has no input for a value. The tool
+- The only secret path is a `keychain:<name>` reference. A config file names a
+  Keychain item and never holds a value (`LITERAL_SECRET` for a header), and
+  the host resolves the item when it connects the server. Neither the tool nor
+  the endpoint has an input for a secret value. The tool
   takes `env` as a list of `NAME=value` texts, because the operation macro
   takes no list of objects; the endpoint takes a list of `{name value}`. The
   answers of the `mcpServers` tool name each env variable and each header, and
-  do not show a value. A GraphQL read of `env` shows a plain value as it is;
-  `headers` and each secret show only the `keychain:` reference.
+  do not show a value. A GraphQL read shows a value as it is: a secret is a
+  `keychain:<name>` reference.
 - A client that follows the servers does three steps. First it queries `cursor`,
   then it queries the servers in a second request, then it subscribes to
   `changes(after:)` with that cursor. One request with both is not safe, because
@@ -838,8 +828,6 @@ these codes:
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |
 | `INVALID_QUERY` | The query of a search or the filter of a list does not parse. |
 | `INVALID_CURSOR` | The cursor names no server of the list, or it belongs to another query or another filter. |
-| `SECRET_DECLINED` | The user gave no secret. |
-| `NO_SECRET_STORE` | The host cannot store a secret. |
 | `RESYNC_REQUIRED` | The `changes` subscription cannot continue after the cursor. Do the three steps of a client that follows the servers again. |
 
 ### Questions from an MCP server
