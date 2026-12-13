@@ -102,7 +102,16 @@ final class OwnedChild {
         // pipe with no `FD_CLOEXEC` mark that another test holds at that
         // moment. A child that lives for a whole test would else keep such a
         // pipe open until it ends.
-        var flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)
+        // It also starts with the default signal handling, not with the
+        // signal mask of the spawning thread or the ignored dispositions of
+        // this process.
+        var noSignals = sigset_t()
+        sigemptyset(&noSignals)
+        var allSignals = sigset_t()
+        sigfillset(&allSignals)
+        posix_spawnattr_setsigmask(&attributes, &noSignals)
+        posix_spawnattr_setsigdefault(&attributes, &allSignals)
+        var flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF)
         if leadsGroup {
             flags |= Int16(POSIX_SPAWN_SETPGROUP)
             posix_spawnattr_setpgroup(&attributes, Self.newGroupOfOwnPid)

@@ -711,7 +711,7 @@ public struct StdioServerProcess: Sendable {
     /// - Throws: ``StdioServerProcessError/spawnFailed(command:errno:)`` when
     ///   `posix_spawn` or the preparation of its file actions or attributes
     ///   fails. No child started then, and the caller still owns each fd.
-    private static func spawnChild(
+    static func spawnChild(
         command: String, args: [String], env: [EnvVariable],
         childStdin: Int32, childStdout: Int32, parentSideFdsToClose: [Int32]
     ) throws -> pid_t {
@@ -741,9 +741,25 @@ public struct StdioServerProcess: Sendable {
         // another spawn that the host holds open without `FD_CLOEXEC` at this
         // moment, which would keep the stream of that other child open.
         try requireSpawnSuccess(
-            posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)),
+            posix_spawnattr_setflags(
+                &attr,
+                Int16(
+                    POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK
+                        | POSIX_SPAWN_SETSIGDEF)),
             command: command)
         try requireSpawnSuccess(posix_spawnattr_setpgroup(&attr, 0), command: command)
+        // The child starts with the default signal handling, not with the
+        // signal state of the thread that spawns it: `posix_spawn` gives it
+        // the signal mask of that thread and each ignored disposition of this
+        // process. A server that started with `SIGTERM` blocked, or `SIGPIPE`
+        // ignored, would not end on a `SIGTERM` from outside, and would not
+        // see a broken pipe as its own code expects.
+        var noSignals = sigset_t()
+        sigemptyset(&noSignals)
+        var allSignals = sigset_t()
+        sigfillset(&allSignals)
+        try requireSpawnSuccess(posix_spawnattr_setsigmask(&attr, &noSignals), command: command)
+        try requireSpawnSuccess(posix_spawnattr_setsigdefault(&attr, &allSignals), command: command)
 
         let argv: [UnsafeMutablePointer<CChar>?] = ([command] + args).map { strdup($0) } + [nil]
         defer { Self.freePointers(argv) }
