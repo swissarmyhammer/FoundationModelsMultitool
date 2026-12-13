@@ -4,6 +4,8 @@
 import Darwin
 import Testing
 
+@testable import MultitoolTestSupport
+
 /// Tests for `OwnedChild`.
 ///
 /// Each test spawns its own child. No test signals any other process, and no
@@ -42,5 +44,21 @@ struct OwnedChildTests {
         _ = child.finish()
 
         #expect(child.send(SIGKILL) == false)
+    }
+
+    /// A child that lives while a test holds a pipe with no `FD_CLOEXEC` mark
+    /// must not keep that pipe open: other tests hold such a pipe while their
+    /// own children start, and a child of this helper that lives for the whole
+    /// test would hold each of them to its end. The end of the stream shows
+    /// that no process holds a write end.
+    @Test("a child that lives holds no pipe of the host but its standard input", arguments: [true, false])
+    func childHoldsNoPipeOfTheHost(leadsGroup: Bool) throws {
+        let streamOfAnotherChild = try InheritablePipe()
+        let child = try OwnedChild(leadsGroup: leadsGroup)
+        streamOfAnotherChild.closeWriteEnd()
+
+        #expect(streamOfAnotherChild.endsWithinOneSecond())
+
+        #expect(child.finish() == .exited(0))
     }
 }

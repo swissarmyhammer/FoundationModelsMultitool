@@ -89,14 +89,25 @@ final class OwnedChild {
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_adddup2(&actions, readEnd, STDIN_FILENO)
+        // With `POSIX_SPAWN_CLOEXEC_DEFAULT` below, the child keeps its output
+        // and its error stream of the test process only when they are named.
+        posix_spawn_file_actions_addinherit_np(&actions, STDOUT_FILENO)
+        posix_spawn_file_actions_addinherit_np(&actions, STDERR_FILENO)
 
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
         defer { posix_spawnattr_destroy(&attributes) }
+        // The child keeps only the descriptors that the file actions name:
+        // each other descriptor of this process closes at its exec, also a
+        // pipe with no `FD_CLOEXEC` mark that another test holds at that
+        // moment. A child that lives for a whole test would else keep such a
+        // pipe open until it ends.
+        var flags = Int16(POSIX_SPAWN_CLOEXEC_DEFAULT)
         if leadsGroup {
-            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+            flags |= Int16(POSIX_SPAWN_SETPGROUP)
             posix_spawnattr_setpgroup(&attributes, Self.newGroupOfOwnPid)
         }
+        posix_spawnattr_setflags(&attributes, flags)
 
         var childPid: pid_t = 0
         let argumentVector = ([program] + arguments).map { strdup($0) } + [nil]
