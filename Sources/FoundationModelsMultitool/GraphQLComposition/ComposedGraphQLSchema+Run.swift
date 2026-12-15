@@ -20,7 +20,9 @@
 //   another form becomes the value of its enum (`EnumValueMatch`), and a
 //   String variable in ID positions becomes an ID variable, or the reverse
 //   (`VariableIDType`), and a page-size argument by another name becomes the
-//   page-size argument of its field (`PageSizeArgument`), each with a warning.
+//   page-size argument of its field (`PageSizeArgument`), an id argument by
+//   another name becomes `id` (`IDArgument`), and `items` on a type that is no
+//   page goes into its one page field (`PageFieldItems`), each with a warning.
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -83,7 +85,9 @@ extension ComposedGraphQLSchema {
     /// items gets them in `items { ... }` (``PageItems``). An enum value as a quoted string or in another case runs
     /// as the one value of its enum that it matches (``EnumValueMatch``), and a `String` variable that only `ID`
     /// positions read runs as an `ID` variable, or the reverse (``VariableIDType``). A page-size argument by another
-    /// name, such as `limit` for `first`, runs as the one page-size argument of its field (``PageSizeArgument``).
+    /// name, such as `limit` for `first`, runs as the one page-size argument of its field (``PageSizeArgument``), and
+    /// `path` for `id` runs as `id` (``IDArgument``). `items` on a type that is no page goes into the one page field of
+    /// the type (``PageFieldItems``).
     ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
@@ -141,8 +145,10 @@ extension ComposedGraphQLSchema {
                 QueryFieldsInMutation.rewritten(query, schema: schema).map { $0.map { ($0.query, $0.warning) } }
             },
             { [schema] query in PageSizeArgument.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
+            { [schema] query in IDArgument.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in EnumValueMatch.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in VariableIDType.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
+            { [schema] query in PageFieldItems.wrapped(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in PageItems.wrapped(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { query in RepeatedFieldAliasing.aliased(query).map { .success(($0.query, $0.warning)) } },
             { [schema] query in

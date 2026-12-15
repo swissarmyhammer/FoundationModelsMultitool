@@ -114,6 +114,16 @@ struct UnifiedGraphQLToolTests {
         #expect(response.extensions?["warnings", 0, "message"].string?.contains("1 `}`") == true)
     }
 
+    /// `{ git { status { } } }` gave 'Expected Name, found }' (default24b django__django-14855).
+    @Test("an empty selection set runs through the tool, with its fields and a warning")
+    func emptySelectionRunsThroughTheTool() async throws {
+        let response = try await call("{ notes { list(first: 1) { items { } } } }")
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(UnclosedBrackets.emptySelectionWarningCode))
+    }
+
     @Test("a query short of four braces runs, with the four braces added")
     func queryShortOfFourBracesRuns() async throws {
         let response = try await call("{ notes { list(first: 1) { items { id")

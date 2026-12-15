@@ -53,4 +53,18 @@ struct UnclosedBracketsTests {
         #expect(UnclosedBrackets.candidate(#"{ a(b: "x) }"#) == nil)
         #expect(UnclosedBrackets.hint(#"{ a(b: "x) }"#)?.contains("string") == true)
     }
+
+    /// `{ git { status { } } }` gave only 'Expected Name, found }' (default24b django__django-14855).
+    @Test("an empty selection set gets a hint that names its place and says it needs a field")
+    func emptySelectionHint() throws {
+        let hint = try #require(UnclosedBrackets.hint("{ git { status { } } }"))
+
+        #expect(hint.contains("line 1, column 16"), "hint: \(hint)")
+        #expect(hint.contains("needs at least one field"), "hint: \(hint)")
+    }
+
+    @Test("an empty input object is no empty selection")
+    func emptyInputObjectIsNoEmptySelection() {
+        #expect(UnclosedBrackets.hint("mutation { notes { add(input: {}) { id } } }") == nil)
+    }
 }

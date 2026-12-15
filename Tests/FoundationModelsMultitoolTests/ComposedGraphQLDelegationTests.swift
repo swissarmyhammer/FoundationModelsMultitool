@@ -292,6 +292,41 @@ struct ComposedGraphQLDelegationTests {
         #expect(response.errors?.isEmpty == false)
     }
 
+    // MARK: - Path and items in another place, an empty selection (default24b django__django-14855)
+
+    @Test("an id by another name runs as the id argument of the field, with a warning",
+        arguments: ["path", "file", "ref"])
+    func idSynonymRuns(name: String) async throws {
+        let output = try await run("{ notes { show(\(name): \"n1\") { title } } }")
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"show":{"title":"One"}}}"#), "output: \(output)")
+        #expect(output.contains(IDArgument.warningCode), "output: \(output)")
+    }
+
+    @Test("items selected on a type that has one page field go into that page field, with a warning")
+    func itemsGoIntoThePageField() async throws {
+        let output = try await run("{ notes { items { id } } }")
+
+        #expect(output.contains(#""notes":{"list":{"items":[{"id":"n1"}"#), "output: \(output)")
+        #expect(output.contains(PageFieldItems.warningCode), "output: \(output)")
+    }
+
+    @Test("an empty selection is removed and the field gets its fields, with a warning")
+    func emptySelectionIsFilled() async throws {
+        let output = try await run("{ notes { list(first: 1) { items { } } } }")
+
+        #expect(output.contains(#""id":"n1""#), "output: \(output)")
+        #expect(output.contains(UnclosedBrackets.emptySelectionWarningCode), "output: \(output)")
+    }
+
+    @Test("an empty input object stays as it is")
+    func emptyInputObjectStays() async throws {
+        let response = try await response("mutation { notes { add(input: {}) { id } } }")
+
+        #expect(response.errors?.isEmpty == false)
+        #expect(response.extensions?["warnings"] == nil)
+    }
+
     // MARK: - Enum values and ID variables
 
     @Test("an enum value in a quoted string or in another case runs as the value of the enum, with a warning",

@@ -30,12 +30,25 @@ enum UnclosedBrackets {
         /// The closers, in the order of the text, for example `)}}`.
         let closers: String
 
-        /// The warning of the response that names the closers.
+        /// The count of the empty selection sets `{ }` that the document lost.
+        var emptied = 0
+
+        /// The warning of the response that names the closers and the empty selection sets.
         var warning: ResponseWarning {
-            ResponseWarning(
-                message: "The document did not close each bracket that it opens, so \(Self.counted(closers)) "
-                    + "went at its end and the document ran. Close each bracket that the document opens.",
-                code: warningCode)
+            var sentences: [String] = []
+            if emptied > 0 {
+                sentences.append(
+                    "The document had \(emptied) empty selection set `{ }`, so the run removed it and the field got "
+                        + "its fields. A selection set needs at least one field.")
+            }
+            if !closers.isEmpty {
+                sentences.append(
+                    "The document did not close each bracket that it opens, so \(Self.counted(closers)) went at its "
+                        + "end and the document ran. Close each bracket that the document opens.")
+            }
+            return ResponseWarning(
+                message: sentences.joined(separator: " "),
+                code: closers.isEmpty ? UnclosedBrackets.emptySelectionWarningCode : warningCode)
         }
 
         /// Gives the count of each closer in words, for example "1 `)` and 2 `}`".
@@ -58,27 +71,44 @@ enum UnclosedBrackets {
     /// document as sent fails to parse and the candidate passes.
     ///
     /// - Parameter query: The text of the document.
+    /// The candidate also leaves out each empty selection set `{ }` (default24b django__django-14855: `{ git {
+    /// status { } } }`), so that the field gets its fields from ``MissingSelections``.
+    ///
     /// - Returns: The candidate, or `nil` when the document has a closer that does not match its opener, has a
-    ///   string with no closing quote, or has no open bracket.
+    ///   string with no closing quote, or has no open bracket and no empty selection set.
     static func candidate(_ query: String) -> Mended? {
         let scan = Scan(query)
-        guard !scan.mismatched, !scan.unterminatedString, !scan.open.isEmpty else {
+        guard !scan.mismatched, !scan.unterminatedString, !scan.open.isEmpty || !scan.empties.isEmpty else {
             return nil
         }
+        var characters = Array(query)
+        for empty in scan.empties.reversed() {
+            characters.removeSubrange(empty.open...empty.close)
+        }
         let closers = String(scan.open.reversed().compactMap(closer(of:)))
-        return Mended(query: query + (scan.endsInComment ? "\n" : "") + closers, closers: closers)
+        return Mended(
+            query: String(characters) + (scan.endsInComment ? "\n" : "") + closers, closers: closers,
+            emptied: scan.empties.count)
     }
+
+    /// The code of the warning of a document whose empty selection sets the run removed.
+    static let emptySelectionWarningCode = "EMPTY_SELECTION_REMOVED"
 
     /// Gives the count of each bracket that the document does not balance, in plain words, with what to do.
     ///
     /// - Parameter query: The text of the document.
     /// - Returns: The words, for example "The document opens 4 `{` and closes 3: add 1 `}` at the end.", or `nil`
-    ///   when each bracket balances and each string closes.
+    ///   when each bracket balances, each string closes, and no selection set is empty.
     static func hint(_ query: String) -> String? {
         let scan = Scan(query)
         var sentences: [String] = []
         if scan.unterminatedString {
             sentences.append("A string of the document has no closing quote.")
+        }
+        for empty in scan.empties {
+            sentences.append(
+                "The selection set `{ }` at line \(empty.line), column \(empty.column) is empty: a selection set "
+                    + "needs at least one field.")
         }
         for pair in pairs {
             let opens = scan.opens[pair.open, default: 0]
@@ -137,6 +167,14 @@ enum UnclosedBrackets {
         /// Tells if the text ends in a comment, so that a closer after it needs a new line.
         private(set) var endsInComment = false
 
+        /// Each empty selection set `{ }` outside an argument, by the character offsets of its brackets and the
+        /// 1-based line and column of its `{`, in the order of the text. An empty input object `{}` inside `(` or
+        /// `[` is no selection set.
+        private(set) var empties: [(open: Int, close: Int, line: Int, column: Int)] = []
+
+        /// The offset of each opener of ``open``, and whether something came inside it.
+        private var openers: [(offset: Int, hasContent: Bool)] = []
+
         /// Scans a document.
         ///
         /// - Parameter text: The text of the document.
@@ -148,8 +186,16 @@ enum UnclosedBrackets {
                 return position + literal.count <= characters.count
                     && Array(characters[position..<position + literal.count]) == literal
             }
+            func markContent() {
+                if !openers.isEmpty {
+                    openers[openers.count - 1].hasContent = true
+                }
+            }
             while index < characters.count {
                 let character = characters[index]
+                if character == "\"" {
+                    markContent()
+                }
                 if starts("\"\"\"", at: index) {
                     index += 3
                     while index < characters.count, !starts("\"\"\"", at: index) {
@@ -176,15 +222,26 @@ enum UnclosedBrackets {
                     continue
                 }
                 if UnclosedBrackets.closer(of: character) != nil {
+                    markContent()
                     opens[character, default: 0] += 1
                     open.append(character)
+                    openers.append((index, false))
                 } else if let pair = UnclosedBrackets.pairs.first(where: { pair in pair.close == character }) {
                     closes[character, default: 0] += 1
                     if open.last == pair.open {
                         open.removeLast()
+                        let opener = openers.removeLast()
+                        if pair.open == "{", !opener.hasContent, !open.contains("("), !open.contains("[") {
+                            let before = characters[..<opener.offset]
+                            let line = before.filter(\.isNewline).count + 1
+                            let column = opener.offset - (before.lastIndex(where: \.isNewline).map { $0 + 1 } ?? 0) + 1
+                            empties.append((opener.offset, index, line, column))
+                        }
                     } else {
                         mismatched = true
                     }
+                } else if !character.isWhitespace, character != "," {
+                    markContent()
                 }
                 index += 1
             }
