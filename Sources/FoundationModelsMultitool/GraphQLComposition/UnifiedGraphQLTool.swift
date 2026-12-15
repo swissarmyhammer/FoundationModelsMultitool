@@ -14,6 +14,7 @@
 // changes (`MultiTool.RegistryBundle`), because each change of a description
 // costs one prefill of the history of the session.
 
+import Foundation
 import FoundationModels
 import FoundationModelsExtras
 import GraphQL
@@ -59,6 +60,9 @@ public struct UnifiedGraphQLTool: Tool {
 
     /// Runs the document of the arguments on the composed endpoint of the session.
     ///
+    /// A document short of the closers of its brackets at its end runs with them, and a parse failure that they do
+    /// not mend names the count of each bracket (``UnclosedBrackets``).
+    ///
     /// A document that the engine cannot read without a crash gives the coded refusal of ``GraphQLDocumentDoor``
     /// (``GraphQLTool/answer(_:admittingAgainst:subscriptionHint:run:)``), made against the schema of the registry.
     ///
@@ -67,9 +71,81 @@ public struct UnifiedGraphQLTool: Tool {
     /// - Throws: A fault that is not a GraphQL error, for example an error from the JSON encoder.
     public func call(arguments: GraphQLArguments) async throws -> String {
         let surface = holder.current.graphQL
-        return try await GraphQLTool.answer(arguments, admittingAgainst: surface.door) { query, variables, operationName in
-            try await surface.execute(query: query, variables: variables, operationName: operationName)
+        let admittedArguments: GraphQLArguments
+        switch try Self.closingBrackets(of: arguments, door: surface.door) {
+        case .success(let closed):
+            admittedArguments = closed
+        case .failure(let refusal):
+            return refusal.json
         }
+        // The run gets the document as the call sent it: the composed run adds the same closers, and its response
+        // has the warning that names them.
+        return try await GraphQLTool.answer(admittedArguments, admittingAgainst: surface.door) {
+            _, variables, operationName in
+            try await surface.execute(query: arguments.query, variables: variables, operationName: operationName)
+        }
+    }
+}
+
+// MARK: - Unclosed brackets
+
+extension UnifiedGraphQLTool {
+    /// The response of a call that the door refuses before the run.
+    struct DoorRefusal: Error {
+        /// The response as JSON text.
+        let json: String
+    }
+
+    /// The `{errors}` of a door refusal, to read its code and its message.
+    private struct RefusalBody: Decodable {
+        /// One error of the refusal.
+        struct Error: Decodable {
+            /// The message of the error.
+            let message: String
+
+            /// The `extensions` of the error.
+            let extensions: [String: String]?
+        }
+
+        /// The errors of the refusal.
+        let errors: [Error]
+    }
+
+    /// Gives the arguments that the door admits: the arguments as sent, or, for a document that does not parse and
+    /// that the door admits with the closers of its open brackets at its end, the arguments with those closers
+    /// (``UnclosedBrackets``). The scan and the second admission run only for a document whose brackets or strings
+    /// do not balance, so a balanced document goes to the door one time, in `GraphQLTool.answer`.
+    ///
+    /// - Parameters:
+    ///   - arguments: The decoded arguments of the call.
+    ///   - door: The door of the tool.
+    /// - Returns: The arguments to admit, or the response of a parse failure that the closers do not mend, which
+    ///   starts with the count of each bracket that does not balance.
+    /// - Throws: An error from the JSON encoder.
+    static func closingBrackets(
+        of arguments: GraphQLArguments, door: GraphQLToolDoor
+    ) throws -> Result<GraphQLArguments, DoorRefusal> {
+        guard arguments.variablesError == nil, UnclosedBrackets.hint(arguments.query) != nil,
+            let refusal = try door.refusal(of: arguments),
+            let body = try? JSONDecoder().decode(RefusalBody.self, from: Data(refusal.utf8)),
+            let error = body.errors.first,
+            error.extensions?["code"] == GraphQLToolkitError.graphQLParseFailed(detail: "").code,
+            // A coded refusal of the door, for example a text that ends inside an escape, has its own correction.
+            error.extensions?["correction"] == nil
+        else {
+            return .success(arguments)
+        }
+        if let candidate = UnclosedBrackets.candidate(arguments.query) {
+            let closed = GraphQLArguments(
+                query: candidate.query, variables: arguments.variables, operationName: arguments.operationName)
+            if try door.refusal(of: closed) == nil {
+                return .success(closed)
+            }
+        }
+        guard let parseFailure = UnclosedBrackets.parseFailure(message: error.message, of: arguments.query) else {
+            return .success(arguments)
+        }
+        return .failure(DoorRefusal(json: try GraphQLResponse(result: GraphQLResult(errors: [parseFailure])).json()))
     }
 }
 

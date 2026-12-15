@@ -9,7 +9,9 @@
 //   One rewrite is the exception: a field that repeats the name of an earlier
 //   field of its selection set with other arguments and no alias gets an
 //   alias, with a warning (`RepeatedFieldAliasing`), because GraphQL would
-//   keep only one of the fields and the engine does not refuse it.
+//   keep only one of the fields and the engine does not refuse it. A
+//   document short of the closers of its brackets at its end runs with them,
+//   with a warning (`UnclosedBrackets`).
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -61,6 +63,10 @@ extension ComposedGraphQLSchema {
     /// runs under the alias `<name>_2`, `<name>_3`… (``RepeatedFieldAliasing``), and `extensions.warnings` names
     /// each alias: GraphQL would give only one of those fields, and the engine does not refuse the document.
     ///
+    /// A document that does not parse, and that parses with the closers of its open brackets at its end, runs with
+    /// those closers (``UnclosedBrackets``), and `extensions.warnings` names them. A parse failure that the closers
+    /// do not mend starts with the count of each bracket that does not balance.
+    ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
     /// of ``coded(_:groups:)``.
@@ -100,14 +106,16 @@ extension ComposedGraphQLSchema {
         let refusal = { (errors: [GraphQLError]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
         }
+        var query = query
         var document: Document
-        switch try admitted(query, variables: variables, operationName: operationName) {
+        let mended: UnclosedBrackets.Mended?
+        switch try admittedClosingBrackets(query, variables: variables, operationName: operationName) {
         case .success(let admitted):
-            document = admitted
+            (document, mended) = admitted
+            query = mended?.query ?? query
         case .failure(let error):
             return try refusal([error])
         }
-        var query = query
         let aliasing = RepeatedFieldAliasing.aliased(query)
         if let aliasing {
             switch try admitted(aliasing.query, variables: variables, operationName: operationName) {
@@ -173,7 +181,8 @@ extension ComposedGraphQLSchema {
             groups: groups)
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            warnings: (aliasing.map { aliasing in [aliasing.warning] } ?? []) + collected.warnings, notices: collected.notices,
+            warnings: [mended?.warning, aliasing?.warning].compactMap { warning in warning } + collected.warnings,
+            notices: collected.notices,
             extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
     }
@@ -230,5 +239,42 @@ extension ComposedGraphQLSchema {
         } catch let error as GraphQLError {
             return .failure(error.codedAsParseFailure())
         }
+    }
+
+    /// Admits the document of a caller as ``admitted(_:variables:operationName:)`` does, and admits it with the
+    /// closers of its open brackets at its end when it does not parse as sent (``UnclosedBrackets``).
+    ///
+    /// - Parameters:
+    ///   - query: The document.
+    ///   - variables: The values of the variables of the document.
+    ///   - operationName: The operation of the document to run, or `nil` when the document has one operation.
+    /// - Returns: The admitted document with the closers that it got, or `nil` closers for a document admitted as
+    ///   sent; or the coded error of the response. The parse error of a document that the closers do not mend
+    ///   starts with the count of each bracket that does not balance.
+    /// - Throws: The error of a type that cannot give its fields.
+    func admittedClosingBrackets(
+        _ query: String, variables: [String: Map], operationName: String?
+    ) throws -> Result<(Document, UnclosedBrackets.Mended?), GraphQLError> {
+        let parseError: GraphQLError
+        do {
+            return .success(
+                (
+                    try GraphQLDocumentDoor.admit(
+                        query, variables: variables, operationName: operationName, schema: schema
+                    ).document, nil
+                ))
+        } catch let refusal as GraphQLDocumentRefusal {
+            return .failure(refusal.graphQLError)
+        } catch let error as GraphQLError {
+            parseError = error
+        }
+        if let candidate = UnclosedBrackets.candidate(query),
+            case .success(let document) = try admitted(
+                candidate.query, variables: variables, operationName: operationName)
+        {
+            return .success((document, candidate))
+        }
+        return .failure(
+            UnclosedBrackets.parseFailure(message: parseError.message, of: query) ?? parseError.codedAsParseFailure())
     }
 }

@@ -102,6 +102,61 @@ struct UnifiedGraphQLToolTests {
         #expect(response.data?["tags"]["add"]["name"] == "x")
     }
 
+    // MARK: - Unclosed brackets
+
+    @Test("a mutation short of its last brace runs, with the brace added and a warning that says so")
+    func mutationShortOfItsLastBraceRuns() async throws {
+        let response = try await call(#"mutation { tags { add(input: { name: "x" }) { name } }"#)
+
+        #expect(response.errors == nil)
+        #expect(response.data?["tags"]["add"]["name"] == "x")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(UnclosedBrackets.warningCode))
+        #expect(response.extensions?["warnings", 0, "message"].string?.contains("1 `}`") == true)
+    }
+
+    @Test("a query short of four braces runs, with the four braces added")
+    func queryShortOfFourBracesRuns() async throws {
+        let response = try await call("{ notes { list(first: 1) { items { id")
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
+        #expect(response.extensions?["warnings", 0, "message"].string?.contains("4 `}`") == true)
+    }
+
+    @Test("a brace inside a string of the document does not count")
+    func braceInsideAStringDoesNotCount() async throws {
+        let response = try await call(#"mutation { tags { add(input: { name: "{ \" {" }) { name } }"#)
+
+        #expect(response.errors == nil)
+        #expect(response.data?["tags"]["add"]["name"] == #"{ " {"#)
+    }
+
+    @Test("a balanced document gets no warning about brackets")
+    func balancedDocumentGetsNoBracketWarning() async throws {
+        let response = try await call(Self.listQuery)
+
+        #expect(response.extensions?.dictionary?["warnings"] == nil)
+    }
+
+    @Test("a document that adding closers does not mend gives a parse error that names the count of each bracket")
+    func unmendedDocumentNamesTheBracketCounts() async throws {
+        let response = try await call("{ notes { list(first: 1) { items { id } } } } cursor }")
+
+        #expect(response.firstCode == GraphQLToolkitError.graphQLParseFailed(detail: "").code)
+        let message = response.errors?.first?["message"].string ?? ""
+        #expect(message.contains("opens 4 `{` and closes 5: remove 1 `}`"), "message: \(message)")
+    }
+
+    @Test("a closer that does not match its opener gives a parse error that names the count of each bracket")
+    func mismatchedCloserNamesTheBracketCounts() async throws {
+        let response = try await call("{ notes { list(first: 1 { items { id } } }")
+
+        #expect(response.firstCode == GraphQLToolkitError.graphQLParseFailed(detail: "").code)
+        let message = response.errors?.first?["message"].string ?? ""
+        #expect(message.contains("opens 4 `{` and closes 3"), "message: \(message)")
+        #expect(message.contains("opens 1 `(` and closes 0"), "message: \(message)")
+    }
+
     @Test("a subscription gives SUBSCRIPTION_NOT_IN_TOOL")
     func subscriptionIsRefused() async throws {
         let response = try await call("subscription { notesChanged(after: null) { cursor } }")
