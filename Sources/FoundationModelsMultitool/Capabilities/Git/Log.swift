@@ -95,6 +95,14 @@ struct LogArguments {
             "The nextCursor of the result before, to read the next page. Give the same path and limit, and "
             + "no ref and no skip. Omit it to read the first page.")
     var cursor: String?
+
+    /// A text that the message of each commit must have, with no case, or
+    /// `nil` for each commit.
+    @Guide(
+        description:
+            "Give only the commits whose message has this text, with no case, as git log -i --grep reads a fixed "
+            + "string. Omit it to give each commit.")
+    var message: String?
 }
 
 extension LogArguments {
@@ -255,7 +263,7 @@ extension Log {
                 GitContext.read(at: start.ref, in: location, failedDescription: Self.failedLogDescription) {
                     repository throws(LibGit2Error) in
                     try repository.log(
-                        fromRevision: start.ref, touching: path, skip: start.skip,
+                        fromRevision: start.ref, touching: path, matching: arguments.message, skip: start.skip,
                         limit: arguments.limit ?? ListPaging.defaultSize)
                 }
             }

@@ -90,16 +90,20 @@ extension LibGit2Repository {
     ///   - path: A path relative to the work folder, as libgit2 reads it. Only
     ///     the commits that change the file at the path, or a file below the
     ///     folder at the path, go into the log. `nil` keeps each commit.
-    ///   - skip: The number of commits that pass the path filter to leave out
+    ///   - message: A text that the message of each commit of the log has,
+    ///     with no case, as `git log -i --grep` with a fixed string reads it;
+    ///     `nil` keeps each commit.
+    ///   - skip: The number of commits that pass the filters to leave out
     ///     before the first commit of the log.
     ///   - limit: The largest number of commits in the log.
-    /// - Returns: The log, with its total when `path` is `nil`, or `nil` when
-    ///   the ref names no object.
+    /// - Returns: The log, with its total when `path` and `message` are `nil`,
+    ///   or `nil` when the ref names no object.
     /// - Throws: ``LibGit2Error`` when the ref is not valid, when the object
     ///   that it names does not peel to a commit, or when the walk fails;
     ///   ``LibGit2/cancelled`` when the task of the call is cancelled.
     func log(
-        fromRevision revision: String, touching path: String?, skip: Int, limit: Int
+        fromRevision revision: String, touching path: String?, matching message: String? = nil, skip: Int,
+        limit: Int
     ) throws(LibGit2Error) -> LibGit2Log? {
         guard var startID = try commitID(forRevision: revision) else { return nil }
         let walk = try LibGit2.makeHandle { walk in git_revwalk_new(&walk, handle) }
@@ -108,15 +112,17 @@ extension LibGit2Repository {
         try LibGit2.check(git_revwalk_add_hide_cb(walk, Self.hidingAfterCancel, nil))
         try LibGit2.check(git_revwalk_push(walk, &startID))
         var skipped = 0
-        while skipped < skip, try nextID(of: walk, touching: path) != nil {
+        let filter = Filter(path: path, message: message)
+        while skipped < skip, try nextID(of: walk, passing: filter) != nil {
             skipped += 1
         }
         var commits: [LibGit2Commit] = []
-        while commits.count < limit, let id = try nextID(of: walk, touching: path) {
+        while commits.count < limit, let id = try nextID(of: walk, passing: filter) {
             commits.append(try commitFacts(withID: id))
         }
-        let hasMore = commits.count == limit ? try nextID(of: walk, touching: path) != nil : false
-        let total = try path == nil ? skipped + commits.count + (hasMore ? 1 + restCount(of: walk) : 0) : nil
+        let hasMore = commits.count == limit ? try nextID(of: walk, passing: filter) != nil : false
+        let total =
+            try filter.isEmpty ? skipped + commits.count + (hasMore ? 1 + restCount(of: walk) : 0) : nil
         return LibGit2Log(
             startSha: String(cString: git_oid_tostr_s(&startID)), commits: commits, hasMore: hasMore, total: total)
     }
@@ -129,7 +135,7 @@ extension LibGit2Repository {
     ///   when the task of the call is cancelled.
     private func restCount(of walk: OpaquePointer) throws(LibGit2Error) -> Int {
         var count = 0
-        while try nextID(of: walk, touching: nil) != nil {
+        while try nextID(of: walk, passing: Filter(path: nil, message: nil)) != nil {
             count += 1
         }
         return count
@@ -137,16 +143,30 @@ extension LibGit2Repository {
 
     // MARK: - The walk
 
-    /// The id of the next commit of a walk that passes the path filter.
+    /// The filters of a log: the path that each commit changes and the text
+    /// that its message has.
+    private struct Filter {
+        /// The path that the commit must change, or `nil`.
+        let path: String?
+
+        /// The text that the message of the commit must have, with no case,
+        /// or `nil`.
+        let message: String?
+
+        /// Tells if the filter keeps each commit.
+        var isEmpty: Bool { path == nil && message == nil }
+    }
+
+    /// The id of the next commit of a walk that passes the filters.
     ///
     /// - Parameters:
     ///   - walk: The walk, sorted and pushed.
-    ///   - path: The path that the commit must change, or `nil`.
+    ///   - filter: The filters.
     /// - Returns: The id, or `nil` at the end of the walk.
     /// - Throws: ``LibGit2Error`` when the walk or a commit read fails;
     ///   ``LibGit2/cancelled`` when the task of the call is cancelled, also
     ///   when the hide callback ended the walk.
-    private func nextID(of walk: OpaquePointer, touching path: String?) throws(LibGit2Error) -> git_oid? {
+    private func nextID(of walk: OpaquePointer, passing filter: Filter) throws(LibGit2Error) -> git_oid? {
         var id = git_oid()
         while true {
             try LibGit2.checkCancellation()
@@ -156,20 +176,28 @@ extension LibGit2Repository {
                 return nil
             }
             try LibGit2.check(status)
-            if try passes(id, touching: path) { return id }
+            if try passes(id, filter: filter) { return id }
         }
     }
 
-    /// Whether one commit of the walk passes the path filter.
+    /// Whether one commit of the walk passes the filters.
     ///
     /// - Parameters:
     ///   - id: The id of the commit.
-    ///   - path: The path that the commit must change, or `nil`.
-    /// - Returns: `true` with no path, or when the commit changes `path`.
+    ///   - filter: The filters.
+    /// - Returns: `true` when the message of the commit has the text of the
+    ///   filter, with no case, and the commit changes its path.
     /// - Throws: ``LibGit2Error`` when the commit or its trees cannot be read.
-    private func passes(_ id: git_oid, touching path: String?) throws(LibGit2Error) -> Bool {
-        guard let path else { return true }
-        return try withCommit(id: id) { commit throws(LibGit2Error) in try changes(commit, path: path) }
+    private func passes(_ id: git_oid, filter: Filter) throws(LibGit2Error) -> Bool {
+        guard !filter.isEmpty else { return true }
+        return try withCommit(id: id) { commit throws(LibGit2Error) in
+            if let message = filter.message {
+                let text = git_commit_message(commit).map { String(cString: $0) } ?? ""
+                guard text.range(of: message, options: .caseInsensitive) != nil else { return false }
+            }
+            guard let path = filter.path else { return true }
+            return try changes(commit, path: path)
+        }
     }
 
     // MARK: - The path filter

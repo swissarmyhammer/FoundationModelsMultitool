@@ -46,6 +46,9 @@ type GitCommit {
   """The first line of the message."""
   subject: String!
 
+  """The same as subject."""
+  summary: String!
+
   """The whole message."""
   message: String!
 
@@ -543,6 +546,11 @@ type Query {
     """
     path: String
 
+    """
+    Only the commits whose message has this text, with no case, as git log -i --grep reads a fixed string. A page with message has a null total. Give the same message with after.
+    """
+    message: String
+
     """The most items of the page. The default is 10."""
     first: Int = 10
 
@@ -563,6 +571,11 @@ type Query {
     The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. Only the commits that change the file, or a file below the folder.
     """
     path: String
+
+    """
+    Only the commits whose message has this text, with no case, as git log -i --grep reads a fixed string. A page with message has a null total. Give the same message with after.
+    """
+    message: String
 
     """The most items of the page. The default is 10."""
     first: Int = 10

@@ -216,6 +216,9 @@ struct GitGraphCommitsArguments: GitGraphPaged, Codable {
     /// The path that the commits must change, or `nil` for each commit.
     let path: String?
 
+    /// The text that the message of each commit has, with no case, or `nil` for each commit.
+    let message: String?
+
     /// The most commits of the page, or `nil` for the default.
     let first: Int?
 
@@ -286,7 +289,7 @@ extension GitGraphResolver {
         let verb = Log(context: git)
         let verbArguments = LogArguments(
             ref: cursor == nil ? arguments.ref : nil, path: arguments.path, skip: nil, limit: arguments.first,
-            cursor: arguments.after)
+            cursor: arguments.after, message: arguments.message)
         let result = try await Self.unbudgeted { try await verb.call(arguments: verbArguments) }
         try Self.require(no: result.correction)
         return GitGraphPage(
@@ -341,6 +344,8 @@ extension GitGraphAPI {
             Field("author", at: \.facts.author).description("The name of the author.")
             Field("date", at: \.date).description("The author date.")
             Field("subject", at: \.facts.subject).description("The first line of the message.")
+            // `summary` and `messageShort` name the one-line message (default24b django__django-14997).
+            Field("summary", at: \.facts.subject).description("The same as subject.")
             Field("message", at: GitGraphCommit.message).description("The whole message.")
             Field("parents", at: GitGraphCommit.parents)
                 .description("The parent commits, the first parent first. None for a root commit.")
@@ -416,6 +421,11 @@ extension GitGraphAPI {
                             + "does not read ref."),
                 Argument("path", at: \GitGraphCommitsArguments.path)
                     .description("\(pathDescription) Only the commits that change the file, or a file below the folder."),
+                // `git log --grep` (default24b django__django-14915).
+                Argument("message", at: \GitGraphCommitsArguments.message)
+                    .description(
+                        "Only the commits whose message has this text, with no case, as git log -i --grep reads a "
+                            + "fixed string. A page with message has a null total. Give the same message with after."),
             ] + pageArguments(of: GitGraphCommitsArguments.self)
         }
         .description(

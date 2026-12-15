@@ -224,6 +224,36 @@ struct GitGraphTests {
         #expect(shas.contains(commit["oid"] as? String ?? ""))
     }
 
+    /// `summary`, the word of a one-line message, is the same field as `subject` (default24b django__django-14997).
+    @Test("summary is the subject of a commit")
+    func summaryIsTheSubject() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let commit = try await Self.object("{ commit(ref: \"HEAD\") { summary } }", key: "commit", in: repository)
+
+        #expect(commit["summary"] as? String == Self.subjectsNewestFirst.first)
+    }
+
+    /// `git log --grep` (default24b django__django-14915).
+    @Test("commits with message gives only the commits whose message has the text, with no case, and pages them")
+    func commitsWithMessageFilters() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object(
+            "{ commits(message: \"IR\") { items { subject } total } }", key: "commits", in: repository)
+        let firstPage = try await Self.object(
+            "{ commits(message: \"ir\", first: 1) { items { subject } nextCursor } }", key: "commits", in: repository)
+        let cursor = try #require(firstPage["nextCursor"] as? String)
+        let nextPage = try await Self.object(
+            "{ commits(message: \"ir\", first: 1, after: \"\(cursor)\") { items { subject } } }", key: "commits",
+            in: repository)
+
+        #expect(Self.subjects(of: page) == ["third", "first"])
+        #expect(page["total"] is NSNull)
+        #expect(Self.subjects(of: firstPage) == ["third"])
+        #expect(Self.subjects(of: nextPage) == ["first"])
+    }
+
     /// A `commit` call with no ref and no id gives INVALID_GIT_REQUEST that names `ref`.
     @Test("commit with no ref and no id gives INVALID_GIT_REQUEST")
     func commitWithNoRefIsRefused() async throws {
