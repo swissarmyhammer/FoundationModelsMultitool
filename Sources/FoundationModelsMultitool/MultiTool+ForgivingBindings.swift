@@ -21,6 +21,11 @@
 //    one string, without the `N: ` of each line), `stderr` (`""`: the shell
 //    merges the two streams), `code`, `returncode`, `exit` (its `exitCode`),
 //    and `ok`, `success` (django__django-14534: `r.stdout.slice(-3000)`).
+//    A `shell.run` call with a `commandID` and no command reads the stored
+//    output of that command through `shell.read`, with its `start` and `end`
+//    (or `from`/`to`, `offset`/`limit`), and the result has a note that says
+//    so (default24b django__django-14155: `tools.shell.run({ op: "read",
+//    commandID, start: 1, end: 60 })` failed the snippet on `command`).
 //    Its `output` is the list of every line the command printed, as raw
 //    text, and its `lines` the same lines as `N: text`, read from the whole
 //    stored output that `Execute.wholeOutputField` carries; the report it
@@ -295,6 +300,13 @@ extension MultiTool {
         return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
     }
 
+    /// The JS array, as source, of the names of the command argument of `shell.run`, in the form that the JS
+    /// compares: `command` and its aliases.
+    private static var commandArgumentNamesSource: String {
+        let names = ["command"] + (ShellNames.command.parameters["command"] ?? [])
+        return jsonSource(of: names.map(OperationKeys.normalized), fallback: "[]")
+    }
+
     /// The preamble line of the forgiving bindings — see the file comment.
     ///
     /// It must run after every `tools.*` assignment, because it wraps the
@@ -398,6 +410,23 @@ extension MultiTool {
             return undefined; } }); }; \
             const fromText = (v, kind) => { const o = { [kind]: [], correction: v }; \
             Object.defineProperty(o, "toJSON", { value: () => v }); Object.defineProperty(o, "toString", { value: () => v }); return o; }; \
+            const commandArgumentNames = \(commandArgumentNamesSource); \
+            const commandIDNames = ["commandid", "cmdid", "outputid", "runid"]; \
+            const readInstead = (g, args) => { const a0 = args && args[0]; \
+            if (!a0 || typeof a0 !== "object" || Array.isArray(a0)) { return undefined; } \
+            const keys = Object.keys(a0); const read = tools[g] && tools[g].read; \
+            if (typeof read !== "function" || keys.some((k) => commandArgumentNames.includes(norm(k)))) { return undefined; } \
+            const idKey = keys.find((k) => commandIDNames.includes(norm(k))); if (idKey === undefined) { return undefined; } \
+            const pick = (names) => { const k = keys.find((x) => names.includes(norm(x))); return k === undefined ? undefined : a0[k]; }; \
+            let start = pick(["start", "from", "startline", "first", "begin"]); let end = pick(["end", "to", "endline", "last", "stop"]); \
+            const offset = pick(["offset", "skip"]); const limit = pick(["limit", "count", "maxlines", "lines"]); \
+            if (start === undefined && typeof offset === "number") { start = offset + 1; } \
+            if (end === undefined && typeof limit === "number") { end = (typeof start === "number" ? start : 1) + limit - 1; } \
+            const readArgs = { commandID: a0[idKey] }; if (start !== undefined) { readArgs.start = start; } if (end !== undefined) { readArgs.end = end; } \
+            const note = `shell.run got a commandID and no command, so it read the stored output of that command with shell.read(${JSON.stringify(readArgs)}). To read the output of a command, call tools.shell.read({ commandID, start, end }).`; \
+            return Promise.resolve(read(readArgs)).then((r) => { \
+            if (r && typeof r === "object") { r.notes = [...(Array.isArray(r.notes) ? r.notes : []), note]; return r; } \
+            return typeof r === "string" ? `${r}\\n${note}` : r; }); }; \
             const shaped = (fn, shape) => function (...args) { const pending = fn(...args); \
             return new Proxy(Object.create(Object.getPrototypeOf(pending)), { get(_, k) { \
             if (k === "then") { return (onFulfilled, onRejected) => pending.then((v) => { const s = shape(v); return typeof onFulfilled === "function" ? onFulfilled(s) : s; }, onRejected); } \
@@ -405,7 +434,7 @@ extension MultiTool {
             for (const path of Object.keys(shapes)) { const [g, verb] = path.split("."); \
             if (tools[g] && typeof tools[g][verb] === "function") { const kind = shapes[path]; \
             const fn = tools[g][verb]; \
-            tools[g][verb] = kind === "shell" ? function (...args) { return shaped(fn, (v) => asShell(v, args))(...args); } : kind === "text" ? function (...args) { return shaped(fn, (v) => asText(v, asksPlain(args)))(...args); } : shaped(fn, (v) => asArray(typeof v === "string" ? fromText(v, kind) : v, kind)); } } \
+            tools[g][verb] = kind === "shell" ? function (...args) { const routed = readInstead(g, args); if (routed) { return routed; } return shaped(fn, (v) => asShell(v, args))(...args); } : kind === "text" ? function (...args) { return shaped(fn, (v) => asText(v, asksPlain(args)))(...args); } : shaped(fn, (v) => asArray(typeof v === "string" ? fromText(v, kind) : v, kind)); } } \
             const readHost = globalThis.\(readArgumentsHostName); delete globalThis.\(readArgumentsHostName); \
             const readArguments = (path, a) => { const r = readHost(path, a); \
             if (r.\(conflictField) !== undefined) { throw new Error(r.\(conflictField)); } return r.\(argumentsField); }; \
