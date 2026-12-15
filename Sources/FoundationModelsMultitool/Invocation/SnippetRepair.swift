@@ -18,6 +18,11 @@
 // the line that the parser blames to a later line of the code, and no kept
 // edit adds a line. The code has a fixed number of lines, thus the repair
 // ends.
+//
+// One candidate makes several edits at once: the shell or Python comments of
+// a snippet (default24b django__django-14997: `# Revert the fix` gave
+// "Invalid character: '#'"), each `#` at the start of a line in code turned
+// to `//` (`SnippetUnclosed.hashCommentCandidates`).
 
 import Foundation
 
@@ -156,7 +161,7 @@ enum SnippetRepair {
     static func candidates(for code: String) -> [Candidate] {
         missingColonCandidates(code) + missingCommaCandidates(code) + closerCandidates(code)
             + lineCloserCandidates(code) + closerBeforeParenCandidates(code)
-            + SnippetUnclosed.templateCloserCandidates(code)
+            + SnippetUnclosed.templateCloserCandidates(code) + SnippetUnclosed.hashCommentCandidates(code)
     }
 
     /// The 1-based line of the character at `offset` (a UTF-16 offset).

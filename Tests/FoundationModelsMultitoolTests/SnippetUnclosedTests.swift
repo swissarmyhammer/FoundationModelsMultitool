@@ -76,6 +76,38 @@ struct SnippetUnclosedTests {
         #expect(output.contains("template string"), "output was: \(output)")
         #expect(output.contains("line 1, column 40"), "output was: \(output)")
     }
+
+    // MARK: - Shell comments (default24b django__django-14997: "Invalid character: '#' (line 1)")
+
+    /// The shape of the run: shell comments on their own lines, one indented.
+    private static let hashCommented = """
+        # Revert the fix temporarily
+        const r = await tools.echo.say({ text: "a # b" });
+          # Run new test (expect fail)
+        const s = `x
+        # not a comment
+        y`;
+        return [r, s];
+        """
+
+    @Test("django-14997: a # comment at the start of a line runs as a // comment, with a note")
+    func hashCommentsRun() async throws {
+        let output = try await run(Self.hashCommented)
+
+        #expect(!output.contains("Invalid character"), "output was: \(output)")
+        #expect(output.contains("a # b"), "output was: \(output)")
+        #expect(output.contains("# not a comment"), "output was: \(output)")
+        #expect(output.contains(SnippetRepair.notePrefix), "output was: \(output)")
+        #expect(output.contains("lines 1 and 3"), "output was: \(output)")
+    }
+
+    @Test("a private class field and a # in a string or a template are no comments")
+    func hashCandidatesLeaveCodeAlone() {
+        let code = "class A {\n  #x = 1;\n  get() { return this.#x; }\n}\n# note\nconst s = \"\\n# no\";"
+        let candidates = SnippetUnclosed.hashCommentCandidates(code)
+
+        #expect(candidates.map(\.code) == [code.replacingOccurrences(of: "\n# note", with: "\n// note")])
+    }
 }
 
 /// The arguments of ``UnclosedEchoTool``.

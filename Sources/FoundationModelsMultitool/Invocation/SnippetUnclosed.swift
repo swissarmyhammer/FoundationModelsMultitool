@@ -115,6 +115,62 @@ enum SnippetUnclosed {
         return candidates
     }
 
+    /// Gives the repair of a snippet with shell or Python comments (default24b django__django-14997: `# Revert the
+    /// fix` gave "Invalid character: '#' (line 1)"): each `#` that is the first character of its line after blanks,
+    /// in code and not in a string, a template string or a comment, and that a blank, another `#` or the end of the
+    /// line follows, becomes `//`. A shebang `#!` at the start and a private name (`#x = 1;`, `#x in o`) stay.
+    /// `SnippetRepair` keeps the candidate only when it is the one that parses.
+    ///
+    /// - Parameter code: The snippet.
+    /// - Returns: The one candidate that changes each such `#`, or none when the snippet has no such `#`.
+    static func hashCommentCandidates(_ code: String) -> [SnippetRepair.Candidate] {
+        let characters = Array(code)
+        var changes: [(index: Int, line: Int)] = []
+        var line = 1
+        var lineStart = 0
+        for index in 0...characters.count where index == characters.count || characters[index] == "\n" {
+            var first = lineStart
+            while first < index, characters[first] == " " || characters[first] == "\t" { first += 1 }
+            if first < index, characters[first] == "#" {
+                let next: Character? = first + 1 < index ? characters[first + 1] : nil
+                let opensComment = next.map { [" ", "\t", "#", "\r"].contains($0) } ?? true
+                if opensComment, isCode(before: first, in: characters) {
+                    changes.append((first, line))
+                }
+            }
+            line += 1
+            lineStart = index + 1
+        }
+        guard !changes.isEmpty else {
+            return []
+        }
+        var repaired = characters
+        for change in changes.reversed() {
+            repaired.replaceSubrange(change.index...change.index, with: ["/", "/"])
+        }
+        let lines = changes.map { String($0.line) }
+        let named =
+            lines.count == 1
+            ? "line \(lines[0])" : "lines \(lines.dropLast().joined(separator: ", ")) and \(lines.last ?? "")"
+        return [SnippetRepair.Candidate(code: String(repaired), note: "changed the '#' comment to '//' on \(named)")]
+    }
+
+    /// Tells if the character at an offset is in code: not in a string, a template string or a comment.
+    ///
+    /// - Parameters:
+    ///   - offset: The offset of the character.
+    ///   - characters: The characters of the snippet.
+    /// - Returns: `true` when the text before the offset leaves open no construct but brackets and `${}`.
+    private static func isCode(before offset: Int, in characters: [Character]) -> Bool {
+        guard let open = unclosed(in: Array(characters[..<offset])) else {
+            return true
+        }
+        switch open.kind {
+        case .bracket, .interpolation: return true
+        default: return false
+        }
+    }
+
     /// Gives the closer of a bracket.
     private static func closer(of bracket: Character) -> Character {
         switch bracket {
