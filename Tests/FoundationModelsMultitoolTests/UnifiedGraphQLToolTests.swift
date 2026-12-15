@@ -281,6 +281,30 @@ struct UnifiedGraphQLToolTests {
         #expect(output == #"{"notes":{"cursor":"2"}}"#)
     }
 
+    @Test("a made-up member of tools.graphql calls tools.graphql with the same arguments",
+        arguments: ["query", "run", "execute", "exec", "request"])
+    func madeUpMemberCallsGraphQL(member: String) async throws {
+        let runCode = try Self.runCode(of: try registry())
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(
+                code: "const r = await tools.graphql.\(member)(\"\(Self.listQuery)\"); "
+                    + "const s = await tools.graphql.\(member)({ query: \"\(Self.listQuery)\" }); "
+                    + "return [r.data.notes.list.items[0].id, s.notes.list.items[0].id];"))
+
+        #expect(output == #"["n1","n1"]"#)
+    }
+
+    @Test("awaiting tools.graphql itself does not call it")
+    func awaitingGraphQLDoesNotCallIt() async throws {
+        let runCode = try Self.runCode(of: try registry())
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(code: "const g = await tools.graphql; return typeof g;"))
+
+        #expect(output == #""function""#)
+    }
+
     @Test("tools.graphql takes the variables after the document")
     func snippetCallTakesTheVariables() async throws {
         let runCode = try Self.runCode(of: try registry())

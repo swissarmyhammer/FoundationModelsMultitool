@@ -35,17 +35,27 @@ extension MultiTool {
     /// enumerable: `JSON.stringify` and the value that a snippet returns do not show it, so the data does not show
     /// twice. A value that has a `data` key of its own (a group named `data`) keeps it.
     ///
+    /// A member that the function does not have, for example `tools.graphql.query(...)` (default24b
+    /// django__django-14667), calls `tools.graphql` with the same arguments. `then` is not such a member, so
+    /// `await tools.graphql` gives the function.
+    ///
     /// - Returns: The lines.
     static func graphQLBindingLines() -> [String] {
         [
-            "tools.\(graphQLPath) = ((host) => async (...args) => {",
-            "  const value = await host(...args);",
-            "  if (value !== null && typeof value === 'object' && !Array.isArray(value)",
-            "      && !Object.prototype.hasOwnProperty.call(value, '\(graphQLDataKey)')) {",
-            "    Object.defineProperty(value, '\(graphQLDataKey)', "
+            "tools.\(graphQLPath) = ((host) => {",
+            "  const call = async (...args) => {",
+            "    const value = await host(...args);",
+            "    if (value !== null && typeof value === 'object' && !Array.isArray(value)",
+            "        && !Object.prototype.hasOwnProperty.call(value, '\(graphQLDataKey)')) {",
+            "      Object.defineProperty(value, '\(graphQLDataKey)', "
                 + "{ value, enumerable: false, configurable: true, writable: true });",
-            "  }",
-            "  return value;",
+            "    }",
+            "    return value;",
+            "  };",
+            "  return new Proxy(call, { get(target, key) {",
+            "    if (typeof key !== 'string' || key === 'then' || key in target) { return Reflect.get(target, key); }",
+            "    return (...args) => target(...args);",
+            "  } });",
             "})(\(graphQLHostName));",
             "delete globalThis.\(graphQLHostName);",
         ]

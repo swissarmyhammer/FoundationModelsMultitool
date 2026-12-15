@@ -57,6 +57,19 @@ struct VerbAliasHintTests {
         ]
     }
 
+    /// default24b django__django-14667: `tools.graphql.query(...)` was told to call
+    /// `tools.sessions.replyMessage`. A member of a tool that is a function names the function.
+    @Test("a member of a sibling tool function names the function, not a verb of another group",
+        arguments: ["graphql.query", "graphql.execute", "runCode.exec", "searchTools.find"])
+    func memberOfASiblingFunction(guess: String) async throws {
+        let resolution = try await resolve(guess)
+        let tool = String(guess.prefix { $0 != "." })
+
+        #expect(resolution.text.contains("tools.\(tool) is a function"), "text: \(resolution.text)")
+        #expect(resolution.text.contains("tools.\(tool)("), "text: \(resolution.text)")
+        #expect(resolution.suggestedPaths.isEmpty, "paths: \(resolution.suggestedPaths)")
+    }
+
     /// Builds the surface of the SWE-bench agent: the files verbs, the shell
     /// verbs and the code-intelligence group, with no embedder.
     ///

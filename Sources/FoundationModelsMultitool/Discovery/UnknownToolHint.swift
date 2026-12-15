@@ -108,6 +108,9 @@ enum UnknownToolHint {
         /// tool of the session, which no runCode snippet can call (see
         /// ``topLevelToolNames``).
         case topLevelTool = "top-level"
+
+        /// A member of a tool that is a function, such as `graphql.query`: the hint names the call of the function.
+        case siblingFunction = "function"
     }
 
     /// One unknown-`tools.*`-path detection: what the model reached for,
@@ -229,6 +232,9 @@ enum UnknownToolHint {
         }
         if let topLevel = topLevelToolResolution(for: failedPath, in: surface) {
             return topLevel
+        }
+        if let function = siblingFunctionResolution(for: failedPath, in: surface) {
+            return function
         }
         if let groupCall = groupCallResolution(
             forGroup: failedPath, in: surface, hasDiscovery: hasDiscovery)
@@ -381,6 +387,35 @@ enum UnknownToolHint {
             text: "tools.\(failedPath) \(missingPathPhrase). \(name) is a top-level tool, not a runCode group: "
                 + "call the \(name) tool directly, outside runCode, and take this call out of the snippet."
         )
+    }
+
+    /// The call form of each sibling tool function of a snippet.
+    private static let siblingFunctionCalls = [
+        MultiTool.graphQLPath: "tools.\(MultiTool.graphQLPath)(query, variables, operationName)",
+        MultiTool.runCodePath: "tools.\(MultiTool.runCodePath)(code)",
+        MultiTool.searchToolsPath: "tools.\(MultiTool.searchToolsPath)(query)",
+    ]
+
+    /// The resolution of a member of a sibling tool function, for example `graphql.query`: the tool is a function,
+    /// not a group, so the hint names the call of the function and no verb of another group (default24b
+    /// django__django-14667: `tools.graphql.query` was told to call `tools.sessions.replyMessage`).
+    ///
+    /// - Parameters:
+    ///   - failedPath: the unknown dotted path the snippet called.
+    ///   - surface: the catalog, to leave out a real group of the same name.
+    /// - Returns: the resolution, or `nil` when the path is no member of a sibling tool function.
+    private static func siblingFunctionResolution(for failedPath: String, in surface: APISurface) -> Resolution? {
+        let name = String(failedPath.prefix { $0 != pathSeparator })
+        guard name.count < failedPath.count, let call = siblingFunctionCalls[name], !isGroup(name, in: surface) else {
+            return nil
+        }
+        return Resolution(
+            imaginedPath: failedPath,
+            tier: .siblingFunction,
+            suggestedPaths: [],
+            directive: .repairSnippet,
+            text: "tools.\(failedPath) \(missingPathPhrase). tools.\(name) is a function, not a group: call "
+                + "\(call).")
     }
 
     /// Renders the hint text for a call on a group object.
