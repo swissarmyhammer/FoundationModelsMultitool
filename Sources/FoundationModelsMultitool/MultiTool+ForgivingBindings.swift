@@ -43,7 +43,11 @@
 //    is not there, beside its `correction`) reads as `[]`
 //    (django__django-14608: `r2.matches.map(...)`), and each item of a list
 //    result answers the names the other verbs use: `file`, `filePath`,
-//    `path`; `line`, `startLine`, `lineNumber`; and `source`, `code`,
+//    `path` (and that path, a plain string, answers `.path` and `.filePath`
+//    as itself, so `i.file.path.includes(...)` works: live
+//    django__django-14997, five failures in a row; only a path read from an
+//    item answers, like the line numbers below); `line`, `startLine`,
+//    `lineNumber`; and `source`, `code`,
 //    `body`, `snippet` for its `text`, and `lines` as a one-item list of
 //    `{ number, line, text }` (noqueue24 django__django-14411:
 //    `res.files.map(f => f.lines.map(...))`). A list result read as one item
@@ -352,18 +356,22 @@ extension MultiTool {
             const matchFields = { file: ["file", "filePath", "path"], line: ["line", "startLine", "lineNumber"], end: ["endLine"], text: ["text", "content"] }; \
             const rangeLine = (target, kind) => { const r = target.range; const p = r && typeof r === "object" ? (kind === "line" ? r.start : kind === "end" ? r.end : undefined) : undefined; \
             return p && typeof p.line === "number" ? p.line : undefined; }; \
-            const lineTexts = new Map(); const clash = {}; \
+            const lineTexts = new Map(); const clash = {}; const itemFiles = new Set(); \
+            const noteFile = (v) => { if (typeof v === "string") { itemFiles.add(v); } return v; }; \
+            for (const name of ["path", "filePath"]) { if (!(name in String.prototype)) { Object.defineProperty(String.prototype, name, { configurable: true, \
+            get() { const s = String(this); return itemFiles.has(s) ? s : undefined; } }); } } \
             const noteLine = (n, text) => { const seen = lineTexts.get(n); lineTexts.set(n, seen === undefined || seen === text ? text : clash); return n; }; \
             for (const name of ["slice", "substring", "substr", "trim", "trimStart", "trimEnd", "split", "startsWith", "endsWith", "includes", "indexOf", "lastIndexOf", "match", "matchAll", "replace", "replaceAll", "toLowerCase", "toUpperCase", "padStart", "padEnd", "search", "charAt", "charCodeAt", "at", "repeat", "concat", "normalize"]) { \
             if (!(name in Number.prototype)) { Object.defineProperty(Number.prototype, name, { configurable: true, writable: true, value: function (...args) { \
             const n = Number(this); const t = lineTexts.get(n); return String.prototype[name].apply(typeof t === "string" ? t : String(n), args); } }); } } \
             const aliased = (m) => (!m || typeof m !== "object" ? m : new Proxy(m, { get(target, k) { \
             if (k === "line" && typeof target.line === "number" && typeof target.text === "string") { return noteLine(target.line, target.text); } \
-            if (typeof k !== "string" || Reflect.has(target, k)) { return Reflect.get(target, k); } \
+            if (typeof k !== "string") { return Reflect.get(target, k); } \
+            if (Reflect.has(target, k)) { const own = Reflect.get(target, k); return matchNames[norm(k)] === "file" ? noteFile(own) : own; } \
             const field = (kind) => { const real = kind && matchFields[kind].find((n) => Reflect.has(target, n)); return real ? target[real] : rangeLine(target, kind); }; \
             if (norm(k) === "lines") { const line = field("line"); const text = field("text"); \
             return line === undefined && text === undefined ? undefined : [aliased({ number: line, line, text })]; } \
-            return field(matchNames[norm(k)]); } })); \
+            const kind = matchNames[norm(k)]; return kind === "file" ? noteFile(field(kind)) : field(kind); } })); \
             const asArray = (v, field) => { if (!v || typeof v !== "object") { return v; } \
             const names = Array.isArray(v[field]) && v[field].length > 0 && v[field].every((e) => typeof e === "string"); \
             if (names) { v[field] = named(v[field]); } else if (Array.isArray(v[field])) { v[field] = v[field].map(aliased); } \

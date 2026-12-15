@@ -171,6 +171,25 @@ struct SymbolResultReadAsItemTests {
         #expect(try RunOutput.decoded([String].self, from: output) == [source, source], "output was: \(output)")
     }
 
+    /// The snippet of the live django__django-14997, five times: `i.file.path.includes(...)` on an item whose `file`
+    /// is the path itself.
+    @Test("the file of an item answers path and filePath as the path itself, and stays a plain string")
+    func theFileOfAnItemAnswersItsPath() async throws {
+        let output = try await Self.run(
+            #"""
+            const r = await tools.code.searchSymbols({ query: "AdminSite.index" });
+            const item = r.items.find(i => i.file && i.file.path.includes("admin"));
+            return [item.file.path, item.file.filePath, item.filePath.path, item.file === "django/contrib/admin/sites.py",
+              typeof item.file, item.file.includes("sites"), "django/other.py".path === undefined, JSON.stringify(item.file)];
+            """#)
+
+        let path = "django/contrib/admin/sites.py"
+        let unescaped = output.replacingOccurrences(of: #"\/"#, with: "/")
+        #expect(
+            unescaped.contains(#"["\#(path)","\#(path)","\#(path)",true,"string",true,true,"\"\#(path)\""]"#),
+            "output was: \(output)")
+    }
+
     @Test("a searchSymbols result keeps its own fields and its list")
     func aGetSymbolResultKeepsItsOwnFields() async throws {
         let output = try await Self.run(
