@@ -194,8 +194,17 @@ struct GitGraphCommitFile: Sendable {
 
 /// The arguments of `Query.commit`.
 struct GitGraphRefArguments: Codable, Sendable {
+    /// The ref of the commit, or `nil` when the call gives ``id``.
+    let ref: String?
+
+    /// The other name of ``ref`` (default24b django__django-14667: `commit(id: ...)`), or `nil`.
+    let id: String?
+}
+
+/// The arguments of `Query.show`: the standard `id` of a `show`, which is the ref of the commit.
+struct GitGraphShowArguments: Codable, Sendable {
     /// The ref of the commit.
-    let ref: String
+    let id: String
 }
 
 /// The arguments of `Query.commits`: the parameters of `Log`, with
@@ -231,8 +240,28 @@ extension GitGraphResolver {
     /// - Returns: The commit, or `nil` when the ref names no commit.
     /// - Throws: The errors of ``commit(at:)``.
     func commit(context _: GitGraphContext, arguments: GitGraphRefArguments) throws -> GitGraphCommit? {
-        try commit(at: arguments.ref)
+        guard let ref = arguments.ref ?? arguments.id else {
+            throw GitGraphError.invalidRequest(correction: Self.missingRefCorrection)
+        }
+        return try commit(at: ref)
     }
+
+    /// Resolves `Query.show`: the standard `show(id:)` of a group, the word of `git show`, with the ref of the
+    /// commit as its id.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: The ref of the commit, as its id.
+    /// - Returns: The commit, or `nil` when the ref names no commit.
+    /// - Throws: The errors of ``commit(context:arguments:)``.
+    func show(context: GitGraphContext, arguments: GitGraphShowArguments) throws -> GitGraphCommit? {
+        try commit(at: arguments.id)
+    }
+
+    /// The correction of a `commit` call with no `ref` and no `id`.
+    static let missingRefCorrection =
+        "commit needs the ref of the commit: a branch, a tag, a sha, or a form such as HEAD~1. Send "
+        + "commit(ref: \"HEAD\") { sha subject }."
 
     /// Resolves `Query.commits`: one page of the commits that a ref reaches,
     /// newest first, by `Log`.
@@ -348,12 +377,25 @@ extension GitGraphAPI {
         .description("One file that a commit changed.")
     }
 
+    /// The `Query.show` field: the standard `show(id:)` of a group, with the ref of the commit as its id (default24b
+    /// django__django-14667: `git { show(...) }`, the word of `git show`).
+    ///
+    /// - Returns: The field.
+    static func showField() -> SchemaField {
+        Field("show", at: GitGraphResolver.show) {
+            Argument("id", at: \.id).description(refDescription)
+        }
+        .description("The same as commit, the word of git show: one commit, or null when the ref names no commit.")
+    }
+
     /// The `Query.commit` field.
     ///
     /// - Returns: The field.
     static func commitField() -> SchemaField {
         Field("commit", at: GitGraphResolver.commit) {
-            Argument("ref", at: \.ref).description(refDescription)
+            Argument("ref", at: \.ref)
+                .description(refDescription + " Give ref or id; with neither, INVALID_GIT_REQUEST.")
+            Argument("id", at: \.id).description("The same as ref.")
         }
         .description("One commit, or null when the ref names no commit.")
     }

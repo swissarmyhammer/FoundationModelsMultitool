@@ -509,8 +509,21 @@ type Query {
 
   """One commit, or null when the ref names no commit."""
   commit(
+    """
+    A branch, a tag, a sha, or a form such as HEAD~1. Give ref or id; with neither, INVALID_GIT_REQUEST.
+    """
+    ref: String
+
+    """The same as ref."""
+    id: String
+  ): GitCommit
+
+  """
+  The same as commit, the word of git show: one commit, or null when the ref names no commit.
+  """
+  show(
     """A branch, a tag, a sha, or a form such as HEAD~1."""
-    ref: String!
+    id: String!
   ): GitCommit
 
   """

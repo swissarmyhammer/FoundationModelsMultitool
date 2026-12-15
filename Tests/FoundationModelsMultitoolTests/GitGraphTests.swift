@@ -199,6 +199,31 @@ struct GitGraphTests {
         #expect(Self.subjects(of: page) == Self.subjectsNewestFirst)
     }
 
+    /// `show(id:)`, the word of `git show` and the standard show of a group, gives the commit of the ref, and `id`
+    /// is the same argument as `ref` of `commit`
+    /// (default24b django__django-14667).
+    @Test("show and commit(id:) give the commit of a ref")
+    func showAndIdGiveTheCommit() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let shown = try await Self.object("{ show(id: \"HEAD\") { subject } }", key: "show", in: repository)
+        let byID = try await Self.object("{ commit(id: \"HEAD\") { subject } }", key: "commit", in: repository)
+
+        #expect(shown["subject"] as? String == Self.subjectsNewestFirst.first)
+        #expect(byID["subject"] as? String == Self.subjectsNewestFirst.first)
+    }
+
+    /// A `commit` call with no ref and no id gives INVALID_GIT_REQUEST that names `ref`.
+    @Test("commit with no ref and no id gives INVALID_GIT_REQUEST")
+    func commitWithNoRefIsRefused() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let reply = try await Self.run("{ commit { subject } }", in: repository)
+
+        #expect(reply.codes == ["INVALID_GIT_REQUEST"], "codes: \(reply.codes)")
+        #expect(reply.messages.first?.contains("ref") == true, "messages: \(reply.messages)")
+    }
+
     /// The cursor of a page of `commits` reads the next page.
     @Test("the cursor of commits reads the next page")
     func theCursorOfCommitsReadsTheNextPage() async throws {
