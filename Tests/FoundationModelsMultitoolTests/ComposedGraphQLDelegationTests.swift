@@ -208,6 +208,43 @@ struct ComposedGraphQLDelegationTests {
         #expect(response.extensions?.dictionary?["warnings"] == nil)
     }
 
+    // MARK: - Query fields in a mutation
+
+    @Test("a mutation that selects only query fields of a group runs as a query, with a warning")
+    func mutationOfQueryFieldsRunsAsAQuery() async throws {
+        let response = try await response(#"mutation { notes { show(id: "n1") { title } cursor } }"#)
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["show"]["title"] == "One")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(QueryFieldsInMutation.warningCode))
+        let message = response.extensions?["warnings", 0, "message"].string ?? ""
+        #expect(message.contains("notes.show"), "message: \(message)")
+        #expect(documents.allSatisfy { document in document.hasPrefix("query") }, "documents: \(documents)")
+    }
+
+    @Test("a mutation that mixes mutation fields and query fields is refused with a correction that names a query")
+    func mutationMixingQueryFieldsIsRefused() async throws {
+        let response = try await response(
+            #"mutation { notes { show(id: "n1") { title } pin(input: {id: "n1"}) { id } } }"#)
+
+        #expect(response.data == nil)
+        let error = response.errors?.first
+        #expect(error?["extensions", "code"] == .string(GraphQLToolkitError.graphQLValidationFailed(detail: "").code))
+        let message = error?["message"].string ?? ""
+        #expect(message.contains("notes.show"), "message: \(message)")
+        #expect(message.contains("query {"), "message: \(message)")
+        #expect(documents.isEmpty, "documents: \(documents)")
+    }
+
+    @Test("a mutation of mutation fields gets no query rewrite and no warning about it")
+    func mutationOfMutationFieldsIsUnchanged() async throws {
+        let response = try await response(#"mutation { notes { pin(input: {id: "n1"}) { id } } }"#)
+
+        let codes = response.extensions?["warnings"].array?.compactMap { warning in warning["code"].string } ?? []
+        #expect(!codes.contains(QueryFieldsInMutation.warningCode))
+        #expect(response.data?["notes"]["pin"]["id"] == "n1")
+    }
+
     @Test("two groups of one document each run one package document")
     func twoGroupsRunTwoDocuments() async throws {
         _ = try await run("{ notes { cursor } tags { list { name } } }")

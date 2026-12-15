@@ -13,7 +13,9 @@
 //   document short of the closers of its brackets at its end runs with them,
 //   with a warning (`UnclosedBrackets`). A field of an object type with no
 //   selection gets the fields of its type that give a value, with a warning
-//   (`MissingSelections`).
+//   (`MissingSelections`). A mutation of query fields only runs as a
+//   query, with a warning, and a mutation that mixes them is refused
+//   (`QueryFieldsInMutation`).
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -70,7 +72,9 @@ extension ComposedGraphQLSchema {
     /// do not mend starts with the count of each bracket that does not balance.
     ///
     /// A field of an object, interface or union type with no selection of subfields gets the fields of its type that
-    /// give a value (``MissingSelections``), and `extensions.warnings` names them.
+    /// give a value (``MissingSelections``), and `extensions.warnings` names them. A mutation operation that selects
+    /// only fields of the query types runs as a query, with a warning, and one that mixes them with mutation fields
+    /// is refused before any group runs (``QueryFieldsInMutation``).
     ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
@@ -122,13 +126,25 @@ extension ComposedGraphQLSchema {
             return try refusal([error])
         }
         var rewriteWarnings: [ResponseWarning] = mended.map { mended in [mended.warning] } ?? []
-        let rewrites: [(String) -> (query: String, warning: ResponseWarning)?] = [
-            { query in RepeatedFieldAliasing.aliased(query).map { ($0.query, $0.warning) } },
-            { [schema] query in MissingSelections.added(query, schema: schema).map { ($0.query, $0.warning) } },
+        // The query rewrite comes first: the selections that the others add depend on the type of the operation.
+        let rewrites: [(String) -> Result<(query: String, warning: ResponseWarning), GraphQLError>?] = [
+            { [schema] query in
+                QueryFieldsInMutation.rewritten(query, schema: schema).map { $0.map { ($0.query, $0.warning) } }
+            },
+            { query in RepeatedFieldAliasing.aliased(query).map { .success(($0.query, $0.warning)) } },
+            { [schema] query in
+                MissingSelections.added(query, schema: schema).map { .success(($0.query, $0.warning)) }
+            },
         ]
         for rewrite in rewrites {
-            guard let rewritten = rewrite(query) else {
+            let rewritten: (query: String, warning: ResponseWarning)
+            switch rewrite(query) {
+            case nil:
                 continue
+            case .failure(let error):
+                return try refusal([error])
+            case .success(let outcome):
+                rewritten = outcome
             }
             switch try admitted(rewritten.query, variables: variables, operationName: operationName) {
             case .success(let admitted):
