@@ -56,12 +56,13 @@ struct ComposedGraphQLDelegationTests {
     /// - Returns: The response JSON text.
     /// - Throws: A fault of the run.
     private func run(
-        _ query: String, variables: [String: Map] = [:], viewer: GraphQLViewer? = nil, session: String? = nil
+        _ query: String, variables: [String: Map] = [:], operationName: String? = nil, viewer: GraphQLViewer? = nil,
+        session: String? = nil
     ) async throws -> String {
         try await asRootModel(viewer: viewer) {
             try await composed.execute(
-                query: query, variables: variables, viewer: viewer, session: session, gate: .rootRunWithNoHostRule,
-                formattedWith: .sortedKeys)
+                query: query, variables: variables, operationName: operationName, viewer: viewer, session: session,
+                gate: .rootRunWithNoHostRule, formattedWith: .sortedKeys)
         }
     }
 
@@ -70,8 +71,8 @@ struct ComposedGraphQLDelegationTests {
     /// - Parameter query: The document.
     /// - Returns: The response.
     /// - Throws: A fault of the run, or a response that does not decode.
-    private func response(_ query: String) async throws -> Response {
-        try JSONDecoder().decode(Response.self, from: Data(try await run(query).utf8))
+    private func response(_ query: String, operationName: String? = nil) async throws -> Response {
+        try JSONDecoder().decode(Response.self, from: Data(try await run(query, operationName: operationName).utf8))
     }
 
     /// Gives the first response of a subscription on the composed schema.
@@ -325,6 +326,25 @@ struct ComposedGraphQLDelegationTests {
 
         #expect(response.errors?.isEmpty == false)
         #expect(response.extensions?["warnings"] == nil)
+    }
+
+    // MARK: - Search arguments and operation names (default24b django__django-14915, django__django-14997)
+
+    @Test("an operation name that names no operation of a document of one operation is left out, with a warning",
+        arguments: ["query Notes { notes { list(first: 1) { items { id } } } }", "{ notes { list(first: 1) { items { id } } } }"])
+    func mismatchedOperationNameIsIgnored(query: String) async throws {
+        let output = try await run(query, operationName: "Other")
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"list":{"items":[{"id":"n1"}]}}}"#), "output: \(output)")
+        #expect(output.contains(ComposedGraphQLSchema.operationNameIgnoredWarningCode), "output: \(output)")
+    }
+
+    @Test("an operation name that names no operation of a document of two operations stays an error")
+    func mismatchedOperationNameOfTwoStaysAnError() async throws {
+        let response = try await response(
+            "query A { notes { cursor } } query B { notes { cursor } }", operationName: "Other")
+
+        #expect(response.errors?.isEmpty == false)
     }
 
     // MARK: - Enum values and ID variables

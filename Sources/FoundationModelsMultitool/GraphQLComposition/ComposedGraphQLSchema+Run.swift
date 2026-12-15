@@ -21,7 +21,8 @@
 //   String variable in ID positions becomes an ID variable, or the reverse
 //   (`VariableIDType`), and a page-size argument by another name becomes the
 //   page-size argument of its field (`PageSizeArgument`), an id argument by
-//   another name becomes `id` (`IDArgument`), and `items` on a type that is no
+//   another name becomes `id` (`IDArgument`), a search argument by another
+//   name becomes the search argument of its field (`SearchArgument`), and `items` on a type that is no
 //   page goes into its one page field (`PageFieldItems`), each with a warning.
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
@@ -86,7 +87,8 @@ extension ComposedGraphQLSchema {
     /// as the one value of its enum that it matches (``EnumValueMatch``), and a `String` variable that only `ID`
     /// positions read runs as an `ID` variable, or the reverse (``VariableIDType``). A page-size argument by another
     /// name, such as `limit` for `first`, runs as the one page-size argument of its field (``PageSizeArgument``), and
-    /// `path` for `id` runs as `id` (``IDArgument``). `items` on a type that is no page goes into the one page field of
+    /// `path` for `id` runs as `id` (``IDArgument``), and `query` for `message` runs as the one search argument of its
+    /// field (``SearchArgument``). `items` on a type that is no page goes into the one page field of
     /// the type (``PageFieldItems``).
     ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
@@ -139,6 +141,11 @@ extension ComposedGraphQLSchema {
             return try refusal([error])
         }
         var rewriteWarnings: [ResponseWarning] = mended.map { mended in [mended.warning] } ?? []
+        var operationName = operationName
+        if let ignored = Self.ignoredOperationName(operationName, of: document) {
+            operationName = nil
+            rewriteWarnings.append(ignored)
+        }
         // The query rewrite comes first: the selections that the others add depend on the type of the operation.
         let rewrites: [(String) -> Result<(query: String, warning: ResponseWarning), GraphQLError>?] = [
             { [schema] query in
@@ -146,6 +153,7 @@ extension ComposedGraphQLSchema {
             },
             { [schema] query in PageSizeArgument.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in IDArgument.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
+            { [schema] query in SearchArgument.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in EnumValueMatch.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in VariableIDType.matched(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { [schema] query in PageFieldItems.wrapped(query, schema: schema).map { .success(($0.query, $0.warning)) } },
@@ -300,6 +308,30 @@ extension ComposedGraphQLSchema {
     ///   sent; or the coded error of the response. The parse error of a document that the closers do not mend
     ///   starts with the count of each bracket that does not balance.
     /// - Throws: The error of a type that cannot give its fields.
+    /// The code of the warning of an operation name that the run left out.
+    static let operationNameIgnoredWarningCode = "OPERATION_NAME_IGNORED"
+
+    /// The warning of an operation name that names no operation of a document of one operation: the run leaves the
+    /// name out and runs the one operation (default24b: 'Unknown operation named ...').
+    ///
+    /// - Parameters:
+    ///   - operationName: The operation name of the call, or `nil`.
+    ///   - document: The admitted document.
+    /// - Returns: The warning, or `nil` when the call gives no name, the name names an operation, or the document has
+    ///   more than one operation.
+    static func ignoredOperationName(_ operationName: String?, of document: Document) -> ResponseWarning? {
+        let operations = document.definitions.compactMap { definition in definition as? OperationDefinition }
+        guard let operationName, operations.count == 1, operations[0].name?.value != operationName else {
+            return nil
+        }
+        let named = operations[0].name.map { name in "is named \(name.value)" } ?? "has no name"
+        return ResponseWarning(
+            message: "The operation name \(operationName) names no operation of the document, so the run left it out "
+                + "and ran the one operation of the document, which \(named). Give no operationName for a document of "
+                + "one operation.",
+            code: operationNameIgnoredWarningCode)
+    }
+
     func admittedClosingBrackets(
         _ query: String, variables: [String: Map], operationName: String?
     ) throws -> Result<(Document, UnclosedBrackets.Mended?), GraphQLError> {

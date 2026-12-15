@@ -124,6 +124,23 @@ struct UnifiedGraphQLToolTests {
         #expect(response.extensions?["warnings", 0, "code"] == .string(UnclosedBrackets.emptySelectionWarningCode))
     }
 
+    /// 'Unknown operation named ...' (default24b django__django-14997).
+    @Test("an operation name that names no operation of a document of one operation runs through the tool")
+    func mismatchedOperationNameRunsThroughTheTool() async throws {
+        let tool = try Self.graphQLTool(of: try registry())
+
+        let response = try Self.decoded(
+            try await asRootModel {
+                try await tool.call(
+                    arguments: GraphQLArguments(query: Self.listQuery, variables: [:], operationName: "Other"))
+            })
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
+        #expect(
+            response.extensions?["warnings", 0, "code"] == .string(ComposedGraphQLSchema.operationNameIgnoredWarningCode))
+    }
+
     @Test("a query short of four braces runs, with the four braces added")
     func queryShortOfFourBracesRuns() async throws {
         let response = try await call("{ notes { list(first: 1) { items { id")
