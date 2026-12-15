@@ -119,6 +119,54 @@ struct ComposedGraphQLDelegationTests {
         #expect(try await run("{ mine: notes { cursor } }") == #"{"data":{"mine":{"cursor":"2"}}}"#)
     }
 
+    // MARK: - Repeated fields with no alias
+
+    @Test("two unaliased fields of one name with distinct arguments each give their data, the second under an alias")
+    func repeatedUnaliasedFieldsGetAliases() async throws {
+        let query = #"{ notes { show(id: "n1") { id } show(id: "n2") { id } } }"#
+        let response = try await response(query)
+
+        #expect(response.errors == nil)
+        #expect(
+            try await run(query).hasPrefix(#"{"data":{"notes":{"show":{"id":"n1"},"show_2":{"id":"n2"}}}"#))
+        #expect(response.extensions?["warnings", 0, "code"] == .string(RepeatedFieldAliasing.warningCode))
+        let message = response.extensions?["warnings", 0, "message"].string ?? ""
+        #expect(message.contains(#"show_2: show(id: "n2")"#))
+        #expect(message.contains("a: show("))
+    }
+
+    @Test("three unaliased fields of one name each give their data, and the fields with one set of arguments merge")
+    func threeRepeatedUnaliasedFieldsGetAliases() async throws {
+        let output = try await run(
+            #"{ notes { show(id: "n1") { id } show(id: "n2") { title } show(id: "n1") { title } } }"#)
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"show":{"id":"n1","title":"One"},"show_2":{"title":"Two"}}}"#))
+    }
+
+    @Test("an unaliased field repeated inside a field of a group gets an alias too")
+    func repeatedFieldUnderAFieldGetsAnAlias() async throws {
+        let output = try await run(
+            #"{ notes { list(first: 1) { items { id } } list(first: 2) { items { id } } } }"#)
+
+        #expect(
+            output.hasPrefix(
+                #"{"data":{"notes":{"list":{"items":[{"id":"n1"}]},"list_2":{"items":[{"id":"n1"},{"id":"n2"}]}}}"#))
+    }
+
+    @Test("an alias for a repeated field skips a response key that the selection set has")
+    func repeatedFieldAliasSkipsATakenKey() async throws {
+        let output = try await run(#"{ notes { show_2: cursor show(id: "n1") { id } show(id: "n2") { id } } }"#)
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"show":{"id":"n1"},"show_2":"2","show_3":{"id":"n2"}}}"#))
+    }
+
+    @Test("two unaliased fields of one name with the same arguments merge, with no alias and no warning")
+    func repeatedFieldsWithTheSameArgumentsMerge() async throws {
+        #expect(
+            try await run(#"{ notes { show(id: "n1") { id } show(id: "n1") { title } } }"#)
+                == #"{"data":{"notes":{"show":{"id":"n1","title":"One"}}}}"#)
+    }
+
     @Test("two groups of one document each run one package document")
     func twoGroupsRunTwoDocuments() async throws {
         _ = try await run("{ notes { cursor } tags { list { name } } }")

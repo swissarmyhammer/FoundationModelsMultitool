@@ -6,6 +6,10 @@
 //   code rewrites it. A wrong name fails validation on the composed schema,
 //   and its error gets the correction of `GraphQLNameCorrection`, with the
 //   name hints of the groups.
+//   One rewrite is the exception: a field that repeats the name of an earlier
+//   field of its selection set with other arguments and no alias gets an
+//   alias, with a warning (`RepeatedFieldAliasing`), because GraphQL would
+//   keep only one of the fields and the engine does not refuse it.
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -53,7 +57,11 @@ extension ComposedGraphQLSchema {
     /// host, because the resolver of the package posted it at the change. Each other `extensions` key
     /// of a package is under `extensions.groups.<response key>.<key>`, with the response key of its group selection.
     ///
-    /// The document is strict: the run does not change a name of the document or a key of a variable. A wrong name of
+    /// A field that repeats the name of an earlier field of its selection set, with other arguments and no alias,
+    /// runs under the alias `<name>_2`, `<name>_3`… (``RepeatedFieldAliasing``), and `extensions.warnings` names
+    /// each alias: GraphQL would give only one of those fields, and the engine does not refuse the document.
+    ///
+    /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
     /// of ``coded(_:groups:)``.
     ///
@@ -92,12 +100,23 @@ extension ComposedGraphQLSchema {
         let refusal = { (errors: [GraphQLError]) in
             try GraphQLResponse(result: GraphQLResult(errors: errors)).json(formattedWith: formatting)
         }
-        let document: Document
+        var document: Document
         switch try admitted(query, variables: variables, operationName: operationName) {
         case .success(let admitted):
             document = admitted
         case .failure(let error):
             return try refusal([error])
+        }
+        var query = query
+        let aliasing = RepeatedFieldAliasing.aliased(query)
+        if let aliasing {
+            switch try admitted(aliasing.query, variables: variables, operationName: operationName) {
+            case .success(let admitted):
+                query = aliasing.query
+                document = admitted
+            case .failure(let error):
+                return try refusal([error])
+            }
         }
         let groups: [GraphQLCatalogGroup]
         do {
@@ -154,7 +173,7 @@ extension ComposedGraphQLSchema {
             groups: groups)
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            warnings: collected.warnings, notices: collected.notices,
+            warnings: (aliasing.map { aliasing in [aliasing.warning] } ?? []) + collected.warnings, notices: collected.notices,
             extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
     }
