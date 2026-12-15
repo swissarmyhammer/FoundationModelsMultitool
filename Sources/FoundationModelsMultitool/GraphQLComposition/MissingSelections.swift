@@ -141,7 +141,7 @@ enum MissingSelections {
     ///
     /// - Parameter type: The type.
     /// - Returns: The fields, or `nil` for a type with no fields to select.
-    private static func fields(of type: GraphQLNamedType) -> GraphQLFieldMap? {
+    static func fields(of type: GraphQLNamedType) -> GraphQLFieldMap? {
         switch type {
         case let object as GraphQLObjectType: try? object.fields()
         case let interface as GraphQLInterfaceType: try? interface.fields()
@@ -153,7 +153,7 @@ enum MissingSelections {
     ///
     /// - Parameter type: The type.
     /// - Returns: `true` for a composite type.
-    private static func isComposite(_ type: GraphQLNamedType) -> Bool {
+    static func isComposite(_ type: GraphQLNamedType) -> Bool {
         type is GraphQLObjectType || type is GraphQLInterfaceType || type is GraphQLUnionType
     }
 
@@ -207,7 +207,7 @@ enum MissingSelections {
     }
 
     /// Gives the offset after the white space, the commas and the comments from an offset.
-    private static func skippingIgnored(in bytes: [UInt8], from start: Int) -> Int {
+    static func skippingIgnored(in bytes: [UInt8], from start: Int) -> Int {
         var index = start
         while index < bytes.count {
             switch bytes[index] {
@@ -228,6 +228,20 @@ enum MissingSelections {
     /// Gives the offset after the `)` that closes the `(` at an offset. A parenthesis in a string, a block string or a
     /// comment does not count; a value holds no other parenthesis.
     private static func afterParentheses(in bytes: [UInt8], from open: Int) -> Int {
+        afterBalanced(in: bytes, from: open, open: UInt8(ascii: "("), close: UInt8(ascii: ")"))
+    }
+
+    /// Gives the offset after the closer that balances the opener at an offset. A bracket in a string, a block
+    /// string or a comment does not count.
+    ///
+    /// - Parameters:
+    ///   - bytes: The UTF-8 bytes of the document.
+    ///   - start: The offset of the opener.
+    ///   - opener: The opener, for example `{`.
+    ///   - closer: Its closer, for example `}`.
+    /// - Returns: The offset after the closer, or the end of the text when nothing balances the opener.
+    static func afterBalanced(in bytes: [UInt8], from start: Int, open opener: UInt8, close closer: UInt8) -> Int {
+        let open = start
         let quote = UInt8(ascii: "\"")
         func startsBlock(_ index: Int) -> Bool {
             index + 2 < bytes.count && bytes[index] == quote && bytes[index + 1] == quote && bytes[index + 2] == quote
@@ -256,9 +270,9 @@ enum MissingSelections {
                 index = skippingIgnored(in: bytes, from: index)
                 continue
             }
-            if byte == UInt8(ascii: "(") {
+            if byte == opener {
                 depth += 1
-            } else if byte == UInt8(ascii: ")") {
+            } else if byte == closer {
                 depth -= 1
                 if depth == 0 {
                     return index + 1

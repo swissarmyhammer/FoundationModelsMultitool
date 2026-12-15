@@ -245,6 +245,28 @@ struct ComposedGraphQLDelegationTests {
         #expect(response.data?["notes"]["pin"]["id"] == "n1")
     }
 
+    // MARK: - Item fields on a page
+
+    @Test("item fields selected on a page go into items, with a warning")
+    func itemFieldsOnAPageGoIntoItems() async throws {
+        let response = try await response("{ notes { list(first: 1) { title kind } } }")
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["title"] == "One")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(PageItems.warningCode))
+        let message = response.extensions?["warnings", 0, "message"].string ?? ""
+        #expect(message.contains("notes.list"), "message: \(message)")
+        #expect(message.contains("items { title kind }"), "message: \(message)")
+    }
+
+    @Test("a selection on a page with a field of the page itself is not moved")
+    func pageFieldsStay() async throws {
+        let response = try await response("{ notes { list(first: 1) { items { id } } } }")
+
+        #expect(response.extensions?.dictionary?["warnings"] == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
+    }
+
     @Test("two groups of one document each run one package document")
     func twoGroupsRunTwoDocuments() async throws {
         _ = try await run("{ notes { cursor } tags { list { name } } }")

@@ -15,7 +15,8 @@
 //   selection gets the fields of its type that give a value, with a warning
 //   (`MissingSelections`). A mutation of query fields only runs as a
 //   query, with a warning, and a mutation that mixes them is refused
-//   (`QueryFieldsInMutation`).
+//   (`QueryFieldsInMutation`). The item fields of a page selected on the
+//   page go into its `items`, with a warning (`PageItems`).
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -74,7 +75,8 @@ extension ComposedGraphQLSchema {
     /// A field of an object, interface or union type with no selection of subfields gets the fields of its type that
     /// give a value (``MissingSelections``), and `extensions.warnings` names them. A mutation operation that selects
     /// only fields of the query types runs as a query, with a warning, and one that mixes them with mutation fields
-    /// is refused before any group runs (``QueryFieldsInMutation``).
+    /// is refused before any group runs (``QueryFieldsInMutation``). A page selected with only the fields of its
+    /// items gets them in `items { ... }` (``PageItems``).
     ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
@@ -131,6 +133,7 @@ extension ComposedGraphQLSchema {
             { [schema] query in
                 QueryFieldsInMutation.rewritten(query, schema: schema).map { $0.map { ($0.query, $0.warning) } }
             },
+            { [schema] query in PageItems.wrapped(query, schema: schema).map { .success(($0.query, $0.warning)) } },
             { query in RepeatedFieldAliasing.aliased(query).map { .success(($0.query, $0.warning)) } },
             { [schema] query in
                 MissingSelections.added(query, schema: schema).map { .success(($0.query, $0.warning)) }
