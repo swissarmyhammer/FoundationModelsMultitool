@@ -213,6 +213,17 @@ struct GitGraphTests {
         #expect(byID["subject"] as? String == Self.subjectsNewestFirst.first)
     }
 
+    /// `oid`, the word of GitHub's API, is the same field as `sha` (default24b django__django-14855).
+    @Test("oid is the full sha of a commit")
+    func oidIsTheSha() async throws {
+        let (repository, shas) = try GitTestHistory.makeThreeCommits()
+
+        let commit = try await Self.object("{ commit(ref: \"HEAD\") { oid sha } }", key: "commit", in: repository)
+
+        #expect(commit["oid"] as? String == commit["sha"] as? String)
+        #expect(shas.contains(commit["oid"] as? String ?? ""))
+    }
+
     /// A `commit` call with no ref and no id gives INVALID_GIT_REQUEST that names `ref`.
     @Test("commit with no ref and no id gives INVALID_GIT_REQUEST")
     func commitWithNoRefIsRefused() async throws {

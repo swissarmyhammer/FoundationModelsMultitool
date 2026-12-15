@@ -478,6 +478,12 @@ struct FilesGraphAPI: API {
                     + "end, and an empty text for a range after the last line. Null for a folder, a package and a "
                     + "file that is not UTF-8 text. A start below 1 or an end before start gives INVALID_FILE. "
                     + "Select size first for a large file.")
+            // `content` is the word models reach for (default24b django__django-14855).
+            Field("content", at: FilesGraphFile.text) {
+                Argument("start", at: \.start).description(LineRange.startText)
+                Argument("end", at: \.end).description(LineRange.endText)
+            }
+            .description("The same as text.")
         }
         .description("One file, folder or package of the session folder.")
     }

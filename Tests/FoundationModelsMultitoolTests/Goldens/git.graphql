@@ -31,6 +31,9 @@ type GitCommit {
   """The full sha of the commit."""
   sha: String!
 
+  """The same as sha."""
+  oid: String!
+
   """The first 7 characters of the sha."""
   shortSha: String!
 

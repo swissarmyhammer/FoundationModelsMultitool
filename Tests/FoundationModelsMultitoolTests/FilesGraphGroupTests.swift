@@ -162,6 +162,19 @@ struct FilesGraphGroupTests {
         #expect(file["text"] as? String == "two\nthree\n")
     }
 
+    /// `content` is the word models reach for (default24b django__django-14855).
+    @Test("content is the same field as text, with the same range")
+    func contentIsText() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: Self.threeLines)
+
+        let file = try await setup.run(
+            #"{ file(id: "a.txt") { content part: content(start: 2, end: 3) } }"#).object("file")
+
+        #expect(file["content"] as? String == Self.threeLines)
+        #expect(file["part"] as? String == "two\nthree\n")
+    }
+
     @Test("text of a folder is null")
     func textOfAFolderIsNull() async throws {
         let setup = try Self.nestedTree()
@@ -185,6 +198,18 @@ struct FilesGraphGroupTests {
         let page = try reply.object("search")
         let items = try #require(page["items"] as? [[String: Any]], "\(reply.messages)")
         #expect(items.map { [$0["path"] as? String, ($0["line"] as? Int).map(String.init)] } == [["a.txt", "1"]])
+    }
+
+    /// A hit's `id` is its path, the id of its file (default24b django__django-14855).
+    @Test("the id of a search hit is the path of its file")
+    func searchHitIDIsItsPath() async throws {
+        let setup = Setup()
+        try setup.write("a.txt", text: "needle\nhay\n")
+
+        let reply = try await setup.run(#"{ search(query: "needle", filter: "is:match") { items { id path } } }"#)
+
+        let items = try #require(try reply.object("search")["items"] as? [[String: Any]], "\(reply.messages)")
+        #expect(items.map { $0["id"] as? String } == ["a.txt"])
     }
 
     @Test("search names a binary file in skipped, with its reason")

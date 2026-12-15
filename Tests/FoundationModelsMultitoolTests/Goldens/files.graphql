@@ -117,6 +117,15 @@ type File {
     """The last line number to read. Omit it to read to the last line."""
     end: Int
   ): String
+
+  """The same as text."""
+  content(
+    """The first line number to read. Omit it to read from the first line."""
+    start: Int
+
+    """The last line number to read. Omit it to read to the last line."""
+    end: Int
+  ): String
 }
 
 """One page of the items of the file tree."""
@@ -140,6 +149,9 @@ type FilePage {
 
 """One hit of a search of the files: a file, or one line of a file."""
 type FileSearchHit {
+  """The id of the file of the hit: its path, as file(id:) takes it."""
+  id: String!
+
   """
   The path of the file, relative to the session folder; absolute for a file of another folder of the session.
   """

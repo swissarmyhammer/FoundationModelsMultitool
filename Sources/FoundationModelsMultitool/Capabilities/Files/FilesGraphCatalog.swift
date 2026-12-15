@@ -373,6 +373,8 @@ extension FilesGraphAPI {
     /// - Returns: The type.
     static func searchHitType() -> SchemaType {
         Type(FilesGraphSearchHit.self, as: "FileSearchHit") {
+            // A hit's id is the id of its file, its path (default24b django__django-14855).
+            Field("id", at: \.path).description("The id of the file of the hit: its path, as file(id:) takes it.")
             Field("path", at: \.path).description(clientPathDescription)
             Field("line", at: \.line).description("The 1-based number of the line, or null for a name search.")
             Field("text", at: \.text).description("The text of the line, with no line end, or null for a name search.")

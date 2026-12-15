@@ -335,6 +335,8 @@ extension GitGraphAPI {
         Type(GitGraphCommit.self, as: commitTypeName) {
             Field("id", at: \.id).description("The id of the commit: its full sha.")
             Field("sha", at: \.facts.sha).description("The full sha of the commit.")
+            // `oid`, the word of the GitHub API (default24b django__django-14855).
+            Field("oid", at: \.facts.sha).description("The same as sha.")
             Field("shortSha", at: \.facts.shortSha).description("The first 7 characters of the sha.")
             Field("author", at: \.facts.author).description("The name of the author.")
             Field("date", at: \.date).description("The author date.")
