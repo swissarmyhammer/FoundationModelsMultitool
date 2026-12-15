@@ -267,6 +267,31 @@ struct ComposedGraphQLDelegationTests {
         #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
     }
 
+    // MARK: - Page-size arguments by another name
+
+    @Test("a page-size argument by another name runs as the page-size argument of the field, with a warning",
+        arguments: ["limit", "top", "max", "count", "pageSize", "n", "size", "take"])
+    func pageSizeSynonymRuns(name: String) async throws {
+        let output = try await run("{ notes { list(\(name): 1) { items { id } } } }")
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"list":{"items":[{"id":"n1"}]}}}"#), "output: \(output)")
+        #expect(output.contains(PageSizeArgument.warningCode), "output: \(output)")
+    }
+
+    @Test("a page-size synonym that the call also gives as the page-size argument stays an error")
+    func pageSizeSynonymWithTheArgumentStaysAnError() async throws {
+        let response = try await response("{ notes { list(first: 1, limit: 2) { items { id } } } }")
+
+        #expect(response.errors?.isEmpty == false)
+    }
+
+    @Test("last stays an error on a field that pages only from the start")
+    func lastStaysAnError() async throws {
+        let response = try await response("{ notes { list(last: 1) { items { id } } } }")
+
+        #expect(response.errors?.isEmpty == false)
+    }
+
     // MARK: - Enum values and ID variables
 
     @Test("an enum value in a quoted string or in another case runs as the value of the enum, with a warning",

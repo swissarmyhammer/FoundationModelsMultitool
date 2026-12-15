@@ -1,6 +1,6 @@
 // The walk of the argument values of a composed document, each with the input
 // type that its position expects. `EnumValueMatch` and `VariableIDType` read
-// it (forgiving tools).
+// it (forgiving tools). `PageSizeArgument` reads its fields.
 
 import GraphQL
 
@@ -16,6 +16,26 @@ enum ArgumentValueWalk {
     static func walk(
         _ document: Document, schema: GraphQLSchema, visit: (any Value, any GraphQLInputType) -> Void
     ) {
+        walk(document, schema: schema, visitField: { _, _ in }, visit: visit)
+    }
+
+    /// Visits each field of a document that the schema defines, with its definition.
+    ///
+    /// - Parameters:
+    ///   - document: The document, parsed with its locations.
+    ///   - schema: The schema that the document runs on.
+    ///   - visitField: Called with each field and its definition, outer fields before inner ones.
+    static func walkFields(
+        _ document: Document, schema: GraphQLSchema, visitField: (Field, GraphQLField) -> Void
+    ) {
+        walk(document, schema: schema, visitField: visitField, visit: { _, _ in })
+    }
+
+    /// Visits the fields and the argument values of a document.
+    private static func walk(
+        _ document: Document, schema: GraphQLSchema, visitField: (Field, GraphQLField) -> Void,
+        visit: (any Value, any GraphQLInputType) -> Void
+    ) {
         for definition in document.definitions {
             if let operation = definition as? OperationDefinition {
                 let root: GraphQLNamedType? =
@@ -25,12 +45,12 @@ enum ArgumentValueWalk {
                     case .subscription: schema.subscriptionType
                     }
                 if let root {
-                    walk(operation.selectionSet, of: root, schema: schema, visit: visit)
+                    walk(operation.selectionSet, of: root, schema: schema, visitField: visitField, visit: visit)
                 }
             } else if let fragment = definition as? FragmentDefinition,
                 let type = schema.getType(name: fragment.typeCondition.name.value)
             {
-                walk(fragment.selectionSet, of: type, schema: schema, visit: visit)
+                walk(fragment.selectionSet, of: type, schema: schema, visitField: visitField, visit: visit)
             }
         }
     }
@@ -38,25 +58,26 @@ enum ArgumentValueWalk {
     /// Visits the argument values of one selection set of a type, and of each selection set under it.
     private static func walk(
         _ selectionSet: SelectionSet, of type: GraphQLNamedType, schema: GraphQLSchema,
-        visit: (any Value, any GraphQLInputType) -> Void
+        visitField: (Field, GraphQLField) -> Void, visit: (any Value, any GraphQLInputType) -> Void
     ) {
         for selection in selectionSet.selections {
             if let inline = selection as? InlineFragment {
                 let condition = inline.typeCondition.flatMap { named in schema.getType(name: named.name.value) }
-                walk(inline.selectionSet, of: condition ?? type, schema: schema, visit: visit)
+                walk(inline.selectionSet, of: condition ?? type, schema: schema, visitField: visitField, visit: visit)
                 continue
             }
             guard let field = selection as? Field, let definition = MissingSelections.fields(of: type)?[field.name.value]
             else {
                 continue
             }
+            visitField(field, definition)
             for argument in field.arguments {
                 if let argumentType = definition.args[argument.name.value]?.type {
                     walk(argument.value, as: argumentType, visit: visit)
                 }
             }
             if let child = field.selectionSet, let childType = getNamedType(type: definition.type) {
-                walk(child, of: childType, schema: schema, visit: visit)
+                walk(child, of: childType, schema: schema, visitField: visitField, visit: visit)
             }
         }
     }
