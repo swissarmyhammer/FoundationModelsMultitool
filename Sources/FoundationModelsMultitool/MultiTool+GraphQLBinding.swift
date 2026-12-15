@@ -7,7 +7,8 @@
 // other `tools.*` call, so it runs with the session of the run and passes the
 // check of the host one time, with the path `graphql`. A snippet reads values,
 // not text, so the binding gives the `data` of the response, and a response
-// with an error throws.
+// with an error throws. The value also reads as a response: `r.data` is the
+// value itself, so `r.data.<group>` and `r.<group>` give the same data.
 
 import Foundation
 import FoundationModelsExtras
@@ -26,6 +27,29 @@ extension MultiTool {
 
     /// The key of the data of a GraphQL response.
     static let graphQLDataKey = "data"
+
+    /// The preamble lines that bind `tools.graphql`.
+    ///
+    /// The binding gives the `data` of the response, and a model that knows the GraphQL response shape reads
+    /// `r.data.<group>`. So the value also has a `data` property that is the value itself. The property is not
+    /// enumerable: `JSON.stringify` and the value that a snippet returns do not show it, so the data does not show
+    /// twice. A value that has a `data` key of its own (a group named `data`) keeps it.
+    ///
+    /// - Returns: The lines.
+    static func graphQLBindingLines() -> [String] {
+        [
+            "tools.\(graphQLPath) = ((host) => async (...args) => {",
+            "  const value = await host(...args);",
+            "  if (value !== null && typeof value === 'object' && !Array.isArray(value)",
+            "      && !Object.prototype.hasOwnProperty.call(value, '\(graphQLDataKey)')) {",
+            "    Object.defineProperty(value, '\(graphQLDataKey)', "
+                + "{ value, enumerable: false, configurable: true, writable: true });",
+            "  }",
+            "  return value;",
+            "})(\(graphQLHostName));",
+            "delete globalThis.\(graphQLHostName);",
+        ]
+    }
 
     /// Gives the arguments object of a `tools.graphql` call.
     ///

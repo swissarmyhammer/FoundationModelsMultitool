@@ -248,6 +248,39 @@ struct UnifiedGraphQLToolTests {
         #expect(output == "\"n1\"")
     }
 
+    @Test("tools.graphql also gives the data under r.data, as a GraphQL response has it, for a string")
+    func snippetCallGivesTheDataUnderData() async throws {
+        let runCode = try Self.runCode(of: try registry())
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(
+                code: "const r = await tools.graphql(\"\(Self.listQuery)\"); return r.data.notes.list.items[0].id;"))
+
+        #expect(output == "\"n1\"")
+    }
+
+    @Test("tools.graphql also gives the data under r.data for one object with the query")
+    func snippetCallWithAnObjectGivesTheDataUnderData() async throws {
+        let runCode = try Self.runCode(of: try registry())
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(
+                code: "const r = await tools.graphql({ query: \"\(Self.listQuery)\" }); "
+                    + "return [r.data.notes.list.items[0].id, r.notes.list.items[0].id];"))
+
+        #expect(output == #"["n1","n1"]"#)
+    }
+
+    @Test("the data under r.data does not show in the value that the snippet returns")
+    func snippetDataUnderDataDoesNotRepeatInTheOutput() async throws {
+        let runCode = try Self.runCode(of: try registry())
+
+        let output = try await runCode.call(
+            arguments: RunCodeArguments(code: "return await tools.graphql(\"{ notes { cursor } }\");"))
+
+        #expect(output == #"{"notes":{"cursor":"2"}}"#)
+    }
+
     @Test("tools.graphql takes the variables after the document")
     func snippetCallTakesTheVariables() async throws {
         let runCode = try Self.runCode(of: try registry())

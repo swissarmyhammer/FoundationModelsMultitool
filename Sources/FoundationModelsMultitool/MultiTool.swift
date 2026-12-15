@@ -1419,7 +1419,7 @@ public struct MultiTool: Tool {
             lines += siblingBindingLines(path: searchToolsPath, hostName: searchToolsHostName)
         }
         lines += siblingBindingLines(path: runCodePath, hostName: runCodeHostName)
-        lines += siblingBindingLines(path: graphQLPath, hostName: graphQLHostName)
+        lines += graphQLBindingLines()
         for (index, entry) in registry.surface.entries.enumerated() {
             guard registry.tools[entry.path] != nil else { continue }
             let hostName = hostFunctionName(at: index)
