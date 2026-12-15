@@ -189,6 +189,16 @@ struct GitGraphTests {
         #expect(Self.subjects(of: page) == Self.subjectsNewestFirst)
     }
 
+    /// `log`, the word of `git log`, is the same field as `commits` (default24b django__django-14580).
+    @Test("log gives the same history as commits")
+    func logGivesTheHistoryAsCommits() async throws {
+        let (repository, _) = try GitTestHistory.makeThreeCommits()
+
+        let page = try await Self.object("{ log { items { subject } nextCursor } }", key: "log", in: repository)
+
+        #expect(Self.subjects(of: page) == Self.subjectsNewestFirst)
+    }
+
     /// The cursor of a page of `commits` reads the next page.
     @Test("the cursor of commits reads the next page")
     func theCursorOfCommitsReadsTheNextPage() async throws {

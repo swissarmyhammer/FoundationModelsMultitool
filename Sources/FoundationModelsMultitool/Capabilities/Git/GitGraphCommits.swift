@@ -358,11 +358,13 @@ extension GitGraphAPI {
         .description("One commit, or null when the ref names no commit.")
     }
 
-    /// The `Query.commits` field.
+    /// The `Query.commits` field, or its other name `Query.log`.
     ///
+    /// - Parameter name: The name of the field: `commits`, or `log`, the word of `git log` (default24b
+    ///   django__django-14580).
     /// - Returns: The field.
-    static func commitsField() -> SchemaField {
-        Field("commits", at: GitGraphResolver.commits) {
+    static func commitsField(named name: String = "commits") -> SchemaField {
+        Field(name, at: GitGraphResolver.commits) {
             return [
                 Argument("ref", at: \GitGraphCommitsArguments.ref)
                     .description(
@@ -373,7 +375,8 @@ extension GitGraphAPI {
             ] + pageArguments(of: GitGraphCommitsArguments.self)
         }
         .description(
-            "The commits that a ref reaches, newest first. A new commit between two "
+            (name == "commits" ? "" : "The same as commits, the word of git log. ")
+                + "The commits that a ref reaches, newest first. A new commit between two "
                 + "calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.")
     }
 }

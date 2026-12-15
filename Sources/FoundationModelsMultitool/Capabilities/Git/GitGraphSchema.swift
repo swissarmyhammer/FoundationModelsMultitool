@@ -217,6 +217,7 @@ struct GitGraphAPI: API {
                 branchField()
                 commitField()
                 commitsField()
+                commitsField(named: "log")
                 changesField()
                 blameField()
                 diffField()

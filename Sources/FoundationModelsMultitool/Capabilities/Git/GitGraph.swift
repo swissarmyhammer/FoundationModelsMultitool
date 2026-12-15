@@ -138,7 +138,7 @@ public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
 
     /// The root query fields of the endpoint that are fields of the group
     /// `git` with the same name. `cursor` is the standard field of the group.
-    static let queryFields = ["status", "branches", "branch", "commit", "commits", "changes", "blame", "diff"]
+    static let queryFields = ["status", "branches", "branch", "commit", "commits", "log", "changes", "blame", "diff"]
 
     /// The group `git` of the namespace: a graph with a change feed. The feed
     /// is the `gitChanged` subscription and the `cursor` query. With no folder

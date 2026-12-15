@@ -535,6 +535,27 @@ type Query {
   ): GitCommitPage!
 
   """
+  The same as commits, the word of git log. The commits that a ref reaches, newest first. A new commit between two calls does not move a page. A ref that names no commit gives INVALID_GIT_REQUEST.
+  """
+  log(
+    """
+    A branch, a tag, a sha, or a form such as HEAD~1. None: HEAD. The cursor of after holds the commit, thus a call with after does not read ref.
+    """
+    ref: String
+
+    """
+    The path of a file, relative to the session folder. A path outside the session folder gives PATH_REFUSED. Only the commits that change the file, or a file below the folder.
+    """
+    path: String
+
+    """The most items of the page. The default is 10."""
+    first: Int = 10
+
+    """The nextCursor of the page before. Leave it out for the first page."""
+    after: String
+  ): GitCommitPage!
+
+  """
   The files that changed on a branch. An unknown branch, a bad range and a repository with no commit give INVALID_GIT_REQUEST.
   """
   changes(
