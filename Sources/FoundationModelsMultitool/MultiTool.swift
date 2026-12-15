@@ -1281,10 +1281,24 @@ public struct MultiTool: Tool {
     static func wrappingSnippet(_ code: String, after preamble: String) -> String {
         let opening =
             "const \(snippetEndLocalName) = \(snippetEndHostName); delete globalThis.\(snippetEndHostName); "
-            + "return (async () => {"
+            + pythonLiteralLocals + "return (async () => {"
         let closing = "})().finally(() => { \(snippetEndLocalName)(); });"
         return "\(preamble)\n\(opening)\(code)\n\(closing)"
     }
+
+    /// `repr` and `str` of Python, for a snippet that builds a Python script (default24b django__django-14999:
+    /// `"REPO = " + repr(repo)` gave "Can't find variable: repr"): `repr` gives a Python literal (a string as
+    /// `JSON.stringify` writes it, `True`, `False`, `None`, a list, a dict), and `str` gives a string itself and the
+    /// `repr` of any other value. They are locals of the wrapper, not globals of the sandbox, so a `repr` or `str`
+    /// that the snippet declares wins, and the globals of the sandbox stay as its documents list them.
+    static let pythonLiteralLocals =
+        "let repr = (x) => x === null || x === undefined ? \"None\" : x === true ? \"True\" : x === false ? \"False\" "
+        + ": typeof x === \"number\" ? (Number.isFinite(x) ? String(x) : Number.isNaN(x) ? \"float('nan')\" "
+        + ": x > 0 ? \"float('inf')\" : \"-float('inf')\") : typeof x === \"string\" ? JSON.stringify(x) "
+        + ": Array.isArray(x) ? \"[\" + x.map((v) => repr(v)).join(\", \") + \"]\" "
+        + ": typeof x === \"object\" ? \"{\" + Object.entries(x).map(([k, v]) => JSON.stringify(k) + \": \" + repr(v))"
+        + ".join(\", \") + \"}\" : String(x); "
+        + "let str = (x) => typeof x === \"string\" ? x : repr(x); "
 
     /// The line of `code` that `line` of ``wrappingSnippet(_:after:)`` is, or
     /// `nil` when `line` is in the preamble or the closing line, which the

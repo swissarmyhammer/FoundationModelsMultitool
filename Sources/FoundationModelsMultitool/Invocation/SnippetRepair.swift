@@ -22,7 +22,10 @@
 // One candidate makes several edits at once: the shell or Python comments of
 // a snippet (default24b django__django-14997: `# Revert the fix` gave
 // "Invalid character: '#'"), each `#` at the start of a line in code turned
-// to `//` (`SnippetUnclosed.hashCommentCandidates`).
+// to `//` (`SnippetUnclosed.hashCommentCandidates`), and the Python
+// conversions of template placeholders (default24b django__django-14999:
+// `${repo!r}`), each turned to `JSON.stringify` or `String`
+// (`SnippetUnclosed.fStringConversionCandidates`).
 
 import Foundation
 
@@ -162,6 +165,7 @@ enum SnippetRepair {
         missingColonCandidates(code) + missingCommaCandidates(code) + closerCandidates(code)
             + lineCloserCandidates(code) + closerBeforeParenCandidates(code)
             + SnippetUnclosed.templateCloserCandidates(code) + SnippetUnclosed.hashCommentCandidates(code)
+            + SnippetUnclosed.fStringConversionCandidates(code)
     }
 
     /// The 1-based line of the character at `offset` (a UTF-16 offset).

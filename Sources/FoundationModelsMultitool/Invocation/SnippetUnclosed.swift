@@ -155,6 +155,63 @@ enum SnippetUnclosed {
         return [SnippetRepair.Candidate(code: String(repaired), note: "changed the '#' comment to '//' on \(named)")]
     }
 
+    /// Gives the repair of a snippet with a Python conversion in a template placeholder (default24b
+    /// django__django-14999: `${repo!r}` gave "Unexpected token '!'"): each placeholder of a template string whose
+    /// expression ends in `!r` or `!a` becomes `${JSON.stringify(expression)}`, and one that ends in `!s` becomes
+    /// `${String(expression)}`; a format spec after the conversion (`!r:>10`) goes away. `SnippetRepair` keeps the
+    /// candidate only when it is the one that parses.
+    ///
+    /// - Parameter code: The snippet.
+    /// - Returns: The one candidate that changes each such placeholder, or none when the snippet has none.
+    static func fStringConversionCandidates(_ code: String) -> [SnippetRepair.Candidate] {
+        let characters = Array(code)
+        var edits: [(start: Int, end: Int, text: String, line: Int, written: String)] = []
+        var index = 0
+        while index + 1 < characters.count {
+            defer { index += 1 }
+            guard characters[index] == "$", characters[index + 1] == "{",
+                let open = unclosed(in: Array(characters[..<index])), open.kind == .template
+            else {
+                continue
+            }
+            var depth = 0
+            var end = index + 2
+            while end < characters.count {
+                let character = characters[end]
+                if "\"'`\n".contains(character) { break }
+                if character == "{" { depth += 1 }
+                if character == "}" {
+                    if depth == 0 { break }
+                    depth -= 1
+                }
+                end += 1
+            }
+            guard end < characters.count, characters[end] == "}" else {
+                continue
+            }
+            let inside = String(characters[(index + 2)..<end])
+            guard let match = inside.wholeMatch(of: /\s*(.*[^\s!=<>])\s*!([rsa])(?::[^}]*)?\s*/) else {
+                continue
+            }
+            let expression = String(match.1)
+            let text = match.2 == "s" ? "String(\(expression))" : "JSON.stringify(\(expression))"
+            let line = characters[..<index].filter { $0 == "\n" }.count + 1
+            edits.append((index + 2, end, text, line, "${\(inside)}"))
+            index = end
+        }
+        guard !edits.isEmpty else {
+            return []
+        }
+        var repaired = characters
+        for edit in edits.reversed() {
+            repaired.replaceSubrange(edit.start..<edit.end, with: Array(edit.text))
+        }
+        let notes = edits.map { edit in
+            "changed the Python conversion `\(edit.written)` to `${\(edit.text)}` on line \(edit.line)"
+        }
+        return [SnippetRepair.Candidate(code: String(repaired), note: notes.joined(separator: "; "))]
+    }
+
     /// Tells if the character at an offset is in code: not in a string, a template string or a comment.
     ///
     /// - Parameters:

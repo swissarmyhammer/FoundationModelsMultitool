@@ -101,6 +101,40 @@ struct SnippetUnclosedTests {
         #expect(output.contains("lines 1 and 3"), "output was: \(output)")
     }
 
+    // MARK: - Python in a snippet (default24b django__django-14999)
+
+    @Test("a Python conversion in a template placeholder runs as JSON.stringify or String, with a note")
+    func fStringConversionRuns() async throws {
+        let output = try await run(
+            #"""
+            const repo = "/repo";
+            const n = 3;
+            const script = `import sys
+            REPO = ${repo!r}
+            N = ${n!s:>4}
+            `;
+            return script;
+            """#)
+
+        let unescaped = output.replacingOccurrences(of: #"\/"#, with: "/")
+        #expect(unescaped.contains(#"REPO = \"/repo\"\nN = 3"#), "output was: \(output)")
+        #expect(output.contains(SnippetRepair.notePrefix), "output was: \(output)")
+        #expect(output.contains("JSON.stringify(repo)"), "output was: \(output)")
+    }
+
+    @Test("repr and str give Python literals, and a repr of the snippet's own wins")
+    func reprAndStrGivePythonLiterals() async throws {
+        let output = try await run(
+            #"""
+            return [repr("a\"b"), repr([1, true, null, "x"]), repr({ k: 1.5, f: false }), str("s"), str(null), str(2)];
+            """#)
+        let own = try await run(#"const repr = () => "mine"; return repr(1);"#)
+
+        let values = try JSONDecoder().decode([String].self, from: Data(output.utf8))
+        #expect(values == [#""a\"b""#, #"[1, True, None, "x"]"#, #"{"k": 1.5, "f": False}"#, "s", "None", "2"])
+        #expect(own == #""mine""#, "output was: \(own)")
+    }
+
     @Test("a private class field and a # in a string or a template are no comments")
     func hashCandidatesLeaveCodeAlone() {
         let code = "class A {\n  #x = 1;\n  get() { return this.#x; }\n}\n# note\nconst s = \"\\n# no\";"
