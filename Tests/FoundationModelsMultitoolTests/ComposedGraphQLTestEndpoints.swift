@@ -161,6 +161,9 @@ struct CompositionAfterArguments: Codable, Sendable {
 struct CompositionAddNoteInput: Codable, Sendable {
     /// The title of the new note.
     let title: String
+
+    /// The kind of the new note, or `nil` for a plain note.
+    let kind: CompositionNoteKind?
 }
 
 /// The input of `addTag`.
@@ -274,7 +277,9 @@ struct CompositionNotesResolver: Sendable {
             records.writes.append("notes.add \(arguments.input.title)")
             records.completionTokens.append(ToolContext.current?.completionToken)
         }
-        return CompositionNote(id: "new-\(arguments.input.title)", title: arguments.input.title)
+        var note = CompositionNote(id: "new-\(arguments.input.title)", title: arguments.input.title)
+        note.kind = arguments.input.kind ?? .plain
+        return note
     }
 
     /// Resolves `Mutation.trashNote`, and notes the change for the person when the agent made it.
@@ -367,6 +372,7 @@ struct CompositionNotesAPI: API {
                 }
                 Input(CompositionAddNoteInput.self, as: "AddNoteInput") {
                     InputField("title", at: \.title)
+                    InputField("kind", at: \.kind)
                 }
                 Input(CompositionNoteIDInput.self, as: "NoteIDInput") {
                     InputField("id", at: \.id)

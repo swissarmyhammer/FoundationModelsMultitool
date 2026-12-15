@@ -267,6 +267,35 @@ struct ComposedGraphQLDelegationTests {
         #expect(response.data?["notes"]["list"]["items"][0]["id"] == "n1")
     }
 
+    // MARK: - Enum values and ID variables
+
+    @Test("an enum value in a quoted string or in another case runs as the value of the enum, with a warning",
+        arguments: [#""checklist""#, "checklist", "Checklist", #""CHECKLIST""#])
+    func enumValueInAnotherFormMatches(value: String) async throws {
+        let response = try await response(
+            "mutation { notes { add(input: { title: \"x\", kind: \(value) }) { kind } } }")
+
+        #expect(response.errors == nil, "errors: \(String(describing: response.errors))")
+        #expect(response.data?["notes"]["add"]["kind"] == "CHECKLIST")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(EnumValueMatch.warningCode))
+    }
+
+    @Test("an enum value that matches no value of the enum stays an error")
+    func unknownEnumValueStaysAnError() async throws {
+        let response = try await response(#"mutation { notes { add(input: { title: "x", kind: "bullet" }) { kind } } }"#)
+
+        #expect(response.errors?.isEmpty == false)
+    }
+
+    @Test("an ID variable in a String position runs as a String variable, with a warning, as String in ID does")
+    func idVariableInAStringPositionRuns() async throws {
+        let output = try await run(
+            #"query ($id: ID!) { notes { show(id: $id) { title } } }"#, variables: ["id": "n1"])
+
+        #expect(output.hasPrefix(#"{"data":{"notes":{"show":{"title":"One"}}}"#), "output: \(output)")
+        #expect(output.contains(VariableIDType.warningCode), "output: \(output)")
+    }
+
     @Test("two groups of one document each run one package document")
     func twoGroupsRunTwoDocuments() async throws {
         _ = try await run("{ notes { cursor } tags { list { name } } }")
