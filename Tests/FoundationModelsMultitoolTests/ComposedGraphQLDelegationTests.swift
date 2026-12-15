@@ -167,6 +167,47 @@ struct ComposedGraphQLDelegationTests {
                 == #"{"data":{"notes":{"show":{"id":"n1","title":"One"}}}}"#)
     }
 
+    // MARK: - An object field with no selection
+
+    @Test("a field of an object type with no selection gets the fields of its type that give a value, and a warning")
+    func objectFieldWithNoSelectionGetsItsLeafFields() async throws {
+        let response = try await response(#"{ notes { show(id: "n1") } }"#)
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["show"]["id"] == "n1")
+        #expect(response.data?["notes"]["show"]["title"] == "One")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(MissingSelections.warningCode))
+        let message = response.extensions?["warnings", 0, "message"].string ?? ""
+        #expect(message.contains("notes.show"), "message: \(message)")
+        #expect(message.contains("title"), "message: \(message)")
+    }
+
+    @Test("a list of an object type with no selection, under a field with a selection, gets the fields of its type")
+    func objectListWithNoSelectionGetsItsLeafFields() async throws {
+        let response = try await response("{ notes { list(first: 1) { items } } }")
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["list"]["items"][0]["title"] == "One")
+    }
+
+    @Test("the selection goes after the arguments and the directives of the field, also with a ) in a comment")
+    func selectionGoesAfterArgumentsAndDirectives() async throws {
+        let response = try await response(
+            #"{ notes { show(id: "n1", # a ) in a comment\#n) @include(if: true) cursor } }"#)
+
+        #expect(response.errors == nil, "errors: \(String(describing: response.errors))")
+        #expect(response.data?["notes"]["show"]["title"] == "One")
+        #expect(response.extensions?["warnings"].array?.count == 1)
+    }
+
+    @Test("a document with each object field selected gets no added selection and no warning")
+    func selectedObjectFieldsGetNoWarning() async throws {
+        let response = try await response(#"{ notes { show(id: "n2") { id } } }"#)
+
+        #expect(response.data?["notes"]["show"].dictionary?.keys.contains("title") == false)
+        #expect(response.extensions?.dictionary?["warnings"] == nil)
+    }
+
     @Test("two groups of one document each run one package document")
     func twoGroupsRunTwoDocuments() async throws {
         _ = try await run("{ notes { cursor } tags { list { name } } }")

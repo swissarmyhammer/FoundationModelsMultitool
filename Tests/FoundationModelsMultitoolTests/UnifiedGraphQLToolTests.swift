@@ -157,6 +157,15 @@ struct UnifiedGraphQLToolTests {
         #expect(message.contains("opens 1 `(` and closes 0"), "message: \(message)")
     }
 
+    @Test("a field of an object type with no selection runs through the tool with the fields of its type added")
+    func objectFieldWithNoSelectionRunsThroughTheTool() async throws {
+        let response = try await call(#"{ notes { show(id: "n1") } }"#)
+
+        #expect(response.errors == nil)
+        #expect(response.data?["notes"]["show"]["title"] == "One")
+        #expect(response.extensions?["warnings", 0, "code"] == .string(MissingSelections.warningCode))
+    }
+
     @Test("a subscription gives SUBSCRIPTION_NOT_IN_TOOL")
     func subscriptionIsRefused() async throws {
         let response = try await call("subscription { notesChanged(after: null) { cursor } }")

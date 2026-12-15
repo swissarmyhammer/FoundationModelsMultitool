@@ -11,7 +11,9 @@
 //   alias, with a warning (`RepeatedFieldAliasing`), because GraphQL would
 //   keep only one of the fields and the engine does not refuse it. A
 //   document short of the closers of its brackets at its end runs with them,
-//   with a warning (`UnclosedBrackets`).
+//   with a warning (`UnclosedBrackets`). A field of an object type with no
+//   selection gets the fields of its type that give a value, with a warning
+//   (`MissingSelections`).
 // - Introspection runs on the composed schema only.
 // - Each group selection runs as ONE package document. In a mutation, the
 //   root fields of the composed document run in series, and the fields of one
@@ -67,6 +69,9 @@ extension ComposedGraphQLSchema {
     /// those closers (``UnclosedBrackets``), and `extensions.warnings` names them. A parse failure that the closers
     /// do not mend starts with the count of each bracket that does not balance.
     ///
+    /// A field of an object, interface or union type with no selection of subfields gets the fields of its type that
+    /// give a value (``MissingSelections``), and `extensions.warnings` names them.
+    ///
     /// The document is strict otherwise: the run does not change a name of the document or a key of a variable. A wrong name of
     /// a field, an argument or an `input` field fails validation, no group runs, and its error gives the correction
     /// of ``coded(_:groups:)``.
@@ -116,12 +121,20 @@ extension ComposedGraphQLSchema {
         case .failure(let error):
             return try refusal([error])
         }
-        let aliasing = RepeatedFieldAliasing.aliased(query)
-        if let aliasing {
-            switch try admitted(aliasing.query, variables: variables, operationName: operationName) {
+        var rewriteWarnings: [ResponseWarning] = mended.map { mended in [mended.warning] } ?? []
+        let rewrites: [(String) -> (query: String, warning: ResponseWarning)?] = [
+            { query in RepeatedFieldAliasing.aliased(query).map { ($0.query, $0.warning) } },
+            { [schema] query in MissingSelections.added(query, schema: schema).map { ($0.query, $0.warning) } },
+        ]
+        for rewrite in rewrites {
+            guard let rewritten = rewrite(query) else {
+                continue
+            }
+            switch try admitted(rewritten.query, variables: variables, operationName: operationName) {
             case .success(let admitted):
-                query = aliasing.query
+                query = rewritten.query
                 document = admitted
+                rewriteWarnings.append(rewritten.warning)
             case .failure(let error):
                 return try refusal([error])
             }
@@ -181,7 +194,7 @@ extension ComposedGraphQLSchema {
             groups: groups)
         return try GraphQLResponse(
             result: GraphQLResult(data: result.data, errors: collected.errors + result.errors),
-            warnings: [mended?.warning, aliasing?.warning].compactMap { warning in warning } + collected.warnings,
+            warnings: rewriteWarnings + collected.warnings,
             notices: collected.notices,
             extensions: PackageResponse.groupsExtension(of: collected.extensions)
         ).json(formattedWith: formatting)
