@@ -156,6 +156,7 @@ enum SnippetRepair {
     static func candidates(for code: String) -> [Candidate] {
         missingColonCandidates(code) + missingCommaCandidates(code) + closerCandidates(code)
             + lineCloserCandidates(code) + closerBeforeParenCandidates(code)
+            + SnippetUnclosed.templateCloserCandidates(code)
     }
 
     /// The 1-based line of the character at `offset` (a UTF-16 offset).

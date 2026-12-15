@@ -1,0 +1,95 @@
+// `SnippetUnclosedTests` — a snippet that ends inside a construct that it
+// opened names that construct and where it opened, and a template string
+// closed with a quote at the end of its line is repaired (default24b
+// django__django-14017 and django__django-14534: "Unexpected EOF (line 1)").
+
+import Foundation
+import FoundationModels
+import Testing
+
+@testable import FoundationModelsMultitool
+
+@Suite("SnippetUnclosedTests")
+struct SnippetUnclosedTests {
+    /// The shape of the run: a template string that a double quote closes, before ` });`.
+    private static let quoteClosedTemplate = """
+        const r = await tools.echo.say({ text: `cd /repo && python3 - <<'EOF'
+        print("hi")
+        EOF
+        git diff --stat" });
+        return r;
+        """
+
+    /// Runs a snippet on a surface with one `echo.say` verb.
+    private func run(_ code: String) async throws -> String {
+        let registry = try MultiTool.Builder(mode: .open)
+            .addGroup(named: "echo", [UnclosedEchoTool()])
+            .buildRegistry()
+        return try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
+    }
+
+    // MARK: - The hint
+
+    @Test("an unclosed template string names where it opens and how its text ends")
+    func templateHint() {
+        let hint = SnippetUnclosed.hint(for: "const a = 1;\nconst r = f({ c: `abc\ndef\" });\nreturn r;")
+
+        #expect(hint?.contains("template string") == true, "hint: \(hint ?? "nil")")
+        #expect(hint?.contains("line 2, column 18") == true, "hint: \(hint ?? "nil")")
+        #expect(hint?.contains("return r;") == true, "hint: \(hint ?? "nil")")
+        #expect(hint?.contains("backtick") == true, "hint: \(hint ?? "nil")")
+    }
+
+    @Test("an unclosed string, bracket and block comment each get their own words")
+    func otherHints() {
+        #expect(SnippetUnclosed.hint(for: "const s = \"abc")?.contains("string that opens with \"") == true)
+        #expect(SnippetUnclosed.hint(for: "f({ a: [1, 2")?.contains("`[` at line 1, column 8") == true)
+        #expect(SnippetUnclosed.hint(for: "f(1); /* note")?.contains("comment") == true)
+    }
+
+    @Test("a backtick in a string, a comment or a regular expression does not count")
+    func ignoredBackticks() {
+        #expect(SnippetUnclosed.hint(for: "const a = \"`\"; // `\nconst b = /`/; return [a, b];") == nil)
+    }
+
+    @Test("a template string with a nested template string in ${} closes")
+    func nestedTemplate() {
+        #expect(SnippetUnclosed.hint(for: "const a = `x ${f(`y`)} z`; return a;") == nil)
+    }
+
+    // MARK: - The run
+
+    @Test("django-14534: a template string closed with a quote before }); is repaired and runs, with a note")
+    func quoteClosedTemplateRuns() async throws {
+        let output = try await run(Self.quoteClosedTemplate)
+
+        #expect(output.contains("git diff --stat"), "output was: \(output)")
+        #expect(!output.contains("Unexpected EOF"), "output was: \(output)")
+        #expect(output.contains(SnippetRepair.notePrefix), "output was: \(output)")
+        #expect(output.contains("line 4"), "output was: \(output)")
+    }
+
+    @Test("a snippet that ends in an unclosed template string with no closer to repair names it in the error")
+    func unrepairableTemplateNamesIt() async throws {
+        let output = try await run("const r = await tools.echo.say({ text: `abc\ndef\nghi });\nreturn r;")
+
+        #expect(output.contains("template string"), "output was: \(output)")
+        #expect(output.contains("line 1, column 40"), "output was: \(output)")
+    }
+}
+
+/// The arguments of ``UnclosedEchoTool``.
+@Generable
+struct UnclosedEchoArguments {
+    /// The text to give back.
+    let text: String
+}
+
+/// A verb that gives back its text.
+struct UnclosedEchoTool: Tool {
+    let name = "say"
+    let description = "Gives back the text."
+    func call(arguments: UnclosedEchoArguments) async throws -> String {
+        arguments.text
+    }
+}

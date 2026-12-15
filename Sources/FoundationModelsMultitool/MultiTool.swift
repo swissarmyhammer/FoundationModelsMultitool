@@ -844,7 +844,12 @@ public struct MultiTool: Tool {
             // comes next. A message that names an unknown path is about that
             // path, and a message about a missing Node.js global (see
             // ``UnavailableGlobalHint``) names no path.
-            let hint = AskToolHint.headless(message: interpreterError.message, asksUser: asksUser)
+            // A snippet that does not parse names the construct that it leaves open (see `SnippetUnclosed`).
+            let unclosedHint =
+                (try? interpreter.checkSyntax(of: arguments.code)) == nil
+                ? SnippetUnclosed.hint(for: arguments.code) : nil
+            let hint = unclosedHint
+                ?? AskToolHint.headless(message: interpreterError.message, asksUser: asksUser)
                 ?? resolution?.text
                 ?? UnavailableGlobalHint.hint(message: interpreterError.message)
                 ?? EmptyListHint.hint(message: interpreterError.message, snippet: arguments.code)
