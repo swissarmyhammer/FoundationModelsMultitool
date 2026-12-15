@@ -99,7 +99,7 @@ public struct EnvironmentGraph: GraphQLEndpoint, ReadOnlyGraphGroupSource {
 
     /// The root query fields of the endpoint. Each one is a field of the group
     /// `environment` with the same name.
-    static let queryFields = ["now", "os", "variables"]
+    static let queryFields = ["now", "os", "variables", "workingDirectory", "cwd"]
 
     /// The group `environment` of the namespace: a graph with no changes,
     /// because the endpoint keeps no state and has no change feed.

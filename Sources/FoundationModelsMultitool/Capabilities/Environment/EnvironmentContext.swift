@@ -8,6 +8,7 @@
 // process, the real host, the real clock, or the real time zone.
 
 import Foundation
+import FoundationModelsExtras
 
 /// The inputs that the verbs of `tools.environment` read: the environment
 /// variables, the facts of the operating system, the clock, and the time
@@ -31,6 +32,9 @@ struct EnvironmentContext: Sendable {
     /// The time zone that a verb uses to show a date.
     let timeZone: TimeZone
 
+    /// Gives the absolute path of the working directory of the session. A field calls it at each call.
+    let workingDirectory: @Sendable () -> String
+
     /// Makes a context. Each input that the caller does not give reads the
     /// real process.
     ///
@@ -43,15 +47,22 @@ struct EnvironmentContext: Sendable {
     ///     clock, read at each call.
     ///   - timeZone: The time zone that a verb uses. Defaults to the current
     ///     time zone of the system.
+    ///   - workingDirectory: Gives the working directory of the session.
+    ///     Defaults to the working directory of the tool context of the call,
+    ///     or else of the process, read at each call.
     init(
         variables: @escaping @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment },
         operatingSystem: @escaping @Sendable () -> OperatingSystemResult = { OperatingSystemResult.readFromHost() },
         now: @escaping @Sendable () -> Date = { Date() },
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .current,
+        workingDirectory: @escaping @Sendable () -> String = {
+            ToolContext.current?.workingDirectory?.path ?? FileManager.default.currentDirectoryPath
+        }
     ) {
         self.variables = variables
         self.operatingSystem = operatingSystem
         self.now = now
         self.timeZone = timeZone
+        self.workingDirectory = workingDirectory
     }
 }

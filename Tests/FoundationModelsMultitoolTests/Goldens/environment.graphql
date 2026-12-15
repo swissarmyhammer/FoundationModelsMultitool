@@ -88,6 +88,16 @@ type Query {
   os: OperatingSystem!
 
   """
+  The absolute path of the working directory of the session: the folder that a relative path and a shell command start from.
+  """
+  workingDirectory: String!
+
+  """
+  The same as workingDirectory: the absolute path of the working directory.
+  """
+  cwd: String!
+
+  """
   The environment variables of the process in name order, each value as the process has it. With no argument, each variable. name and prefix together give NAME_AND_PREFIX.
   """
   variables(

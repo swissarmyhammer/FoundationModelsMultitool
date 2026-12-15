@@ -88,8 +88,12 @@ struct EnvironmentGraphTests {
         let zone = try #require(TimeZone(identifier: losAngeles))
         return EnvironmentGraph(
             context: EnvironmentContext(
-                variables: variables, operatingSystem: { host }, now: { instant }, timeZone: zone))
+                variables: variables, operatingSystem: { host }, now: { instant }, timeZone: zone,
+                workingDirectory: { workingDirectory }))
     }
+
+    /// The injected working directory of the session.
+    private static let workingDirectory = "/work/project"
 
     /// The name and the value of each variable of a `variables` reply.
     ///
@@ -168,6 +172,28 @@ struct EnvironmentGraphTests {
             "{ now(timeZone: \"\(Self.unknownZone)\") { date } }", on: Self.makeGraph())
 
         #expect(reply.codes == ["UNKNOWN_TIME_ZONE"])
+    }
+
+    // MARK: - workingDirectory
+
+    /// `workingDirectory` and its short name `cwd` give the working directory of the session.
+    @Test("workingDirectory and cwd give the working directory of the session")
+    func workingDirectoryAndCwdGiveTheWorkingDirectory() async throws {
+        let reply = try await GraphQLReply.run("{ workingDirectory cwd }", on: Self.makeGraph())
+
+        #expect(reply.data?["workingDirectory"] as? String == Self.workingDirectory)
+        #expect(reply.data?["cwd"] as? String == Self.workingDirectory)
+    }
+
+    /// The default working directory is the one of the tool context of the call.
+    @Test("the default working directory is the working directory of the tool context")
+    func defaultWorkingDirectoryIsTheOneOfTheToolContext() throws {
+        let folder = URL(fileURLWithPath: "/tmp/session-folder", isDirectory: true)
+        let session = LeasedSession(workingDirectory: folder)
+
+        let read = ToolContext.$current.withValue(session.context) { EnvironmentContext().workingDirectory() }
+
+        #expect(read == folder.path)
     }
 
     // MARK: - os

@@ -122,6 +122,16 @@ struct EnvironmentGraphResolver: Sendable {
         try await OperatingSystem(context: environment).call(arguments: OperatingSystemArguments())
     }
 
+    /// Resolves `Query.workingDirectory` and `Query.cwd`: the working directory of the session.
+    ///
+    /// - Parameters:
+    ///   - context: The context of the call.
+    ///   - arguments: No argument.
+    /// - Returns: The absolute path of the working directory.
+    func workingDirectory(context _: EnvironmentGraphContext, arguments _: NoArguments) -> String {
+        environment.workingDirectory()
+    }
+
     /// Resolves `Query.variables` through the `variables` verb: the same
     /// filter, and each value as the process has it.
     ///
@@ -189,6 +199,12 @@ struct EnvironmentGraphAPI: API {
                     "The current date and the current time. An unknown time zone gives UNKNOWN_TIME_ZONE.")
                 Field("os", at: EnvironmentGraphResolver.os)
                     .description("The facts of the operating system and of the host.")
+                Field("workingDirectory", at: EnvironmentGraphResolver.workingDirectory)
+                    .description(
+                        "The absolute path of the working directory of the session: the folder that a relative "
+                            + "path and a shell command start from.")
+                Field("cwd", at: EnvironmentGraphResolver.workingDirectory)
+                    .description("The same as workingDirectory: the absolute path of the working directory.")
                 Field("variables", at: EnvironmentGraphResolver.variables) {
                     Argument("name", at: \.name)
                         .description(
