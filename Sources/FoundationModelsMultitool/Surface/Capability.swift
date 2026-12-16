@@ -63,9 +63,22 @@ public protocol Capability: Sendable {
     /// list before the expansion into verbs. The default collects the groups of each tool of ``tools`` that is
     /// `GraphQLCatalogGroupProviding`.
     var graphQLGroups: [GraphQLCatalogGroup] { get }
+
+    /// Ends what this capability started for its session and that would go
+    /// on with no end: a watch of a folder, a task, an open file.
+    ///
+    /// `MultiTool.Registry.close()` calls it at the end of the session. When
+    /// the call returns, nothing of the capability runs for the session, and
+    /// no later call starts it again. A second call does nothing. The default
+    /// does nothing: a capability that starts nothing has nothing to end.
+    func close() async
 }
 
 extension Capability {
+    /// Does nothing: the capability started nothing that goes on after its
+    /// session.
+    public func close() async {}
+
     /// The groups of each tool of ``tools`` that is
     /// `GraphQLCatalogGroupProviding`, in tool order.
     public var graphQLGroups: [GraphQLCatalogGroup] {

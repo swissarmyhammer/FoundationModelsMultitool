@@ -141,4 +141,18 @@ public struct FilesCapability: Capability {
         self.tools = [try FilesTool(context: context)]
         self.graph = FilesGraph(context: context, folderWatch: folderWatch)
     }
+
+    /// Ends the watch of the session folder that a `cursor` or a `changes`
+    /// call of the `files` endpoint started, and ends each running `changes`
+    /// subscription. When the call returns, the folder watcher of the host
+    /// does not watch the session folder for this capability, and no later
+    /// call starts the watch again. A second call does nothing.
+    ///
+    /// `MultiTool.Registry.close()` calls it at the end of the session. The
+    /// tool and the endpoint still read and write the files after it, with no
+    /// watch of the disk; a `changes` subscription ends at once with
+    /// `ENDPOINT_CLOSED`.
+    public func close() async {
+        await graph.close()
+    }
 }

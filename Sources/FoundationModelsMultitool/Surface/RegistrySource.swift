@@ -264,7 +264,8 @@ extension MultiTool {
                 graphQLGroups: graphQLGroups,
                 innerCallCheck: innerCallCheck,
                 directTools: direct.nounTools,
-                directOnlyTools: direct.directOnlyTools
+                directOnlyTools: direct.directOnlyTools,
+                capabilityCloses: capabilityCloses()
             )
         }
 

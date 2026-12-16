@@ -35,6 +35,12 @@
 // The feed starts at the first `cursor` or `changes` call: it starts the
 // watch, then reads the first tree. A change during that first read starts
 // one more read, so no change after the cursor is lost.
+//
+// The watch ends at the close of the feed, and at the latest at the release
+// of the feed. The host closes the registry at the end of its session
+// (`MultiTool.Registry.close()`), so the watch does not wait for the release
+// of each copy of the endpoint. The close also ends each running `changes`
+// subscription, and a later one ends at once with `ENDPOINT_CLOSED`.
 
 import FolderWatch
 import Foundation
@@ -49,9 +55,10 @@ import Logging
 /// it.
 ///
 /// Each endpoint and the context of each call hold the feed, so a running
-/// subscription keeps its feed. The feed holds the tree state, and the reader
-/// of the batches of the watch holds the tree state only weakly, so the last
-/// release of the feed stops the watch.
+/// subscription keeps its feed. ``close()`` stops the watch at the end of the
+/// session. The feed holds the tree state, and the reader of the batches of
+/// the watch holds the tree state only weakly, so the last release of a feed
+/// that nothing closed also stops the watch.
 final class FilesGraphChangeFeed: Sendable {
     /// The change log: the cursor and the changes of the tree. Its key is the
     /// path of an item (``IDChangeLog``).
@@ -90,12 +97,27 @@ final class FilesGraphChangeFeed: Sendable {
     ///   changes from now on.
     /// - Returns: The stream of the entries. When the watch could not start,
     ///   the stream ends at once with ``FilesGraphError/watchNotStarted``.
+    ///   After ``close()``, it ends at once with
+    ///   ``ComposedGraphQLEndpointClosed``.
     func changes(after cursor: String?) async -> IDChangeLog.Changes {
         let log = await readyLog
         if let failure = await tree.watchFailure {
             return AsyncThrowingStream { continuation in continuation.finish(throwing: failure) }
         }
         return await log.changes(after: cursor)
+    }
+
+    /// Closes the feed at the end of its session: it stops the watch of the
+    /// disk, and it ends each running `changes` subscription. When the call
+    /// returns, the folder watcher of the host does not watch the session
+    /// folder for this feed, and the feed starts no watch again. A second call
+    /// does nothing.
+    ///
+    /// The `cursor` query and the mutations still run after the close, as
+    /// with no watch of the disk. A `changes` subscription after the close
+    /// ends at once with ``ComposedGraphQLEndpointClosed``.
+    func close() async {
+        await tree.close()
     }
 
     /// The number of the reads that the batches of the watch started. A test
@@ -165,6 +187,11 @@ actor FilesGraphTreeState {
         /// The watch could not start. The feed gives no change of the disk,
         /// and each `changes` subscription ends with the error.
         case failed(FilesGraphError)
+
+        /// The session ended (``close()``). The feed watches nothing and
+        /// starts no watch, and each `changes` subscription ends with
+        /// ``ComposedGraphQLEndpointClosed``.
+        case closed
     }
 
     /// The state of the watch of the disk.
@@ -178,12 +205,14 @@ actor FilesGraphTreeState {
         return true
     }
 
-    /// The error of a watch that could not start, or `nil`.
-    var watchFailure: FilesGraphError? {
-        guard case .failed(let failure) = watch else {
-            return nil
+    /// The error that ends each `changes` subscription at once, or `nil`: the
+    /// error of a watch that could not start, or the error of a closed feed.
+    var watchFailure: (any Error)? {
+        switch watch {
+        case .failed(let failure): failure
+        case .closed: ComposedGraphQLEndpointClosed()
+        case .noWatcher, .notStarted, .watching: nil
         }
-        return failure
     }
 
     /// The logger of the reads that the batches of the watch start, or `nil`
@@ -244,6 +273,38 @@ actor FilesGraphTreeState {
         if case .watching(_, let reader) = watch {
             reader.cancel()
         }
+    }
+
+    /// Closes the state at the end of its session: it stops the watch of the
+    /// disk and the reader of its batches, and it ends each subscription of
+    /// the log. When the call returns, the folder watcher does not watch the
+    /// session folder for this state, the reader ended, and each read that a
+    /// batch or a caller put in the line before the close ended. A second
+    /// call does nothing.
+    ///
+    /// A start that runs during the close finds the closed state when its
+    /// stream started, and stops its own watch (``watchAndReadFirstTree()``).
+    func close() async {
+        let ended = watch
+        watch = .closed
+        if case .watching(let watched, let reader) = ended {
+            await Self.stop(watched, readBy: reader)
+        }
+        await lastTurn?.value
+        await log.finishAll()
+    }
+
+    /// Stops a watch, and waits for the end of the task that reads its
+    /// batches. The state is closed before the call, so a batch that the
+    /// reader still holds starts no read (``take(_:)``).
+    ///
+    /// - Parameters:
+    ///   - watched: The watch.
+    ///   - reader: The task that reads the batches of the watch.
+    private static func stop(_ watched: WatchedFolder, readBy reader: Task<Void, Never>) async {
+        await watched.stop()
+        reader.cancel()
+        await reader.value
     }
 
     /// Starts the watch and reads the first tree, one time. Each caller waits
@@ -311,9 +372,21 @@ actor FilesGraphTreeState {
     /// The start waits only for the start of the stream, and not for the
     /// proof of the stream. The batch `.live` of the proof comes later, and
     /// its read finds each change that the stream lost before the proof.
+    ///
+    /// The state is an actor, so ``close()`` can run while the stream starts.
+    /// The watch of a closed state stops at once: a session that ended during
+    /// its first `cursor` call leaves no watch.
     private func watchAndReadFirstTree() async {
         if case .notStarted(let watcher) = watch {
-            watch = await startWatch(with: watcher)
+            let started = await startWatch(with: watcher)
+            switch (watch, started) {
+            case (.closed, .watching(let watched, let reader)):
+                await Self.stop(watched, readBy: reader)
+            case (.closed, _):
+                break
+            default:
+                watch = started
+            }
         }
         items = await read()
     }
@@ -362,8 +435,13 @@ actor FilesGraphTreeState {
     /// A refused marker goes to the log one time: no proof can come, so the
     /// session folder is "not watched". Its events still come.
     ///
+    /// A batch after the close does nothing: the session ended.
+    ///
     /// - Parameter batch: The batch.
     private func take(_ batch: FolderChanges) async {
+        guard case .watching = watch else {
+            return
+        }
         if case .markerRefused(let failure) = batch.compareReason, !hasLoggedNotWatched {
             hasLoggedNotWatched = true
             MultitoolTelemetry.logger.log(

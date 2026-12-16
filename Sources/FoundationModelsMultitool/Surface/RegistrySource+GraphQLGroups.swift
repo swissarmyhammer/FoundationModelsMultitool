@@ -54,6 +54,22 @@ extension MultiTool.RegistrySource {
         return ofCapabilities + ofTheHost
     }
 
+    /// The close of every capability, in capability order: what
+    /// `MultiTool.Registry.close()` runs at the end of the session.
+    ///
+    /// The closes are read from ``registrations``, as the groups of the
+    /// capabilities are: the registry keeps no capability. A rebuild keeps
+    /// each capability, or takes the refreshed form of an `MCPCapability`,
+    /// so each registry of one source closes the same capabilities.
+    ///
+    /// - Returns: the closes.
+    func capabilityCloses() -> [@Sendable () async -> Void] {
+        registrations.compactMap { registration in
+            guard case .capability(let capability) = registration else { return nil }
+            return { await capability.close() }
+        }
+    }
+
     /// Examines the groups, and keeps one group for each name.
     ///
     /// - Parameter groups: the groups of the capabilities, in capability

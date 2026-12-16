@@ -29,10 +29,15 @@
 // already hold a cursor from before it: each id of the repository is then
 // `added`, and the client reads them again.
 //
-// The feed is owned by the endpoint (`GitCapability.graph`), and the watch runs
-// until the endpoint is freed; a running subscription also keeps it alive. If
-// the stream of a watched folder ends (the host stopped its watcher), the feed
-// goes to the log and refuses with `WATCH_ENDED`, and it does not look live.
+// The feed is owned by the endpoint (`GitCapability.graph`). The watch runs
+// until the close of the feed, and at the latest until the endpoint is freed; a
+// running subscription also keeps a feed that nothing closed alive. The host
+// closes the registry at the end of its session (`MultiTool.Registry.close()`),
+// so the watch does not wait for the release of each copy of the endpoint: the
+// close stops the watch, ends each running subscription, and makes the feed
+// refuse with `ENDPOINT_CLOSED`. If the stream of a watched folder ends with no
+// close (the host stopped its watcher), the feed goes to the log and refuses
+// with `WATCH_ENDED`, and it does not look live.
 //
 // With no folder watcher (`FilesFolderWatch.none`) the repository has no watch,
 // and no change could come: the feed refuses with `NO_CHANGE_FEED`. A host
@@ -53,7 +58,8 @@ import GraphQL
 /// The endpoint holds the feed (`GitCapability.graph` owns the endpoint), and a
 /// running subscription also holds it through its context. The tasks that read
 /// the batches of the watch hold the feed only weakly, so the watch runs until
-/// the last holder lets the feed go, and its release stops the watch.
+/// ``close()``, or until the last holder lets a feed that nothing closed go:
+/// its release stops the watch.
 actor GitChangeFeed {
     /// The change log. Its key is the id of a change (``GitRepositoryState``).
     private let log = IDChangeLog()
@@ -73,6 +79,11 @@ actor GitChangeFeed {
         /// reader is the task that reads the batches of one folder, and the
         /// release of the feed cancels it.
         case watching([WatchedFolder], readers: [Task<Void, Never>])
+
+        /// The session ended (``close()``). The feed watches nothing and
+        /// starts no watch, and each `cursor` and each `changes` subscription
+        /// gets ``ComposedGraphQLEndpointClosed``.
+        case closed
     }
 
     /// The state of the watch.
@@ -153,13 +164,55 @@ actor GitChangeFeed {
     ///
     /// - Returns: The log.
     /// - Throws: The error that the feed refuses with: ``GitGraphError/gitFailed(reason:)``,
-    ///   ``GitGraphError/noChangeFeed`` or ``GitGraphError/watchNotStarted``.
+    ///   ``GitGraphError/noChangeFeed`` or ``GitGraphError/watchNotStarted``, and
+    ///   ``ComposedGraphQLEndpointClosed`` after ``close()``.
     func readyLog() async throws -> IDChangeLog {
         await start()
-        if case .refused(let refusal) = watch {
-            throw refusal
+        switch watch {
+        case .refused(let refusal): throw refusal
+        case .closed: throw ComposedGraphQLEndpointClosed()
+        case .notStarted, .watching: return log
         }
-        return log
+    }
+
+    /// Closes the feed at the end of its session: it stops the watch of each
+    /// folder of the repository, and it ends each running `changes`
+    /// subscription. When the call returns, the folder watcher of the host
+    /// watches no folder for this feed, and the feed starts no watch again. A
+    /// second call does nothing.
+    ///
+    /// When the call returns, each reader of the batches ended, and so did
+    /// each read that a batch put in the line before the close.
+    ///
+    /// A start that runs during the close finds the closed feed when its
+    /// streams started, and stops its own watch (``watchAndReadFirstState()``).
+    /// The end of the streams is not the end of ``endWatch()``: the feed is
+    /// closed before they end, so nothing goes to the log.
+    func close() async {
+        let ended = watch
+        watch = .closed
+        if case .watching(let folders, let readers) = ended {
+            await Self.stop(folders, readBy: readers)
+        }
+        await lastRead?.value
+        await log.finishAll()
+    }
+
+    /// Stops the watch of some folders, and waits for the end of the tasks
+    /// that read their batches. The feed is closed before the call, so a batch
+    /// that a reader still holds starts no read (``takeBatch()``).
+    ///
+    /// - Parameters:
+    ///   - folders: The watched folders.
+    ///   - readers: The tasks that read the batches of the folders.
+    private static func stop(_ folders: [WatchedFolder], readBy readers: [Task<Void, Never>]) async {
+        for folder in folders {
+            await folder.stop()
+        }
+        for reader in readers {
+            reader.cancel()
+            await reader.value
+        }
     }
 
     /// The changes after a cursor, once the watch runs and the first state is
@@ -199,11 +252,24 @@ actor GitChangeFeed {
 
     /// Starts the watch, then reads the first state. The watch starts first,
     /// so a change during the read starts one more read.
+    ///
+    /// The feed is an actor, so ``close()`` can run while the streams start.
+    /// The watch of a closed feed stops at once: a session that ended during
+    /// its first `cursor` call leaves no watch.
     private func watchAndReadFirstState() async {
         guard case .notStarted(let watcher) = watch, let location else {
             return
         }
-        watch = await startWatch(of: location, with: watcher)
+        let started = await startWatch(of: location, with: watcher)
+        switch (watch, started) {
+        case (.closed, .watching(let folders, let readers)):
+            await Self.stop(folders, readBy: readers)
+            return
+        case (.closed, _):
+            return
+        default:
+            watch = started
+        }
         if state == nil {
             state = await read(location)
         }
@@ -276,9 +342,10 @@ actor GitChangeFeed {
     /// Takes one batch of the watch: it puts a read in the line, and the read
     /// records the difference as one change. The feed reads no path of the
     /// batch. When a read of a batch waits for its turn already, the batch puts
-    /// no read in the line: that read starts after the batch.
+    /// no read in the line: that read starts after the batch. A batch after the
+    /// close does nothing: the session ended.
     private func takeBatch() {
-        guard !isBatchReadWaiting else {
+        guard case .watching = watch, !isBatchReadWaiting else {
             return
         }
         isBatchReadWaiting = true

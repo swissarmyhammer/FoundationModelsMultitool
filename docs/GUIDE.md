@@ -112,6 +112,25 @@ let builder = MultiTool.Builder(mode: .open)
     .withFiles(root: workspaceURL, folderWatch: .watcher(folderWatcher))
 ```
 
+Close the registry when you close the session, or tear its tool surface down:
+
+```swift
+let registry = try builder.buildRegistry()
+// ... the session runs ...
+await registry.close()
+```
+
+The first `cursor` or `changes` call of the `files` endpoint starts the watch,
+and the endpoint holds it. The registry, each mounted tool and each staged
+registry hold a copy of that endpoint, so with no close the watch runs until
+the last of them is released: your one `FolderWatcher` then still watches the
+folder of a session that ended. `close()` stops the watch before it returns,
+ends each running `changes` subscription, and starts no watch again. It does
+the same for the watch of the git capability. The registry, its direct mode
+copy and each registry that `rebuildRegistry()` gives share their
+capabilities, so you close one of them. A `changes` subscription after the
+close ends with `ENDPOINT_CLOSED`.
+
 Give `excludePatterns` to hide files from the search verbs. The patterns use
 the gitignore syntax, and they are relative to `root`:
 
@@ -578,7 +597,9 @@ These are the rules of the group:
   count on one change for one operation. When the first read of the feed fails
   (git is in the middle of a write), the next read is recorded against an empty
   state: each id is then `added`. The feed belongs to the capability (the `git`
-  endpoint that `GitCapability` holds) and runs until the capability is freed. A
+  endpoint that `GitCapability` holds). Its watch runs until the host closes the
+  registry (`MultiTool.Registry.close()`), and at the latest until the capability
+  is freed; after the close, `cursor` and `changes` refuse with `ENDPOINT_CLOSED`. A
   client follows the usual order: query `cursor`, then the state, then subscribe with
   that cursor. With no folder watcher (the default `.none`), the group has no
   change feed: `cursor` and `changes` refuse with `NO_CHANGE_FEED`, and the

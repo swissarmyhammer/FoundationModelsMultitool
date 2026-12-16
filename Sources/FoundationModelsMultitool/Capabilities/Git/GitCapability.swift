@@ -94,4 +94,11 @@ public struct GitCapability: Capability {
         context = GitContext(root: root)
         graph = GitGraph(context: context, folderWatch: folderWatch)
     }
+
+    /// Ends the watch of the repository that a `cursor` or a `gitChanged`
+    /// call of the group started (``GitGraph/close()``).
+    /// `MultiTool.Registry.close()` calls it at the end of the session.
+    public func close() async {
+        await graph.close()
+    }
 }

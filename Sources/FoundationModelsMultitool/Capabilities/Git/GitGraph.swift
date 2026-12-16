@@ -245,6 +245,21 @@ public struct GitGraph: GraphQLEndpoint, SchemaOnlyGroupSource {
             formattedWith: .sortedKeys, context: GitGraphContext(changes: changes))
     }
 
+    /// Closes the endpoint at the end of its session: it stops the watch of
+    /// the repository that a `cursor` or a `changes` call started, and ends
+    /// each running `changes` subscription. When the call returns, the folder
+    /// watcher of the host watches no folder for this endpoint, and no later
+    /// call starts the watch again: `cursor` and `changes` then refuse with
+    /// `ENDPOINT_CLOSED`. The other fields still read the repository. Each
+    /// copy of the endpoint shares the close, and a second call does nothing.
+    ///
+    /// `MultiTool.Registry.close()` calls it for the endpoint of the git
+    /// capability. A host that made the endpoint itself calls it at the end
+    /// of its session.
+    public func close() async {
+        await changes.close()
+    }
+
     /// The Graphiti engine of a call: the schema of the process and the
     /// resolver of this endpoint.
     ///

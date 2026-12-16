@@ -181,6 +181,14 @@ public struct FilesGraph: GraphQLEndpoint {
             formattedWith: .sortedKeys, context: context)
     }
 
+    /// Closes the endpoint at the end of its session: it stops the watch of
+    /// the session folder, and ends each running `changes` subscription
+    /// (``FilesGraphChangeFeed/close()``). Each copy of the endpoint shares
+    /// the close.
+    func close() async {
+        await changes.close()
+    }
+
     /// The context of one call: the change feed of this endpoint.
     private var context: FilesGraphContext {
         FilesGraphContext(changes: changes)

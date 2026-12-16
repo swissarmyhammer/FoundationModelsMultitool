@@ -69,6 +69,12 @@ extension MultiTool {
         /// swap that stages none makes the call fail with a corrective error.
         public let directOnlyTools: [any OperationDescribing]
 
+        /// The close of each capability of this registry, in capability
+        /// order (`Capability.close()`). The registry flattens a capability
+        /// into verb tools and keeps no capability, so `buildRegistry()` reads
+        /// the closes before the expansion, as it reads the ``graphQLGroups``.
+        let capabilityCloses: [@Sendable () async -> Void]
+
         /// Creates a registry pairing a rendered surface with its live tool
         /// instances.
         ///
@@ -98,6 +104,9 @@ extension MultiTool {
         ///   - directOnlyTools: the direct-only tools that `makeSessionTools(selection:embedder:sample:)`
         ///     mounts after the ``directTools`` — see ``directOnlyTools``. Defaults to `[]`. The names
         ///     are examined as those of ``directTools`` are.
+        ///   - capabilityCloses: what ``close()`` runs, in order: the close of each capability
+        ///     whose tools and groups this registry has. Defaults to `[]`: a registry that a host
+        ///     builds by hand closes nothing.
         public init(
             surface: APISurface,
             tools: [String: any Tool],
@@ -105,7 +114,8 @@ extension MultiTool {
             graphQLGroups: [GraphQLCatalogGroup] = [],
             innerCallCheck: InnerCallCheck? = nil,
             directTools: [any OperationDescribing] = [],
-            directOnlyTools: [any OperationDescribing] = []
+            directOnlyTools: [any OperationDescribing] = [],
+            capabilityCloses: [@Sendable () async -> Void] = []
         ) {
             self.surface = surface
             self.tools = tools
@@ -114,6 +124,36 @@ extension MultiTool {
             self.innerCallCheck = innerCallCheck
             self.directTools = directTools
             self.directOnlyTools = directOnlyTools
+            self.capabilityCloses = capabilityCloses
+        }
+
+        /// Closes the registry at the end of its session: each capability
+        /// ends what it started for the session and that would go on with no
+        /// end (`Capability.close()`). The files capability stops its watch
+        /// of the session folder, and the git capability stops its watch of
+        /// the repository, so the ONE folder watcher of the host watches no
+        /// folder of a closed session.
+        ///
+        /// A host calls it one time when it closes the session, or tears the
+        /// tool surface down. When the call returns, each watch is stopped: no
+        /// event of the session folder reaches the session, and each running
+        /// `changes` subscription of `files` and of `git` ended. A second call
+        /// does nothing.
+        ///
+        /// The close does not wait for the release of the tools. A watch that
+        /// a `cursor` call started is held by the endpoint of its group, and a
+        /// host, a mounted tool, a staged registry and a composed endpoint can
+        /// each hold a copy of that endpoint. With no close, the watch stops
+        /// only when the last of them is released.
+        ///
+        /// The capabilities are shared: this registry, its ``directMode()``
+        /// copy and each registry that `RegistrySource.rebuildRegistry()`
+        /// renders from the same registrations have the same capabilities.
+        /// So the close of one of them is the close of each.
+        public func close() async {
+            for close in capabilityCloses {
+                await close()
+            }
         }
 
         /// Returns a copy of this registry in **direct mode**: `runCode` is
@@ -132,7 +172,7 @@ extension MultiTool {
             Registry(
                 surface: surface, tools: tools, isDirectMode: true, graphQLGroups: graphQLGroups,
                 innerCallCheck: innerCallCheck, directTools: directTools,
-                directOnlyTools: directOnlyTools)
+                directOnlyTools: directOnlyTools, capabilityCloses: capabilityCloses)
         }
 
         /// The session-facing operations this registry surfaces —
