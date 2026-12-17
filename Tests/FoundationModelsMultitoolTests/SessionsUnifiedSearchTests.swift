@@ -1,8 +1,10 @@
 // `SessionsUnifiedSearchTests` — the group `sessions` in the unified search:
-// the root field `search(query:first:nouns:after:)` of `sah` (Extras
-// `docs/SHARED-SURFACES.md`, "The unified search"; card `^n6pvmys`). The
-// search page of `searchSessions` gives the rows of the unified search, so the
-// composer finds `sessions` as a search group with no change of its own.
+// the root field `search(query:first:nouns:after:folder:trashed:)` of `sah`
+// (Extras `docs/SHARED-SURFACES.md`, "The unified search"; card `^n6pvmys`).
+// The search page of `searchSessions` gives the rows of the unified search, so
+// the composer finds `sessions` as a search group with no change of its own.
+// The page also gives `rowHits`, so each row of a session has its hits, and
+// `searchSessions` takes `folder` and `trashed`, so the root gives it both.
 //
 // `sessions` is a `server` group, not a `sessionFolder` group: a call with no
 // session and no `nouns` still gives its section.
@@ -12,6 +14,7 @@
 
 import Foundation
 import FoundationModelsExtras
+import FoundationModelsMetadataRegistry
 import GraphQL
 import Testing
 
@@ -28,8 +31,31 @@ struct SessionsUnifiedSearchTests {
     /// The snippet of the hit of the found session.
     private static let snippet = "the retry budget is 3"
 
-    /// The number of hits of the found session.
-    private static let hitCount = 1
+    /// The number of hits of the found session: more than the hits that the page gives.
+    private static let hitCount = 3
+
+    /// The entry id of the hit of the found session: the entry that a client scrolls to.
+    private static let entryID = "turn-7"
+
+    /// The author of the hit of the found session.
+    private static let author = "Scout"
+
+    /// The time of the hit of the found session.
+    private static let hitDate = Date(timeIntervalSince1970: 1_780_000_000)
+
+    /// The matched word of the hit, and its place in ``snippet``.
+    private static let term = "retry"
+
+    /// The range of ``term`` in ``snippet``.
+    private static let termRange = 4..<9
+
+    /// The folder of the tab of the client.
+    private static let tabFolder = "/tmp/unified-search-tab"
+
+    /// The selection of a section with the hits of each row.
+    private static let hitsSelection =
+        "{ sections { noun rows { id hitCount hits { entryId kind author at snippet ranges { start end } terms } } "
+        + "error { code message } } }"
 
     /// The cursor of the next page that the fake searcher gives.
     private static let nextCursor = "page-2"
@@ -72,8 +98,12 @@ struct SessionsUnifiedSearchTests {
                             session: found.id, hitCount: SessionsUnifiedSearchTests.hitCount,
                             hits: [
                                 SessionSearchHit(
-                                    entryID: nil, kind: .agent, author: nil, date: nil,
-                                    snippet: SessionsUnifiedSearchTests.snippet, ranges: [], terms: [])
+                                    entryID: SessionsUnifiedSearchTests.entryID, kind: .agent,
+                                    author: SessionsUnifiedSearchTests.author,
+                                    date: SessionsUnifiedSearchTests.hitDate,
+                                    snippet: SessionsUnifiedSearchTests.snippet,
+                                    ranges: [SessionsUnifiedSearchTests.termRange],
+                                    terms: [SessionsUnifiedSearchTests.term])
                             ])
                     ],
                     externalSessions: [], nextCursor: SessionsUnifiedSearchTests.nextCursor, unavailableFolders: [],
@@ -140,5 +170,116 @@ struct SessionsUnifiedSearchTests {
         let response = try await Setup().run(Search.search(Self.query), session: nil)
 
         #expect(Search.nouns(of: response).contains(SessionNames.session.singular), "\(response)")
+    }
+
+    // MARK: - The folder and the Trash
+
+    @Test("the folder of the root search goes to the searcher as the folder of the tab")
+    func theFolderGoesToTheSearcher() async throws {
+        let setup = Setup()
+
+        _ = try await setup.run(Search.search(Self.query + ", folder: \"\(Self.tabFolder)\""))
+
+        #expect(try await setup.searcher.onlyRequest().preferredFolder?.path == Self.tabFolder)
+    }
+
+    @Test("with no folder, the searcher gets no folder of the tab")
+    func noFolderGivesNoFolderOfTheTab() async throws {
+        let setup = Setup()
+
+        _ = try await setup.run(Search.search(Self.query))
+
+        #expect(try await setup.searcher.onlyRequest().preferredFolder == nil)
+    }
+
+    @Test("a folder that is not absolute gives the error of the sessions in their section, and the other sections stay")
+    func relativeFolderIsTheErrorOfTheSectionOfTheSessions() async throws {
+        let response = try await Setup().run(Search.search("query: \"fuji\", folder: \"tab\""))
+
+        #expect(
+            Search.shortForms(of: response) == [
+                "apple:-:Fuji,Gala", "session:\(SessionsRefusal.Kind.invalidSession.rawValue):", "zebra:-:Zed",
+            ], "\(response)")
+    }
+
+    @Test("trashed true of the root search also searches the sessions in the Trash")
+    func trashedAlsoSearchesTheTrash() async throws {
+        let setup = Setup()
+
+        _ = try await setup.run(Search.search(Self.query + ", trashed: true"))
+
+        #expect(try await setup.searcher.onlyRequest().query.expression == Self.expression(withTrash: true))
+    }
+
+    @Test("with no trashed, the root search does not search the sessions in the Trash")
+    func noTrashedDoesNotSearchTheTrash() async throws {
+        let setup = Setup()
+
+        _ = try await setup.run(Search.search(Self.query))
+
+        #expect(try await setup.searcher.onlyRequest().query.expression == Self.expression(withTrash: false))
+    }
+
+    /// Gives the expression that the searcher gets for the query `retry`.
+    ///
+    /// - Parameter withTrash: `true` for a search that also covers the Trash.
+    /// - Returns: The expression.
+    /// - Throws: An error of the parse of the query.
+    private static func expression(withTrash: Bool) throws -> SearchQuery.Expression {
+        let words = try SearchQuery(parsing: term, timeZone: .current).expression
+        guard withTrash else {
+            return words
+        }
+        return .and(
+            words.conjuncts + [try SearchQuery(parsing: "is:trashed || not:trashed", timeZone: .current).expression])
+    }
+
+    // MARK: - The hits
+
+    /// Gives the first row of the section of the sessions of a response.
+    ///
+    /// - Parameter response: The response.
+    /// - Returns: The row.
+    /// - Throws: A failed requirement when the response has no such row.
+    private static func sessionRow(of response: Search.Response) throws -> Map {
+        let section = try #require(
+            Search.sections(of: response).first { section in
+                section["noun"].string == SessionNames.session.singular
+            }, "\(response)")
+        return try #require(section["rows"].array?.first, "\(response)")
+    }
+
+    @Test("the row of a session gives the id of the session and the count of its hits")
+    func theRowGivesTheSessionAndItsHitCount() async throws {
+        let setup = Setup()
+
+        let row = try Self.sessionRow(of: try await setup.run(Search.search(Self.query, selection: Self.hitsSelection)))
+
+        #expect(row["id"].string == setup.found.id.ulidString)
+        #expect(row["hitCount"].int == Self.hitCount)
+    }
+
+    @Test("the hit of the row of a session gives the entry to scroll to, and what the transcript marks")
+    func theHitGivesTheEntryToScrollTo() async throws {
+        let response = try await Setup().run(Search.search(Self.query, selection: Self.hitsSelection))
+
+        let hit = try #require(try Self.sessionRow(of: response)["hits"].array?.first, "\(response)")
+        #expect(hit["entryId"].string == Self.entryID)
+        #expect(hit["kind"].string == SessionsGraphSearchHitKind.agent.rawValue)
+        #expect(hit["author"].string == Self.author)
+        #expect(hit["at"].string == DateTime(Self.hitDate).rfc3339)
+        #expect(hit["snippet"].string == Self.snippet)
+        #expect(hit["ranges"].array?.map { range in [range["start"].int, range["end"].int] }
+            == [[Self.termRange.lowerBound, Self.termRange.upperBound]])
+        #expect(hit["terms"].array?.compactMap(\.string) == [Self.term])
+    }
+
+    @Test("the row of a noun whose search gives no hits has no hit beside the rows of the sessions")
+    func theOtherRowsHaveNoHit() async throws {
+        let response = try await Setup().run(Search.search("query: \"fuji\"", selection: Self.hitsSelection))
+
+        let apples = try #require(Search.sections(of: response).first, "\(response)")
+        #expect(apples["rows"].array?.map { row in row["hitCount"].int } == [0, 0], "\(response)")
+        #expect(apples["rows"].array?.map { row in row["hits"].array?.count } == [0, 0], "\(response)")
     }
 }

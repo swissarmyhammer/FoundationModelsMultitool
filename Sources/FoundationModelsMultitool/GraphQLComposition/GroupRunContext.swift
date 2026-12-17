@@ -72,7 +72,7 @@ final class GroupRunContext: Sendable {
     private let searchRequests = Mutex<[String: UnifiedSearchRequest]>([:])
 
     /// The result of each selection of the root field `search` of a delegating run, by its response key.
-    private let searchResults: [String: FoundationModelsExtras.SearchResult]
+    private let searchResults: [String: UnifiedSearchResult]
 
     /// Makes the context of one call.
     ///
@@ -128,7 +128,7 @@ final class GroupRunContext: Sendable {
     ///
     /// - Parameter key: The response key of the selection.
     /// - Returns: The result, or `nil` when the fan-out did not run the selection.
-    func searchResult(underKey key: String) -> FoundationModelsExtras.SearchResult? {
+    func searchResult(underKey key: String) -> UnifiedSearchResult? {
         searchResults[key]
     }
 

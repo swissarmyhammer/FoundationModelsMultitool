@@ -282,6 +282,7 @@ struct SessionsGraphAPI: API {
             .addToolkitScalars()
             .addToolkitIDScalar()
             .addUnifiedSearchTypes()
+            .addUnifiedSearchHitTypes()
             .add {
                 kindEnum()
                 stateEnum()

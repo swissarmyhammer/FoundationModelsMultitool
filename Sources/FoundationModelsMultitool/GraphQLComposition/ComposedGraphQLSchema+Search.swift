@@ -17,6 +17,11 @@
 // - The warnings, the notices and the other `extensions` keys of the search
 //   of each group go into the response under the response key of the
 //   selection of `search`.
+// - The folder and the trashed flag of the root go to each group whose search
+//   field takes them. A group that refuses one, for example a folder that is
+//   not absolute, gives its error in its section.
+// - A group whose search page has `rowHits` gives the hits of each row
+//   (`UnifiedSearchHits.swift`).
 
 import Foundation
 import FoundationModelsExtras
@@ -38,7 +43,7 @@ struct UnifiedSearchCall: Sendable {
 /// `extensions` keys of the searches of its groups.
 struct UnifiedSearchOutcome: Sendable {
     /// The result of the selection.
-    let result: FoundationModelsExtras.SearchResult
+    let result: UnifiedSearchResult
 
     /// The warnings of the searches of the groups, each message after the name of its group.
     let warnings: [ResponseWarning]
@@ -58,7 +63,7 @@ private struct UnifiedSearchSectionRun: Sendable {
     let group: String
 
     /// The section, with its rows or its error.
-    let section: SearchSection
+    let section: UnifiedSearchSection
 
     /// The filter keys that the group does not know, or `nil` when its search failed.
     let unknownKeys: Set<String>?
@@ -98,6 +103,18 @@ private struct UnifiedSearchPageData: Decodable {
 
     /// The filter keys that no item has.
     let unknownKeys: [String]
+
+    /// The hits of each row of ``rows``, in the order of the rows, or `nil` for a group that gives no hits.
+    let rowHits: [UnifiedSearchRowHits]?
+
+    /// The rows of the root field: each row with its hits. A row has no hit when the group gives no hits, or when
+    /// the page does not have one `rowHits` for each row.
+    var rootRows: [UnifiedSearchRow] {
+        guard let rowHits, rowHits.count == rows.count else {
+            return rows.map { row in UnifiedSearchRow(row: row, hits: .none) }
+        }
+        return zip(rows, rowHits).map { row, hits in UnifiedSearchRow(row: row, hits: hits) }
+    }
 }
 
 extension ComposedGraphQLSchema {
@@ -149,7 +166,7 @@ extension ComposedGraphQLSchema {
         let unknownKeys = known.first.map { first in known.reduce(first) { all, keys in all.intersection(keys) } }
         let noticePath = OperationType.query.rawValue + "." + ComposedUnifiedSearch.fieldName
         return UnifiedSearchOutcome(
-            result: FoundationModelsExtras.SearchResult(
+            result: UnifiedSearchResult(
                 sections: runs.filter(\.isShown).map(\.section)
                     + targets.unknownNouns.map { noun in unknownNounSection(noun, in: call) },
                 unknownKeys: (unknownKeys ?? []).sorted()),
@@ -172,7 +189,7 @@ extension ComposedGraphQLSchema {
     ) async -> UnifiedSearchSectionRun {
         do {
             let json = try await execute(
-                query: sectionDocument(of: group), variables: request.variables, operationName: nil,
+                query: sectionDocument(of: group), variables: request.variables(for: group), operationName: nil,
                 viewer: call.viewer, session: call.session, gate: call.gate, formattedWith: [])
             return try Self.sectionRun(of: group, json: json)
         } catch {
@@ -186,17 +203,23 @@ extension ComposedGraphQLSchema {
         }
     }
 
-    /// Gives the search document of one group: its standard `search` field, with the variables of the request, and
-    /// the fields that the unified search reads.
+    /// Gives the search document of one group: its standard `search` field, with the variables of the request that
+    /// the field takes, and the fields that the unified search reads. The page of a group that gives hits also has
+    /// the hits of each row.
     ///
     /// - Parameter group: The group.
     /// - Returns: The document.
     private func sectionDocument(of group: UnifiedSearchGroup) -> String {
-        let variables = ComposedUnifiedSearch.variableTypes.sorted { first, second in first.key < second.key }
+        let optional = ComposedUnifiedSearch.optionalVariableTypes.filter { name, _ in
+            group.optionalArguments.contains(name)
+        }
+        let variables = ComposedUnifiedSearch.variableTypes.merging(optional) { required, _ in required }
+            .sorted { first, second in first.key < second.key }
         let declarations = variables.map { name, type in "$\(name): \(type)" }.joined(separator: ", ")
         let arguments = variables.map { name, _ in "\(name): $\(name)" }.joined(separator: ", ")
         let rows = GraphQLPage.rowsField + " { " + unifiedSearch.rowFields.joined(separator: " ") + " }"
-        let page = [rows, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField]
+        let hits = group.givesHits ? [UnifiedSearchHits.pageSelection] : []
+        let page = ([rows, GraphQLPage.nextCursorField, GraphQLPage.totalField, GraphQLPage.unknownKeysField] + hits)
             .joined(separator: " ")
         return "query(\(declarations)) { \(group.name) { "
             + "\(GraphQLCatalogGroup.Standard.search)(\(arguments)) { \(page) } } }"
@@ -229,7 +252,8 @@ extension ComposedGraphQLSchema {
         }
         return UnifiedSearchSectionRun(
             group: group.name,
-            section: SearchSection(noun: group.noun, rows: page.rows, nextCursor: page.nextCursor, total: page.total),
+            section: UnifiedSearchSection(
+                noun: group.noun, rows: page.rootRows, nextCursor: page.nextCursor, total: page.total),
             unknownKeys: Set(page.unknownKeys), warnings: response.warnings, notices: response.notices,
             extensions: extensions)
     }
@@ -256,7 +280,8 @@ extension ComposedGraphQLSchema {
         notices: [PersonNotice] = [], extensions: Map? = nil
     ) -> UnifiedSearchSectionRun {
         UnifiedSearchSectionRun(
-            group: group.name, section: SearchSection(noun: group.noun, rows: [], error: error), unknownKeys: nil,
+            group: group.name, section: UnifiedSearchSection(noun: group.noun, rows: [], error: error),
+            unknownKeys: nil,
             warnings: warnings, notices: notices, extensions: extensions)
     }
 
@@ -267,14 +292,14 @@ extension ComposedGraphQLSchema {
     ///   - noun: The noun.
     ///   - call: The session and the gate of the call.
     /// - Returns: The section, with the error ``ComposedUnifiedSearch/unknownNounCode`` and no row.
-    private func unknownNounSection(_ noun: String, in call: UnifiedSearchCall) -> SearchSection {
+    private func unknownNounSection(_ noun: String, in call: UnifiedSearchCall) -> UnifiedSearchSection {
         let nouns = unifiedSearch.groups
             .filter { group in group.isInSession(call.session, sessionGroups: call.gate.sessionGroups) }
             .map(\.noun)
         let known =
             nouns.isEmpty
             ? "This session has no noun to search." : "The nouns to search are: \(nouns.joined(separator: ", "))."
-        return SearchSection(
+        return UnifiedSearchSection(
             noun: noun, rows: [],
             error: SectionError(
                 code: ComposedUnifiedSearch.unknownNounCode, message: "The search has no noun \(noun). \(known)"))

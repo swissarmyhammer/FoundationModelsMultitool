@@ -966,6 +966,21 @@ corrective `GRAPHQL_ONLY_OPERATION`.
   sorted matched keys of the hits. The snippet runs `read session`. Thus
   `sessions` is a section of the root `search` of `sah`. It is a `server`
   group, so it gives its section also for a call with no session.
+- The page of `searchSessions` also gives `rowHits`, the hits of each row in
+  the order of `rows`: `hitCount`, and `hits` with `entryId`, `kind`, `author`,
+  `at`, `snippet`, `ranges` and `terms`. The root `search` puts them on the row
+  of the session, so one call gives the session id and the entry to scroll to.
+- The root `search` of `sah` is
+  `search(query:first:nouns:after:folder:trashed:)`. `folder` and `trashed`
+  go to each noun whose search field takes an argument of that name and type,
+  and the other nouns do not read them. So `folder` is the folder of the tab
+  for `searchSessions` (its sessions come first, and it is not a filter), and
+  `trashed: true` also searches the sessions in the Trash. A row of the root
+  is a `UnifiedSearchRow`: the fields of the shared `SearchRow`, and
+  `hitCount` and `hits`. A noun whose search page has no `rowHits` gives
+  `hitCount` 0 and no hit. A package gives hits with the SDL of
+  `ComposedUnifiedSearch.hitTypeDefinitions()` and a `rowHits` field on its
+  search page.
 
 The `path` of `export session` takes the names of a file of the files that it
 has not already, in the tool: `filePath` and `pathname`, after `file` and

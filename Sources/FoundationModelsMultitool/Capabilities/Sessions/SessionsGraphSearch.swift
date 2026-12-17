@@ -17,7 +17,9 @@
 // `nextCursor`, `unknownKeys` and `total`. The page also has `rows`: the
 // shared `SearchRow` of each item, in the order of the items. The root
 // `search` of `sah` reads them, so `sessions` is a section of the unified
-// search.
+// search. The page also has `rowHits`: the hits of each row, in the order of
+// the rows, in the hit types of the unified search. So a row of a session in
+// the root `search` has the entry of each hit, and a client scrolls to it.
 
 import Foundation
 import FoundationModelsExtras
@@ -243,6 +245,10 @@ struct SessionsGraphSearchConnection: Sendable {
     /// form of the unified search (``row(of:)``).
     let rows: [SearchRow]
 
+    /// The hits of each row of ``rows``, in the order of the rows, in the
+    /// form of the unified search (``rowHits(of:)``).
+    let rowHits: [UnifiedSearchRowHits]
+
     /// Makes the page of one search.
     ///
     /// A folder of a session that the viewer cannot see is not in
@@ -261,6 +267,27 @@ struct SessionsGraphSearchConnection: Sendable {
         unknownKeys = outcome.page.unknownKeys
         total = outcome.page.total
         rows = outcome.matches.map(Self.row(of:))
+        rowHits = outcome.matches.map(Self.rowHits(of:))
+    }
+
+    /// The hits of the row of one session in the unified search: the count
+    /// of the hits of the session, and each hit of the page, the best one
+    /// first, with the values of the same fields of `SessionSearchHit`.
+    ///
+    /// - Parameter match: The result and the facts of its session.
+    /// - Returns: The hits of the row.
+    private static func rowHits(of match: SessionSearchMatch) -> UnifiedSearchRowHits {
+        UnifiedSearchRowHits(
+            hitCount: match.result.hitCount,
+            hits: match.result.hits.map { hit in
+                UnifiedSearchHit(
+                    entryId: hit.entryID, kind: SessionsGraphSearchHitKind(hit.kind).rawValue, author: hit.author,
+                    at: hit.date.map { date in DateTime(date).rfc3339 }, snippet: hit.snippet,
+                    ranges: hit.ranges.map { range in
+                        UnifiedSearchHitRange(start: range.lowerBound, end: range.upperBound)
+                    },
+                    terms: hit.terms)
+            })
     }
 
     /// The row of one session in the unified search. Each value comes from
@@ -474,6 +501,7 @@ extension SessionsGraphAPI {
                     "The count of the sessions of this server that match, or null when the host does not count "
                         + "them. It counts sessions, not the matches of the search.")
             Field(GraphQLPage.rowsField, at: \.rows).description(GraphQLPage.rowsText)
+            Field(UnifiedSearchHits.pageField.name, at: \.rowHits).description(UnifiedSearchHits.pageField.text)
         }
         .description("One page of the sessions that match a search.")
     }

@@ -110,7 +110,9 @@ struct ComposedSchemaParts: @unchecked Sendable {
         let rootNames = Set(OperationType.allCases.map(\.conventionalRootTypeName))
         var merge = try GroupTypeMerge(packages: packages, reservedNames: reservedNames, rootNames: rootNames)
         let searchTypes = try ComposedUnifiedSearch.typeDefinitions()
-        try merge.add(shared: searchTypes, for: ComposedUnifiedSearch.fieldName)
+        try merge.add(
+            shared: searchTypes + ComposedUnifiedSearch.rootTypeDefinitions(of: searchTypes),
+            for: ComposedUnifiedSearch.fieldName)
         let text = try ComposedGraphQLSDL(packages: packages, merge: merge).text
         let built: GraphQLSchema
         do {

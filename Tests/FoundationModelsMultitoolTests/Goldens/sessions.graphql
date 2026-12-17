@@ -72,6 +72,62 @@ type SearchResult {
   unknownKeys: [String!]!
 }
 
+"""The character offsets of one matched word in the snippet of a hit."""
+type SearchHitRange {
+  """The character offset of the first matched character."""
+  start: Int!
+
+  """The character offset after the last matched character."""
+  end: Int!
+}
+
+"""
+One hit of a row of the unified search: one match inside the item of the row.
+"""
+type SearchHit {
+  """
+  The id of the part of the item that holds the match, to scroll to it: for a session, the entry id of the message, the same text as entryId of the message. Null when the match is in the facts of the item and in no part, or when the part has no id.
+  """
+  entryId: String
+
+  """
+  The kind of the matched part, in UPPER_SNAKE: for a session, a value of SessionSearchHitKind, for example AGENT.
+  """
+  kind: String!
+
+  """The author of the matched part, or null."""
+  author: String
+
+  """
+  The time of the matched part, or null: RFC 3339 text in UTC with milliseconds.
+  """
+  at: String
+
+  """The text around the matched words."""
+  snippet: String!
+
+  """The matched words in the snippet. Empty for a match by meaning only."""
+  ranges: [SearchHitRange!]!
+
+  """
+  The matched words, for the marks in the item. Empty for a match by meaning only.
+  """
+  terms: [String!]!
+}
+
+"""The hits of one row of a search page."""
+type SearchRowHits {
+  """
+  The number of the hits of the item. It can be more than the hits given. 0 for a noun whose search gives no hits.
+  """
+  hitCount: Int!
+
+  """
+  The hits of the item, the best one first: for a session, the messages that match. Empty for a noun whose search gives no hits.
+  """
+  hits: [SearchHit!]!
+}
+
 """The kind of a session."""
 enum SessionKind {
   """
@@ -614,6 +670,11 @@ type SessionSearchConnection {
   The rows of the items of the page, in the order of items, in the form of the unified search.
   """
   rows: [SearchRow!]!
+
+  """
+  The hits of each row of rows, in the order of rows, for the rows of the root search.
+  """
+  rowHits: [SearchRowHits!]!
 }
 
 """A new root session of an agent, with its first message."""

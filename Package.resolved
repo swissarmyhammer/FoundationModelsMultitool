@@ -1,5 +1,5 @@
 {
-  "originHash" : "b9e9dfb33805d88ab55800eeb8f442b7638974aa91e01ecda187684a48c5f325",
+  "originHash" : "17629d69a06659bc09875c7d5c041a9af533414953c6ff8875aa72710e315449",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -34,7 +34,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsCodeContext.git",
       "state" : {
         "branch" : "main",
-        "revision" : "a7b58c9c1c7c4aba6a0cf166c6b78f609c9649df"
+        "revision" : "953b14d79ff75a2e7d0f9c3212cd691cf60f8aab"
       }
     },
     {
@@ -357,8 +357,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ChimeHQ/SwiftTreeSitter",
       "state" : {
-        "revision" : "08ef81eb8620617b55b08868126707ad72bf754f",
-        "version" : "0.25.0"
+        "revision" : "08ef81eb8620617b55b08868126707ad72bf754f"
       }
     },
     {

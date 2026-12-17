@@ -1,14 +1,20 @@
 // The unified search of the composed schema: the root field
-// `search(query:first:nouns:after:)` of `sah` (the coordinator, DECISIONS
-// 2026-12-08 11:08; Extras SHARED-SURFACES, "The unified search").
+// `search(query:first:nouns:after:folder:trashed:)` of `sah` (the
+// coordinator, DECISIONS 2026-12-08 11:08; Extras SHARED-SURFACES, "The
+// unified search").
 //
 // - The root field is in the composed `Query` of each host, also with no
-//   search group. Its types (`SearchResult`, `SearchSection`, `SectionError`,
-//   `SearchRow`) are the shared types of Extras (`GraphQLUnifiedSearch`), so
-//   they merge with the same types of each package.
+//   search group. Its types (`UnifiedSearchResult`, `UnifiedSearchSection`,
+//   `UnifiedSearchRow`) have the fields of the shared types of Extras
+//   (`GraphQLUnifiedSearch`), and a row also has its hits
+//   (`UnifiedSearchHits.swift`). The shared types merge with the same types
+//   of each package.
 // - A search group is a group with a noun table and a standard `search`
 //   field whose page has the rows of the unified search: `rows`,
 //   `nextCursor`, `total` and `unknownKeys`.
+// - `folder` and `trashed` go to each search group whose search field takes
+//   an argument of that name and type. Each other group does not read them,
+//   so one call serves each noun.
 // - The sections come in the order of the names of the groups. No API sets
 //   the order, and the order of the hits does not change it.
 // - No group can have the name of a root field of `sah` that is not a group
@@ -37,12 +43,24 @@ public enum ComposedUnifiedSearch {
     /// The argument of the singular nouns of the root field.
     static let nounsArgument = "nouns"
 
+    /// The argument of the folder of the tab of the client, of the root field and of the search field of a group
+    /// that takes it.
+    static let folderArgument = "folder"
+
+    /// The argument that also searches the Trash, of the root field and of the search field of a group that takes
+    /// it.
+    static let trashedArgument = "trashed"
+
     /// The type of each variable of the search document of a group, by the name of the variable and of its argument:
     /// the types of the arguments of the root field. A group joins the search only when its search field takes each
     /// one.
     static let variableTypes = [
         queryArgument: queryType, GraphQLPage.firstArgument: firstType, GraphQLPage.afterArgument: afterType,
     ]
+
+    /// The type of each variable that the search document of a group has only when the search field of the group
+    /// takes an argument of that name and type. A group joins the search with or without them.
+    static let optionalVariableTypes = [folderArgument: folderType, trashedArgument: trashedType]
 
     /// The type of the argument `query`: a text that each call gives.
     static let queryType = "String!"
@@ -53,8 +71,18 @@ public enum ComposedUnifiedSearch {
     /// The type of the argument `after`: a cursor that a call can leave out.
     static let afterType = "String"
 
-    /// The name of the type of the root field: `SearchResult` of ``GraphQLUnifiedSearch``.
-    static let resultTypeName = "SearchResult"
+    /// The type of the argument `folder`: a path that a call can leave out.
+    static let folderType = "String"
+
+    /// The type of the argument `trashed`: a flag that a call can leave out.
+    static let trashedType = "Boolean"
+
+    /// The value of the argument `trashed` when a call leaves it out: the search does not cover the Trash.
+    static let trashedDefault = false
+
+    /// The name of the type of the root field: `UnifiedSearchResult`, the `SearchResult` of
+    /// ``GraphQLUnifiedSearch`` whose rows have their hits (``rootTypeNames``).
+    static let resultTypeName = "UnifiedSearchResult"
 
     /// The name of the row type of ``GraphQLUnifiedSearch``: `SearchRow`.
     static let rowTypeName = "SearchRow"
@@ -65,14 +93,16 @@ public enum ComposedUnifiedSearch {
         + "sections come in the order of the names of the groups. This order is fixed: the hits and the nouns "
         + "argument do not change it. The rows of a section come in the order of the search of its noun. Each "
         + "section has its own nextCursor, total and error. A noun with no row and no error has no section. The "
-        + "error of one noun goes in its section, and the other sections stay. INVALID_QUERY for a query that does "
+        + "error of one noun goes in its section, and the other sections stay. A row has the id of its item, and "
+        + "the hits inside the item: for a session, the messages that match, each with the entryId to scroll to. "
+        + "INVALID_QUERY for a query that does "
         + "not parse or that asks for the Trash, INVALID_PAGE_SIZE for a first below 1, and INVALID_CURSOR for an "
         + "after with not exactly one noun in nouns: each one time, and then no group runs."
 
     /// The text of the argument `query`.
     static let queryText =
         "The query, in the one query syntax. Each group searches with the same query. The Trash is a list, not a "
-        + "search."
+        + "search: to also search the items in the Trash, give trashed true."
 
     /// The text of the argument `first`.
     static let firstText = "The most rows of each section. The default is \(ListPaging.defaultSize)."
@@ -87,6 +117,18 @@ public enum ComposedUnifiedSearch {
         "The nextCursor of one section, to get the next rows of its noun. Send it with exactly one noun in nouns: "
         + "the noun of that section."
 
+    /// The text of the argument `folder`.
+    static let folderText =
+        "The absolute path of the folder of your tab. For a noun whose search takes a folder, for example session, "
+        + "each item of this folder comes before the items of the other folders, over all the pages, and folder:. in "
+        + "the query names it. It is not a filter. A cursor is only for the folder of its first page. ~ expands. The "
+        + "other nouns do not read it."
+
+    /// The text of the argument `trashed`.
+    static let trashedText =
+        "True to also search the items in the Trash, for a noun whose search takes trashed, for example session. "
+        + "The default is false. The other nouns do not read it."
+
     /// The SDL text of the root field in the composed `Query`.
     static var fieldDefinitionText: String {
         let arguments = [
@@ -94,6 +136,8 @@ public enum ComposedUnifiedSearch {
             (firstText, "\(GraphQLPage.firstArgument): \(firstType) = \(ListPaging.defaultSize)"),
             (nounsText, "\(nounsArgument): [String!]"),
             (afterText, "\(GraphQLPage.afterArgument): \(afterType)"),
+            (folderText, "\(folderArgument): \(folderType)"),
+            (trashedText, "\(trashedArgument): \(trashedType) = \(trashedDefault)"),
         ].map { text, argument in ComposedGraphQLSDL.quoted(text) + " " + argument }
         return ComposedGraphQLSDL.quoted(fieldText) + "\n" + fieldName + "("
             + arguments.joined(separator: ", ") + "): " + resultTypeName + "!"
@@ -128,6 +172,13 @@ struct UnifiedSearchGroup: Sendable, Hashable {
     /// The scope of the group.
     let scope: GraphQLEndpointScope
 
+    /// The names of the arguments of ``ComposedUnifiedSearch/optionalVariableTypes`` that the search field of the
+    /// group takes, with the type of the variable.
+    let optionalArguments: Set<String>
+
+    /// `true` when the search page of the group gives the hits of each row (``UnifiedSearchHits/pageField``).
+    let givesHits: Bool
+
     /// Makes the search group of a package, or gives `nil` when the unified search does not search it. The unified
     /// search searches a group that has a noun table and a standard `search` field, when the field:
     /// - takes each variable of the section document (``ComposedUnifiedSearch/variableTypes``) in an argument of a
@@ -136,7 +187,9 @@ struct UnifiedSearchGroup: Sendable, Hashable {
     /// - gives a page whose fields `rows`, `nextCursor`, `total` and `unknownKeys` have the types of the search page
     ///   of Extras (``UnifiedSearchCatalog/pageFieldTypes``).
     ///
-    /// So each call of a search group can validate, and its page can decode.
+    /// So each call of a search group can validate, and its page can decode. The group also gets each argument of
+    /// ``ComposedUnifiedSearch/optionalVariableTypes`` that its field takes, and gives hits when its page has
+    /// ``UnifiedSearchHits/pageField`` with its type.
     ///
     /// - Parameters:
     ///   - package: The package of the group.
@@ -156,6 +209,21 @@ struct UnifiedSearchGroup: Sendable, Hashable {
         self.name = group.name
         self.noun = noun.singular
         self.scope = group.scope
+        let argumentTypes = Self.types(of: field.arguments)
+        optionalArguments = Set(
+            ComposedUnifiedSearch.optionalVariableTypes.filter { name, type in argumentTypes[name] == type }.keys)
+        let hitsField = UnifiedSearchHits.pageField
+        givesHits = Self.hasThePageFields(page, types: [hitsField.name: hitsField.type])
+    }
+
+    /// Gives the type of each argument of a field, as SDL, by the name of the argument.
+    ///
+    /// - Parameter arguments: The argument definitions of the field.
+    /// - Returns: The types.
+    private static func types(of arguments: [InputValueDefinition]) -> [String: String] {
+        Dictionary(
+            arguments.map { argument in (argument.name.value, GraphQL.print(ast: argument.type)) }
+        ) { first, _ in first }
     }
 
     /// Tells if the arguments of a search field take each variable of the section document, and need no other value.
@@ -163,9 +231,7 @@ struct UnifiedSearchGroup: Sendable, Hashable {
     /// - Parameter arguments: The argument definitions of the field.
     /// - Returns: `true` when each variable goes into its argument, and each other argument can be left out.
     private static func takesTheVariables(_ arguments: [InputValueDefinition]) -> Bool {
-        let types = Dictionary(
-            arguments.map { argument in (argument.name.value, GraphQL.print(ast: argument.type)) }
-        ) { first, _ in first }
+        let types = types(of: arguments)
         let takesEachVariable = ComposedUnifiedSearch.variableTypes.allSatisfy { name, variableType in
             types[name].map { type in type == variableType || variableType == type + nonNullMark } ?? false
         }
@@ -299,25 +365,44 @@ struct UnifiedSearchRequest: Sendable {
     /// The cursor of one section, or `nil` for the first rows.
     let after: String?
 
+    /// The folder of the tab of the client, or `nil` for none.
+    let folder: String?
+
+    /// `true` to also search the items in the Trash.
+    let trashed: Bool
+
     /// Reads a request from the arguments that the engine gives the root field.
     ///
     /// - Parameters:
     ///   - responseKey: The response key of the selection.
-    ///   - arguments: The arguments, with the default of `first` when the caller leaves it out.
+    ///   - arguments: The arguments, with the defaults of `first` and of `trashed` when the caller leaves them
+    ///     out.
     init(responseKey: String, arguments: Map) {
         self.responseKey = responseKey
         query = arguments[ComposedUnifiedSearch.queryArgument].string ?? ""
         first = arguments[GraphQLPage.firstArgument].int ?? ListPaging.defaultSize
         nouns = arguments[ComposedUnifiedSearch.nounsArgument].array?.compactMap(\.string)
         after = arguments[GraphQLPage.afterArgument].string
+        folder = arguments[ComposedUnifiedSearch.folderArgument].string
+        trashed = arguments[ComposedUnifiedSearch.trashedArgument].bool ?? ComposedUnifiedSearch.trashedDefault
     }
 
-    /// The variables of the search document of each group.
-    var variables: [String: Map] {
+    /// Gives the variables of the search document of one group: the query and the page, and the folder and the
+    /// trashed flag when the search field of the group takes them.
+    ///
+    /// - Parameter group: The group.
+    /// - Returns: The variables, by their names.
+    func variables(for group: UnifiedSearchGroup) -> [String: Map] {
         var variables: [String: Map] = [
             ComposedUnifiedSearch.queryArgument: .string(query), GraphQLPage.firstArgument: .number(Number(first)),
         ]
         variables[GraphQLPage.afterArgument] = after.map(Map.string)
+        if group.optionalArguments.contains(ComposedUnifiedSearch.folderArgument) {
+            variables[ComposedUnifiedSearch.folderArgument] = folder.map(Map.string)
+        }
+        if group.optionalArguments.contains(ComposedUnifiedSearch.trashedArgument) {
+            variables[ComposedUnifiedSearch.trashedArgument] = .bool(trashed)
+        }
         return variables
     }
 
@@ -432,7 +517,7 @@ struct FieldNamedValue: Sendable {
 
     /// Makes the value of an encodable Swift value, with the coding keys of the value as the names of the fields.
     ///
-    /// - Parameter value: The value, for example a ``SearchResult``.
+    /// - Parameter value: The value, for example a ``UnifiedSearchResult``.
     /// - Throws: An error of the JSON encoder or decoder.
     init(encoding value: some Encodable) throws {
         fields = try Map.decodingJSON(JSONEncoder().encode(value))

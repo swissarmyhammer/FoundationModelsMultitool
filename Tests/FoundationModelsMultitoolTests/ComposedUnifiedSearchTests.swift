@@ -6,7 +6,7 @@ import Testing
 
 @testable import FoundationModelsMultitool
 
-/// Coverage for the unified search: the root field `search(query:first:nouns:after:)` of the composed schema, which
+/// Coverage for the unified search: the root field `search(query:first:nouns:after:folder:trashed:)` of the composed schema, which
 /// fans out to the standard `search` of each group, and gives one section for each noun, in the order of the group
 /// names.
 @Suite("ComposedUnifiedSearchTests")
@@ -102,11 +102,13 @@ struct ComposedUnifiedSearchTests {
         (response.errors ?? []).map { error in error["extensions"]["code"].string ?? "" }
     }
 
-    /// Gives the search document with some arguments and the selection of each case.
+    /// Gives the search document with some arguments and a selection.
     ///
-    /// - Parameter arguments: The arguments of the root field, for example `query: "fuji"`.
+    /// - Parameters:
+    ///   - arguments: The arguments of the root field, for example `query: "fuji"`.
+    ///   - selection: The selection of the result. The default is ``selection``.
     /// - Returns: The document.
-    static func search(_ arguments: String) -> String {
+    static func search(_ arguments: String, selection: String = selection) -> String {
         "{ search(\(arguments)) \(selection) }"
     }
 
@@ -176,8 +178,8 @@ struct ComposedUnifiedSearchTests {
     @Test("a fragment on the types of the result reads their fields")
     func fragmentsReadTheFieldsOfTheResult() async throws {
         let response = try await run(
-            "{ search(query: \"fruit\") { ...result } } fragment result on SearchResult { sections { ...section } } "
-                + "fragment section on SearchSection { noun rows { ... on SearchRow { title } } }",
+            "{ search(query: \"fruit\") { ...result } } fragment result on UnifiedSearchResult { sections { ...section } } "
+                + "fragment section on UnifiedSearchSection { noun rows { ... on UnifiedSearchRow { title } } }",
             on: try applesAndZebras())
 
         #expect(Self.shortForms(of: response) == ["apple:-:Fuji,Gala", "zebra:-:Zed"], "response: \(response)")
@@ -524,6 +526,98 @@ struct ComposedUnifiedSearchTests {
                 + "ThingSearchPage!")
 
         #expect(try ComposedGraphQLSchema(groups: [group]).unifiedSearch.groups.map(\.name) == ["things"])
+    }
+
+    // MARK: - The folder, the Trash and the hits
+
+    /// The SDL of a search field that takes the folder and the trashed arguments of the root.
+    private static let placeSearchField =
+        "searchThings(query: String!, first: Int = 10, after: String, folder: String, trashed: Boolean = false): "
+        + "ThingSearchPage!"
+
+    /// The SDL of a search page that gives the hits of each row.
+    private static let hitPageDefinition =
+        "type ThingSearchPage { rows: [SearchRow!]! nextCursor: String total: Int unknownKeys: [String!]! "
+        + "rowHits: [SearchRowHits!]! }"
+
+    @Test("a noun whose search takes no folder and no trashed gives its rows also with the two arguments")
+    func folderAndTrashedDoNotReachAGroupThatTakesNone() async throws {
+        let response = try await run(
+            Self.search("query: \"fuji\", folder: \"/tmp/tab\", trashed: true"), on: try applesAndZebras())
+
+        #expect(Self.shortForms(of: response) == ["apple:-:Fuji,Gala", "zebra:-:Zed"], "\(response)")
+    }
+
+    @Test("a group gets the folder and the trashed arguments that its search field takes")
+    func groupTakesTheArgumentsOfItsSearchField() throws {
+        let group = UnifiedSearchGroups.staticGroup("things", noun: "thing", searchField: Self.placeSearchField)
+
+        let composed = try ComposedGraphQLSchema(groups: [group])
+
+        #expect(
+            composed.unifiedSearch.groups.map(\.optionalArguments)
+                == [[ComposedUnifiedSearch.folderArgument, ComposedUnifiedSearch.trashedArgument]])
+    }
+
+    @Test(
+        "a group does not get an argument of the root that its search field has with another type",
+        arguments: [
+            "searchThings(query: String!, first: Int, after: String, folder: Int, trashed: String): ThingSearchPage!",
+            "searchThings(query: String!, first: Int, after: String): ThingSearchPage!",
+        ])
+    func groupDoesNotTakeAnArgumentOfAnotherType(searchField: String) throws {
+        let group = UnifiedSearchGroups.staticGroup("things", noun: "thing", searchField: searchField)
+
+        #expect(try ComposedGraphQLSchema(groups: [group]).unifiedSearch.groups.map(\.optionalArguments) == [[]])
+    }
+
+    @Test("a group whose search page has rowHits gives hits, and a group with the search page of Extras gives none")
+    func groupWithRowHitsGivesHits() throws {
+        let hits = UnifiedSearchGroups.staticGroup(
+            "hits", noun: "hit", searchField: Self.placeSearchField,
+            pageDefinition: Self.hitPageDefinition,
+            sharedTypes: GraphQLUnifiedSearch.typeDefinitions() + "\n" + ComposedUnifiedSearch.hitTypeDefinitions())
+        let plain = UnifiedSearchGroups.staticGroup("plains", noun: "plain", searchField: Self.placeSearchField)
+
+        #expect(try ComposedGraphQLSchema(groups: [hits]).unifiedSearch.groups.map(\.givesHits) == [true])
+        #expect(try ComposedGraphQLSchema(groups: [plain]).unifiedSearch.groups.map(\.givesHits) == [false])
+    }
+
+    @Test("the composer refuses a package type with the name of a hit type of search and another definition")
+    func hitTypeClashIsRefused() throws {
+        let group = UnifiedSearchGroups.staticGroup(
+            "labels", noun: "label", searchField: "labels: [String!]!",
+            sharedTypes: GraphQLUnifiedSearch.typeDefinitions() + "\ntype SearchHit { id: ID! }")
+
+        #expect(
+            throws: GraphQLCompositionError.sharedTypeClash(
+                type: UnifiedSearchHits.hit.name, group: "labels", rootField: ComposedUnifiedSearch.fieldName)
+        ) {
+            try ComposedGraphQLSchema(groups: [group])
+        }
+    }
+
+    @Test("the root field search has the arguments folder and trashed, and trashed is false when a call leaves it out")
+    func searchFieldHasFolderAndTrashed() throws {
+        let composed = try ComposedGraphQLSchema(groups: try applesAndZebras())
+
+        let field = try #require(try composed.schema.queryType?.fields()[ComposedUnifiedSearch.fieldName])
+        let folder = try #require(field.args[ComposedUnifiedSearch.folderArgument])
+        let trashed = try #require(field.args[ComposedUnifiedSearch.trashedArgument])
+        #expect("\(folder.type)" == ComposedUnifiedSearch.folderType)
+        #expect("\(trashed.type)" == ComposedUnifiedSearch.trashedType)
+        #expect(trashed.defaultValue == Map.bool(ComposedUnifiedSearch.trashedDefault))
+    }
+
+    @Test("a row of the root search has hitCount and hits, and the shared SearchRow of a group has neither")
+    func onlyTheRowOfTheRootHasHits() throws {
+        let composed = try ComposedGraphQLSchema(groups: try applesAndZebras())
+
+        let rootRow = try #require(composed.schema.getType(name: ComposedUnifiedSearch.rootRowTypeName) as? GraphQLObjectType)
+        let sharedRow = try #require(composed.schema.getType(name: ComposedUnifiedSearch.rowTypeName) as? GraphQLObjectType)
+        let hitFields: Set = [UnifiedSearchHits.hitCount.name, UnifiedSearchHits.hits.name]
+        #expect(hitFields.isSubset(of: Set(try rootRow.fields().keys)))
+        #expect(hitFields.isDisjoint(with: Set(try sharedRow.fields().keys)))
     }
 
     @Test("the composed Query has the root field search")

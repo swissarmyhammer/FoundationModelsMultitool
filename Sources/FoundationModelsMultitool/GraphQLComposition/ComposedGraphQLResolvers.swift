@@ -142,7 +142,7 @@ enum ComposedGraphQLResolvers {
         switch run.phase {
         case .planning:
             run.keep(UnifiedSearchRequest(responseKey: key, arguments: arguments))
-            return try FieldNamedValue(encoding: FoundationModelsExtras.SearchResult(sections: []))
+            return try FieldNamedValue(encoding: UnifiedSearchResult.empty)
         case .delegating:
             guard let result = run.searchResult(underKey: key) else {
                 let message = "The fan-out of the unified search did not run the selection \(key)."
