@@ -401,6 +401,12 @@ enum MultitoolTelemetry {
         /// The interpreter ended one snippet with an error. Level: `debug`.
         case snippetEnded = "runCode snippet ended with an error"
 
+        /// A host function of the interpreter was called after the
+        /// interpreter let it go: after the end of its run, or a second time
+        /// for one bridge call. No path makes this call. The call fails, and
+        /// the snippet sees the error. Level: `error`.
+        case hostFunctionUsedAfterRelease = "host function used after its release"
+
         /// The renderer widened a schema element to `any`. Level: `warning`.
         case schemaWidened = "schema element widened to any"
 

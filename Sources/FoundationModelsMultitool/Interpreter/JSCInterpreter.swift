@@ -434,7 +434,27 @@ public final class JSCInterpreter: Interpreter {
         fileprivate let watchdogState: WatchdogState
         fileprivate let promiseRegistry: PromiseRegistry
 
+        /// The holds of the synchronous host functions installed in
+        /// ``context``.
+        fileprivate let hostFunctionHolds: [HostFunctionHold<HostFunction>]
+
+        /// The holds of the asynchronous host functions installed in
+        /// ``context``.
+        fileprivate let asyncHostFunctionHolds: [HostFunctionHold<AsyncHostFunction>]
+
+        /// Lets each host function go, and releases the context and its
+        /// group.
+        ///
+        /// The holds are released here, in the job that ends the run, and
+        /// not when JavaScriptCore finalizes the blocks of the context, which
+        /// can be after the run returned (see `HostFunctionHold`).
         fileprivate func tearDown() {
+            for hold in hostFunctionHolds {
+                hold.release()
+            }
+            for hold in asyncHostFunctionHolds {
+                hold.release()
+            }
             JSContextGroupClearExecutionTimeLimit(group)
             JSGlobalContextRelease(globalContextRef)
             JSContextGroupRelease(group)
@@ -476,12 +496,9 @@ public final class JSCInterpreter: Interpreter {
 
         let consoleLines = ConsoleLines()
         installConsole(into: context, capturing: consoleLines)
-        for hostFunction in installing {
-            install(hostFunction: hostFunction, into: context)
-        }
-
-        for asyncHostFunction in installingAsync {
-            install(asyncHostFunction: asyncHostFunction, into: context, registry: promiseRegistry)
+        let hostFunctionHolds = installing.map { install(hostFunction: $0, into: context) }
+        let asyncHostFunctionHolds = installingAsync.map {
+            install(asyncHostFunction: $0, into: context, registry: promiseRegistry)
         }
 
         let watchdogState = WatchdogState(
@@ -498,7 +515,9 @@ public final class JSCInterpreter: Interpreter {
             context: context,
             consoleLines: consoleLines,
             watchdogState: watchdogState,
-            promiseRegistry: promiseRegistry
+            promiseRegistry: promiseRegistry,
+            hostFunctionHolds: hostFunctionHolds,
+            asyncHostFunctionHolds: asyncHostFunctionHolds
         )
     }
 
@@ -951,18 +970,30 @@ public final class JSCInterpreter: Interpreter {
     /// Installs `hostFunction` as a global callable in `context`, converting
     /// arguments/results through `InterpreterValue` and surfacing a Swift
     /// throw as a JS exception.
-    private static func install(hostFunction: HostFunction, into context: JSContext) {
+    ///
+    /// The installed block holds a hold of the function, not the function
+    /// (see `HostFunctionHold`).
+    ///
+    /// - Parameters:
+    ///   - hostFunction: the host function to install.
+    ///   - context: the context to install it in.
+    /// - Returns: the hold of the function, which the sandbox releases at its
+    ///   teardown.
+    private static func install(hostFunction: HostFunction, into context: JSContext) -> HostFunctionHold<HostFunction> {
+        let hold = HostFunctionHold(hostFunction)
+        let name = hostFunction.name
         let body: @convention(block) () -> JSValue? = {
             guard let currentContext = JSContext.current() else { return nil }
             do {
                 let values = try convertArguments(in: currentContext)
-                let resultValue = try hostFunction.call(values)
+                let resultValue = try hold.function().call(values)
                 return try jsValue(from: resultValue, in: currentContext)
             } catch {
-                return setException(message: "\(hostFunction.name): \(error)", in: currentContext)
+                return setException(message: "\(name): \(error)", in: currentContext)
             }
         }
-        context.setObject(body, forKeyedSubscript: hostFunction.name as NSString)
+        context.setObject(body, forKeyedSubscript: name as NSString)
+        return hold
     }
 
     /// Converts the current native call's arguments (as JSC hands them to a
@@ -1162,6 +1193,116 @@ public final class JSCInterpreter: Interpreter {
         }
     }
 
+    /// A host function that the interpreter holds until a fixed point of a
+    /// run, and then lets go.
+    ///
+    /// JavaScriptCore and the Swift runtime do not tell when they drop what
+    /// they hold:
+    ///
+    /// - The block that installs a host function in a context holds the
+    ///   function. JavaScriptCore finalizes the block when it collects the
+    ///   context, and under load that is after the run returned.
+    /// - A `Task` holds the captures of its closure until the closure
+    ///   returns. The backing `Task` of a bridge call settles its promise
+    ///   before that, thus the run can end, and its caller resume, while the
+    ///   `Task` still holds the function.
+    ///
+    /// The function holds the tool, and the tool holds each resource it frees
+    /// with its last holder (the page folder of the web capability,
+    /// `WebSessionFolder`). Thus the block and the `Task` each hold a hold,
+    /// not the function. The sandbox releases the holds of its context at its
+    /// teardown, and the backing `Task` takes the function out of the hold of
+    /// its call before it settles the promise. The run then keeps its promise
+    /// that "when the caller resumes, every host function it held is
+    /// released" (see `Run.complete(with:)`).
+    private final class HostFunctionHold<Function: Sendable>: Sendable {
+        /// Where the host function is.
+        private enum Slot: Sendable {
+            /// The hold has the host function.
+            case held(Function)
+
+            /// The hold let the function go.
+            case released
+        }
+
+        /// The slot of the host function.
+        private let slot: OSAllocatedUnfairLock<Slot>
+
+        /// Makes a hold of one host function.
+        ///
+        /// - Parameter function: the host function to hold.
+        init(_ function: Function) {
+            slot = OSAllocatedUnfairLock(initialState: .held(function))
+        }
+
+        /// The host function, which the hold keeps.
+        ///
+        /// - Returns: the host function.
+        /// - Throws: `InterpreterError` when the hold let the function go.
+        func function() throws -> Function {
+            try Self.function(in: slot.withLock { $0 })
+        }
+
+        /// Takes the host function out, and lets it go.
+        ///
+        /// - Returns: the host function.
+        /// - Throws: `InterpreterError` when the hold let the function go.
+        func take() throws -> Function {
+            try Self.function(in: slot.withLock { slot in
+                defer { slot = .released }
+                return slot
+            })
+        }
+
+        /// Lets the host function go.
+        func release() {
+            slot.withLock { $0 = .released }
+        }
+
+        /// Gives the host function that `slot` holds.
+        ///
+        /// No path reads a hold after its release: a context runs no
+        /// JavaScript after its teardown, and each backing `Task` takes its
+        /// function one time. Thus a read after the release stops a debug
+        /// build, and in a release build it is logged and the call fails.
+        ///
+        /// - Parameter slot: the content of the slot.
+        /// - Returns: the host function.
+        /// - Throws: `InterpreterError` when the slot is released.
+        private static func function(in slot: Slot) throws -> Function {
+            switch slot {
+            case .held(let function):
+                return function
+            case .released:
+                assertionFailure(JSCInterpreter.releasedHostFunctionMessage)
+                MultitoolTelemetry.logger.log(.hostFunctionUsedAfterRelease, level: .error)
+                throw InterpreterError(kind: .exception, message: JSCInterpreter.releasedHostFunctionMessage)
+            }
+        }
+    }
+
+    /// The message of the error of a host function that is called after the
+    /// interpreter let it go (see `HostFunctionHold`).
+    private static let releasedHostFunctionMessage = "the host function is no longer available: its run ended"
+
+    /// Calls the host function of one bridge call, and lets the function go
+    /// before it returns.
+    ///
+    /// - Parameters:
+    ///   - call: the hold of the host function of the call.
+    ///   - values: the arguments of the call.
+    /// - Returns: the value of the call, or its error rendered to a message.
+    private static func outcome(
+        of call: HostFunctionHold<AsyncHostFunction>, with values: [InterpreterValue]
+    ) async -> PromiseRegistry.Outcome {
+        do {
+            let function = try call.take()
+            return .success(try await function.call(values))
+        } catch {
+            return .failure("\(error)")
+        }
+    }
+
     /// Installs `asyncHostFunction` as a global callable in `context` that
     /// returns a JS *thenable* — not a native `Promise` instance, deliberately
     /// (see below) — per the promise-executor mechanism `JSValue` exposes:
@@ -1223,28 +1364,41 @@ public final class JSCInterpreter: Interpreter {
     /// makes an async host-function call (confirmed empirically: an earlier
     /// version of this bridge captured the internal promise directly and a
     /// canary object never deinitialized).
+    ///
+    /// The installed block holds a hold of the function, not the function
+    /// (see `HostFunctionHold`).
+    ///
+    /// - Parameters:
+    ///   - asyncHostFunction: the async host function to install.
+    ///   - context: the context to install it in.
+    ///   - registry: the registry of the promises of the run.
+    /// - Returns: the hold of the function, which the sandbox releases at its
+    ///   teardown.
     private static func install(
         asyncHostFunction: AsyncHostFunction,
         into context: JSContext,
         registry: PromiseRegistry
-    ) {
+    ) -> HostFunctionHold<AsyncHostFunction> {
+        let hold = HostFunctionHold(asyncHostFunction)
+        let name = asyncHostFunction.name
         let body: @convention(block) () -> JSValue? = {
             guard let currentContext = JSContext.current() else { return nil }
             do {
                 let values = try convertArguments(in: currentContext)
                 let (internalPromise, id) = try makeTrackedPromise(
-                    for: asyncHostFunction, arguments: values, in: currentContext, registry: registry
+                    for: try hold.function(), arguments: values, in: currentContext, registry: registry
                 )
                 let thenable = try makeThenable(wrapping: internalPromise, id: id, in: currentContext, registry: registry)
-                guard let proxy = wrapInForgotAwaitProxy(thenable, callName: asyncHostFunction.name, in: currentContext) else {
+                guard let proxy = wrapInForgotAwaitProxy(thenable, callName: name, in: currentContext) else {
                     throw InterpreterError(kind: .exception, message: "Proxy is unavailable.")
                 }
                 return proxy
             } catch {
-                return setException(message: "\(asyncHostFunction.name): \(error)", in: currentContext)
+                return setException(message: "\(name): \(error)", in: currentContext)
             }
         }
-        context.setObject(body, forKeyedSubscript: asyncHostFunction.name as NSString)
+        context.setObject(body, forKeyedSubscript: name as NSString)
+        return hold
     }
 
     /// Creates the internal promise backing one async host-function call:
@@ -1279,13 +1433,12 @@ public final class JSCInterpreter: Interpreter {
             guard let resolve, let reject else { return }
             let id = registry.register(resolve: resolve, reject: reject, name: asyncHostFunction.name)
             createdID = id
+            // The `Task` holds the hold of the call, not the host function:
+            // `outcome(of:with:)` lets the function go before `deliver` (see
+            // `HostFunctionHold`).
+            let call = HostFunctionHold(asyncHostFunction)
             let task = Task {
-                do {
-                    let result = try await asyncHostFunction.call(values)
-                    deliver(id, .success(result))
-                } catch {
-                    deliver(id, .failure("\(error)"))
-                }
+                deliver(id, await outcome(of: call, with: values))
             }
             registry.attachTask(id: id, task: task)
         }

@@ -866,6 +866,43 @@ struct JSCInterpreterTests {
         #expect(weakCanary == nil)
     }
 
+    /// How many runs ``asyncHostFunctionIsReleasedBeforeTheRunReturns()``
+    /// starts at the same time. Under this load, JavaScriptCore finalizes
+    /// the blocks of a context after the run returned, and the thread of a
+    /// backing `Task` can stop between the settle of its call and its own
+    /// end.
+    private static let loadedRunCount = 400
+
+    /// The installed block of a host function, and the backing `Task` of an
+    /// async host-function call, can each hold the function after the run
+    /// ended and its caller resumed. A host that frees a resource with the
+    /// last holder (the page folder of the web capability) then sees the
+    /// resource after the session ended. Each run of many at one time must
+    /// let its host function go before it returns.
+    @Test("each run lets its async host function go before it returns, also under load")
+    func asyncHostFunctionIsReleasedBeforeTheRunReturns() async throws {
+        let released = try await withThrowingTaskGroup(of: Bool.self) { group in
+            for _ in 0..<Self.loadedRunCount {
+                group.addTask { try await Self.runReleasesItsCanary() }
+            }
+            return try await group.reduce(into: 0) { count, isReleased in count += isReleased ? 1 : 0 }
+        }
+        #expect(released == Self.loadedRunCount)
+    }
+
+    /// Runs one snippet whose async host function captures a new canary,
+    /// and tells whether the canary is gone when the run has returned.
+    ///
+    /// - Returns: `true` when nothing holds the canary after the run.
+    /// - Throws: What the run throws.
+    private static func runReleasesItsCanary() async throws -> Bool {
+        var canary: RunCanary? = RunCanary()
+        weak let weakCanary = canary
+        try await runTouching(canary)
+        canary = nil
+        return weakCanary == nil
+    }
+
     /// Runs one snippet whose only async host function captures `canary`,
     /// for ``asyncHostFunctionDoesNotLeakTheSandbox()``.
     ///
@@ -1321,3 +1358,7 @@ struct JSCInterpreterTests {
         )
     }
 }
+
+/// An object with no state. A test captures it in an async host function, and
+/// a `weak` reference to it tells whether anything still holds the function.
+private final class RunCanary: Sendable {}
