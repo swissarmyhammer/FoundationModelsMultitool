@@ -172,7 +172,7 @@ extension MultiTool {
     ///   - value: The JSON object or array.
     ///   - fallback: The source for a value that JSON cannot have.
     /// - Returns: The source.
-    private static func jsonSource(of value: Any, fallback: String) -> String {
+    static func jsonSource(of value: Any, fallback: String) -> String {
         guard JSONSerialization.isValidJSONObject(value),
             let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
         else { return fallback }
@@ -468,7 +468,7 @@ extension MultiTool {
             return search(a, ...rest); }; \
             for (const [name, key] of [["glob", "glob"], ["grep", "pattern"]]) { \
             Object.defineProperty(tools.files, name, { value: asSearch(key), enumerable: false, configurable: true, writable: true }); } } \
-            const isGroup = (v) => v !== null && typeof v === "object"; \
+            const isGroup = (v) => v !== null && (typeof v === "object" || (typeof v === "function" && v[\(rootToolMark)] === true)); \
             const groups = Object.keys(tools).filter((g) => isGroup(tools[g])); \
             const shellVerbs = ["run", "exec", "execute", "runcommand", "command", "sh", "bash", "shell", "cmd", "system", "spawn", "terminal"]; \
             const docNames = ["docs", "doc", "help", "documentation", "apidocs"]; \
@@ -481,7 +481,7 @@ extension MultiTool {
             const readFns = new WeakSet(); const refusals = new WeakSet(); const pathOfFn = new WeakMap(); \
             const marked = (f) => { readFns.add(f); return f; }; \
             const bound = (f, path) => { pathOfFn.set(f, path); if (reading.has(path)) { readFns.add(f); } }; \
-            for (const name of Object.keys(tools)) { if (typeof tools[name] === "function") { bound(tools[name], name); } } \
+            for (const name of Object.keys(tools)) { if (typeof tools[name] === "function" && !isGroup(tools[name])) { bound(tools[name], name); } } \
             for (const g of groups) { for (const verb of Object.getOwnPropertyNames(tools[g])) { if (typeof tools[g][verb] === "function") { bound(tools[g][verb], g + "." + verb); } } } \
             if (tools.files && typeof tools.files.search === "function") { for (const name of ["glob", "grep"]) { bound(tools.files[name], "files.search"); } } \
             if (typeof globalThis.docs === "function") { marked(globalThis.docs); } \

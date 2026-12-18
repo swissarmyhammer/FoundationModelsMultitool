@@ -361,7 +361,8 @@ enum UnknownToolHint {
     }
 
     /// The names of the top-level tools a host of this family gives a session
-    /// beside `runCode`, which a snippet cannot reach under `tools.*`.
+    /// beside `runCode`. A mounted one is a group of the surface (card
+    /// ^xby99rh), so this hint answers only a session that does not mount it.
     ///
     /// dotask24 django__django-14534 seq 8777: `tools.agents.list()` inside
     /// runCode was told to call the `list` of the group `snapshots`, and failed twice.

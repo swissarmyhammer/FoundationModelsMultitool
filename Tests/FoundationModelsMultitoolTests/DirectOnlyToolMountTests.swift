@@ -131,8 +131,8 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
     }
 }
 
-/// Tests for `Builder.withDirectOnlyTool(_:)`: a tool that a model calls directly, and that a snippet of `runCode`
-/// does not reach, and that a registry staged on a live session replaces.
+/// Tests for `Builder.withDirectOnlyTool(_:)`: a tool that a model calls directly, that a snippet of `runCode` also
+/// calls as `tools.<name>.<verb>` over the same instance, and that a registry staged on a live session replaces.
 @Suite("DirectOnlyToolMountTests")
 struct DirectOnlyToolMountTests {
     /// The payload of a direct call of the fixture tool.
@@ -223,13 +223,17 @@ struct DirectOnlyToolMountTests {
         #expect(answer.descriptor?.opString == LabeledOperationTool.startOp)
     }
 
-    // MARK: - Not a verb
+    // MARK: - Also a verb of runCode (card ^xby99rh)
+    //
+    // default24c django__django-13710: `tools.agents.start({...})` in a snippet failed with "agents is a top-level
+    // tool, not a runCode group", and the run ended with an empty patch. The rule of the user: each root-level tool
+    // is also a function of `tools.*`, over the same instance.
 
-    @Test("a direct-only tool is not in the surface of tools.*")
-    func directOnlyToolIsNotInTheSurface() throws {
+    @Test("a direct-only tool is also a verb of the surface of tools.*, under its own name")
+    func directOnlyToolIsAVerbOfTheSurface() throws {
         let registry = try Self.builder(with: LabeledOperationTool(label: "first")).buildRegistry()
 
-        #expect(registry.surface.entries.map(\.path) == [CitiesTool().name])
+        #expect(registry.surface.entries.map(\.path) == [CitiesTool().name, Self.verbPath])
     }
 
     /// The text that a catalog holds for a tool that is a verb: its path.
@@ -240,83 +244,132 @@ struct DirectOnlyToolMountTests {
         try builder(with: LabeledOperationTool(label: marker, exposures: exposures)).buildRegistry()
     }
 
-    /// A registry with the same tool as a verb: the control of each absence.
-    private static func verbRegistry() throws -> MultiTool.Registry {
-        try MultiTool.Builder(mode: .open).addTool(CitiesTool())
-            .withOperationTool(noun: LabeledOperationTool.toolName, tool: LabeledOperationTool(label: marker))
-            .buildRegistry()
-    }
-
     /// The output of a snippet.
     private static func output(of code: String, over registry: MultiTool.Registry) async throws -> String {
         try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
     }
 
-    @Test("a direct-only tool is absent from tools.* of a snippet")
-    func directOnlyToolIsAbsentFromASnippet() async throws {
-        let output = try await Self.output(
-            of: "return typeof tools.\(LabeledOperationTool.toolName);", over: Self.directOnlyRegistry())
-
-        #expect(try RunOutput.decoded(String.self, from: output) == "undefined")
+    /// The answer of the tool of the tests to the op `start thing`, labeled `label`.
+    private static func started(by label: String) -> String {
+        "\(label):\(LabeledOperationTool.startOp)"
     }
 
-    @Test("a snippet call of the direct-only tool fails")
-    func snippetCallOfTheDirectOnlyToolFails() async throws {
+    @Test("a snippet calls the direct-only tool as tools.<name>.<verb>, and reaches the same tool")
+    func snippetCallOfTheDirectOnlyToolRuns() async throws {
         let output = try await Self.output(
-            of: "try { return await tools.\(Self.verbPath)({}); } catch (error) { return 'failed'; }",
+            of: "return await tools.\(Self.verbPath)({});", over: Self.directOnlyRegistry())
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker))
+    }
+
+    @Test(
+        "a snippet calls the tool itself with an op, as a direct call names it",
+        arguments: [
+            "tools.things({ op: 'start thing' })", "tools.things({ op: 'start' })", "tools.things({ op: 'Start_Thing' })",
+            "tools.things('start', {})", "tools.things('start thing')", "tools.things()",
+        ])
+    func snippetCallsTheToolWithAnOp(call: String) async throws {
+        let output = try await Self.output(of: "return await \(call);", over: Self.directOnlyRegistry())
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
+    }
+
+    @Test("a verb call that also names its op runs the verb")
+    func verbCallWithItsOpRuns() async throws {
+        let output = try await Self.output(
+            of: "return await tools.\(Self.verbPath)({ op: 'start thing' });", over: Self.directOnlyRegistry())
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
+    }
+
+    @Test("a call of the tool with an op it does not have names its verbs, and nothing runs")
+    func toolCallWithAnUnknownOpNamesTheVerbs() async throws {
+        let output = try await Self.output(
+            of: "try { await tools.things({ op: 'explode' }); return 'ran'; } catch (e) { return String(e.message); }",
             over: Self.directOnlyRegistry())
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "failed")
+        let text = try RunOutput.decoded(String.self, from: output)
+        #expect(text.contains("tools.\(Self.verbPath)"), "text: \(text)")
+        #expect(text != "ran")
     }
 
-    @Test("a snippet call of the same tool as a verb runs: the control of the failure")
-    func snippetCallOfTheVerbRuns() async throws {
+    @Test("after a swap a snippet call reaches the replacement tool, as a direct call does")
+    func swapMakesASnippetCallReachTheReplacement() async throws {
+        let mount = try Self.mount(labeled: "first")
+        try await Self.swap(mount, to: "second")
+        let runCode = try #require(mount.tools.first { $0.name == MultiTool.runCodePath } as? MultiTool)
+
+        let output = try await runCode.call(arguments: RunCodeArguments(code: "return await tools.\(Self.verbPath)({});"))
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: "second"))
+    }
+
+    @Test("the direct tool of a noun is callable with an op too")
+    func nounToolIsCallableWithAnOp() async throws {
+        let registry = try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: LabeledOperationTool.toolName, tool: LabeledOperationTool(label: Self.marker))
+            .buildRegistry()
+
+        let output = try await Self.output(of: "return await tools.things({ op: 'start thing' });", over: registry)
+
+        #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
+    }
+
+    @Test("the direct tool of a noun of another name is also reached by the name of the tool")
+    func nounToolIsReachedByItsToolName() async throws {
+        let registry = try MultiTool.Builder(mode: .open)
+            .withOperationTool(noun: "others", tool: LabeledOperationTool(label: Self.marker))
+            .buildRegistry()
+
         let output = try await Self.output(
-            of: "try { return await tools.\(Self.verbPath)({}); } catch (error) { return 'failed'; }",
-            over: Self.verbRegistry())
+            of: "return [await tools.things.start({}), await tools.others.start({})];", over: registry)
 
-        #expect(try RunOutput.decoded(String.self, from: output) == "\(Self.marker):\(LabeledOperationTool.startOp)")
+        #expect(try RunOutput.decoded([String].self, from: output) == [Self.started(by: Self.marker), Self.started(by: Self.marker)])
     }
 
-    @Test("help() of a snippet does not name the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
-    func helpDoesNotNameTheTool(exposures: [OperationExposure]) async throws {
+    @Test("a group that is no root tool stays a plain object")
+    func groupThatIsNoRootToolStaysAnObject() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addGroup(named: "places", [CitiesTool()])
+            .withDirectOnlyTool(LabeledOperationTool(label: Self.marker)).buildRegistry()
+
+        let output = try await Self.output(of: "return [typeof tools.places, typeof tools.things];", over: registry)
+
+        #expect(try RunOutput.decoded([String].self, from: output) == ["object", "function"])
+    }
+
+    @Test("default24c 13710: a mounted agents tool runs in a snippet, and no hint calls agents a top-level tool")
+    func agentsToolInASnippetIsNoTopLevelTool() async throws {
+        let registry = try MultiTool.Builder(mode: .open).addTool(CitiesTool())
+            .withDirectOnlyTool(LabeledOperationTool(name: "agents", label: Self.marker)).buildRegistry()
+
+        // The op of the fixture is `start thing`, thus its verb under `agents` is `startThing`; the op form names it too.
+        let started = try await Self.output(
+            of: "return [await tools.agents.startThing({ name: 'planner' }), await tools.agents({ op: 'start thing', name: 'planner' })];",
+            over: registry)
+        let missing = try await Self.output(of: "return await tools.agents.explode({});", over: registry)
+
+        #expect(try RunOutput.decoded([String].self, from: started) == [Self.started(by: Self.marker), Self.started(by: Self.marker)])
+        #expect(!missing.contains("is a top-level tool"), "output: \(missing)")
+    }
+
+    @Test("help() of a snippet names the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
+    func helpNamesTheTool(exposures: [OperationExposure]) async throws {
         let output = try await Self.output(of: "return help();", over: Self.directOnlyRegistry(exposures: exposures))
-
-        #expect(!output.contains(Self.verbPath))
-    }
-
-    @Test("help() of a snippet names the same tool as a verb: the control of the absence")
-    func helpNamesTheVerb() async throws {
-        let output = try await Self.output(of: "return help();", over: Self.verbRegistry())
 
         #expect(output.contains(Self.verbPath))
     }
 
-    @Test("docs() of a snippet does not describe the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
-    func docsDoesNotDescribeTheTool(exposures: [OperationExposure]) async throws {
+    @Test("docs() of a snippet describes the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
+    func docsDescribesTheTool(exposures: [OperationExposure]) async throws {
         let output = try await Self.output(
             of: "return docs('\(Self.verbPath)');", over: Self.directOnlyRegistry(exposures: exposures))
-
-        #expect(!output.contains("declare function start"))
-    }
-
-    @Test("docs() of a snippet describes the same tool as a verb: the control of the absence")
-    func docsDescribesTheVerb() async throws {
-        let output = try await Self.output(of: "return docs('\(Self.verbPath)');", over: Self.verbRegistry())
 
         #expect(output.contains("declare function start"))
     }
 
-    @Test("the description of runCode does not name the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
-    func directOnlyToolIsNotInTheDescriptionOfRunCode(exposures: [OperationExposure]) throws {
+    @Test("the description of runCode names the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
+    func directOnlyToolIsInTheDescriptionOfRunCode(exposures: [OperationExposure]) throws {
         let registry = try Self.directOnlyRegistry(exposures: exposures).directMode()
-
-        #expect(!MultiTool(registry: registry).description.contains(Self.verbPath))
-    }
-
-    @Test("the description of runCode names the same tool registered with withOperationTool: the control")
-    func toolRegisteredWithOperationToolIsInTheDescriptionOfRunCode() throws {
-        let registry = try Self.verbRegistry().directMode()
 
         #expect(MultiTool(registry: registry).description.contains(Self.verbPath))
     }
@@ -328,18 +381,25 @@ struct DirectOnlyToolMountTests {
         return try await searchTools.call(arguments: SearchToolsArguments(task: "start a thing"))
     }
 
-    @Test("searchTools does not find the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
-    func searchToolsDoesNotFindTheTool(exposures: [OperationExposure]) async throws {
+    @Test("searchTools finds the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
+    func searchToolsFindsTheTool(exposures: [OperationExposure]) async throws {
         let found = try await Self.searchToolsAnswer(over: Self.directOnlyRegistry(exposures: exposures))
 
-        #expect(!found.contains(Self.verbPath))
+        #expect(found.contains(Self.verbPath))
     }
 
-    @Test("searchTools finds the same tool as a verb: the control of the absence")
-    func searchToolsFindsTheVerb() async throws {
-        let found = try await Self.searchToolsAnswer(over: Self.verbRegistry())
+    @Test("a direct-only tool with the name of a group is a build error")
+    func directOnlyToolWithTheNameOfAGroupFails() throws {
+        let builder = MultiTool.Builder(mode: .open)
+            .addGroup(named: LabeledOperationTool.toolName, [CitiesTool()])
+            .withDirectOnlyTool(LabeledOperationTool(label: "first"))
 
-        #expect(found.contains(Self.verbPath))
+        #expect {
+            try builder.buildRegistry()
+        } throws: { error in
+            guard let builderError = error as? MultiToolBuilderError else { return false }
+            return builderError.name == LabeledOperationTool.toolName
+        }
     }
 
     @Test("the graphql door does not hold the direct-only tool", arguments: [[OperationExposure.tool], [.both]])

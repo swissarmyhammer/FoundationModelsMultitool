@@ -21,8 +21,8 @@ extension MultiTool.RegistrySource {
     /// A noun whose operations all state `.graphQL` has no model operation, so it adds no tool: its model reaches
     /// it with the tool `graphql`. A capability of this package, a group and a standalone tool are no direct tool:
     /// the host did not register them as the tool of a noun. The tool of a noun is the instance of the
-    /// registration, the one that the verbs of the noun call, and its `call` shows the model view only. A
-    /// direct-only tool has no verb.
+    /// registration, the one that the verbs of the noun call, and its `call` shows the model view only. The verbs
+    /// of a direct-only tool call the direct-only tool itself, under its own name.
     ///
     /// - Returns: The tools, in registration order, in the two lists.
     /// - Throws: `MultiToolBuilderError` of kind `.duplicateName`, naming the tool, when two direct tools have one

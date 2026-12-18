@@ -62,8 +62,8 @@ extension MultiTool {
         /// The tools that the host registered with `Builder.withDirectOnlyTool(_:)`, in the order of the
         /// registrations. `buildRegistry()` refuses a tool with no operation with tool exposure.
         ///
-        /// A model calls them directly and a snippet does not reach them: they are in no verb, in no
-        /// `tools.*` path and in no catalog. `makeSessionTools(selection:embedder:sample:)` mounts them after
+        /// A model calls them directly, and a snippet calls each operation of their model view as the verb
+        /// `tools.<name>.<verb>` over the same instance (card ^xby99rh). `makeSessionTools(selection:embedder:sample:)` mounts them after
         /// the ``directTools``. A mounted one reads the tool of the current registry of its session, so a swap
         /// that stages a registry with another tool of the same name makes the next call reach that tool, and a
         /// swap that stages none makes the call fail with a corrective error.
@@ -1479,6 +1479,9 @@ public struct MultiTool: Tool {
         }
         lines += siblingBindingLines(path: runCodePath, hostName: runCodeHostName)
         lines += graphQLBindingLines()
+        // Before the verbs, which keep the function of each root-level tool as their group.
+        let rootToolGroups = rootToolGroupsLine(for: registry)
+        if !rootToolGroups.isEmpty { lines.append(rootToolGroups) }
         for (index, entry) in registry.surface.entries.enumerated() {
             guard registry.tools[entry.path] != nil else { continue }
             let hostName = hostFunctionName(at: index)

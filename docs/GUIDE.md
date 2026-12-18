@@ -1602,13 +1602,26 @@ of always-on tools is the names of the three doors and of
 #### A direct tool only
 
 `withDirectOnlyTool(_:)` registers an `OperationDescribing` tool that is a
-direct tool and nothing else. It has no verb: it is not in `tools.*` of a
-snippet, not in the catalog that `searchTools` and `help()` read, and the
-description of `runCode` does not name it. Use it for a tool that is not a
-capability of a snippet, for example the tool that starts an agent, which a
-snippet must not call. The registry mounts it after the direct tools of the
-nouns (`registry.directOnlyTools`), and a direct call is one event of the
-session, as for each other direct tool.
+direct tool with no GraphQL group of its own, for example the tool that starts
+an agent. The registry mounts it after the direct tools of the nouns
+(`registry.directOnlyTools`), and a direct call is one event of the session, as
+for each other direct tool.
+
+#### Each root-level tool in a snippet
+
+Each root-level tool of a session (the direct tool of a noun, and each
+direct-only tool) is also reachable in `runCode`, over the same instance: one
+verb for each operation of its model view, `tools.<name>.<verb>`, in the
+catalog that `searchTools`, `help()` and `docs()` read and in the description
+of `runCode`. The call is the `perform(_:)` of the tool, with the context of the
+calling session, so there is one implementation. The group of a root-level
+tool is also a function that takes the `op` of a direct call:
+`tools.agents({ op: "start", name, prompt })` (also `op: "start agent"`, or
+`tools.agents("start", { name, prompt })`) runs `tools.agents.start`. When the
+noun is not the name of the tool, `tools.<tool name>` is the same group. A
+direct-only tool owns its name as a noun, so a group of that name is a build
+error (`.duplicateNoun`). A group that is no root-level tool stays a plain
+object.
 
 - `buildRegistry()` fails with `MultiToolBuilderError` of kind
   `.noModelOperation` when the tool has no operation with tool exposure, and

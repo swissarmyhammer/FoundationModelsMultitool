@@ -373,21 +373,22 @@ extension MultiTool {
             return self
         }
 
-        /// Queues `tool` as a direct tool only: the model calls it directly, and no snippet of `runCode` reaches
-        /// it.
+        /// Queues `tool` as a direct tool with no noun of a capability: the model calls it directly, and a snippet
+        /// of `runCode` calls the same instance as `tools.<name>.<verb>`, or as `tools.<name>({ op, ... })`
+        /// (card ^xby99rh: each root-level tool of a session is also a function of `tools.*`).
         ///
         /// `Registry.makeSessionTools(selection:embedder:sample:)` mounts the tool after the three doors and the
         /// direct tools of the nouns (``withOperationTool(noun:tool:)``), and the host checks a direct call at its
-        /// tool-call event, as one event for each call, as for each other direct tool. The tool is no verb: it
-        /// renders no `tools.<name>` in a snippet, it is not in the catalog that `searchTools`, `help()` and
-        /// `docs()` read, and the description of `runCode` does not name it. It owns no noun, and it has no GraphQL
-        /// group here: a host that wants one gives it with ``withGraphQLGroup(_:)``. Use it for a tool that is not a
-        /// capability of a snippet, for example the tool that starts an agent.
+        /// tool-call event, as one event for each call, as for each other direct tool. Its verbs are in the catalog
+        /// that `searchTools`, `help()` and `docs()` read, and in the description of `runCode`; a snippet call goes
+        /// through `runCode`, so `InnerCallCheck` sees it. The tool owns `tools.<name>` as a noun, and it has no
+        /// GraphQL group here: a host that wants one gives it with ``withGraphQLGroup(_:)``. Use it for a tool such
+        /// as the one that starts an agent.
         ///
         /// `buildRegistry()` fails when the tool has no operation with tool exposure
-        /// (`MultiToolBuilderError` of kind `.noModelOperation`), because a model could never call it, and when
+        /// (`MultiToolBuilderError` of kind `.noModelOperation`), because a model could never call it, when
         /// its name is the name of a door, of the direct tool of a noun or of another direct-only tool
-        /// (`.duplicateName`).
+        /// (`.duplicateName`), and when another registration has a group of its name (`.duplicateNoun`).
         ///
         /// **A replacement for a live session.** A second registration of a name in one builder is a failure. A
         /// session replaces the tool through the staged swap: the mounted tool reads the current registry of its

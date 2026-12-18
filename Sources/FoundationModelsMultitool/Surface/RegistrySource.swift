@@ -56,8 +56,9 @@ extension MultiTool {
             /// rebuild can ask an `MCPCapability` for its current tools.
             case capability(any Capability)
 
-            /// A tool that the model calls directly and a snippet does not reach: it renders no entry and
-            /// gives no verb. Recorded by `Builder.withDirectOnlyTool(_:)`.
+            /// A tool that the model calls directly and that owns no noun of a capability: it has no GraphQL
+            /// group here. A snippet reaches it too, as one verb for each operation of its model view under
+            /// `tools.<name>` (card ^xby99rh). Recorded by `Builder.withDirectOnlyTool(_:)`.
             case directOnly(any OperationDescribing)
         }
 
@@ -197,6 +198,8 @@ extension MultiTool {
         public func buildRegistry() throws -> MultiTool.Registry {
             try validateToolMode()
             let groupsToExamine = ownedGroups()
+            // First, so a name that two direct tools share fails on the name of the tool, not on a verb of it.
+            let direct = try directToolLists()
             let expansion = try expanded()
             var entries: [APISurface.Entry] = []
             var toolsByPath: [String: any Tool] = [:]
@@ -257,7 +260,6 @@ extension MultiTool {
 
             let graphQLGroups = try Self.validatedGroups(groupsToExamine)
 
-            let direct = try directToolLists()
             return MultiTool.Registry(
                 surface: APISurface(entries: entries),
                 tools: toolsByPath,
@@ -445,8 +447,18 @@ extension MultiTool {
                             toolPositions: firstPosition..<pending.count
                         )
                     )
-                case .directOnly:
-                    continue
+                case .directOnly(let tool):
+                    // A root-level tool is also a verb group of the same name over the same instance (card
+                    // ^xby99rh), and it owns that noun as a capability does.
+                    let firstPosition = pending.count
+                    pending.append(contentsOf: try Self.groupedPendingTools(for: tool, under: tool.name))
+                    claims.append(
+                        CapabilityClaim(
+                            noun: tool.name,
+                            claimant: "withDirectOnlyTool(\"\(tool.name)\")",
+                            toolPositions: firstPosition..<pending.count
+                        )
+                    )
                 }
             }
             return Expansion(pending: pending, claims: claims)
