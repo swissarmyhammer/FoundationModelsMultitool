@@ -156,7 +156,7 @@ struct SessionsToolMessageTests {
     ) async throws -> (output: String, started: [SessionSummary]) {
         try await Fixtures.asCaller(in: directory) { callerID in
             let output = try await sendMessage(to: address, with: tool)
-            return (output, try await directory.sessions(matching: SessionQuery(startedBy: callerID)))
+            return (output, try await directory.sessions(matching: SessionQuery(parent: .session(callerID))))
         }
     }
 

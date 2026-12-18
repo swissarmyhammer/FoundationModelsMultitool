@@ -52,7 +52,7 @@ enum SessionsToolFixtures {
     ///   - folder: The working folder of the session.
     ///   - kind: The kind of the session. The default is a root session.
     ///   - parentID: The parent of a subagent, or the original of a fork.
-    ///   - startedBy: The session that started this root session.
+    ///   - parent: Who started the session: the user (`.root`), or a session.
     ///   - pinnedAt: The time of the pin, or `nil` for a session that is not
     ///     pinned.
     ///   - lastUsedAt: The last time that a client opened the session, or
@@ -66,13 +66,13 @@ enum SessionsToolFixtures {
         folder: URL = workingFolder,
         kind: SessionKind = .root,
         parentID: ULID? = nil,
-        startedBy: ULID? = nil,
+        parent: SessionParent = .root,
         pinnedAt: Date? = nil,
         lastUsedAt: Date? = nil
     ) -> SessionSummary {
         SessionSummary(
             id: id, agentID: agent, agentName: agentName, workingDirectory: folder, title: title, tags: tags,
-            kind: kind, state: .idle, parentID: parentID, startedBy: startedBy, origin: .client, createdAt: fixedDate,
+            kind: kind, state: .idle, parentID: parentID, parent: parent, origin: .client, createdAt: fixedDate,
             updatedAt: fixedDate, isLive: true, pinnedAt: pinnedAt, lastUsedAt: lastUsedAt)
     }
 

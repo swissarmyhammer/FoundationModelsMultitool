@@ -207,8 +207,8 @@ struct SessionsGraphSession: Sendable {
     /// The parent of a subagent or the original of a fork, or `nil`.
     let parentID: ULID?
 
-    /// The session that started this root session, or `nil`.
-    let starterID: ULID?
+    /// Who started this session: the user (`.root`), or a session.
+    let starter: SessionParent
 
     /// Makes the object of a summary of the directory.
     ///
@@ -216,7 +216,7 @@ struct SessionsGraphSession: Sendable {
     init(_ summary: SessionSummary) {
         sessionID = summary.id
         parentID = summary.parentID
-        starterID = summary.startedBy
+        starter = summary.parent
         id = ToolkitID(summary.id.ulidString)
         shortId = summary.shortID
         slug = summary.slug

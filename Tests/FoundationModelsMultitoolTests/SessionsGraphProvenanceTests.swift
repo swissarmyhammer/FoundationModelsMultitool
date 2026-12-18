@@ -108,7 +108,7 @@ struct SessionsGraphProvenanceTests {
         func importSession(with provenance: SessionImportProvenance) async throws -> ULID {
             let request = SessionImportRequest(
                 workingDirectory: Fixtures.workingFolder,
-                title: provenance.sourceTitle ?? "\(provenance.agent)-import", provenance: provenance)
+                title: provenance.sourceTitle ?? "\(provenance.agent)-import", provenance: provenance, parent: .root)
             return try await directory.importSession(request, transcript: Transcript()).id
         }
     }

@@ -69,7 +69,7 @@ struct SessionsListQueryTests {
         /// - Throws: The error of the directory.
         init() async throws {
             subagent = Fixtures.summary(kind: .subagent, parentID: plain.id)
-            started = Fixtures.summary(startedBy: plain.id)
+            started = Fixtures.summary(parent: .session(plain.id))
             var offline = Fixtures.summary()
             offline.isLive = false
             recorded = offline
@@ -143,7 +143,7 @@ struct SessionsListQueryTests {
             oldQuery: { SessionQuery(parentID: $0, includesRecorded: true) }),
         FieldCase(
             field: "startedBy", filter: { "startedBy:\($0.ulidString)" },
-            oldQuery: { SessionQuery(startedBy: $0, includesRecorded: true) }),
+            oldQuery: { SessionQuery(parent: .session($0), includesRecorded: true) }),
         FieldCase(
             field: "includeRecorded", filter: { _ in "" },
             oldQuery: { _ in SessionQuery(includesRecorded: true) }),

@@ -144,7 +144,12 @@ extension SessionsGraphSession {
     ///   cannot see it.
     /// - Throws: An error of the directory.
     func startedBy(context: SessionsGraphContext, arguments _: NoArguments) async throws -> SessionsGraphSession? {
-        try await Self.visible(starterID, in: context)
+        switch starter {
+        case .root:
+            return nil
+        case .session(let starterID):
+            return try await Self.visible(starterID, in: context)
+        }
     }
 
     /// Resolves `Session.children`: the subagents of this session, live or

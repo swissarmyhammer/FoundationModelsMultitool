@@ -120,10 +120,11 @@ struct SessionStartArguments: Codable, Sendable {
             firstMessage: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
             tags: SessionsToolInput.tagSet(tags),
             title: SessionsToolInput.nonBlank(title),
+            parent: SessionParent(starter),
             origin: .tool)
         switch starter {
-        case .session(let sessionID):
-            request.startedBy = sessionID
+        case .session:
+            break
         case .user(let clientID):
             request.requestedByClient = clientID
             request.origin = .client

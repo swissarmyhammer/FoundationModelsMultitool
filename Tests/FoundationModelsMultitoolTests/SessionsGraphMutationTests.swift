@@ -220,7 +220,7 @@ struct SessionsGraphMutationTests {
         }
         return "\(name(summary.id)) \(summary.agentID) \(summary.workingDirectory.path) \(summary.title ?? "-") "
             + "\(summary.tags.sorted()) \(summary.kind) \(summary.state) \(summary.origin) "
-            + "parent \(name(summary.parentID)) startedBy \(name(summary.startedBy)) live \(summary.isLive) "
+            + "parent \(name(summary.parentID)) startedBy \(name(summary.parent.sessionID)) live \(summary.isLive) "
             + "inbox \(inbox)"
     }
 
@@ -658,7 +658,7 @@ struct SessionsGraphMutationTests {
         let started = try #require(await Self.start(of: session["id"] as? String, in: events))
 
         #expect(session["origin"] as? String == "TOOL")
-        #expect(started.summary.startedBy == callerID)
+        #expect(started.summary.parent == .session(callerID))
         #expect(started.requestedByClient == nil)
     }
 

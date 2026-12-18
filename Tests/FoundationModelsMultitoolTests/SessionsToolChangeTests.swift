@@ -89,7 +89,7 @@ struct SessionsToolChangeTests {
     private static func sessions(
         startedBy starter: ULID, in directory: InMemorySessionDirectory
     ) async throws -> [SessionSummary] {
-        try await directory.sessions(matching: SessionQuery(startedBy: starter))
+        try await directory.sessions(matching: SessionQuery(parent: .session(starter)))
     }
 
     // MARK: - add session

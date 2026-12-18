@@ -169,7 +169,7 @@ enum SessionsToolText {
             "slug \(word: summary.slug)",
             summary.isPinned ? "pinned" : nil,
             summary.parentID.map { "parent \($0)" },
-            summary.startedBy.map { "started by \($0)" },
+            summary.parent.sessionID.map { "started by \($0)" },
             "agent \(agent(of: summary))", "folder \(word: summary.workingDirectory.path)",
             summary.title.map { "title \($0)" },
             summary.tags.isEmpty ? nil : "tags \(tagList(of: summary))",

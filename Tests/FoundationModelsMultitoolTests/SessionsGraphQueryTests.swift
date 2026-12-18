@@ -116,8 +116,8 @@ struct SessionsGraphQueryTests {
         init() {
             subagent = Fixtures.summary(kind: .subagent, parentID: owned.id)
             fork = Fixtures.summary(kind: .fork, parentID: owned.id)
-            started = Fixtures.summary(startedBy: owned.id)
-            startedByStarted = Fixtures.summary(startedBy: started.id)
+            started = Fixtures.summary(parent: .session(owned.id))
+            startedByStarted = Fixtures.summary(parent: .session(started.id))
             deepSubagent = Fixtures.summary(kind: .subagent, parentID: startedByStarted.id)
             strangerSubagent = Fixtures.summary(kind: .subagent, parentID: stranger.id)
             for session in all {

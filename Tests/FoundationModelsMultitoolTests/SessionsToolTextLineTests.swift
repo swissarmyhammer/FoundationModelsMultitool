@@ -87,7 +87,7 @@ struct SessionsToolTextLineTests {
     private static func summary(_ text: String) -> SessionSummary {
         SessionSummary(
             id: id, agentID: text, agentName: text, workingDirectory: folder(text), title: "Title \(text)",
-            tags: [text], kind: .root, state: .idle, origin: .client, createdAt: Fixtures.fixedDate,
+            tags: [text], kind: .root, state: .idle, parent: .root, origin: .client, createdAt: Fixtures.fixedDate,
             updatedAt: Fixtures.fixedDate, lastSummary: text, isLive: true, recap: text)
     }
 

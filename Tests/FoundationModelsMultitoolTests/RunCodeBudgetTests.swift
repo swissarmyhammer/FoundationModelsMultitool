@@ -292,19 +292,20 @@ struct RunCodeBudgetTests {
         }
     }
 
-    /// The host that gives the budget of the real context.
-    @Test("the result fits in the budget that a session of Router gives")
-    func theBudgetOfRouter() async throws {
+    /// A session of Router gives its tools no budget (Router ^bcyrwa3): only its attaching layer decides the size
+    /// of a tool result, and a result over the room of the session goes to a file whole. So `runCode` under a
+    /// Router session does not cut its result.
+    @Test("a session of Router gives no budget, so the result of runCode is whole")
+    func routerGivesNoBudget() async throws {
         // No folder: the tools of this test have no root folder.
         try await withOuterRunContext(workingDirectory: nil) { context in
-            let budget = try #require(context.modelTextBudget)
-            let left = try #require(await budget.tokensLeft())
+            #expect(context.modelTextBudget == nil)
+            let words = 20_000
 
             let text = try await runSnippet(
-                "return Array(\(left + 100)).fill(\"word\").join(\" \");", through: try Self.makeRunCode(), under: context)
+                "return Array(\(words)).fill(\"word\").join(\" \");", through: try Self.makeRunCode(), under: context)
 
-            #expect(shownPart(of: text)?.isEmpty == false)
-            #expect(try await budget.countTokens(text) <= left)
+            #expect(text.contains(Array(repeating: "word", count: words).joined(separator: " ")))
         }
     }
 }

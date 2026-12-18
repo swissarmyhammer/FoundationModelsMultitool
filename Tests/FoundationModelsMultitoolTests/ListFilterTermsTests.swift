@@ -405,7 +405,7 @@ struct ListFilterTermsTests {
         SessionSummary(
             id: ULID(), agentID: "agent-one", agentName: "Agent One",
             workingDirectory: URL(fileURLWithPath: "/tmp/work"), title: "A title", tags: ["work"],
-            kind: .subagent, state: .working, parentID: ULID(), startedBy: ULID(), origin: .tool,
+            kind: .subagent, state: .working, parentID: ULID(), parent: .session(ULID()), origin: .tool,
             createdAt: fixedDate, updatedAt: fixedDate, isLive: false, pinnedAt: fixedDate, lastUsedAt: fixedDate,
             trashedAt: fixedDate)
     }
