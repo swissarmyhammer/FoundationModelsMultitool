@@ -1018,7 +1018,8 @@ public struct MultiTool: Tool {
         let tool: any Tool
 
         /// The `"verb noun"` string this entry's runs journal as their `op`, or
-        /// `nil` for a standalone entry that was registered under no noun — see
+        /// `nil` for a standalone entry that was registered under no noun, and
+        /// for the direct call of a root-level tool — see
         /// `APISurface.Entry.journalOp`, which derives it from the same pair the
         /// entry's `path` comes from.
         let journalOp: String?
@@ -1099,6 +1100,8 @@ public struct MultiTool: Tool {
     /// registered under a noun journals the `"verb noun"` pair. `searchTools`
     /// is a session-level operation that no noun was registered under, so it
     /// keeps the engine's own default of stamping `op` with the tool's name.
+    /// So does the binding of the direct call of each root-level tool
+    /// (``RootToolGroup/directCall``), as a direct call by the model does.
     /// `tools.runCode` is no inner call: its binding refuses each call, and
     /// goes into no record (see ``makeRunCodeRefusal()``).
     ///
@@ -1108,7 +1111,7 @@ public struct MultiTool: Tool {
     ///   - binding: the captured session binding of this run, or `nil`.
     ///   - records: the records of this run that each binding reports to.
     /// - Returns: one `AsyncHostFunction` per live tool, in `liveTools`'
-    ///   order.
+    ///   order, then one per root-level tool, in `rootToolGroups`' order.
     private func makeAsyncHostFunctions(
         over bundle: RegistryBundle, binding: RunBinding?, reportingTo records: InnerCallRecords
     ) -> [AsyncHostFunction] {
@@ -1125,7 +1128,8 @@ public struct MultiTool: Tool {
         let gate: @Sendable (InnerCallName) -> InnerCallGate? = { callName in
             check.map { InnerCallGate(check: $0, callName: callName, logger: logger) }
         }
-        var functions = bundle.liveTools.map { liveTool in
+        // Each root-level tool is also bound as a standalone tool is: `tools.<group>(payload)` is its direct call.
+        var functions = (bundle.liveTools + bundle.rootToolGroups.map(\.directCall)).map { liveTool in
             (
                 liveTool.callName,
                 AsyncHostFunction(name: liveTool.hostFunctionName) { arguments in
@@ -1161,13 +1165,9 @@ public struct MultiTool: Tool {
         }
         functions.append(
             Self.makeGraphQLHostFunction(over: bundle, binding: binding, gate: gate, logger: logger))
-        // The resolver of a root-level group goes into no record: it answers the name of a verb, and the snippet
-        // then calls that verb binding, which is recorded.
-        let rootToolVerbs = Self.makeRootToolVerbHostFunctions(
-            for: bundle.rootToolGroups, binding: binding, gate: gate, logger: logger)
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
-        } + rootToolVerbs.map(scope.bind) + [Self.makeRunCodeRefusal()]
+        } + [Self.makeRunCodeRefusal()]
     }
 
     /// The binding of `tools.graphql`: the model tool `graphql` over the
@@ -1584,10 +1584,6 @@ public struct MultiTool: Tool {
     /// run-to-completion mode when a session bound one, natively when none did
     /// (see `ToolInvoker`'s "The two mounts").
     ///
-    /// Internal, not `private`: the host function of the root-level groups
-    /// (``makeRootToolVerbHostFunctions(for:binding:gate:logger:)``) runs the
-    /// direct call of a tool through it.
-    ///
     /// - Parameters:
     ///   - tool: the wrapped tool this call dispatches to.
     ///   - arguments: the JS call's arguments, already converted to
@@ -1615,7 +1611,7 @@ public struct MultiTool: Tool {
     ///   reason, carrying the message unchanged, by
     ///   `JSCInterpreter.install(asyncHostFunction:into:registry:)`, which
     ///   `ResultRenderer` in turn renders as a repairable error.
-    static func invokeAsync(
+    private static func invokeAsync(
         tool: any Tool,
         arguments: [InterpreterValue],
         binding: RunBinding?,

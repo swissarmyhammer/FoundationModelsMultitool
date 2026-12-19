@@ -65,9 +65,9 @@ extension ListThing {
 
 /// An `OperationDescribing` tool whose answer names the tool that gave it: `<label>:<op>`.
 ///
-/// It resolves the op of a call with the resolver of Extras, as each root-level tool of the package does: the short
-/// form (`start`), and the case and the separators of an op. Its inference hook gives `start thing` to a call with
-/// no op. A call whose op it does not resolve gets the corrective of that resolver.
+/// It resolves the op of a call with the default resolver of Extras over the operations of its model view, as each
+/// root-level tool of the package does: the short form (`start`), and the case and the separators of an op. A call
+/// whose op it does not resolve gets the corrective of that resolver, and runs nothing.
 ///
 /// Two instances with one name and two labels show which instance a call reached, as an agents tool that a session
 /// surface builds again for each grant does. The label is also in the description of the tool and of its
@@ -97,6 +97,10 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
 
     /// The ops that the schema of the tool offers for `op`, or `nil` for the schema of ``LabeledCallArguments``.
     let schemaOps: [String]?
+
+    /// The tool of Extras whose resolver finds the operation of a call: the operations of the model view of the
+    /// fixture, and no other.
+    private let resolver: OperationTool<ThingResolutionContext>
 
     var description: String { "Starts things. The tool \(label)." }
 
@@ -147,35 +151,50 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
         self.operationDescriptors = zip([Self.startOp, Self.graphQLOp], exposures).map {
             Self.descriptor($0, label: label, exposure: $1)
         }
+        let operations = [AnyOperation(StartThing.self), AnyOperation(ListThing.self)]
+        self.resolver = Self.resolver(named: name, of: zip(operations, exposures).filter(\.1.includesTool).map(\.0))
     }
 
-    /// The tool of Extras whose resolver finds the operation of a call of the fixture.
-    private static let resolution: OperationTool<ThingResolutionContext> = {
+    /// The tool of Extras whose resolver finds the operation of a call of a fixture with `operations` in its model
+    /// view.
+    ///
+    /// - Parameters:
+    ///   - name: The name of the fixture.
+    ///   - operations: The operations of the model view of the fixture.
+    /// - Returns: The tool.
+    private static func resolver(
+        named name: String, of operations: [AnyOperation<ThingResolutionContext>]
+    ) -> OperationTool<ThingResolutionContext> {
         do {
             return try OperationTool(
-                name: toolName, description: "Resolves the op of a call of the fixture.",
-                context: ThingResolutionContext(), operations: [AnyOperation(StartThing.self), AnyOperation(ListThing.self)],
-                resolver: OperationResolver(inferOp: { _ in startOp }))
+                name: name, description: "Resolves the op of a call of the fixture.",
+                context: ThingResolutionContext(), operations: operations)
         } catch {
-            preconditionFailure("The resolution of the fixture tool is invalid: \(error)")
+            preconditionFailure("The resolver of the fixture tool is invalid: \(error)")
         }
-    }()
+    }
 
     var mount: ToolMount? { ToolMount(mode: .background) }
 
+    /// Runs the operation of the model view that the resolver finds for the op of the call, or answers the
+    /// corrective of the resolver, and runs nothing, when it finds none.
     func call(arguments: LabeledCallArguments) async throws -> String {
-        guard let descriptor = operationDescriptor(for: arguments.generatedContent) else {
-            return try await Self.resolution.call(arguments: arguments.generatedContent)
+        let opString: String
+        do {
+            opString = try resolver.operation(for: arguments.generatedContent).opString
+        } catch {
+            return error.description
         }
-        return try await perform(GeneratedContent(properties: ["op": descriptor.opString]))
+        return try await perform(GeneratedContent(properties: [OperationVerbTool.opKey: opString]))
     }
 
-    /// The operation of the fixture that the resolver finds for a call, or `nil` when it finds none of the model view.
+    /// The operation of the model view of the fixture that the resolver finds for a call, or `nil` when it finds
+    /// none.
     ///
     /// - Parameter arguments: The payload of the call.
-    /// - Returns: The descriptor.
+    /// - Returns: The descriptor, or `nil`.
     func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
-        let opString = Self.resolution.operationDescriptor(for: arguments)?.opString
+        let opString = resolver.operationDescriptor(for: arguments)?.opString
         return modelOperationDescriptors.first { $0.opString == opString }
     }
 
@@ -306,11 +325,6 @@ struct DirectOnlyToolMountTests {
         try builder(with: LabeledOperationTool(label: marker, exposures: exposures)).buildRegistry()
     }
 
-    /// The output of a snippet.
-    private static func output(of code: String, over registry: MultiTool.Registry) async throws -> String {
-        try await MultiTool(registry: registry).call(arguments: RunCodeArguments(code: code))
-    }
-
     /// The answer of the tool of the tests to the op `start thing`, labeled `label`.
     private static func started(by label: String) -> String {
         "\(label):\(LabeledOperationTool.startOp)"
@@ -318,7 +332,7 @@ struct DirectOnlyToolMountTests {
 
     @Test("a snippet calls the direct-only tool as tools.<name>.<verb>, and reaches the same tool")
     func snippetCallOfTheDirectOnlyToolRuns() async throws {
-        let output = try await Self.output(
+        let output = try await SnippetRun.output(
             of: "return await tools.\(Self.verbPath)({});", over: Self.directOnlyRegistry())
 
         #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker))
@@ -328,31 +342,29 @@ struct DirectOnlyToolMountTests {
         "a snippet calls the tool itself with an op, as a direct call names it",
         arguments: [
             "tools.things({ op: 'start thing' })", "tools.things({ op: 'start' })", "tools.things({ op: 'Start_Thing' })",
-            "tools.things('start', {})", "tools.things('start thing')", "tools.things()",
+            "tools.things('start', {})", "tools.things('start thing')",
         ])
     func snippetCallsTheToolWithAnOp(call: String) async throws {
-        let output = try await Self.output(of: "return await \(call);", over: Self.directOnlyRegistry())
+        let output = try await SnippetRun.output(of: "return await \(call);", over: Self.directOnlyRegistry())
 
         #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
     }
 
     @Test("a verb call that also names its op runs the verb")
     func verbCallWithItsOpRuns() async throws {
-        let output = try await Self.output(
+        let output = try await SnippetRun.output(
             of: "return await tools.\(Self.verbPath)({ op: 'start thing' });", over: Self.directOnlyRegistry())
 
         #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
     }
 
-    @Test("a call of the tool with an op it does not have gets the corrective of a direct call, and nothing runs")
-    func toolCallWithAnUnknownOpGetsTheDirectCorrective() async throws {
-        let output = try await Self.output(
-            of: "try { await tools.things({ op: 'explode' }); return 'ran'; } catch (e) { return String(e.message); }",
-            over: Self.directOnlyRegistry())
+    @Test("a call of the tool with an op it does not have gives the answer of a direct call")
+    func toolCallWithAnUnknownOpAnswersAsDirectly() async throws {
+        let text = try await SnippetRun.returnedText(
+            of: "return await tools.things({ op: 'explode' });", over: Self.directOnlyRegistry())
 
-        let text = try RunOutput.decoded(String.self, from: output)
         let direct = try await LabeledOperationTool(label: Self.marker).call(arguments: LabeledCallArguments(op: "explode"))
-        #expect(text.contains(direct), "text: \(text)\ndirect: \(direct)")
+        #expect(text == direct)
     }
 
     @Test("after a swap a snippet call reaches the replacement tool, as a direct call does")
@@ -372,7 +384,7 @@ struct DirectOnlyToolMountTests {
             .withOperationTool(noun: LabeledOperationTool.toolName, tool: LabeledOperationTool(label: Self.marker))
             .buildRegistry()
 
-        let output = try await Self.output(of: "return await tools.things({ op: 'start thing' });", over: registry)
+        let output = try await SnippetRun.output(of: "return await tools.things({ op: 'start thing' });", over: registry)
 
         #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
     }
@@ -383,7 +395,7 @@ struct DirectOnlyToolMountTests {
             .withOperationTool(noun: "others", tool: LabeledOperationTool(label: Self.marker))
             .buildRegistry()
 
-        let output = try await Self.output(
+        let output = try await SnippetRun.output(
             of: "return [await tools.things.start({}), await tools.others.start({})];", over: registry)
 
         #expect(try RunOutput.decoded([String].self, from: output) == [Self.started(by: Self.marker), Self.started(by: Self.marker)])
@@ -394,7 +406,7 @@ struct DirectOnlyToolMountTests {
         let registry = try MultiTool.Builder(mode: .open).addGroup(named: "places", [CitiesTool()])
             .withDirectOnlyTool(LabeledOperationTool(label: Self.marker)).buildRegistry()
 
-        let output = try await Self.output(of: "return [typeof tools.places, typeof tools.things];", over: registry)
+        let output = try await SnippetRun.output(of: "return [typeof tools.places, typeof tools.things];", over: registry)
 
         #expect(try RunOutput.decoded([String].self, from: output) == ["object", "function"])
     }
@@ -405,10 +417,10 @@ struct DirectOnlyToolMountTests {
             .withDirectOnlyTool(LabeledOperationTool(name: "agents", label: Self.marker)).buildRegistry()
 
         // The op of the fixture is `start thing`, thus its verb under `agents` is `startThing`; the op form names it too.
-        let started = try await Self.output(
+        let started = try await SnippetRun.output(
             of: "return [await tools.agents.startThing({ name: 'planner' }), await tools.agents({ op: 'start thing', name: 'planner' })];",
             over: registry)
-        let missing = try await Self.output(of: "return await tools.agents.explode({});", over: registry)
+        let missing = try await SnippetRun.output(of: "return await tools.agents.explode({});", over: registry)
 
         #expect(try RunOutput.decoded([String].self, from: started) == [Self.started(by: Self.marker), Self.started(by: Self.marker)])
         #expect(!missing.contains("is a top-level tool"), "output: \(missing)")
@@ -416,14 +428,14 @@ struct DirectOnlyToolMountTests {
 
     @Test("help() of a snippet names the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
     func helpNamesTheTool(exposures: [OperationExposure]) async throws {
-        let output = try await Self.output(of: "return help();", over: Self.directOnlyRegistry(exposures: exposures))
+        let output = try await SnippetRun.output(of: "return help();", over: Self.directOnlyRegistry(exposures: exposures))
 
         #expect(output.contains(Self.verbPath))
     }
 
     @Test("docs() of a snippet describes the direct-only tool", arguments: [[OperationExposure.tool], [.both]])
     func docsDescribesTheTool(exposures: [OperationExposure]) async throws {
-        let output = try await Self.output(
+        let output = try await SnippetRun.output(
             of: "return docs('\(Self.verbPath)');", over: Self.directOnlyRegistry(exposures: exposures))
 
         #expect(output.contains("declare function start"))

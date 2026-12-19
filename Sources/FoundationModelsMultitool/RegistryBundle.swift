@@ -74,8 +74,8 @@ extension MultiTool {
         /// The `tools.*` assignment glue prepended to every snippet.
         let preamble: String
 
-        /// The root-level tools of ``registry`` that a snippet calls with an op, `tools.<group>({ op, ... })`: the
-        /// host function of each run resolves the op of such a call with the tool of its group.
+        /// The root-level tools of ``registry`` that a snippet calls with an op, `tools.<group>({ op, ... })`: each
+        /// run binds the direct call of each one, as it binds each of ``liveTools``.
         let rootToolGroups: [RootToolGroup]
 
         /// The catalog ranker `UnknownToolHint` resolves an invented `tools.*`

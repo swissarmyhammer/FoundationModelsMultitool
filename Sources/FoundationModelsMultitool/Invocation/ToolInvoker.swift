@@ -338,7 +338,9 @@ public enum ToolInvoker {
     /// of `op` lists only the model forms that a constrained model is shown.
     /// The resolver of the tool decides what an `op` is: the short form, the
     /// declared `verb noun` name, a verb synonym or a verb family word. It
-    /// answers an unknown `op` in band, with its corrective.
+    /// answers an unknown `op` in band, with its corrective, and it decides a
+    /// call with no `op` too: it infers the op from the keys, or answers its
+    /// corrective. Thus layer 1 does not require it either.
     ///
     /// - Parameter tool: The tool that the call goes to.
     /// - Returns: `op`, or `nil` for a tool that does not describe its
@@ -963,7 +965,8 @@ public enum ToolInvoker {
     ///   - toolName: the owning tool's name, for error messages.
     ///   - resolvedField: the property that the resolver of the tool reads
     ///     (see `resolvedField(of:)`), or `nil`. Its type and its other
-    ///     guides are checked, but not its `enum`.
+    ///     guides are checked, but not its `enum`, and a call without it is
+    ///     no missing argument: the resolver infers it or gives its corrective.
     /// - Throws: `ToolInvokerError` with kind `.missingRequiredField`,
     ///   `.typeMismatch`, or `.guideViolation` for the first violation
     ///   found.
@@ -988,7 +991,7 @@ public enum ToolInvoker {
         }
 
         let required = Set(schema.required ?? [])
-        for field in required.sorted() where contentProperties[field] == nil {
+        for field in required.sorted() where contentProperties[field] == nil && field != resolvedField {
             throw ToolInvokerError(
                 kind: .missingRequiredField,
                 field: field,

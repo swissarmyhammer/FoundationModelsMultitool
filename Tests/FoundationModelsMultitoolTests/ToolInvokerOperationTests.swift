@@ -158,6 +158,20 @@ import Testing
         #expect(answer == corrective)
     }
 
+    /// A production change that fails this test: `ToolInvoker` refuses a call
+    /// with no `op` as a missing required argument, before the resolver infers
+    /// the op from the keys or gives its corrective (card ^5m91f20).
+    @Test("a call with no op reaches the resolver and gets the answer of a direct call")
+    func missingOpReachesTheResolver() async throws {
+        let payload = try ArgumentMarshaler.marshalArguments(.object(["path": .string(Self.fileName)]))
+        // A new tool for each call: the resolver counts its correctives.
+        let direct = try await Self.makeFilesTool().call(arguments: payload)
+
+        let answer = try await ToolInvoker.invoke(try Self.makeFilesTool(), content: payload)
+
+        #expect(answer == direct)
+    }
+
     /// A production change that fails this test: `ToolInvoker` skips the
     /// enum check of each property named `op`, also of a tool that does not
     /// describe its operations.

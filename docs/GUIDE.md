@@ -1616,10 +1616,14 @@ verb for each operation of its model view, `tools.<name>.<verb>`, in the
 catalog that `searchTools`, `help()` and `docs()` read and in the description
 of `runCode`. The call is the `perform(_:)` of the tool, with the context of the
 calling session, so there is one implementation. The group of a root-level
-tool is also a function that takes the `op` of a direct call:
-`tools.agents({ op: "start", name, prompt })` (also `op: "start agent"`, or
-`tools.agents("start", { name, prompt })`) runs `tools.agents.start`. When the
-noun is not the name of the tool, `tools.<tool name>` is the same group. A
+tool is also a function that is the direct call of the tool:
+`tools.agents({ op: "start", name, prompt })` (or
+`tools.agents("start", { name, prompt })`, which sets the `op`) runs the
+`call(arguments:)` of the same instance with that payload. The tool resolves
+the op itself, so a snippet gets the answer, the corrective and the synonyms of
+a direct call by the model, and the call is recorded and checked under the name
+of the tool. When the noun is not the name of the tool, `tools.<tool name>` is
+the same group. A
 direct-only tool owns its name as a noun, so a group of that name is a build
 error (`.duplicateNoun`). A group that is no root-level tool stays a plain
 object.
