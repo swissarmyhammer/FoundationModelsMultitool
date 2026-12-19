@@ -837,7 +837,7 @@ endpoint takes the name of each field alone:
 
 There is one kind of connection: a client with a valid token has full access.
 Each client reads and changes the servers. An add, and a change of the
-command, the args or the url, takes one path for the tool and the endpoint
+command, the args, the env, the url or the headers, takes one path for the tool and the endpoint
 (`MCPServersToolContext.add(_:by:)` and `edit(named:with:by:)`): the registry
 checks the server, the user approves a change of the agent, and then the
 registry saves it. The rule is the rule of the notices for the person: the
@@ -856,7 +856,8 @@ through each door. An error of the endpoint has one of these codes:
 | `NOT_FOUND` | No server has the id, or no record of the Trash has the name or the `trashID`. |
 | `MCP_SERVER_EXISTS` | A server has the id already, also for a restore of a record whose name a live server has. |
 | `INVALID_MCP_SERVER` | The id is not valid or reserved, or a field of the input breaks a rule. |
-| `MCP_SERVER_CHANGE_DECLINED` | The user did not approve an add of the agent, or a change of the agent of the command, the args or the url. Nothing changed. |
+| `MCP_SERVER_CHANGE_DECLINED` | The user did not approve an add of the agent, or a change of the agent of the command, the args, the env, the url or the headers. Nothing changed. |
+| `MCP_SERVER_CHANGED` | Another writer changed or removed the server while the user decided on a change of the agent. Nothing changed: read the server again and make the change again. |
 | `INVALID_TAGS` | A tag is in `addTags` and in `removeTags`, or a tag of `tags`, `addTags` or `removeTags` is empty. |
 | `MCP_SERVERS_UNAVAILABLE` | The storage of the host has no Trash, so a trash, a restore or an empty cannot run. |
 | `INVALID_PAGE_SIZE` | A page has a limit below 1. |

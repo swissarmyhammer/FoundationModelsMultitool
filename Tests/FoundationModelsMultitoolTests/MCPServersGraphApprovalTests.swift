@@ -95,6 +95,20 @@ struct MCPServersGraphApprovalTests {
         ])
     }
 
+    @Test("the question of addMCPServer names each header and its keychain reference")
+    func addAsksWithTheHeaders() async throws {
+        let setup = Setup([])
+
+        _ = try await setup.run(
+            #"mutation { addMCPServer(input: {id: "remote", url: "https://example.com/mcp", "#
+                + #"headers: [{name: "Authorization", value: "keychain:remote-token"}]}) { name } }"#)
+
+        #expect(setup.questions.all == [
+            "The agent wants to add the MCP server \"remote\": it connects to https://example.com/mcp with the "
+                + "headers Authorization=keychain:remote-token. Approve it?"
+        ])
+    }
+
     @Test("addMCPServer that the user declines is MCP_SERVER_CHANGE_DECLINED")
     func addThatTheUserDeclinesIsRefused() async throws {
         let setup = Setup([], userApproves: false)
@@ -155,35 +169,50 @@ struct MCPServersGraphApprovalTests {
 
     // MARK: - Update
 
-    /// One update that changes what a server runs or reaches.
+    /// One update that changes what a server runs, reaches or sends.
     struct WhatRunsCase: Sendable, CustomTestStringConvertible {
         /// The name of the case in the test report.
         let testDescription: String
 
+        /// The id of the server to change.
+        let id: String
+
         /// The fields of the input, after the id.
         let fields: String
+
+        /// The mutation of the case.
+        var mutation: String {
+            MCPServersGraphApprovalTests.update(id, fields)
+        }
     }
 
-    /// Each field that changes what a server runs or reaches.
+    /// Each field of the transport: a change of one changes what a server runs, reaches or sends.
     static let whatRunsCases: [WhatRunsCase] = [
-        WhatRunsCase(testDescription: "a new command", fields: #"command: "/usr/local/bin/other-mcp""#),
-        WhatRunsCase(testDescription: "new args", fields: #"args: ["--verbose"]"#),
-        WhatRunsCase(testDescription: "a new url", fields: #"url: "https://example.com/mcp""#),
+        WhatRunsCase(
+            testDescription: "a new command", id: "github", fields: #"command: "/usr/local/bin/other-mcp""#),
+        WhatRunsCase(testDescription: "new args", id: "github", fields: #"args: ["--verbose"]"#),
+        WhatRunsCase(testDescription: "a new env", id: "github", fields: #"env: [{name: "LOG", value: "debug"}]"#),
+        WhatRunsCase(testDescription: "a new url", id: "github", fields: #"url: "https://example.com/mcp""#),
+        WhatRunsCase(
+            testDescription: "new headers", id: "linear",
+            fields: #"headers: [{name: "Authorization", value: "keychain:other-token"}]"#),
     ]
 
-    /// The mutation that changes the server `github` with `fields`.
+    /// The mutation that changes the server `id` with `fields`.
     ///
-    /// - Parameter fields: The fields of the input, after the id.
+    /// - Parameters:
+    ///   - id: The id of the server.
+    ///   - fields: The fields of the input, after the id.
     /// - Returns: The mutation.
-    private static func updateGithub(_ fields: String) -> String {
-        #"mutation { updateMCPServer(input: {id: "github", "# + fields + "}) { name } }"
+    private static func update(_ id: String, _ fields: String) -> String {
+        #"mutation { updateMCPServer(input: {id: ""# + id + #"", "# + fields + "}) { name } }"
     }
 
     @Test("updateMCPServer that changes what runs asks the user", arguments: whatRunsCases)
     func updateOfWhatRunsAsks(_ change: WhatRunsCase) async throws {
         let setup = Setup()
 
-        _ = try await setup.run(Self.updateGithub(change.fields))
+        _ = try await setup.run(change.mutation)
 
         #expect(setup.questions.all.count == 1, "questions: \(setup.questions.all)")
     }
@@ -192,17 +221,30 @@ struct MCPServersGraphApprovalTests {
     func updateOfWhatRunsThatTheUserDeclines(_ change: WhatRunsCase) async throws {
         let setup = Setup(userApproves: false)
 
-        let reply = try await setup.run(Self.updateGithub(change.fields))
+        let reply = try await setup.run(change.mutation)
 
         #expect(reply.codes == ["MCP_SERVER_CHANGE_DECLINED"], "messages: \(reply.messages)")
         #expect(try await setup.stored == [Self.github, Self.linear])
+    }
+
+    @Test("updateMCPServer whose server another writer changes while the user decides is MCP_SERVER_CHANGED")
+    func updateThatAWriteRacesIsRefused() async throws {
+        let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage([Self.github]))
+        let graph = MCPServersGraph.endpoint(of: registry) { _ in
+            _ = try? await registry.setEnabled(false, named: "github")
+            return true
+        }
+
+        let reply = try await GraphQLReply.run(Self.update("github", #"args: ["--verbose"]"#), on: graph)
+
+        #expect(reply.codes == ["MCP_SERVER_CHANGED"], "messages: \(reply.messages)")
     }
 
     @Test("updateMCPServer of a rename asks no question")
     func updateOfARenameAsksNothing() async throws {
         let setup = Setup()
 
-        _ = try await setup.run(Self.updateGithub(#"newName: "gh""#))
+        _ = try await setup.run(Self.update("github", #"newName: "gh""#))
 
         #expect(setup.questions.all.isEmpty)
     }
@@ -232,7 +274,7 @@ struct MCPServersGraphApprovalTests {
     func updateOfAClientAsksNothing(_ change: WhatRunsCase) async throws {
         let setup = Setup(userApproves: false)
 
-        let reply = try await setup.run(Self.updateGithub(change.fields), viewer: .testClient)
+        let reply = try await setup.run(change.mutation, viewer: .testClient)
 
         #expect(reply.codes.isEmpty, "messages: \(reply.messages)")
         #expect(setup.questions.all.isEmpty)

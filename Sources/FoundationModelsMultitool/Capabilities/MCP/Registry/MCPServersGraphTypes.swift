@@ -441,8 +441,11 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
-        /// The user did not approve an add, or a change of what a server runs.
+        /// The user did not approve an add, or a change of the transport of a server.
         case declined
+
+        /// Another writer changed the server while the user decided on a change of it.
+        case changed
 
         /// The code of the kind.
         var code: String {
@@ -451,6 +454,7 @@ struct MCPServersRefusal: CodedError {
             case .invalid: "INVALID_MCP_SERVER"
             case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
             case .declined: "MCP_SERVER_CHANGE_DECLINED"
+            case .changed: "MCP_SERVER_CHANGED"
             }
         }
     }
@@ -472,7 +476,7 @@ struct MCPServersRefusal: CodedError {
         kind.code
     }
 
-    /// The refusal of an add, or of a change of what a server runs, that the user did not approve.
+    /// The refusal of an add, or of a change of the transport of a server, that the user did not approve.
     static let declined = MCPServersRefusal(
         kind: .declined,
         message: "The user did not approve the change. Nothing changed. Do not try again unless the user asks.",
@@ -495,6 +499,8 @@ struct MCPServersRefusal: CodedError {
             kind = .invalid
         case .noTrash:
             kind = .unavailable
+        case .changedWhileDeciding:
+            kind = .changed
         }
         return MCPServersRefusal(kind: kind, message: error.description, correction: nil)
     }

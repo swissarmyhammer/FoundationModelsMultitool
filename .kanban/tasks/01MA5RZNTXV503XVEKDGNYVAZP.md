@@ -55,8 +55,55 @@ comments:
     - evidence: swift test — Test run with 5358 tests in 416 suites passed, 0 failed, 0 skipped; only warning is the pre-existing mlx-swift_Cmlx.bundle "missing creator" message
     - next: review
   timestamp: 2026-12-19T02:18:22.401894+00:00
+- actor: claude-code
+  id: 01ma61r8vc4srs5j1ft3ahe0vs
+  text: |-
+    ### review — findings
+    - evidence: review sha HEAD~1..HEAD (ed4d5c1d): engine 1 finding (confirmed 1, refuted 0) — MCPServersToolOperations.swift:536 duplication/duplication. Requested checks: 2 findings — MCPServerRegistry.swift:100 (env/headers edits skip approval), MCPServersToolContext+Changes.swift:70 (edit approval race: saved entry not compared to approved preview). Passed: one entry builder (MCPServerEntry.requested is the only MCPServerEntry construction in Sources; registry.validate removed; one check(_:)); MCPServerUpdate has no optional fields (FieldChange<T> + non-optional addTags/removeTags); add approval runs outside the queue and addNow re-checks the name.
+    - next: /implement ^gnyvazp to resolve the 3 open items; task stays in review.
+  timestamp: 2026-12-19T02:23:04.044635+00:00
+- actor: claude-code
+  id: 01ma61rrsmbpcsjey0kfrt0wbf
+  text: |-
+    ### finish iteration 1 — findings
+    - implement: changed — one add/edit path, approval for agent callers, FieldChange
+    - test: green — swift test 5358
+    - commit: ed4d5c1d (local)
+    - review: findings — MCPServersToolOperations.swift:536, MCPServerRegistry.swift:100, MCPServersToolContext+Changes.swift:70
+  timestamp: 2026-12-19T02:23:20.372321+00:00
+- actor: claude-code
+  id: 01ma61vzjn2q9cefm5ag5k9nq0
+  text: |-
+    Research for the 3 review findings (implement pass 2):
+    - Duplication sweep of MCPServersToolOperations.swift: besides EnableMCPServer/DisableMCPServer.execute, TagMCPServer/UntagMCPServer.execute (call, noteChange(.changed), tags(of:)) and MCPServersToolText.headerMap/envMap (same parse, differ only in the refusal text) are near-copies. Plan: one setEnabled helper (verb + notice kind derived from the Bool), one retag helper taking the MCPServerUpdate, one pair-map parser taking the refusal text. registry.setEnabled stays untouched.
+    - Approval scope: `changesWhatRuns` (public, only caller MCPServersToolContext.edit; no use in other packages) becomes the transport rule `command/args/env/url/headers isSet`, sharing the stdio/http key sets that `applied(to:)` already computes. `what(_:)` gains the env NAME=value list and header NAME=keychain:<item> list (stored values; header values are always keychain references because check(_:) refuses literals; nothing is resolved).
+    - Race: plan is `MCPServerRegistry.edit(named:with:after:)`, mirroring `add(_:after:)`: preview + rules outside the chain, approval outside the chain, then in the chain the save refuses unless the stored server named `name` still equals the one the preview was built from. New `MCPServerRegistryError.changedWhileDeciding(String)` → new `MCPServersRefusal.Kind` code on GraphQL (GUIDE.md table must name it: GuideNamesTests). `registry.changed(named:with:)` loses its only caller and goes.
+  timestamp: 2026-12-19T02:25:05.621364+00:00
+- actor: claude-code
+  id: 01ma62j0nzfmzcjn4fk5g36ekb
+  text: |-
+    Review findings resolved (not staged, not committed):
+    1. duplication (MCPServersToolOperations.swift): one `MCPServersToolContext.change(named:with:reply:)` does update → noteChange(update.noticeKind) → reply; `setEnabled(_:named:)` (verb and notice kind derived from the Bool) is the one body of enable/disable, and tag/untag call `change` with `MCPServerUpdate(addTags:/removeTags:)`. Same sweep: `headerMap`/`envMap` forward to one `map(_:refusal:)` parser; `names(_:_:)` and the new `settings(_:_:)` share one `listed(_:after:as:)`. registry.setEnabled/tag/untag untouched. Behavior guarded by the existing enable/disable/tag tests plus a new header-refusal test (`editWithABadHeader`; it passed before the refactor — a guard, not a RED).
+    2. approval scope: `MCPServerUpdate.changesWhatRuns` → `changesTransport` = `givesStdioKeys || givesHTTPKeys` (command/args/env, url/headers), the same key sets `applied(to:)` now reads. One rule, used by `MCPServersToolContext.edit` for both routes. `what(_:)` appends ` with the env NAME=value, …` / ` with the headers NAME=keychain:<item>, …` (stored values, sorted by name; nothing resolved). Descriptions (tool, edit op, updateMCPServer schema + golden, GUIDE.md) name env and headers. RED first: op env-only/headers-only edits asked nothing and saved on decline; GraphQL env/headers update cases likewise; add questions lacked env/headers.
+    3. race: new `MCPServerRegistry.edit(named:with:after:)` mirrors `add(_:after:)`: preview + rules outside the chain, approval outside, then in the chain the save refuses with new `MCPServerRegistryError.changedWhileDeciding(name)` unless the stored server named `name` still equals the one the preview was built from (removed counts as changed). Shared save body `save(_:at:of:)` serves both edit entry points; `registry.changed(named:with:)` lost its only caller and is deleted. GraphQL code `MCP_SERVER_CHANGED` (new `MCPServersRefusal.Kind.changed`), the op answers the same description text; GUIDE.md table names it; MCPServerFinding lists the case. RED was the compile failure of the missing `after:` entry point; tests: a write during the approval → refused and the other write stays; no write → the approved server is stored; GraphQL → MCP_SERVER_CHANGED.
+    - Checked: ACPAgent only uses `MCPServerRegistryError.reservedName` in a test (no exhaustive switch), and nothing outside this package used `changesWhatRuns`.
+  timestamp: 2026-12-19T02:37:07.647419+00:00
+- actor: claude-code
+  id: 01ma62j3hqgr76msy25sgv83h2
+  text: |-
+    ### implement — changed
+    - evidence: `swift test` 5367 tests in 416 suites passed, 0 failures, no compiler warnings (only the SwiftPM "missing creator" note for the mlx bundle). 3/3 review findings ticked. 14 files: Sources/.../MCP/Registry/{MCPServerFinding.swift, MCPServerRegistry.swift, MCPServerRegistryError.swift, MCPServersGraph.swift, MCPServersGraphSchema.swift, MCPServersGraphTypes.swift, MCPServersTool.swift, MCPServersToolContext+Changes.swift, MCPServersToolOperations.swift}; Tests/.../{Goldens/mcpServers.graphql, MCPServerRegistryTests.swift, MCPServersGraphApprovalTests.swift, MCPServersToolTests.swift}; docs/GUIDE.md
+    - next: /review
+  timestamp: 2026-12-19T02:37:10.583910+00:00
+- actor: claude-code
+  id: 01ma62nq659h8k4n4m042735cz
+  text: |-
+    ### test — green
+    - evidence: swift test — 5367 tests in 416 suites passed, 0 failed, 0 skipped; only warning is the pre-existing mlx-swift_Cmlx.bundle "missing creator" message
+    - next: review
+  timestamp: 2026-12-19T02:39:08.997067+00:00
 depends_on: []
-position_column: doing
+position_column: review
 position_ordinal: '80'
 title: 'MCP server add/edit: one path with the same approval (D4 + N46)'
 ---
@@ -79,3 +126,21 @@ Default: GraphQL asks the same approval as the op.
   - `nil` means keep the field.
   - Enum: `FieldChange<T> { case keep; case set(T) }`.
   - Resolve in the op and mutation inputs. This goes with D4.
+
+## Review Findings (2026-12-18 20:18)
+
+> Scope: `review sha HEAD~1..HEAD` — reviewed the diffs only — lines this change added or modified. 16 file(s) reviewed, 6 not reviewed.
+
+> 4 file(s) not reviewed — excluded by an ignore rule:
+> - `.kanban/ (from .reviewignore)` — 4 file(s)
+
+> 2 file(s) not reviewed — no validator matched:
+> - `Tests/FoundationModelsMultitoolTests/Goldens/mcpServers.graphql` — no validator matches this file
+> - `docs/GUIDE.md` — no validator matches this file
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersToolOperations.swift:536` `duplication/duplication` — EnableMCPServer.execute and DisableMCPServer.execute are near-verbatim copies. Each calls context.registry.update(named: id, with: MCPServerUpdate(enabled: .set(...))), then noteChange, then returns a 'Turned on/off MCP server' line plus applies(enabled:). They differ only by the Bool literal and the turnedOn/turnedOff notice kind. The change edited the update line in both copies, so the two can drift apart. This is one function with an enabled-value argument. Extract one shared helper, for example setEnabled(_ on: Bool, named: id, in context:), that performs the update, noteChange, and reply. Pass the notice kind and the verb text as parameters, or derive them from on. Make EnableMCPServer and DisableMCPServer each call it with their value. Do not change the registry's setEnabled path while doing so.
+
+### Requested checks (orchestrator brief, same pass)
+
+- [x] `Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServerRegistry.swift:100` `check/approval-scope` — `changesWhatRuns` is `command.isSet || args.isSet || url.isSet`. An agent edit that sets only `env` or only `headers` gets no approval on either route (`edit mcp server` and `updateMCPServer` with no viewer both go through `MCPServersToolContext.edit`). A stdio env change alters what the program runs (for example `NODE_OPTIONS=--require …`, `DYLD_INSERT_LIBRARIES`, `PATH`). An http headers change swaps which `keychain:<item>` secret is sent to the approved url. Include `env.isSet` and `headers.isSet` in the rule. Also make the approval text (`MCPServersToolText.approval(adding:)` / `approval(changing:to:)` via `what(_:)`) show the env names and values and the header names and keychain items, so the user sees what they approve on an add and on an edit. Add tests for both routes.
+- [x] `Sources/FoundationModelsMultitool/Capabilities/MCP/Registry/MCPServersToolContext+Changes.swift:70` `check/approval-race` — The edit path builds the preview with `registry.changed(named:with:)`, asks for approval outside the change queue, and then calls `registry.edit(named:with:)`. That call applies the update again to whatever is stored under `name` when it saves. Nothing checks that the saved entry is the approved preview. If another writer changes the server (env, headers, name or enabled, or deletes it and then adds or renames another server to `name`) while the approval is open, the saved server differs from what the user approved. This race goes beyond the re-checked name; `add(_:after:)` closes it for add, but no edit-side guard does. Give the registry an edit-after-approval entry point that mirrors `add(_:after:)`. In the queue, it must check that the stored entry is still the one the preview was built from, or that the re-applied result equals the approved entry, and refuse otherwise. Add a test with a concurrent change during the approval.

@@ -7,9 +7,10 @@
 // GraphQL tunnel of FoundationModelsACPAgent.
 //
 // A rule keeps the user in control: an add, or an edit that changes the
-// command, the args or the url, makes the host run another program or reach
-// another server. The tool asks the user to approve it before it saves. A
-// decline changes nothing.
+// command, the args, the env, the url or the headers, makes the host run
+// another program, run it with other settings, reach another server or send
+// it other secrets. The tool asks the user to approve it, with each env value
+// and each header reference, before it saves. A decline changes nothing.
 //
 // A secret stays in the Keychain: a header or an env value names a Keychain
 // item as `keychain:<name>` and never holds the secret. A result shows the
@@ -43,7 +44,7 @@ public struct MCPServersTool: Tool, OperationDescribing {
     static let toolDescription = """
         Manage the MCP servers of this Mac, one at a time: list, show, search, add, edit, trash, restore, enable, \
         disable, tag and untag, empty the Trash, and list diagnostics. The user approves each server that you add, \
-        and each new command, args or url. A secret is never in a field: a field that needs a secret names the item \
+        and each new command, args, env, url or headers. A secret is never in a field: a field that needs a secret names the item \
         of the Keychain as keychain:<name>.
         """
 
@@ -76,9 +77,8 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Parameters:
     ///   - registry: The registry. Give the same registry to each tool and
     ///     endpoint of one host, so each client sees one change log.
-    ///   - approve: Asks the user to approve a change that runs another
-    ///     program or reaches another server. The default is
-    ///     ``askTheUser``.
+    ///   - approve: Asks the user to approve an add, or a change of the
+    ///     transport of a server. The default is ``askTheUser``.
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(registry: MCPServerRegistry, approve: @escaping MCPServerApprover = askTheUser) throws {

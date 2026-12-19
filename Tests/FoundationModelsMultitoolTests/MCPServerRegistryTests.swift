@@ -7,6 +7,7 @@
 // waits for a time.
 
 import Foundation
+import Synchronization
 import Testing
 
 @testable import FoundationModelsMultitool
@@ -306,6 +307,53 @@ struct MCPServerRegistryTests {
         _ = try await registry.setEnabled(false, named: "github")
 
         #expect(try await storage.loadServers().map(\.name) == ["github", "linear"])
+    }
+
+    /// The change of the args that each approval case asks for.
+    private static let newArgs = MCPServerUpdate(args: .set(["--verbose"]))
+
+    /// The write of another writer while the user decides: it turns `github` off.
+    ///
+    /// - Parameter registry: The registry.
+    /// - Returns: The approval that makes the write and approves.
+    private static func approvalThatRaces(
+        _ registry: MCPServerRegistry
+    ) -> @Sendable (MCPServerEntry) async throws -> Void {
+        { _ in _ = try await registry.setEnabled(false, named: "github") }
+    }
+
+    @Test("an edit whose server another writer changes while the user decides is changedWhileDeciding")
+    func anEditThatAWriteRacesIsRefused() async throws {
+        let (_, registry) = Self.registry(holding: [Self.github])
+
+        let error = await Self.registryError {
+            _ = try await registry.edit(named: "github", with: Self.newArgs, after: Self.approvalThatRaces(registry))
+        }
+
+        #expect(error == .changedWhileDeciding("github"))
+    }
+
+    @Test("an edit that a write races saves nothing, and the other write stays")
+    func anEditThatAWriteRacesKeepsTheOtherWrite() async throws {
+        let (storage, registry) = Self.registry(holding: [Self.github])
+        var turnedOff = Self.github
+        turnedOff.enabled = false
+
+        _ = try? await registry.edit(named: "github", with: Self.newArgs, after: Self.approvalThatRaces(registry))
+
+        #expect(try await storage.loadServers() == [turnedOff])
+    }
+
+    @Test("an edit that no write races saves the server that the user approved")
+    func anEditWithNoRaceSavesTheApprovedServer() async throws {
+        let (storage, registry) = Self.registry(holding: [Self.github])
+        let approved = Mutex<[MCPServerEntry]>([])
+
+        _ = try await registry.edit(named: "github", with: Self.newArgs) { entry in
+            approved.withLock { $0.append(entry) }
+        }
+
+        #expect(try await storage.loadServers() == approved.withLock { $0 })
     }
 
     // MARK: - Change events

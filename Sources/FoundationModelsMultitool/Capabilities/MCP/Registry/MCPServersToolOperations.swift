@@ -341,7 +341,7 @@ extension AddMCPServer {
     description: """
         Change the given fields of one MCP server, where a given env replaces the whole old env, and a change \
         between command and url removes the old settings, with no undo. The other fields \
-        stay. A new command, args or url needs the approval of the user.
+        stay. A new command, args, env, url or headers needs the approval of the user.
         """, exposure: .both)
 struct EditMCPServer {
     /// The name of the server.
@@ -387,7 +387,7 @@ struct EditMCPServer {
 }
 
 extension EditMCPServer {
-    /// Checks the change, asks the user to approve a change of what runs, and
+    /// Checks the change, asks the user to approve a change of the transport, and
     /// saves.
     ///
     /// - Parameter context: The shared context of the tool.
@@ -532,12 +532,7 @@ extension EnableMCPServer {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        await context.answer {
-            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: .set(true)))
-            context.noteChange(of: server, as: .turnedOn)
-            return "Turned on MCP server \(MCPServersToolText.line(server))\n"
-                + MCPServersToolText.applies(enabled: true, in: context.registry)
-        }
+        await context.setEnabled(true, named: id)
     }
 }
 
@@ -562,12 +557,7 @@ extension DisableMCPServer {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        await context.answer {
-            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: .set(false)))
-            context.noteChange(of: server, as: .turnedOff)
-            return "Turned off MCP server \(MCPServersToolText.line(server))\n"
-                + MCPServersToolText.applies(enabled: false, in: context.registry)
-        }
+        await context.setEnabled(false, named: id)
     }
 }
 
@@ -593,11 +583,7 @@ extension TagMCPServer {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        await context.answer {
-            let server = try await context.registry.tag(tags, named: id)
-            context.noteChange(of: server, as: .changed)
-            return MCPServersToolText.tags(of: server)
-        }
+        await context.change(named: id, with: MCPServerUpdate(addTags: tags), reply: MCPServersToolText.tags(of:))
     }
 }
 
@@ -623,10 +609,40 @@ extension UntagMCPServer {
     /// - Parameter context: The shared context of the tool.
     /// - Returns: The tags of the server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
-        await context.answer {
-            let server = try await context.registry.untag(tags, named: id)
-            context.noteChange(of: server, as: .changed)
-            return MCPServersToolText.tags(of: server)
+        await context.change(named: id, with: MCPServerUpdate(removeTags: tags), reply: MCPServersToolText.tags(of:))
+    }
+}
+
+extension MCPServersToolContext {
+    /// Changes one server with an edit that asks no question — a switch or a tag change — notes the change for
+    /// the person, and answers: the one body of `enable`, `disable`, `tag` and `untag mcp server`.
+    ///
+    /// - Parameters:
+    ///   - id: The name of the server.
+    ///   - update: The change.
+    ///   - reply: The answer of the server after the change.
+    /// - Returns: The answer, or a corrective.
+    fileprivate func change(
+        named id: String, with update: MCPServerUpdate, reply: (MCPServerEntry) -> String
+    ) async -> String {
+        await answer {
+            let server = try await registry.update(named: id, with: update)
+            noteChange(of: server, as: update.noticeKind)
+            return reply(server)
+        }
+    }
+
+    /// Turns one server on or off, as an edit with `enabled` alone: the one body of `enable mcp server` and
+    /// `disable mcp server`.
+    ///
+    /// - Parameters:
+    ///   - enabled: True to turn the server on, false to turn it off.
+    ///   - id: The name of the server.
+    /// - Returns: The server and when the switch applies, or a corrective.
+    fileprivate func setEnabled(_ enabled: Bool, named id: String) async -> String {
+        await change(named: id, with: MCPServerUpdate(enabled: .set(enabled))) { server in
+            "Turned \(enabled ? "on" : "off") MCP server \(MCPServersToolText.line(server))\n"
+                + MCPServersToolText.applies(enabled: enabled, in: registry)
         }
     }
 }
@@ -956,7 +972,24 @@ enum MCPServersToolText {
     ///   - map: The map.
     /// - Returns: The text.
     private static func names(_ label: String, _ map: [String: String]) -> String {
-        map.isEmpty ? "" : ";\(label) \(map.keys.sorted().joined(separator: ", "))"
+        listed(map, after: ";\(label) ") { name, _ in name }
+    }
+
+    /// One item for each key of a map, in the order of the keys, after a prefix, or no text for an empty map: the
+    /// one shape of ``names(_:_:)`` and ``settings(_:_:)``.
+    ///
+    /// - Parameters:
+    ///   - map: The map.
+    ///   - prefix: The text before the first item.
+    ///   - item: The text of one key and its value.
+    /// - Returns: The text.
+    private static func listed(
+        _ map: [String: String], after prefix: String, as item: (String, String) -> String
+    ) -> String {
+        guard !map.isEmpty else {
+            return ""
+        }
+        return prefix + map.sorted { $0.key < $1.key }.map { item($0.key, $0.value) }.joined(separator: ", ")
     }
 
     /// The approval text of a new server.
@@ -967,7 +1000,7 @@ enum MCPServersToolText {
         "The agent wants to add the MCP server \"\(entry.name)\": \(what(entry)). Approve it?"
     }
 
-    /// The approval text of a change of what a server runs.
+    /// The approval text of a change of the transport of a server.
     ///
     /// - Parameters:
     ///   - name: The name of the server before the change.
@@ -977,17 +1010,28 @@ enum MCPServersToolText {
         "The agent wants to change the MCP server \"\(name)\" to: \(what(entry)). Approve it?"
     }
 
-    /// What a server runs or reaches, in words.
+    /// What a server runs or reaches, and the settings that it runs with or sends, in words. A value is the
+    /// stored value: a `keychain:<item>` reference stays a reference, and no secret is read.
     ///
     /// - Parameter entry: The server.
     /// - Returns: The words.
     private static func what(_ entry: MCPServerEntry) -> String {
         switch entry.transport {
-        case .stdio(let command, let args, _):
-            "it runs the program \(([command] + args).joined(separator: " ")) on this Mac"
-        case .http(let url, _):
-            "it connects to \(url)"
+        case .stdio(let command, let args, let env):
+            "it runs the program \(([command] + args).joined(separator: " ")) on this Mac\(settings("env", env))"
+        case .http(let url, let headers):
+            "it connects to \(url)\(settings("headers", headers))"
         }
+    }
+
+    /// Each `NAME=value` of a map, in the order of the names, after a label, or no text for an empty map.
+    ///
+    /// - Parameters:
+    ///   - label: The label.
+    ///   - map: The map.
+    /// - Returns: The text.
+    private static func settings(_ label: String, _ map: [String: String]) -> String {
+        listed(map, after: " with the \(label) ") { name, value in "\(name)=\(value)" }
     }
 
     /// The map of http headers written as `NAME=keychain:<item>`.
@@ -996,15 +1040,7 @@ enum MCPServersToolText {
     /// - Returns: The map.
     /// - Throws: ``MCPServersToolRefusal`` for a header with no `=` or no name.
     static func headerMap(_ pairs: [String]) throws -> [String: String] {
-        var map: [String: String] = [:]
-        for pair in pairs {
-            guard let separator = pair.firstIndex(of: "="), separator != pair.startIndex else {
-                throw MCPServersToolRefusal(
-                    text: "Write each header as NAME=keychain:<item>. Nothing changed.")
-            }
-            map[String(pair[..<separator])] = String(pair[pair.index(after: separator)...])
-        }
-        return map
+        try map(pairs, refusal: "Write each header as NAME=keychain:<item>. Nothing changed.")
     }
 
     /// The map of env values written as `NAME=value`.
@@ -1014,10 +1050,22 @@ enum MCPServersToolText {
     /// - Throws: ``MCPServersToolRefusal`` for a value with no `=` or no
     ///   name.
     static func envMap(_ pairs: [String]) throws -> [String: String] {
+        try map(pairs, refusal: "Write each env variable as NAME=value. Nothing changed.")
+    }
+
+    /// The map of pairs written as `NAME=value`: the one reader of ``headerMap(_:)`` and ``envMap(_:)``. The
+    /// value runs from the first `=` to the end, and a later pair of a name replaces an earlier one.
+    ///
+    /// - Parameters:
+    ///   - pairs: The pairs.
+    ///   - refusal: The corrective text of a pair with no `=` or no name.
+    /// - Returns: The map.
+    /// - Throws: ``MCPServersToolRefusal`` with `refusal` for a pair with no `=` or no name.
+    private static func map(_ pairs: [String], refusal: String) throws -> [String: String] {
         var map: [String: String] = [:]
         for pair in pairs {
             guard let separator = pair.firstIndex(of: "="), separator != pair.startIndex else {
-                throw MCPServersToolRefusal(text: "Write each env variable as NAME=value. Nothing changed.")
+                throw MCPServersToolRefusal(text: refusal)
             }
             map[String(pair[..<separator])] = String(pair[pair.index(after: separator)...])
         }

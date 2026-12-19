@@ -54,7 +54,7 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The tasks that feed the change log.
     private let feeds: [Task<Void, Never>]
 
-    /// Asks the user to approve an add, or a change of what a server runs. The first is
+    /// Asks the user to approve an add, or a change of the transport of a server. The first is
     /// ``MCPServersTool/askTheUser``; ``endpoint(of:approve:)`` gives another.
     private let approver = Mutex<MCPServerApprover>(MCPServersTool.askTheUser)
 
@@ -111,8 +111,8 @@ public final class MCPServersGraph: GraphQLEndpoint {
     ///
     /// - Parameters:
     ///   - registry: The registry.
-    ///   - approve: Asks the user to approve an add, or a change of the command, the args or the url, as the
-    ///     `mcpServers` tool asks.
+    ///   - approve: Asks the user to approve an add, or a change of the command, the args, the env, the url or
+    ///     the headers, as the `mcpServers` tool asks.
     /// - Returns: The endpoint.
     public static func endpoint(of registry: MCPServerRegistry, approve: @escaping MCPServerApprover)
         -> MCPServersGraph
@@ -395,8 +395,8 @@ struct MCPServersGraphResolver: Sendable {
     /// Resolves `Mutation.updateMCPServer`. `enabled` true on a server that
     /// is on writes nothing, and starts a new connect where the connection
     /// faulted or disconnected. `enabled` false disconnects the server in each
-    /// live session that has it. A change of the agent (no viewer) of the command, the args or the url asks the
-    /// user first, as `edit mcp server` does; a change of a client is the person's own change and asks nothing.
+    /// live session that has it. A change of the agent (no viewer) of the command, the args, the env, the url or
+    /// the headers asks the user first, as `edit mcp server` does; a change of a client is the person's own change and asks nothing.
     ///
     /// - Parameters:
     ///   - context: The context of the call.

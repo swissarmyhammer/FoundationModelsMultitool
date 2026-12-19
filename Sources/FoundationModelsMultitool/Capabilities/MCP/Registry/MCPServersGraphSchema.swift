@@ -110,8 +110,8 @@ struct MCPServersGraphAPI: API {
                 .description(
                     "Changes the given fields of one MCP server in its place: a rename, the command, the url, the "
                         + "switch and the other fields. A field that is not given does not change. A new command, "
-                        + "args or url of the agent needs the approval of the user; a change of a client is the "
-                        + "user's own change. Gives the server, or "
+                        + "args, env, url or headers of the agent needs the approval of the user; a change of a "
+                        + "client is the user's own change. Gives the server, or "
                         + "\(MCPServersRefusal.Kind.declined.code) when the user declines.")
                 Field("trashMCPServer", at: MCPServersGraphResolver.trashMCPServer) {
                     Argument("input", at: \.input).description("The server to move to the Trash.")

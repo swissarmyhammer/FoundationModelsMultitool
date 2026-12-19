@@ -25,6 +25,11 @@ struct MCPServersToolTests {
         name: "github",
         transport: .stdio(command: "/usr/local/bin/github-mcp", args: ["--stdio"], env: ["LOG": "info"]))
 
+    /// An http server with one header reference.
+    private static let linear = MCPServerEntry(
+        name: "linear",
+        transport: .http(url: "https://mcp.linear.app/mcp", headers: ["Authorization": "keychain:linear-token"]))
+
     /// A port of live sessions with the maker of a host. Each factory that
     /// it makes fails: no case of this suite connects a server.
     private static var portWithMaker: MCPSessionConnections {
@@ -176,6 +181,20 @@ struct MCPServersToolTests {
             command: "/usr/local/bin/local-mcp", args: [], env: ["TOKEN": Self.tokenReference]))
     }
 
+    @Test("the question of add mcp server names each env variable and its value")
+    func addAsksWithTheEnv() async throws {
+        let setup = try Setup([])
+
+        _ = try await setup.call(
+            "add mcp server",
+            [("name", "local"), ("command", "/usr/local/bin/local-mcp"), ("env", ["TOKEN=\(Self.tokenReference)"])])
+
+        #expect(setup.questions.all == [
+            "The agent wants to add the MCP server \"local\": it runs the program /usr/local/bin/local-mcp on this "
+                + "Mac with the env TOKEN=\(Self.tokenReference). Approve it?"
+        ])
+    }
+
     @Test("add mcp server whose save fails says that nothing changed")
     func addWhoseSaveFails() async throws {
         let registry = MCPServerRegistry(storage: FailingSaveStorage())
@@ -205,6 +224,68 @@ struct MCPServersToolTests {
         #expect(setup.questions.all.count == 1)
     }
 
+    /// One edit of the agent that changes only the env or only the headers of a server.
+    struct SettingsEditCase: Sendable, CustomTestStringConvertible {
+        /// The name of the case in the test report.
+        let testDescription: String
+
+        /// The server before the edit.
+        let server: MCPServerEntry
+
+        /// The fields of the edit, after the name.
+        let fields: [(String, [String])]
+
+        /// The question that the user gets.
+        let question: String
+    }
+
+    /// An edit of only the env and an edit of only the headers.
+    static let settingsEditCases: [SettingsEditCase] = [
+        SettingsEditCase(
+            testDescription: "only the env", server: github, fields: [("env", ["LOG=debug"])],
+            question: "The agent wants to change the MCP server \"github\" to: it runs the program "
+                + "/usr/local/bin/github-mcp --stdio on this Mac with the env LOG=debug. Approve it?"),
+        SettingsEditCase(
+            testDescription: "only the headers", server: linear,
+            fields: [("headers", ["Authorization=keychain:other-token"])],
+            question: "The agent wants to change the MCP server \"linear\" to: it connects to "
+                + "https://mcp.linear.app/mcp with the headers Authorization=keychain:other-token. Approve it?"),
+    ]
+
+    /// Calls `edit mcp server` with the fields of one case.
+    ///
+    /// - Parameters:
+    ///   - change: The case.
+    ///   - setup: The setup that holds the server of the case.
+    /// - Returns: The answer.
+    /// - Throws: What the tool throws.
+    private static func edit(_ change: SettingsEditCase, in setup: Setup) async throws -> String {
+        let fields = change.fields.map { field -> (String, any ConvertibleToGeneratedContent) in (field.0, field.1) }
+        return try await setup.call("edit mcp server", [("name", change.server.name)] + fields)
+    }
+
+    @Test(
+        "edit mcp server of the env or the headers asks the user, with the settings",
+        arguments: settingsEditCases)
+    func editOfTheSettingsAsks(_ change: SettingsEditCase) async throws {
+        let setup = try Setup([change.server])
+
+        _ = try await Self.edit(change, in: setup)
+
+        #expect(setup.questions.all == [change.question])
+    }
+
+    @Test(
+        "edit mcp server of the env or the headers that the user declines changes nothing",
+        arguments: settingsEditCases)
+    func editOfTheSettingsThatTheUserDeclines(_ change: SettingsEditCase) async throws {
+        let setup = try Setup([change.server], userApproves: false)
+
+        _ = try await Self.edit(change, in: setup)
+
+        #expect(try await setup.stored == [change.server])
+    }
+
     @Test("edit mcp server with an env value with no = gives a corrective")
     func editWithABadEnvValue() async throws {
         let setup = try Setup()
@@ -213,6 +294,15 @@ struct MCPServersToolTests {
 
         #expect(output.contains("NAME=value"), "output was: \(output)")
         #expect(try await setup.stored == [Self.github])
+    }
+
+    @Test("edit mcp server with a header with no = gives a corrective")
+    func editWithABadHeader() async throws {
+        let setup = try Setup([Self.linear])
+
+        let output = try await setup.call("edit mcp server", [("name", "linear"), ("headers", ["Authorization"])])
+
+        #expect(output == "Write each header as NAME=keychain:<item>. Nothing changed.")
     }
 
     // MARK: - Trash and switch

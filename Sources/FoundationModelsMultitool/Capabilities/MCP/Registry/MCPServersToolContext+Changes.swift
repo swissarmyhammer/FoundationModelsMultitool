@@ -16,7 +16,7 @@ import FoundationModelsExtras
 /// Who makes a change of an MCP server.
 enum MCPServerChangeCaller: Sendable {
     /// The agent: an operation of the `mcpServers` tool, or a GraphQL call with no viewer. The user approves an
-    /// add, and a change of what a server runs.
+    /// add, and a change of the transport of a server.
     case agent
 
     /// The person, through a client of the host: a GraphQL call with a viewer. The change is the person's own
@@ -53,24 +53,28 @@ extension MCPServersToolContext {
         }
     }
 
-    /// Changes the given fields of one server. A change of the agent of the command, the args or the url asks the
-    /// user first, with the server after the change; a change that the registry refuses asks nothing.
+    /// Changes the given fields of one server. A change of the agent of the transport (the command, the args, the
+    /// env, the url or the headers) asks the user first, with the server after the change; a change that the
+    /// registry refuses asks nothing.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
     ///   - caller: Who changes the server.
     /// - Returns: The server after the change, and whether it has new settings.
-    /// - Throws: What ``MCPServerRegistry/update(named:with:)`` throws, and the `MCP_SERVER_CHANGE_DECLINED`
-    ///   ``MCPServersRefusal`` when the user declines.
+    /// - Throws: What ``MCPServerRegistry/update(named:with:)`` throws, the `MCP_SERVER_CHANGE_DECLINED`
+    ///   ``MCPServersRefusal`` when the user declines, and
+    ///   ``MCPServerRegistryError/changedWhileDeciding(_:)`` when another writer changed the server while the user
+    ///   decided.
     func edit(
         named name: String, with update: MCPServerUpdate, by caller: MCPServerChangeCaller
     ) async throws -> MCPServerRegistry.Edit {
-        if case .agent = caller, update.changesWhatRuns {
-            let changed = try await registry.changed(named: name, with: update)
+        guard case .agent = caller, update.changesTransport else {
+            return try await registry.edit(named: name, with: update)
+        }
+        return try await registry.edit(named: name, with: update) { changed in
             try await requireApproval(MCPServersToolText.approval(changing: name, to: changed))
         }
-        return try await registry.edit(named: name, with: update)
     }
 }
 

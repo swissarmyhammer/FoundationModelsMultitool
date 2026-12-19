@@ -480,7 +480,7 @@ type Mutation {
   ): MCPServer!
 
   """
-  Changes the given fields of one MCP server in its place: a rename, the command, the url, the switch and the other fields. A field that is not given does not change. A new command, args or url of the agent needs the approval of the user; a change of a client is the user's own change. Gives the server, or MCP_SERVER_CHANGE_DECLINED when the user declines.
+  Changes the given fields of one MCP server in its place: a rename, the command, the url, the switch and the other fields. A field that is not given does not change. A new command, args, env, url or headers of the agent needs the approval of the user; a change of a client is the user's own change. Gives the server, or MCP_SERVER_CHANGE_DECLINED when the user declines.
   """
   updateMCPServer(
     """The server and the fields to change."""

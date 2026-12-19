@@ -94,10 +94,22 @@ public struct MCPServerUpdate: Equatable, Sendable {
         self.enabled = enabled
     }
 
-    /// True when the change gives a command, args or url: a change that
-    /// makes the host run another program or reach another server.
-    public var changesWhatRuns: Bool {
-        command.isSet || args.isSet || url.isSet
+    /// True when the change gives a field of the transport — a command, args,
+    /// env, url or headers: a change of the program that the host runs, of the
+    /// env that it runs it with, of the server that it reaches, or of the
+    /// secrets that it sends there.
+    public var changesTransport: Bool {
+        givesStdioKeys || givesHTTPKeys
+    }
+
+    /// True when the change gives a key of the stdio transport.
+    private var givesStdioKeys: Bool {
+        command.isSet || args.isSet || env.isSet
+    }
+
+    /// True when the change gives a key of the http transport.
+    private var givesHTTPKeys: Bool {
+        url.isSet || headers.isSet
     }
 
     /// `entry` with this change.
@@ -112,8 +124,8 @@ public struct MCPServerUpdate: Equatable, Sendable {
     ///   with no command or url to change to it.
     func applied(to entry: MCPServerEntry) throws -> MCPServerEntry {
         let tagEdit = try CatalogTags.edit(add: addTags, remove: removeTags)
-        let stdioKeys = command.isSet || args.isSet || env.isSet
-        let httpKeys = url.isSet || headers.isSet
+        let stdioKeys = givesStdioKeys
+        let httpKeys = givesHTTPKeys
         guard !(stdioKeys && httpKeys) else {
             throw MCPServerRegistryError.conflictingTransport(server: entry.name)
         }
@@ -452,21 +464,58 @@ public actor MCPServerRegistry {
     ///   settings.
     /// - Throws: What ``update(named:with:)`` throws.
     func edit(named name: String, with update: MCPServerUpdate) async throws -> Edit {
-        try await oneAtATime { try await self.updateNow(named: name, with: update) }
+        try await oneAtATime {
+            let servers = try await self.storage.loadServers()
+            return try await self.save(update, at: try Self.index(of: name, in: servers), of: servers)
+        }
     }
 
-    /// The work of ``edit(named:with:)``, which ``oneAtATime(_:)`` runs.
+    /// Changes one server as ``edit(named:with:)`` does, when `approval` lets it. The server after the change is
+    /// built and checked before `approval`, so a change that the registry refuses asks nothing, and `approval`
+    /// gets that server. `approval` runs out of the chain of the changes: another change does not wait for it.
+    /// The save, in the chain, checks that the stored server is still the server that the change was built from:
+    /// when another writer changed or removed it while `approval` ran, the save refuses, so the saved server is
+    /// always the server that `approval` let.
     ///
     /// - Parameters:
     ///   - name: The name of the server.
     ///   - update: The change.
+    ///   - approval: Gets the server after the change, and throws when the change must not happen.
+    /// - Returns: The server after the change, and whether it has new settings.
+    /// - Throws: What ``update(named:with:)`` throws, what `approval` throws, and
+    ///   ``MCPServerRegistryError/changedWhileDeciding(_:)`` when the stored server changed during `approval`.
+    func edit(
+        named name: String, with update: MCPServerUpdate,
+        after approval: @Sendable (MCPServerEntry) async throws -> Void
+    ) async throws -> Edit {
+        let servers = try await storage.loadServers()
+        let stored = servers[try Self.index(of: name, in: servers)]
+        let changed = try update.applied(to: stored)
+        try check(changed, replacing: name, in: servers)
+        try await approval(changed)
+        return try await oneAtATime {
+            let current = try await self.storage.loadServers()
+            guard let index = current.firstIndex(where: { $0.name == name }), current[index] == stored else {
+                throw MCPServerRegistryError.changedWhileDeciding(name)
+            }
+            return try await self.save(update, at: index, of: current)
+        }
+    }
+
+    /// The save of one change, which ``oneAtATime(_:)`` runs: the change of the server at `index` of the stored
+    /// list, checked, saved and given to the live sessions.
+    ///
+    /// - Parameters:
+    ///   - update: The change.
+    ///   - index: The index of the server in `servers`.
+    ///   - servers: The stored servers, as the chain loaded them.
     /// - Returns: The server after the change, and whether it has new
     ///   settings.
     /// - Throws: What ``update(named:with:)`` throws.
-    private func updateNow(named name: String, with update: MCPServerUpdate) async throws -> Edit {
-        var servers = try await storage.loadServers()
-        let index = try Self.index(of: name, in: servers)
+    private func save(_ update: MCPServerUpdate, at index: Int, of servers: [MCPServerEntry]) async throws -> Edit {
+        var servers = servers
         let old = servers[index]
+        let name = old.name
         let changed = try update.applied(to: old)
         try check(changed, replacing: name, in: servers)
         if changed != old {
@@ -566,22 +615,6 @@ public actor MCPServerRegistry {
     /// - Returns: The connections.
     public nonisolated func connections(of name: String) async -> [MCPServerConnection] {
         await connections.connections(of: name)
-    }
-
-    /// The server `name` after `update`, checked, with no save.
-    ///
-    /// - Parameters:
-    ///   - name: The name of the server.
-    ///   - update: The change.
-    /// - Returns: The server after the change.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, `TagEditError`
-    ///   (`INVALID_TAGS`) for a tag change that is not valid, and each error of
-    ///   the storage.
-    func changed(named name: String, with update: MCPServerUpdate) async throws -> MCPServerEntry {
-        let servers = try await storage.loadServers()
-        let changed = try update.applied(to: servers[try Self.index(of: name, in: servers)])
-        try check(changed, replacing: name, in: servers)
-        return changed
     }
 
     /// Refuses a new server whose name a stored server has.

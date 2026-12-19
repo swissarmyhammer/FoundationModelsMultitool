@@ -43,6 +43,11 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
     /// record cannot come back.
     case liveNameTaken(String)
 
+    /// Another writer changed or removed the server while the user decided
+    /// on a change of it, so the change that the user saw is not the change
+    /// that would be saved. Nothing changed.
+    case changedWhileDeciding(String)
+
     /// The text of the refusal, with what to do.
     public var description: String {
         switch self {
@@ -70,6 +75,9 @@ public enum MCPServerRegistryError: Error, Equatable, Sendable, CustomStringConv
         case .liveNameTaken(let name):
             "A live MCP server has the name \"\(name)\", so its record cannot come back from the Trash. Nothing "
                 + "changed. Trash the live server, or give it a new name with edit mcp server, then restore again."
+        case .changedWhileDeciding(let name):
+            "The MCP server \"\(name)\" changed while the user decided on the change, so the change was not "
+                + "saved. Nothing changed. Show the server again, then make the change again."
         case .notInTrash(let id):
             "No record of the Trash of the MCP servers has the name or the trashID \"\(id)\". Nothing changed. "
                 + "List the MCP servers with the filter is:trashed to get a name and a trashID."
