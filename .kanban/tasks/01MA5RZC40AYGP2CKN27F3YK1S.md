@@ -106,8 +106,24 @@ comments:
     - checked by hand against 2a39a759 (to tick findings 1 and 3, as asked): `SessionDirectoryError.startRefused` maps to one text, `SessionsToolText.corrective(for:)`, both for the tool (`send` lets it through to `answer(asCallerOf:)` → `corrective(for:)`) and for GraphQL (`codedError` → `SessionsRefusal(.startRefused, corrective(for:))`). `source: SessionStartSource` / `reply: SessionStartReply` are enums on `SessionStartArguments` and go through the one builder `request(by:)`. `startedReceipt` sets `messageID` from `firstMessage` `.mail(id)`, none for `.hostPrompt`. No copy of the Router limits in Sources (no `maxSendsPerTurn` / `maxChainDepth` / `SessionMessageLimits` / nesting bound). Findings 1 (SessionsToolMessageOperations.swift:187) and 3 (:214) ticked on the board.
     - next: run `/review ^7f3yk1s 2a39a759~1..2a39a759` from a session whose sah MCP server is rooted at mt-startpath (or after the main checkout contains 2a39a759 with a clean tree for those files). Task stays in review.
   timestamp: 2026-12-19T01:27:23.606520+00:00
-position_column: review
-position_ordinal: '80'
+- actor: claude-code
+  id: 01ma5ywa38rx1g0wkcehpjp663
+  text: |-
+    ### review — clean
+    - evidence: review sha 2a39a759~1..2a39a759 — 0 findings (confirmed 0, refuted 0; 14 validator runs, 0 failed); 10 files reviewed; not reviewed: .kanban/ (ignore rule), Package.resolved and docs/GUIDE.md (no validator matched). All prior Review Findings items (1-4) and items D1, N16 are checked.
+    - next: none — moved to done. The Router follow-up (N5, drop the dead `.agent` start of `send`) belongs to ^zq9dm8z.
+  timestamp: 2026-12-19T01:32:50.664670+00:00
+- actor: claude-code
+  id: 01ma5ywmr8bt3x3j58h02rs9ng
+  text: |-
+    ### finish iteration 3 — clean
+    - implement: changed — bump to Extras a5644be / Router 47631940; startRefused corrective; source/reply/messageID
+    - test: green — swift test 5329 (worktree), 5339 after rebase on main
+    - commit: 2a39a759 (pushed with 2cd82040, f38977bd)
+    - review: clean — 0 findings
+  timestamp: 2026-12-19T01:33:01.576712+00:00
+position_column: done
+position_ordinal: ffffffffffffc780
 title: 'Sub-agent start: one path (D1 + N16 Multitool side)'
 ---
 From audit ^4zxajyy. Fix with TDD. No special cases: merge the paths (one shared path, other routes call it). Runtime structures: no nil-with-meaning; resolve config at the edge into enums with associated values.

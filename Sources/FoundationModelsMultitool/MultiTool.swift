@@ -1011,7 +1011,7 @@ public struct MultiTool: Tool {
     ///
     /// Internal, not `private`: `RegistryBundle` holds the list.
     struct LiveTool: Sendable {
-        /// The entry's flat host-function name — see `hostFunctionName(at:)`.
+        /// The entry's flat host-function name — see ``hostFunctionName(_:at:)``.
         let hostFunctionName: String
 
         /// The live tool a `tools.<path>(…)` call dispatches into.
@@ -1041,12 +1041,27 @@ public struct MultiTool: Tool {
         }
     }
 
-    /// The positional host-function name for `registry.surface.entries[index]`
-    /// — shared by `makeLiveTools`, which names it, and `makePreamble`, which
+    /// The prefix of the positional host-function name of each registry entry,
+    /// `__tool<N>` (see ``hostFunctionName(_:at:)``).
+    static let registryToolHostPrefix = "__tool"
+
+    /// The positional host-function name that `prefix` and `index` give — the
+    /// one naming scheme of every positional host function: `__tool<N>` for
+    /// `registry.surface.entries[N]` (``registryToolHostPrefix``) and
+    /// `__rootTool<N>` for the direct call of the `N`th root-level tool
+    /// (``rootToolHostPrefix``).
+    ///
+    /// Shared by the code that names each host function and the preamble that
     /// assigns it into `tools.*`, so the two always agree on naming without
-    /// either duplicating the scheme.
-    private static func hostFunctionName(at index: Int) -> String {
-        "__tool\(index)"
+    /// either duplicating the scheme. The prefixes differ so that the two sets
+    /// never collide.
+    ///
+    /// - Parameters:
+    ///   - prefix: The `__`-prefixed name of the set of host functions.
+    ///   - index: The position of the host function in its set.
+    /// - Returns: The flat global name the host function installs under.
+    static func hostFunctionName(_ prefix: String, at index: Int) -> String {
+        "\(prefix)\(index)"
     }
 
     /// Pairs every registry entry that has a live tool with the flat
@@ -1061,7 +1076,7 @@ public struct MultiTool: Tool {
         for (index, entry) in registry.surface.entries.enumerated() {
             guard let tool = registry.tools[entry.path] else { continue }
             let liveTool = LiveTool(
-                hostFunctionName: hostFunctionName(at: index),
+                hostFunctionName: hostFunctionName(registryToolHostPrefix, at: index),
                 tool: tool,
                 journalOp: entry.journalOp,
                 path: entry.path
@@ -1488,7 +1503,7 @@ public struct MultiTool: Tool {
         if !rootToolGroups.isEmpty { lines.append(rootToolGroups) }
         for (index, entry) in registry.surface.entries.enumerated() {
             guard registry.tools[entry.path] != nil else { continue }
-            let hostName = hostFunctionName(at: index)
+            let hostName = hostFunctionName(registryToolHostPrefix, at: index)
             if let group = entry.group {
                 lines.append("tools.\(group) = tools.\(group) || {};")
                 lines.append("tools.\(group).\(entry.descriptor.name) = \(hostName);")

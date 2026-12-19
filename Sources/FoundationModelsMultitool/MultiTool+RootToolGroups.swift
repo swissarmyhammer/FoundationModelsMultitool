@@ -41,7 +41,8 @@ extension MultiTool {
     }
 
     /// The root-level tools of `registry` that have at least one verb, in catalog order of their first verb, each
-    /// with the binding of its direct call under the flat global ``rootToolHostName(at:)``.
+    /// with the binding of its direct call under the flat global that ``hostFunctionName(_:at:)`` gives for
+    /// ``rootToolHostPrefix``.
     ///
     /// A verb belongs to a root-level tool when its tool is the `OperationVerbTool` of one of the direct tools of the
     /// registry (``Registry/directTools`` and ``Registry/directOnlyTools``), by name: a registry has one direct tool
@@ -62,7 +63,8 @@ extension MultiTool {
             RootToolGroup(
                 group: root.group,
                 directCall: LiveTool(
-                    hostFunctionName: rootToolHostName(at: index), tool: root.tool, journalOp: nil, path: root.group))
+                    hostFunctionName: hostFunctionName(rootToolHostPrefix, at: index), tool: root.tool, journalOp: nil,
+                    path: root.group))
         }
     }
 
@@ -109,14 +111,10 @@ extension MultiTool {
     /// group.
     static let rootToolMark = "Symbol.for(\"multitool.rootToolGroup\")"
 
-    /// The flat global that the host function of the direct call of the `index`th root-level tool installs under.
+    /// The prefix of the flat global that the host function of the direct call of each root-level tool installs
+    /// under, `__rootTool<N>` (see ``hostFunctionName(_:at:)``).
     ///
     /// `__`-prefixed and positional, as each registry tool's `__tool<N>` is: the preamble line of the root-level
     /// tools (``rootToolGroupsLine(for:)``) moves it into `tools.*` and deletes it before the snippet code runs.
-    ///
-    /// - Parameter index: The position of the tool in ``rootToolGroups(of:)``.
-    /// - Returns: The name.
-    static func rootToolHostName(at index: Int) -> String {
-        "__rootTool\(index)"
-    }
+    static let rootToolHostPrefix = "__rootTool"
 }
