@@ -201,13 +201,34 @@ struct SessionStartInput: Codable, Sendable {
 extension SessionsToolContext {
     /// Starts a new session of an agent: the one start path, for `add
     /// session`, the `addSession` mutation, and a send to an agent address.
+    /// A start by a session gives the person a notice that the agent added
+    /// the session (D78 (c)); a user's own start gives none.
     ///
     /// - Parameters:
     ///   - arguments: The arguments of the start.
     ///   - starter: The session or the user that starts the session.
     /// - Returns: The new session.
-    /// - Throws: Each error of `SessionDirectory.start(_:)`.
+    /// - Throws: Each error of `SessionDirectory.start(_:)`. A start that
+    ///   fails gives no notice.
     func start(with arguments: SessionStartArguments, by starter: SessionMessageSender) async throws -> SessionSummary {
-        try await directory.start(arguments.request(by: starter))
+        let started = try await directory.start(arguments.request(by: starter))
+        noteStart(of: started, by: starter)
+        return started
+    }
+
+    /// Notes a new session for the person (D78 (c)): a session's start is a
+    /// change of the agent, and a user's start is the person's own change,
+    /// which gives no notice.
+    ///
+    /// - Parameters:
+    ///   - started: The new session.
+    ///   - starter: The session or the user that started it.
+    private func noteStart(of started: SessionSummary, by starter: SessionMessageSender) {
+        switch starter {
+        case .session:
+            sessions.noteChange(of: started, as: .added)
+        case .user:
+            break
+        }
     }
 }

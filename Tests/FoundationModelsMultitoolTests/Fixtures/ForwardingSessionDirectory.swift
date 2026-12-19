@@ -17,64 +17,44 @@ final class SessionDirectoryReads: Sendable {
     }
 }
 
-/// Records the sessions that a caller asked a session directory to change.
-final class SessionDirectoryTargets: Sendable {
-    /// The ids.
-    private let storedIDs = Mutex<[ULID]>([])
+/// Records the values that a caller gave a session directory, the oldest
+/// first. Each recorder of the directory is one of it.
+final class SessionDirectoryRecorder<Element: Sendable>: Sendable {
+    /// The values.
+    private let storedValues = Mutex<[Element]>([])
 
-    /// The id of the session of each change and of the source of each fork, the
-    /// oldest first.
-    var ids: [ULID] { storedIDs.withLock { $0 } }
+    /// Each value, the oldest first.
+    var values: [Element] { storedValues.withLock { $0 } }
 
-    /// Records one change.
+    /// Records one value.
     ///
-    /// - Parameter id: The session.
-    func add(_ id: ULID) {
-        storedIDs.withLock { $0.append(id) }
+    /// - Parameter value: The value.
+    func add(_ value: Element) {
+        storedValues.withLock { $0.append(value) }
     }
 }
 
-/// Records the start requests that a caller sent to a session directory.
-final class SessionDirectoryStartRequests: Sendable {
-    /// The requests.
-    private let storedRequests = Mutex<[SessionStartRequest]>([])
+/// Records the sessions that a caller asked a session directory to change:
+/// the id of the session of each change and of the source of each fork.
+typealias SessionDirectoryTargets = SessionDirectoryRecorder<ULID>
 
-    /// Each request of `start(_:)`, the oldest first.
-    var requests: [SessionStartRequest] { storedRequests.withLock { $0 } }
+/// Records the start requests that a caller sent to a session directory:
+/// each request of `start(_:)`.
+typealias SessionDirectoryStartRequests = SessionDirectoryRecorder<SessionStartRequest>
 
-    /// Records one request.
-    ///
-    /// - Parameter request: The request.
-    func add(_ request: SessionStartRequest) {
-        storedRequests.withLock { $0.append(request) }
-    }
+/// One request of a page of messages.
+struct SessionDirectoryPageRequest: Equatable, Sendable {
+    /// The delivery number after which the page starts, or `nil` for the
+    /// first page.
+    let after: UInt64?
+
+    /// The most messages of the page.
+    let first: Int
 }
 
-/// Records the page requests that a caller sent to a session directory.
-final class SessionDirectoryPageRequests: Sendable {
-    /// One request of a page of messages.
-    struct Request: Equatable, Sendable {
-        /// The delivery number after which the page starts, or `nil` for the
-        /// first page.
-        let after: UInt64?
-
-        /// The most messages of the page.
-        let first: Int
-    }
-
-    /// The requests.
-    private let storedRequests = Mutex<[Request]>([])
-
-    /// Each request of `messages(of:after:first:)`, the oldest first.
-    var requests: [Request] { storedRequests.withLock { $0 } }
-
-    /// Records one request.
-    ///
-    /// - Parameter request: The request.
-    func add(_ request: Request) {
-        storedRequests.withLock { $0.append(request) }
-    }
-}
+/// Records the page requests that a caller sent to a session directory:
+/// each request of `messages(of:after:first:)`.
+typealias SessionDirectoryPageRequests = SessionDirectoryRecorder<SessionDirectoryPageRequest>
 
 /// A session directory that is a value type: each call goes to a backing
 /// `InMemorySessionDirectory`. A test of the one endpoint of each directory
@@ -279,7 +259,7 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// - Throws: ``inboxError`` when a test set it, else the error of the
     ///   backing directory.
     func messages(of id: ULID, after: UInt64?, first: Int) async throws -> SessionMessagePage {
-        pageRequests?.add(SessionDirectoryPageRequests.Request(after: after, first: first))
+        pageRequests?.add(SessionDirectoryPageRequest(after: after, first: first))
         if let inboxError {
             throw inboxError
         }

@@ -59,7 +59,7 @@ struct SessionsStartPathTests {
                     ]))
         }
 
-        let requests = recorder.requests
+        let requests = recorder.values
         try #require(requests.count == 2)
         #expect(requests[0] == requests[1])
     }

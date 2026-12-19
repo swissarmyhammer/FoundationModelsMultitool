@@ -96,7 +96,7 @@ struct SessionsSharedParameterTests {
             }
 
             let shared = await sharer.calls.map(\.session) + sharer.reads
-            let asked = Set(targets.ids + shared).union(await exporter.requests.map(\.session))
+            let asked = Set(targets.values + shared).union(await exporter.requests.map(\.session))
                 .union(await messages.sessions)
             if asked == [caller] {
                 return .callerSession

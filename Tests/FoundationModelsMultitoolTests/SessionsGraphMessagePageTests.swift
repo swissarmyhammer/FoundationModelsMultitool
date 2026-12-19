@@ -523,9 +523,9 @@ struct SessionsGraphMessagePageTests {
         // the order of the sends, so each page of the directory ends at a
         // multiple of `scanSize`.
         let expected = [nil, UInt64(scanSize), UInt64(2 * scanSize)].map { after in
-            SessionDirectoryPageRequests.Request(after: after, first: scanSize)
+            SessionDirectoryPageRequest(after: after, first: scanSize)
         }
-        #expect(recorder.requests == expected)
+        #expect(recorder.values == expected)
     }
 
     // MARK: - The filter

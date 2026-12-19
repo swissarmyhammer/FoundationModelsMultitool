@@ -400,9 +400,7 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await coding {
             let starter = try context.actor(of: mutation)
-            let started = try await context.actions.start(with: try input.arguments(), by: starter)
-            context.sessions.noteChange(of: started, as: .added)
-            return SessionsGraphSession(started)
+            return SessionsGraphSession(try await context.actions.start(with: try input.arguments(), by: starter))
         }
     }
 

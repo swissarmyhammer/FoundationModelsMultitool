@@ -554,6 +554,29 @@ struct PersonNoticeTests {
         #expect(got == [expected])
     }
 
+    /// The mutation that sends the first message to the agent of the cases, which starts a session of it.
+    private static let sendToAgent =
+        "mutation { sendMessage(input: {to: \"@\(Fixtures.agentID)\", message: \"\(firstMessage)\"}) { outcome } }"
+
+    @Test("a model's send to @agent gives a notice that it added the session")
+    func aModelsSendToAnAgentGivesAnAddedNotice() async throws {
+        let (directory, _) = Self.sessionDirectory()
+
+        let notices = try await Self.sessionNotices(of: Self.sendToAgent, in: directory)
+
+        #expect(notices.map(\.kind) == [.added])
+    }
+
+    @Test("a person's own send to @agent gives no notice")
+    func aPersonsSendToAnAgentGivesNoNotice() async throws {
+        let (directory, _) = Self.sessionDirectory()
+
+        let notices = try await Self.notices(
+            of: Self.sendToAgent, viewer: Self.person, on: SessionsGraph.endpoint(of: directory))
+
+        #expect(notices.isEmpty)
+    }
+
     // MARK: - The composer and tools.graphql
 
     @Test("a composed selection with one field of its group gives each notice the field path")

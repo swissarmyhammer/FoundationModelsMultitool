@@ -274,6 +274,22 @@ struct ToolOpNoticeTests {
         #expect(posted == expected)
     }
 
+    @Test("send message to @agent posts one notice that the agent added the new session")
+    func aSendToAnAgentPostsAnAddedNotice() async throws {
+        let (directory, target) = try await NoticeCases.sessionDirectory()
+
+        let (posted, expected) = try await Self.addedSessionPosts(
+            { _ in
+                try GeneratedContent(
+                    json: #"""
+                        {"op": "send message", "to": "@\#(Fixtures.agentID)", \#
+                        "message": "\#(NoticeCases.firstMessage)"}
+                        """#)
+            }, in: directory, target: target.id)
+
+        #expect(posted == expected)
+    }
+
     @Test("fork session posts one notice that the agent added the fork")
     func forkSessionPostsAnAddedNotice() async throws {
         let (directory, target) = try await NoticeCases.sessionDirectory()
