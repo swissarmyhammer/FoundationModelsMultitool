@@ -68,22 +68,45 @@ comments:
     - next: the Router/Extras owners (^zq9dm8z) make N1–N4; then Multitool maps the start refusal to a corrective, carries the source and reply id, and sets messageID, each with the tests named on the card.
   timestamp: 2026-12-19T00:19:34.698806+00:00
 - actor: claude-code
-  id: 01ma6a0q3m8v5k2r7t9w4x6y1z
+  id: 01ma5tq6ffbbv6wca0mg6rnfgs
   text: |-
-    Findings 1 and 3 (implement, after Router 47631940 / Extras a5644be landed):
-    - Package.resolved: FoundationModelsExtras a5644be, FoundationModelsRouter 47631940. Extras a5644be needs MTPDrafterRegistration.mistralLarge5, so mlx-swift-lm (stable 45d112e) and then mlx-swift (stable 5fb4a41, MLXArray.updateCount) had to move too; without them the build fails in the dependency.
-    - Finding 1: SessionDirectoryError.startRefused(reason:) maps to the new refusal kind START_REFUSED (SessionsRefusal.Kind.startRefused, docs/GUIDE.md row). The text is in one place, SessionsToolText.corrective(for: SessionDirectoryError): the reason of the directory, then "No session started. Do the work in this session, or send it to a session that exists." The GraphQL codedError/refusalKind name the case, so the tool and the mutation give the same corrective. Multitool keeps no copy of the limits: the bound is the directory's (SessionNesting / maxSendsPerTurn in Router).
-    - Finding 3: SessionStartArguments gains source: SessionStartSource and reply: SessionStartReply (no optionals). `add session` / addSession give .user / .notAReply; a send to `@<agent>` gives SessionStartSource(sourceSession) / SessionStartReply(inReplyTo). request(by:) passes both into SessionStartRequest. start(with:by:) returns StartedSession; startedReceipt sets messageID from firstMessage .mail(id), and .hostPrompt (sub-agent) gives no id.
-    - Tests (SessionsStartPathTests): source and reply of a user send reach the request; the receipt of a user send has the id of the first mail; a send to @agent past the bound (maxSubagentDepth 1) gives the corrective. SessionsGraphMutationTests: an add past the bound gives START_REFUSED with the tool's corrective. The three carry tests were watched RED, then GREEN; the two refusal tests could not run RED, because the build itself failed until startRefused was mapped.
-  timestamp: 2026-12-19T01:30:00.000000+00:00
+    ### finish iteration 2 — stuck
+    - implement: stuck — findings 2 and 4 fixed; findings 1 and 3 blocked on Router/Extras (N1–N5)
+    - test: green — swift test, 5324 passed (implementer's full run)
+    - commit: f38977bd (local; 2cd82040 and f38977bd NOT pushed: without N1/N2 a sub-agent can start sub-agents without bound)
+    - review: not run — the open findings need Router/Extras changes, sent to the ACP session to relay
+    - unblocked ^5m91f20 (the chain was only an ordering; D5 does not depend on D1)
+  timestamp: 2026-12-19T00:20:08.815414+00:00
 - actor: claude-code
-  id: 01ma6a0q3m8v5k2r7t9w4x6y2a
+  id: 01ma5v8rgnk38sn4m0snnfbgq4
   text: |-
-    ### implement — changed
-    - evidence: `swift test` — 5329 tests in 413 suites passed, 0 failed; 0 warnings from Sources/Tests (only dependency C++-module and mlx-swift_Cmlx.bundle messages). Files: Package.resolved; Sources/FoundationModelsMultitool/Capabilities/Sessions/SessionStartArguments.swift, SessionsToolMessageOperations.swift, SessionsToolChangeOperations.swift, SessionsGraphMutations.swift, SessionsToolText.swift, SessionsRefusal.swift; docs/GUIDE.md; Tests/FoundationModelsMultitoolTests/SessionsStartPathTests.swift, SessionsGraphMutationTests.swift, Fixtures/SessionsToolFixtures.swift, Fixtures/ForwardingSessionDirectory.swift. Findings 1 and 3 ticked.
-    - next: /review
-  timestamp: 2026-12-19T01:30:01.000000+00:00
-position_column: doing
+    ### Router/Extras plan (from foundationmodelsrouter-23, 2026-12-18), shas to come
+    - SessionDirectory.start → SessionStart { summary; firstMessage: SessionStartFirstMessage (.mail(MailID) | .hostPrompt) }; receipt messageID from .mail
+    - SessionStartRequest gains source: SessionStartSource (.user | .session(ULID)) and reply: SessionStartReply (.notAReply | .inReplyTo(MailID)), init params after requestedByClient
+    - SessionDirectoryError.startRefused(reason:) → map to a corrective; thrown by SessionParent.nesting(maxDepth:parentOf:) (defaultMaxSubagentDepth = 3) and Router maxSendsPerTurn on a sub-agent start
+    - InMemorySessionDirectory: maxSubagentDepth:, root start mails its first message (messageDelivered, delivery 1), send to .agent goes through start
+    - Next here: rebase 2cd82040+f38977bd on the new Extras/Router, carry source/reply, set messageID, map startRefused, tests (bound refused; user send to @agent with sourceSession gets the header), then push.
+  timestamp: 2026-12-19T00:29:44.341908+00:00
+- actor: claude-code
+  id: 01ma5wc7v0ccvcbd5rpmsz75yb
+  text: |-
+    ### Router/Extras landed (foundationmodelsrouter-23)
+    - Router 47631940, Extras a5644be
+    - result type is StartedSession { summary; firstMessage } (not SessionStart: FoundationModelsHooks has a SessionStart event)
+    - SessionStartSource.user | .session(ULID); SessionStartReply.notAReply | .inReplyTo(MailID); each has init(_:) from the optional on OutgoingSessionMessage
+    - depth: the root counts as 1; defaultMaxSubagentDepth = 3; refusal text SessionNesting.tooDeepReason(maxDepth:); thrown as SessionDirectoryError.startRefused(reason:)
+    - send to .agent still works (it builds the request and calls start)
+    - next: after ^5m91f20 lands, bump Package.resolved, rebase start-path-merge, carry source/reply, messageID from .mail, map startRefused to a corrective, tests, push
+  timestamp: 2026-12-19T00:49:06.912866+00:00
+- actor: claude-code
+  id: 01ma5yjappvdf7c8jfh2ffdpbm
+  text: |-
+    ### review — stuck
+    - evidence: the review engine could not run on `2a39a759~1..2a39a759` in /Users/wballard/github/swissarmyhammer/mt-startpath. `sah tool review sha review --cwd …/mt-startpath` refuses: "the `review` ops need a live agent; this tool was built without an agent factory". The MCP `review` tool is rooted at the main checkout (session working_dir), and the engine reads file content from that working tree (swissarmyhammer-validators review/drive.rs `read_text_file_under_repo` → `std::fs::read_to_string` under repo_root). The main working tree is at 568a11f3, which does not contain 2a39a759, and all 13 files of 2a39a759 differ there, so a review from the main checkout would judge the wrong content. No engine findings were produced; no `## Review Findings` section appended.
+    - checked by hand against 2a39a759 (to tick findings 1 and 3, as asked): `SessionDirectoryError.startRefused` maps to one text, `SessionsToolText.corrective(for:)`, both for the tool (`send` lets it through to `answer(asCallerOf:)` → `corrective(for:)`) and for GraphQL (`codedError` → `SessionsRefusal(.startRefused, corrective(for:))`). `source: SessionStartSource` / `reply: SessionStartReply` are enums on `SessionStartArguments` and go through the one builder `request(by:)`. `startedReceipt` sets `messageID` from `firstMessage` `.mail(id)`, none for `.hostPrompt`. No copy of the Router limits in Sources (no `maxSendsPerTurn` / `maxChainDepth` / `SessionMessageLimits` / nesting bound). Findings 1 (SessionsToolMessageOperations.swift:187) and 3 (:214) ticked on the board.
+    - next: run `/review ^7f3yk1s 2a39a759~1..2a39a759` from a session whose sah MCP server is rooted at mt-startpath (or after the main checkout contains 2a39a759 with a clean tree for those files). Task stays in review.
+  timestamp: 2026-12-19T01:27:23.606520+00:00
+position_column: review
 position_ordinal: '80'
 title: 'Sub-agent start: one path (D1 + N16 Multitool side)'
 ---

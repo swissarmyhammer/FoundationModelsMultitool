@@ -1161,9 +1161,13 @@ public struct MultiTool: Tool {
         }
         functions.append(
             Self.makeGraphQLHostFunction(over: bundle, binding: binding, gate: gate, logger: logger))
+        // The resolver of a root-level group goes into no record: it answers the name of a verb, and the snippet
+        // then calls that verb binding, which is recorded.
+        let rootToolVerbs = Self.makeRootToolVerbHostFunctions(
+            for: bundle.rootToolGroups, binding: binding, gate: gate, logger: logger)
         return functions.map { callName, function in
             scope.bind(Self.recording(function, named: callName, into: records))
-        } + [Self.makeRunCodeRefusal()]
+        } + rootToolVerbs.map(scope.bind) + [Self.makeRunCodeRefusal()]
     }
 
     /// The binding of `tools.graphql`: the model tool `graphql` over the
@@ -1580,6 +1584,10 @@ public struct MultiTool: Tool {
     /// run-to-completion mode when a session bound one, natively when none did
     /// (see `ToolInvoker`'s "The two mounts").
     ///
+    /// Internal, not `private`: the host function of the root-level groups
+    /// (``makeRootToolVerbHostFunctions(for:binding:gate:logger:)``) runs the
+    /// direct call of a tool through it.
+    ///
     /// - Parameters:
     ///   - tool: the wrapped tool this call dispatches to.
     ///   - arguments: the JS call's arguments, already converted to
@@ -1607,7 +1615,7 @@ public struct MultiTool: Tool {
     ///   reason, carrying the message unchanged, by
     ///   `JSCInterpreter.install(asyncHostFunction:into:registry:)`, which
     ///   `ResultRenderer` in turn renders as a repairable error.
-    private static func invokeAsync(
+    static func invokeAsync(
         tool: any Tool,
         arguments: [InterpreterValue],
         binding: RunBinding?,

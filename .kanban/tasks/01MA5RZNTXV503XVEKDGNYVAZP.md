@@ -1,6 +1,5 @@
 ---
-depends_on:
-- 01MA5RZMJ9M939F01FYXMFDE73
+depends_on: []
 position_column: todo
 position_ordinal: '8580'
 title: 'MCP server add/edit: one path with the same approval (D4 + N46)'

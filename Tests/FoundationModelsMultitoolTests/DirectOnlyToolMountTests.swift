@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 import FoundationModelsExtras
+import Operations
 import Synchronization
 import Testing
 import ULID
@@ -29,7 +30,44 @@ final class CancelLog: Sendable {
     }
 }
 
+/// The context of the operations whose resolver finds the op of a call of ``LabeledOperationTool``: none.
+struct ThingResolutionContext: Sendable {}
+
+/// `start thing`, as the resolver of ``LabeledOperationTool`` knows it.
+@Generable
+@Operation(verb: "start", noun: "thing", description: "Starts a thing.", exposure: .both)
+struct StartThing {}
+
+extension StartThing {
+    /// Answers its op: the fixture runs its own answer, and resolves its op only here.
+    ///
+    /// - Parameter context: The context, which holds nothing.
+    /// - Returns: The op.
+    func execute(in context: ThingResolutionContext) async throws -> String {
+        Self.opString
+    }
+}
+
+/// `list thing`, as the resolver of ``LabeledOperationTool`` knows it.
+@Generable
+@Operation(verb: "list", noun: "thing", description: "Lists the things.", isReadOnly: true, exposure: .both)
+struct ListThing {}
+
+extension ListThing {
+    /// Answers its op: the fixture runs its own answer, and resolves its op only here.
+    ///
+    /// - Parameter context: The context, which holds nothing.
+    /// - Returns: The op.
+    func execute(in context: ThingResolutionContext) async throws -> String {
+        Self.opString
+    }
+}
+
 /// An `OperationDescribing` tool whose answer names the tool that gave it: `<label>:<op>`.
+///
+/// It resolves the op of a call with the resolver of Extras, as each root-level tool of the package does: the short
+/// form (`start`), and the case and the separators of an op. Its inference hook gives `start thing` to a call with
+/// no op. A call whose op it does not resolve gets the corrective of that resolver.
 ///
 /// Two instances with one name and two labels show which instance a call reached, as an agents tool that a session
 /// surface builds again for each grant does. The label is also in the description of the tool and of its
@@ -111,10 +149,34 @@ struct LabeledOperationTool: OperationDescribing, BackgroundTool {
         }
     }
 
+    /// The tool of Extras whose resolver finds the operation of a call of the fixture.
+    private static let resolution: OperationTool<ThingResolutionContext> = {
+        do {
+            return try OperationTool(
+                name: toolName, description: "Resolves the op of a call of the fixture.",
+                context: ThingResolutionContext(), operations: [AnyOperation(StartThing.self), AnyOperation(ListThing.self)],
+                resolver: OperationResolver(inferOp: { _ in startOp }))
+        } catch {
+            preconditionFailure("The resolution of the fixture tool is invalid: \(error)")
+        }
+    }()
+
     var mount: ToolMount? { ToolMount(mode: .background) }
 
     func call(arguments: LabeledCallArguments) async throws -> String {
-        try await perform(arguments.generatedContent)
+        guard let descriptor = operationDescriptor(for: arguments.generatedContent) else {
+            return try await Self.resolution.call(arguments: arguments.generatedContent)
+        }
+        return try await perform(GeneratedContent(properties: ["op": descriptor.opString]))
+    }
+
+    /// The operation of the fixture that the resolver finds for a call, or `nil` when it finds none of the model view.
+    ///
+    /// - Parameter arguments: The payload of the call.
+    /// - Returns: The descriptor.
+    func operationDescriptor(for arguments: GeneratedContent) -> OperationDescriptor? {
+        let opString = Self.resolution.operationDescriptor(for: arguments)?.opString
+        return modelOperationDescriptors.first { $0.opString == opString }
     }
 
     func perform(_ arguments: GeneratedContent) async throws -> String {
@@ -282,15 +344,15 @@ struct DirectOnlyToolMountTests {
         #expect(try RunOutput.decoded(String.self, from: output) == Self.started(by: Self.marker), "output: \(output)")
     }
 
-    @Test("a call of the tool with an op it does not have names its verbs, and nothing runs")
-    func toolCallWithAnUnknownOpNamesTheVerbs() async throws {
+    @Test("a call of the tool with an op it does not have gets the corrective of a direct call, and nothing runs")
+    func toolCallWithAnUnknownOpGetsTheDirectCorrective() async throws {
         let output = try await Self.output(
             of: "try { await tools.things({ op: 'explode' }); return 'ran'; } catch (e) { return String(e.message); }",
             over: Self.directOnlyRegistry())
 
         let text = try RunOutput.decoded(String.self, from: output)
-        #expect(text.contains("tools.\(Self.verbPath)"), "text: \(text)")
-        #expect(text != "ran")
+        let direct = try await LabeledOperationTool(label: Self.marker).call(arguments: LabeledCallArguments(op: "explode"))
+        #expect(text.contains(direct), "text: \(text)\ndirect: \(direct)")
     }
 
     @Test("after a swap a snippet call reaches the replacement tool, as a direct call does")

@@ -74,6 +74,10 @@ extension MultiTool {
         /// The `tools.*` assignment glue prepended to every snippet.
         let preamble: String
 
+        /// The root-level tools of ``registry`` that a snippet calls with an op, `tools.<group>({ op, ... })`: the
+        /// host function of each run resolves the op of such a call with the tool of its group.
+        let rootToolGroups: [RootToolGroup]
+
         /// The catalog ranker `UnknownToolHint` resolves an invented `tools.*`
         /// name against. In `.retrieval` mode: no selection tier, so repairing
         /// a wrong guess costs no generation. It ranks with ``shape``'s
@@ -121,6 +125,7 @@ extension MultiTool {
             self.shape = shape
             self.liveTools = MultiTool.makeLiveTools(for: registry)
             self.preamble = MultiTool.makePreamble(for: registry, bindsSearchTools: shape.bindsSearchTools)
+            self.rootToolGroups = MultiTool.rootToolGroups(of: registry)
             self.graphQL = GraphQLSurface(registry: registry)
             self.runCodeDescription = MultiTool.runCodeDescription(for: registry)
             let entries = registry.surface.entries
