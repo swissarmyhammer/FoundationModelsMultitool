@@ -5,6 +5,8 @@
 // corrective, as section 8.2 says. The directory applies the address rules,
 // the delivery rules and the loop guards; the tool reads the address, sends
 // through `SessionDirectory.send(_:)`, and gives one line for each receipt.
+// An agent address is no send of the directory: it starts the agent through
+// the one start path in `SessionStartArguments.swift`.
 // A send that no target took is a corrective that names each reason, and an
 // error of the directory is a corrective, never a thrown model error:
 // ``SessionsToolContext/answer(asCallerOf:_:)`` catches each error and gives
@@ -156,9 +158,12 @@ extension SessionsToolContext {
     /// `reply message` and the `sendMessage` and `replyMessage` mutations.
     ///
     /// The address of an agent comes from `@<name>` that names no session
-    /// (D199 (e)). The launcher of the directory is the agent catalog: when
-    /// no agent folder has the name, the send refuses with the corrective
-    /// that no session and no agent has the name.
+    /// (D199 (e)). It starts a session of the agent through the one start
+    /// path, ``start(with:by:)``, with `text` as its first message, and gives
+    /// one `started` receipt for the new session. The launcher of the
+    /// directory is the agent catalog: when no agent folder has the name, the
+    /// send refuses with the corrective that no session and no agent has the
+    /// name.
     ///
     /// - Parameters:
     ///   - text: The text of the message.
@@ -171,22 +176,48 @@ extension SessionsToolContext {
     /// - Returns: One receipt for each target.
     /// - Throws: ``SessionsRefusal`` for a blank text, for an agent name that
     ///   no agent has and for a tag outside the tag rule, and each other error
-    ///   of `SessionDirectory.send(_:)`.
+    ///   of `SessionDirectory.send(_:)` and of ``start(with:by:)``.
     func send(
         text: String, to address: SessionAddress, inReplyTo: MailID? = nil, from sender: SessionMessageSender,
         sourceSession: ULID? = nil
     ) async throws -> [SessionSendReceipt] {
         let body = try SessionsToolInput.requiredText(text, parameter: SessionsToolText.messageParameter)
-        let outgoing = OutgoingSessionMessage(
-            from: sender, to: address, text: body, inReplyTo: inReplyTo, sourceSession: sourceSession)
         do {
-            return try await directory.send(outgoing)
+            switch address {
+            case .agent(let agentID, let folder):
+                return [try await startedReceipt(of: agentID, in: folder, message: body, by: sender)]
+            case .session, .tag:
+                return try await directory.send(
+                    OutgoingSessionMessage(
+                        from: sender, to: address, text: body, inReplyTo: inReplyTo, sourceSession: sourceSession))
+            }
         } catch SessionDirectoryError.unknownAgent(let name, let nearNames) {
             throw SessionsRefusal(.unknownAgent, SessionsToolText.noSessionOrAgent(name, nearNames: nearNames))
         } catch SessionDirectoryError.invalidTag(let tag) {
             throw SessionsRefusal(
                 .invalidSession, SessionsToolText.invalidTag(tag, parameter: SessionsToolText.toParameter))
         }
+    }
+
+    /// Starts a session of an agent for a send to its address, through the
+    /// one start path, and gives the receipt of the start.
+    ///
+    /// - Parameters:
+    ///   - agentID: The agent of the address.
+    ///   - folder: The folder of the address, or `nil` for the folder of the
+    ///     sender.
+    ///   - message: The text of the message, which is the first message of
+    ///     the session.
+    ///   - sender: The session or the user that sends the message.
+    /// - Returns: The `started` receipt, with the new session as its target.
+    /// - Throws: Each error of ``start(with:by:)``.
+    private func startedReceipt(
+        of agentID: String, in folder: URL?, message: String, by sender: SessionMessageSender
+    ) async throws -> SessionSendReceipt {
+        let arguments = SessionStartArguments(
+            agent: .agent(agentID), folder: StartFolder(folder), message: message, tags: [], title: .untitled)
+        let started = try await start(with: arguments, by: sender)
+        return SessionSendReceipt(target: started.id, outcome: .started)
     }
 
     /// The message that a reply answers, and the session that sent it, for

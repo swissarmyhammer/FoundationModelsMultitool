@@ -256,7 +256,7 @@ struct SessionsToolMessageTests {
         #expect(started.count == 1)
         #expect(![live.id, elsewhere.id].contains(session.id))
         #expect(session.workingDirectory.path == Fixtures.workingFolder.path)
-        #expect(session.origin == .message)
+        #expect(session.origin == .tool)
         #expect(output.contains(Self.startedWord), "output was: \(output)")
         #expect(output.contains(session.id.ulidString), "output was: \(output)")
         #expect(try await Self.unread(to: live.id, in: directory).isEmpty)
@@ -273,7 +273,7 @@ struct SessionsToolMessageTests {
         let session = try #require(started.first)
         #expect(started.count == 1)
         #expect(session.agentID == Self.reviewerAgent)
-        #expect(session.origin == .message)
+        #expect(session.origin == .tool)
         #expect(output.contains(Self.startedWord), "output was: \(output)")
         #expect(output.contains(session.id.ulidString), "output was: \(output)")
     }

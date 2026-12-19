@@ -34,6 +34,22 @@ final class SessionDirectoryTargets: Sendable {
     }
 }
 
+/// Records the start requests that a caller sent to a session directory.
+final class SessionDirectoryStartRequests: Sendable {
+    /// The requests.
+    private let storedRequests = Mutex<[SessionStartRequest]>([])
+
+    /// Each request of `start(_:)`, the oldest first.
+    var requests: [SessionStartRequest] { storedRequests.withLock { $0 } }
+
+    /// Records one request.
+    ///
+    /// - Parameter request: The request.
+    func add(_ request: SessionStartRequest) {
+        storedRequests.withLock { $0.append(request) }
+    }
+}
+
 /// Records the page requests that a caller sent to a session directory.
 final class SessionDirectoryPageRequests: Sendable {
     /// One request of a page of messages.
@@ -83,6 +99,9 @@ struct ForwardingSessionDirectory: SessionDirectory {
 
     /// The recorder of the changed sessions, or `nil`.
     var targets: SessionDirectoryTargets? = nil
+
+    /// The recorder of the start requests, or `nil`.
+    var startRequests: SessionDirectoryStartRequests? = nil
 
     /// The roots that ``unreadableRecordingRoots()`` gives.
     var unreadableRoots: [URL] = []
@@ -136,13 +155,15 @@ struct ForwardingSessionDirectory: SessionDirectory {
         return try await backing.summary(of: id)
     }
 
-    /// Starts a session in the backing directory.
+    /// Starts a session in the backing directory, and records the request in
+    /// ``startRequests``.
     ///
     /// - Parameter request: The start request.
     /// - Returns: The summary of the new session.
     /// - Throws: The error of the backing directory.
     func start(_ request: SessionStartRequest) async throws -> SessionSummary {
-        try await backing.start(request)
+        startRequests?.add(request)
+        return try await backing.start(request)
     }
 
     /// Forks a session in the backing directory, when ``canFork`` is true.

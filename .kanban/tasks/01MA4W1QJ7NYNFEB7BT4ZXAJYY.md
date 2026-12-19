@@ -14,10 +14,27 @@ comments:
     - Open decisions for the user before the fix: D1 (keep `add session` as a second entry point or delete it); D3 (whether the fixed caps `maximumShownHits` and `summaryDescriptionCharacterLimit` count as size rules); D4 (the approval policy for a GraphQL caller); the nil conflicts (GraphQL nullable output fields, JSON Schema bounds, `@Generable` result enums).
     - next: send the list to the ACP session (foundationmodelsacpagent-f4) before any fix, then fix with TDD.
   timestamp: 2026-12-18T23:45:58.207102+00:00
+- actor: claude-code
+  id: 01ma5s4pfn216547kvesxae1jb
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (38f2cf34) — 0 findings, 0 confirmed, 0 refuted; 36 files, all .kanban/, excluded by .reviewignore. Deliverable completeness check: all 6 candidates addressed (D1; D2 + "already one path"; D4/D6-D10 + sessions/shell/kanban/skills/git/environment noted; D2/D11-D14; D3 + pending envelope + correctives; shell one-runner + D15 + D3 fullText). 16 D + 58 N items all [x], each with an arrow to one of 16 fix cards; every card exists in todo, contains its items verbatim (74/74 match), "Fix with TDD", a back-reference to ^4zxajyy, and is linked in a depends_on chain. The 12 unchecked function-parameter bullets and the cross-package asks (Router ^zq9dm8z, Extras owner) are carried onto the cards. No prior Review Findings sections.
+    - next: none — task moved to done
+  timestamp: 2026-12-18T23:52:34.037344+00:00
+- actor: claude-code
+  id: 01ma5s56xyybt56thf24sn56xs
+  text: |-
+    ### finish iteration 1 — clean
+    - implement: no-change — audit only: 16 duplicate pairs, 58 nil cases recorded on the card
+    - sent: full list sent to the ACP session (foundationmodelsacpagent-f4) on 2026-12-18 before any fix (msg 53e409cd)
+    - split: 16 fix cards, chain ^7f3yk1s → ^2bz3at7
+    - commit: 38f2cf34
+    - review: clean — 0 findings, 74/74 items mapped
+  timestamp: 2026-12-18T23:52:50.878020+00:00
 depends_on:
 - 01MA4W1HHZT706YQNNPXBY99RH
-position_column: doing
-position_ordinal: '80'
+position_column: done
+position_ordinal: ffffffffffffc680
 title: 'Audit: merge each job Multitool does through two or more implementations'
 ---
 Audit sent to the ACP session (foundationmodelsacpagent-f4) on 2026-12-18. Fixes are tracked on the cards below.

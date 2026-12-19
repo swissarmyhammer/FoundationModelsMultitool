@@ -10,9 +10,9 @@
 // ``SessionsToolText/corrective(for:)``. A `noLauncher` error of the directory
 // is such a corrective.
 //
-// The work of the start is in the extension of ``SessionsToolContext`` at the
-// end of this file, and the work of each other change is in
-// `SessionsToolEditOperation.swift`. The mutations of the `sessions` endpoint
+// The work of the start is the one start path in
+// `SessionStartArguments.swift`, which a send to `@<agent>` takes too, and the
+// work of each other change is in `SessionsToolEditOperation.swift`. The mutations of the `sessions` endpoint
 // call the same work (MT-10): the tool op and its mutation change the
 // directory the same way, and refuse a call with the same corrective.
 
@@ -73,63 +73,12 @@ extension AddSession {
     ///   directory.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answer(asCallerOf: Self.opString) { callerID in
-            let arguments = SessionStartArguments(
+            let arguments = try SessionStartArguments(
                 agent: agent, folder: folder, message: message, tags: tags, title: title)
             let started = try await context.start(with: arguments, by: .session(callerID))
             context.sessions.noteChange(of: started, as: .added)
             return SessionsToolText.started(started)
         }
-    }
-}
-
-/// The text arguments of a start: the arguments of `add session`, and the
-/// `AddSessionInput` of the `addSession` mutation.
-struct SessionStartArguments: Codable, Sendable {
-    /// The agent id, as it is written, or `nil` for the default agent.
-    let agent: String?
-
-    /// The working folder, or `nil` for the folder of the session that
-    /// starts it.
-    let folder: String?
-
-    /// The first message.
-    let message: String
-
-    /// The tags, or `nil` for none.
-    let tags: [String]?
-
-    /// The title, or `nil` for none.
-    let title: String?
-
-    /// The start request of these arguments, for the session or the user
-    /// that starts the session.
-    ///
-    /// A session starts a session of the origin `tool`, which no client
-    /// opens in a tab. A user starts a session of the origin `client` on its
-    /// client, which only that client opens in a tab (session.md section
-    /// 11.5, D90).
-    ///
-    /// - Parameter starter: The session or the user that starts the session.
-    /// - Returns: The request.
-    /// - Throws: ``SessionsRefusal`` for an argument that the tool cannot
-    ///   read.
-    func request(by starter: SessionMessageSender) throws(SessionsRefusal) -> SessionStartRequest {
-        var request = SessionStartRequest(
-            agentID: SessionsToolInput.agentID(agent),
-            workingDirectory: try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter),
-            firstMessage: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
-            tags: SessionsToolInput.tagSet(tags),
-            title: SessionsToolInput.nonBlank(title),
-            parent: SessionParent(starter),
-            origin: .tool)
-        switch starter {
-        case .session:
-            break
-        case .user(let clientID):
-            request.requestedByClient = clientID
-            request.origin = .client
-        }
-        return request
     }
 }
 
@@ -186,20 +135,5 @@ extension UntagSession {
     /// - Returns: The tags of the session after the call, or a corrective.
     func execute(in context: SessionsToolContext) async throws -> String {
         await context.answerChange(of: id, opString: Self.opString) { _ in SessionChanges(tags: SessionChanges.Tags(add: nil, remove: tags)) }
-    }
-}
-
-extension SessionsToolContext {
-    /// Starts a new root session, for `add session` and the `addSession`
-    /// mutation.
-    ///
-    /// - Parameters:
-    ///   - arguments: The text arguments of the start.
-    ///   - starter: The session or the user that starts the session.
-    /// - Returns: The new session.
-    /// - Throws: ``SessionsRefusal`` for an argument that the tool cannot
-    ///   read, and each error of `SessionDirectory.start(_:)`.
-    func start(with arguments: SessionStartArguments, by starter: SessionMessageSender) async throws -> SessionSummary {
-        try await directory.start(try arguments.request(by: starter))
     }
 }

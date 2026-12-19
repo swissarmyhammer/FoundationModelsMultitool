@@ -378,7 +378,7 @@ extension SessionsGraphResolver {
     /// - Returns: The new session.
     /// - Throws: What ``startedSession(of:with:in:)`` throws.
     func addSession(
-        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionStartArguments>
+        context: SessionsGraphContext, arguments: SessionsGraphMutationArguments<SessionStartInput>
     ) async throws -> SessionsGraphSession {
         try await Self.startedSession(of: .add, with: arguments.input, in: context)
     }
@@ -390,17 +390,17 @@ extension SessionsGraphResolver {
     /// - Parameters:
     ///   - mutation: The mutation, for the corrective of a call with no caller
     ///     session.
-    ///   - arguments: The arguments of the start.
+    ///   - input: The input object of the start.
     ///   - context: The context of the call.
     /// - Returns: The new session.
     /// - Throws: The coded error of a refusal, and each other error of the
     ///   directory.
     private static func startedSession(
-        of mutation: SessionsGraphMutation, with arguments: SessionStartArguments, in context: SessionsGraphContext
+        of mutation: SessionsGraphMutation, with input: SessionStartInput, in context: SessionsGraphContext
     ) async throws -> SessionsGraphSession {
         try await coding {
             let starter = try context.actor(of: mutation)
-            let started = try await context.actions.start(with: arguments, by: starter)
+            let started = try await context.actions.start(with: try input.arguments(), by: starter)
             context.sessions.noteChange(of: started, as: .added)
             return SessionsGraphSession(started)
         }
@@ -757,7 +757,7 @@ extension SessionsGraphAPI {
     ///
     /// - Returns: The input object.
     static func addInput() -> SchemaType {
-        Input(SessionStartArguments.self, as: SessionsGraphMutation.add.inputName) {
+        Input(SessionStartInput.self, as: SessionsGraphMutation.add.inputName) {
             InputField("agent", at: \.agent).description(startAgentDescription)
             InputField("folder", at: \.folder).description(startFolderDescription)
             InputField("message", at: \.message).description(startMessageDescription)

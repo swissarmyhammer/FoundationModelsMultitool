@@ -662,6 +662,26 @@ struct SessionsGraphMutationTests {
         #expect(started.requestedByClient == nil)
     }
 
+    /// A send from a client to an agent address starts the session as
+    /// `addSession` from a client does: the origin is `CLIENT`, and the
+    /// `started` event names that client, so only that client opens a tab
+    /// (D90).
+    @Test("a send from a client to @agent starts a session that only that client opens")
+    func aClientSendToAnAgentOpensATabOnlyForThatClient() async throws {
+        let directory = Fixtures.directoryWithLauncher()
+        let events = directory.events()
+
+        let reply = try await GraphQLReply.run(
+            "mutation { sendMessage(input: {to: \"@\(Fixtures.agentID)\", message: \"\(Self.firstMessage)\"}) "
+                + "{ target { id origin } } }", viewer: Self.clientViewer, on: SessionsGraph.endpoint(of: directory))
+        directory.finishEventStreams()
+        let target = try #require(try reply.list("sendMessage").first?["target"] as? [String: Any])
+        let started = try #require(await Self.start(of: target["id"] as? String, in: events))
+
+        #expect(target["origin"] as? String == "CLIENT")
+        #expect(started.requestedByClient == Self.clientId)
+    }
+
     /// A send from a client is input of the user: the target gets
     /// the message from the user on that client, at depth 1.
     @Test("a send from a client comes from the user on that client")
