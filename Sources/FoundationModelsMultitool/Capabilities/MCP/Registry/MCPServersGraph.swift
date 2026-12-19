@@ -54,6 +54,10 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// The tasks that feed the change log.
     private let feeds: [Task<Void, Never>]
 
+    /// Asks the user to approve an add, or a change of what a server runs. The first is
+    /// ``MCPServersTool/askTheUser``; ``endpoint(of:approve:)`` gives another.
+    private let approver = Mutex<MCPServerApprover>(MCPServersTool.askTheUser)
+
     /// Makes the endpoint of a registry. The endpoint subscribes to the
     /// changes of the registry and of its connections before it returns.
     ///
@@ -102,8 +106,24 @@ public final class MCPServersGraph: GraphQLEndpoint {
         }
     }
 
-    /// The one endpoint of a registry. Each call for the same registry gives
-    /// the same endpoint while it lives, so each client reads one change log.
+    /// The one endpoint of a registry, with the approver that its mutations ask from now on. Each call for the same
+    /// registry gives the same endpoint while it lives, so each client reads one change log.
+    ///
+    /// - Parameters:
+    ///   - registry: The registry.
+    ///   - approve: Asks the user to approve an add, or a change of the command, the args or the url, as the
+    ///     `mcpServers` tool asks.
+    /// - Returns: The endpoint.
+    public static func endpoint(of registry: MCPServerRegistry, approve: @escaping MCPServerApprover)
+        -> MCPServersGraph
+    {
+        let endpoint = endpoint(of: registry)
+        endpoint.approver.withLock { $0 = approve }
+        return endpoint
+    }
+
+    /// The one endpoint of a registry, with the approver that it has. Each call for the same registry gives the
+    /// same endpoint while it lives, so each client reads one change log.
     ///
     /// - Parameter registry: The registry.
     /// - Returns: The endpoint.
@@ -185,7 +205,9 @@ public final class MCPServersGraph: GraphQLEndpoint {
     /// - Parameter viewer: The client of the call, or `nil` for the agent.
     /// - Returns: The context.
     private func context(of viewer: GraphQLViewer?) -> MCPServersGraphContext {
-        MCPServersGraphContext(registry: registry, log: log, viewer: viewer)
+        MCPServersGraphContext(
+            changes: MCPServersToolContext(registry: registry, approve: approver.withLock { $0 }), log: log,
+            viewer: viewer)
     }
 
     /// The engine.
@@ -213,14 +235,25 @@ struct MCPServersGraphContext: GraphQLRunContext {
     /// The warnings of the call.
     let warnings = ResponseWarnings()
 
-    /// The registry.
-    let registry: MCPServerRegistry
+    /// The one path of an add and of an edit, which the operations of the `mcpServers` tool take too: the
+    /// registry and the approver of the endpoint.
+    let changes: MCPServersToolContext
 
     /// The change log of the endpoint.
     let log: IDChangeLog
 
+    /// The registry.
+    var registry: MCPServerRegistry {
+        changes.registry
+    }
+
     /// The client of the call, or `nil` for the agent. A change of the agent gives a notice for the person.
     let viewer: GraphQLViewer?
+
+    /// Who makes the changes of the call: the agent with no viewer, and else the person.
+    var caller: MCPServerChangeCaller {
+        MCPServerChangeCaller(viewer: viewer)
+    }
 
     /// Notes a change of a server for the person (D78 (c)) after it is written. A change of a client, the person's
     /// own change, gives no notice.
@@ -340,19 +373,20 @@ struct MCPServersGraphResolver: Sendable {
         await context.log.cursor
     }
 
-    /// Resolves `Mutation.addMCPServer`.
+    /// Resolves `Mutation.addMCPServer`. An add of the agent (no viewer) waits for the user to approve the server,
+    /// as `add mcp server` does; an add of a client is the person's own change and asks nothing.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The new server.
-    /// - Throws: A coded refusal of the registry, and an error of the storage.
+    /// - Throws: A coded refusal of the registry, `MCP_SERVER_CHANGE_DECLINED` when the user declines, and an
+    ///   error of the storage.
     func addMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphAddInput>
     ) async throws -> MCPServersGraphServer {
         try await context.coded {
-            let input = arguments.input
-            let entry = try await context.registry.add(try input.entry())
+            let entry = try await context.changes.add(try arguments.input.entry(), by: context.caller)
             context.noteChange(of: entry, as: .added)
             return try await context.server(entry)
         }
@@ -361,19 +395,21 @@ struct MCPServersGraphResolver: Sendable {
     /// Resolves `Mutation.updateMCPServer`. `enabled` true on a server that
     /// is on writes nothing, and starts a new connect where the connection
     /// faulted or disconnected. `enabled` false disconnects the server in each
-    /// live session that has it.
+    /// live session that has it. A change of the agent (no viewer) of the command, the args or the url asks the
+    /// user first, as `edit mcp server` does; a change of a client is the person's own change and asks nothing.
     ///
     /// - Parameters:
     ///   - context: The context of the call.
     ///   - arguments: The input.
     /// - Returns: The server after the change.
-    /// - Throws: A coded refusal of the registry, and an error of the storage.
+    /// - Throws: A coded refusal of the registry, `MCP_SERVER_CHANGE_DECLINED` when the user declines, and an
+    ///   error of the storage.
     func updateMCPServer(
         context: MCPServersGraphContext, arguments: MCPServersGraphMutationArguments<MCPServersGraphUpdateInput>
     ) async throws -> MCPServersGraphServer {
         try await context.coded {
             let input = arguments.input
-            let entry = try await context.registry.update(named: input.id, with: input.update)
+            let entry = try await context.changes.edit(named: input.id, with: input.update, by: context.caller).entry
             context.noteChange(of: entry, as: input.noticeKind)
             return try await context.server(entry)
         }

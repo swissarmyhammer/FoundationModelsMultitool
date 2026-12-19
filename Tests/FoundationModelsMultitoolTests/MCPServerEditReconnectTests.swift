@@ -442,7 +442,7 @@ struct MCPServerEditReconnectTests {
     /// - Parameter ground: The pieces of the case.
     /// - Throws: An error of the registry, or the failed requirement.
     private static func editArgs(of ground: MCPServerDisableTests.Ground) async throws {
-        let edited = try await ground.registry.update(named: serverName, with: MCPServerUpdate(args: newArgs))
+        let edited = try await ground.registry.update(named: serverName, with: MCPServerUpdate(args: .set(newArgs)))
         try #require(edited.transport == newDisableGroundTransport)
     }
 
@@ -539,7 +539,7 @@ struct MCPServerEditReconnectTests {
         /// - Throws: An error of the registry, or the failed requirement.
         func editAddress() async throws {
             try await edit(
-                MCPServerUpdate(url: MCPServerEditReconnectTests.newAddress),
+                MCPServerUpdate(url: .set(MCPServerEditReconnectTests.newAddress)),
                 saving: MCPServerEditReconnectTests.newHTTPTransport)
         }
 
@@ -634,7 +634,7 @@ struct MCPServerEditReconnectTests {
                 let changes = ground.sessions.changes()
 
                 try await Self.edit(ground, whileOff: whileOff) {
-                    try await ground.edit(MCPServerUpdate(args: Self.newArgs), saving: newTransport)
+                    try await ground.edit(MCPServerUpdate(args: .set(Self.newArgs)), saving: newTransport)
                 }
                 await ground.wait(on: changes) {
                     let ready = await ground.states == [.ready]
@@ -679,7 +679,7 @@ struct MCPServerEditReconnectTests {
             let first = try await ground.trash()
             let added = try await ground.registry.add(Self.oldHTTPEntry)
             try #require(added == Self.oldHTTPEntry)
-            try await ground.edit(MCPServerUpdate(url: Self.newAddress), saving: Self.newHTTPTransport)
+            try await ground.edit(MCPServerUpdate(url: .set(Self.newAddress)), saving: Self.newHTTPTransport)
             let changes = ground.sessions.changes()
 
             try await Self.restore(first, in: ground)
@@ -808,7 +808,7 @@ struct MCPServerEditReconnectTests {
             try #require(added == Self.oldHTTPEntry)
             let mark = maker.count
 
-            try await ground.edit(MCPServerUpdate(url: Self.newAddress), saving: Self.newHTTPTransport)
+            try await ground.edit(MCPServerUpdate(url: .set(Self.newAddress)), saving: Self.newHTTPTransport)
 
             #expect(maker.count == mark)
         }
@@ -822,7 +822,7 @@ struct MCPServerEditReconnectTests {
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage([Self.oldHTTPEntry]), connections: port)
 
         let saved = try await registry.update(
-            named: Self.serverName, with: MCPServerUpdate(name: "renamed", url: Self.newAddress))
+            named: Self.serverName, with: MCPServerUpdate(name: .set("renamed"), url: .set(Self.newAddress)))
 
         #expect(port.editedServers == [Self.serverName] && port.editedEntries == [saved])
     }

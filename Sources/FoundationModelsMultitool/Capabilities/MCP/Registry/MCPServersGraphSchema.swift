@@ -99,14 +99,20 @@ struct MCPServersGraphAPI: API {
                 Field(MCPServersGraph.addServerMutation, at: MCPServersGraphResolver.addMCPServer) {
                     Argument(MCPServersGraph.mutationInputArgument, at: \.input).description("The new server.")
                 }
-                .description("Adds one MCP server after the others. Gives the server.")
+                .description(
+                    "Adds one MCP server after the others. An add of the agent waits for the user to approve it; "
+                        + "an add of a client is the user's own change. Gives the server, or "
+                        + "\(MCPServersRefusal.Kind.declined.code) when the user declines.")
                 Field(MCPServersGraph.updateServerMutation, at: MCPServersGraphResolver.updateMCPServer) {
                     Argument(MCPServersGraph.mutationInputArgument, at: \.input)
                         .description("The server and the fields to change.")
                 }
                 .description(
                     "Changes the given fields of one MCP server in its place: a rename, the command, the url, the "
-                        + "switch and the other fields. A field that is not given does not change. Gives the server.")
+                        + "switch and the other fields. A field that is not given does not change. A new command, "
+                        + "args or url of the agent needs the approval of the user; a change of a client is the "
+                        + "user's own change. Gives the server, or "
+                        + "\(MCPServersRefusal.Kind.declined.code) when the user declines.")
                 Field("trashMCPServer", at: MCPServersGraphResolver.trashMCPServer) {
                     Argument("input", at: \.input).description("The server to move to the Trash.")
                 }

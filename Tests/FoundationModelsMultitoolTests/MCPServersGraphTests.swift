@@ -57,7 +57,7 @@ struct MCPServersGraphTests {
         init(_ entries: [MCPServerEntry] = [MCPServersGraphTests.github, MCPServersGraphTests.linear]) {
             storage = InMemoryMCPServerStorage(entries)
             registry = MCPServerRegistry(storage: storage, reservedNames: ["files"])
-            graph = MCPServersGraph.endpoint(of: registry)
+            graph = MCPServersGraph.endpoint(of: registry) { _ in true }
         }
 
     }

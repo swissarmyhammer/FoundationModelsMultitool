@@ -471,14 +471,16 @@ type Query {
 }
 
 type Mutation {
-  """Adds one MCP server after the others. Gives the server."""
+  """
+  Adds one MCP server after the others. An add of the agent waits for the user to approve it; an add of a client is the user's own change. Gives the server, or MCP_SERVER_CHANGE_DECLINED when the user declines.
+  """
   addMCPServer(
     """The new server."""
     input: AddMCPServerInput!
   ): MCPServer!
 
   """
-  Changes the given fields of one MCP server in its place: a rename, the command, the url, the switch and the other fields. A field that is not given does not change. Gives the server.
+  Changes the given fields of one MCP server in its place: a rename, the command, the url, the switch and the other fields. A field that is not given does not change. A new command, args or url of the agent needs the approval of the user; a change of a client is the user's own change. Gives the server, or MCP_SERVER_CHANGE_DECLINED when the user declines.
   """
   updateMCPServer(
     """The server and the fields to change."""

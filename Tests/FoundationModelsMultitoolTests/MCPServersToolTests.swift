@@ -54,7 +54,7 @@ struct MCPServersToolTests {
 
     /// The tool, its registry, its storage and the questions of its approver,
     /// for one case.
-    private struct Setup {
+    struct Setup {
         /// The storage.
         let storage: InMemoryMCPServerStorage
 

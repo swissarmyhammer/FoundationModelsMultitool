@@ -178,7 +178,7 @@ struct MCPServerRegistryTests {
     func updateChangesOnlyTheGivenFields() async throws {
         let (storage, registry) = Self.registry(holding: [Self.github, Self.linear])
 
-        let updated = try await registry.update(named: "github", with: MCPServerUpdate(args: ["--stdio", "--verbose"]))
+        let updated = try await registry.update(named: "github", with: MCPServerUpdate(args: .set(["--stdio", "--verbose"])))
 
         let expected = MCPServerEntry(
             name: "github",
@@ -192,7 +192,7 @@ struct MCPServerRegistryTests {
     func updateRenames() async throws {
         let (storage, registry) = Self.registry(holding: [Self.github, Self.linear])
 
-        let renamed = try await registry.update(named: "github", with: MCPServerUpdate(name: "gh"))
+        let renamed = try await registry.update(named: "github", with: MCPServerUpdate(name: .set("gh")))
 
         #expect(renamed.name == "gh")
         #expect(try await storage.loadServers().map(\.name) == ["gh", "linear"])
@@ -203,7 +203,7 @@ struct MCPServerRegistryTests {
         let (_, registry) = Self.registry(holding: [Self.github, Self.linear])
 
         let error = await Self.registryError {
-            _ = try await registry.update(named: "github", with: MCPServerUpdate(name: "linear"))
+            _ = try await registry.update(named: "github", with: MCPServerUpdate(name: .set("linear")))
         }
 
         #expect(error == .duplicateName("linear"))
@@ -214,7 +214,7 @@ struct MCPServerRegistryTests {
         let (_, registry) = Self.registry(holding: [Self.github])
 
         let updated = try await registry.update(
-            named: "github", with: MCPServerUpdate(url: "https://api.github.com/mcp"))
+            named: "github", with: MCPServerUpdate(url: .set("https://api.github.com/mcp")))
 
         #expect(updated.transport == .http(url: "https://api.github.com/mcp", headers: [:]))
     }
@@ -225,7 +225,7 @@ struct MCPServerRegistryTests {
 
         let error = await Self.registryError {
             _ = try await registry.update(
-                named: "github", with: MCPServerUpdate(command: "/bin/x", url: "https://example.com/mcp"))
+                named: "github", with: MCPServerUpdate(command: .set("/bin/x"), url: .set("https://example.com/mcp")))
         }
 
         #expect(error == .conflictingTransport(server: "github"))
@@ -236,7 +236,7 @@ struct MCPServerRegistryTests {
         let (_, registry) = Self.registry(holding: [Self.github])
 
         let error = await Self.registryError {
-            _ = try await registry.update(named: "github", with: MCPServerUpdate(headers: ["A": "keychain:a"]))
+            _ = try await registry.update(named: "github", with: MCPServerUpdate(headers: .set(["A": "keychain:a"])))
         }
 
         #expect(error == .conflictingTransport(server: "github"))
@@ -247,7 +247,7 @@ struct MCPServerRegistryTests {
         let (_, registry) = Self.registry(holding: [Self.github])
 
         let update = await Self.registryError {
-            _ = try await registry.update(named: "absent", with: MCPServerUpdate(enabled: false))
+            _ = try await registry.update(named: "absent", with: MCPServerUpdate(enabled: .set(false)))
         }
         let trash = await Self.registryError { _ = try await registry.trash(named: "absent", at: Self.trashTime) }
         let enable = await Self.registryError { _ = try await registry.setEnabled(true, named: "absent") }
@@ -316,7 +316,7 @@ struct MCPServerRegistryTests {
         var events = registry.changes().makeAsyncIterator()
 
         _ = try await registry.add(Self.github)
-        _ = try await registry.update(named: "github", with: MCPServerUpdate(name: "gh"))
+        _ = try await registry.update(named: "github", with: MCPServerUpdate(name: .set("gh")))
         _ = try await registry.setEnabled(false, named: "gh")
         _ = try await registry.trash(named: "gh", at: Self.trashTime)
 

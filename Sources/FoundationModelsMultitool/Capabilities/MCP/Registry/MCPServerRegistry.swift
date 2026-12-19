@@ -23,8 +23,8 @@ import FoundationModelsExtras
 import FoundationModelsMetadataRegistry
 import Synchronization
 
-/// A change of one field or more of one MCP server. A field that is `nil`
-/// does not change.
+/// A change of one field or more of one MCP server. A field that is
+/// ``FieldChange/keep`` does not change.
 ///
 /// A `command`, `args` or `env` belongs to the stdio transport, and a `url`
 /// or `headers` belongs to the http transport. A `command` changes an http
@@ -32,54 +32,55 @@ import Synchronization
 /// server. The other keys of the new transport start empty unless the change
 /// gives them.
 public struct MCPServerUpdate: Equatable, Sendable {
-    /// The new name, or `nil`.
-    public var name: String?
+    /// The change of the name.
+    public var name: FieldChange<String>
 
-    /// The new stdio command, or `nil`.
-    public var command: String?
+    /// The change of the stdio command.
+    public var command: FieldChange<String>
 
-    /// The new stdio arguments, or `nil`.
-    public var args: [String]?
+    /// The change of the stdio arguments.
+    public var args: FieldChange<[String]>
 
-    /// The new stdio env, or `nil`. It replaces the whole env.
-    public var env: [String: String]?
+    /// The change of the stdio env. A new env replaces the whole env.
+    public var env: FieldChange<[String: String]>
 
-    /// The new http url, or `nil`.
-    public var url: String?
+    /// The change of the http url.
+    public var url: FieldChange<String>
 
-    /// The new http headers, or `nil`. They replace all headers.
-    public var headers: [String: String]?
+    /// The change of the http headers. New headers replace all headers.
+    public var headers: FieldChange<[String: String]>
 
-    /// The new switch, or `nil`.
-    public var enabled: Bool?
+    /// The change of the switch.
+    public var enabled: FieldChange<Bool>
 
-    /// The full list of the new tags, or `nil` to keep the tags.
-    public var tags: [String]?
+    /// The change of the full list of the tags.
+    public var tags: FieldChange<[String]>
 
-    /// The tags to add, after ``tags``, or `nil`.
-    public var addTags: [String]?
+    /// The tags to add, after ``tags``.
+    public var addTags: [String]
 
-    /// The tags to remove, after ``tags``, or `nil`. A tag in ``addTags`` and
-    /// in this list, by its `TagKey`, is refused.
-    public var removeTags: [String]?
+    /// The tags to remove, after ``tags``. A tag in ``addTags`` and in this
+    /// list, by its `TagKey`, is refused.
+    public var removeTags: [String]
 
     /// Makes a change.
     ///
     /// - Parameters:
-    ///   - name: The new name.
-    ///   - command: The new stdio command.
-    ///   - args: The new stdio arguments.
-    ///   - env: The new stdio env.
-    ///   - url: The new http url.
-    ///   - headers: The new http headers.
-    ///   - enabled: The new switch.
-    ///   - tags: The full list of the new tags.
+    ///   - name: The change of the name.
+    ///   - command: The change of the stdio command.
+    ///   - args: The change of the stdio arguments.
+    ///   - env: The change of the stdio env.
+    ///   - url: The change of the http url.
+    ///   - headers: The change of the http headers.
+    ///   - enabled: The change of the switch.
+    ///   - tags: The change of the full list of the tags.
     ///   - addTags: The tags to add.
     ///   - removeTags: The tags to remove.
     public init(
-        name: String? = nil, command: String? = nil, args: [String]? = nil, env: [String: String]? = nil,
-        url: String? = nil, headers: [String: String]? = nil, enabled: Bool? = nil, tags: [String]? = nil,
-        addTags: [String]? = nil, removeTags: [String]? = nil
+        name: FieldChange<String> = .keep, command: FieldChange<String> = .keep, args: FieldChange<[String]> = .keep,
+        env: FieldChange<[String: String]> = .keep, url: FieldChange<String> = .keep,
+        headers: FieldChange<[String: String]> = .keep, enabled: FieldChange<Bool> = .keep,
+        tags: FieldChange<[String]> = .keep, addTags: [String] = [], removeTags: [String] = []
     ) {
         self.tags = tags
         self.addTags = addTags
@@ -96,7 +97,7 @@ public struct MCPServerUpdate: Equatable, Sendable {
     /// True when the change gives a command, args or url: a change that
     /// makes the host run another program or reach another server.
     public var changesWhatRuns: Bool {
-        command != nil || args != nil || url != nil
+        command.isSet || args.isSet || url.isSet
     }
 
     /// `entry` with this change.
@@ -110,37 +111,40 @@ public struct MCPServerUpdate: Equatable, Sendable {
     ///   change gives keys of two transports, or keys of the other transport
     ///   with no command or url to change to it.
     func applied(to entry: MCPServerEntry) throws -> MCPServerEntry {
-        let tagEdit = try CatalogTags.edit(add: addTags ?? [], remove: removeTags ?? [])
-        let stdioKeys = command != nil || args != nil || env != nil
-        let httpKeys = url != nil || headers != nil
+        let tagEdit = try CatalogTags.edit(add: addTags, remove: removeTags)
+        let stdioKeys = command.isSet || args.isSet || env.isSet
+        let httpKeys = url.isSet || headers.isSet
         guard !(stdioKeys && httpKeys) else {
             throw MCPServerRegistryError.conflictingTransport(server: entry.name)
         }
         var changed = entry
-        changed.name = name ?? entry.name
-        changed.enabled = enabled ?? entry.enabled
+        changed.name = name.resolved(keeping: entry.name)
+        changed.enabled = enabled.resolved(keeping: entry.enabled)
         // The tags change on the entry that the update loaded, so two callers do not lose a change.
-        let fullTags = try tags.map(MCPServerEntry.checkedTags) ?? entry.tags
+        let fullTags = try tags.map(MCPServerEntry.checkedTags).resolved(keeping: entry.tags)
         changed.tags = MCPServerEntry.normalized(tagEdit.applied(to: fullTags))
         switch entry.transport {
         case .stdio(let oldCommand, let oldArgs, let oldEnv):
             if httpKeys {
-                guard let url else {
+                guard case .set(let url) = url else {
                     throw MCPServerRegistryError.conflictingTransport(server: entry.name)
                 }
-                changed.transport = .http(url: url, headers: headers ?? [:])
+                changed.transport = .http(url: url, headers: headers.resolved(keeping: [:]))
             } else {
                 changed.transport = .stdio(
-                    command: command ?? oldCommand, args: args ?? oldArgs, env: env ?? oldEnv)
+                    command: command.resolved(keeping: oldCommand), args: args.resolved(keeping: oldArgs),
+                    env: env.resolved(keeping: oldEnv))
             }
         case .http(let oldURL, let oldHeaders):
             if stdioKeys {
-                guard let command else {
+                guard case .set(let command) = command else {
                     throw MCPServerRegistryError.conflictingTransport(server: entry.name)
                 }
-                changed.transport = .stdio(command: command, args: args ?? [], env: env ?? [:])
+                changed.transport = .stdio(
+                    command: command, args: args.resolved(keeping: []), env: env.resolved(keeping: [:]))
             } else {
-                changed.transport = .http(url: url ?? oldURL, headers: headers ?? oldHeaders)
+                changed.transport = .http(
+                    url: url.resolved(keeping: oldURL), headers: headers.resolved(keeping: oldHeaders))
             }
         }
         return changed
@@ -363,16 +367,38 @@ public actor MCPServerRegistry {
     ///   storage.
     @discardableResult
     public func add(_ entry: MCPServerEntry) async throws -> MCPServerEntry {
-        try await oneAtATime { try await self.addNow(entry) }
+        try check(entry)
+        return try await oneAtATime { try await self.addNow(entry) }
     }
 
-    /// The work of ``add(_:)``, which ``oneAtATime(_:)`` runs.
+    /// Adds a server after the other servers, when `approval` lets it. The rules and the name are checked before
+    /// `approval`, so a server that the registry refuses asks nothing. `approval` runs out of the chain of the
+    /// changes: another change does not wait for it. The save checks the name again, against the list as it is
+    /// then, because another writer can add a server with the name while `approval` runs.
+    ///
+    /// - Parameters:
+    ///   - entry: The server.
+    ///   - approval: Throws when the add must not happen.
+    /// - Returns: The server.
+    /// - Throws: What ``add(_:)`` throws, and what `approval` throws.
+    func add(
+        _ entry: MCPServerEntry, after approval: @Sendable (MCPServerEntry) async throws -> Void
+    ) async throws -> MCPServerEntry {
+        try check(entry)
+        try Self.refuseTakenName(of: entry, in: try await storage.loadServers())
+        try await approval(entry)
+        return try await oneAtATime { try await self.addNow(entry) }
+    }
+
+    /// The work of ``add(_:)``, which ``oneAtATime(_:)`` runs, for a server whose rules are checked: the name is
+    /// checked against the stored list.
     ///
     /// - Parameter entry: The server.
     /// - Returns: The server.
     /// - Throws: What ``add(_:)`` throws.
     private func addNow(_ entry: MCPServerEntry) async throws -> MCPServerEntry {
-        var servers = try await validate(entry)
+        var servers = try await storage.loadServers()
+        try Self.refuseTakenName(of: entry, in: servers)
         servers.append(entry)
         try await storage.saveServers(servers)
         publish(.added(entry))
@@ -453,11 +479,11 @@ public actor MCPServerRegistry {
             await connections.edit(name, to: changed)
         }
         switch update.enabled {
-        case true?:
+        case .set(true):
             await connections.reconnect(name)
-        case false?:
+        case .set(false):
             await connections.disconnect(name, refusing: MCPServerDisabledRefusal(server: changed.name))
-        case nil:
+        case .keep:
             break
         }
         return Edit(entry: changed, givesNewSettings: givesNewSettings)
@@ -558,21 +584,18 @@ public actor MCPServerRegistry {
         return changed
     }
 
-    /// Checks a new server against the rules and the stored servers, with
-    /// no save.
+    /// Refuses a new server whose name a stored server has.
     ///
-    /// - Parameter entry: The server.
-    /// - Returns: The stored servers.
-    /// - Throws: ``MCPServerRegistryError`` for a refusal, and each error of
-    ///   the storage.
-    @discardableResult
-    func validate(_ entry: MCPServerEntry) async throws -> [MCPServerEntry] {
-        try check(entry)
-        let servers = try await storage.loadServers()
+    /// - Parameters:
+    ///   - entry: The new server.
+    ///   - servers: The stored servers.
+    /// - Throws: ``MCPServerRegistryError/duplicateName(_:)``.
+    private static func refuseTakenName(
+        of entry: MCPServerEntry, in servers: [MCPServerEntry]
+    ) throws(MCPServerRegistryError) {
         guard !servers.contains(where: { $0.name == entry.name }) else {
-            throw MCPServerRegistryError.duplicateName(entry.name)
+            throw .duplicateName(entry.name)
         }
-        return servers
     }
 
     // MARK: - The Trash
@@ -795,7 +818,7 @@ public actor MCPServerRegistry {
     ///   of the storage.
     @discardableResult
     public func setEnabled(_ enabled: Bool, named name: String) async throws -> MCPServerEntry {
-        try await update(named: name, with: MCPServerUpdate(enabled: enabled))
+        try await update(named: name, with: MCPServerUpdate(enabled: .set(enabled)))
     }
 
     // MARK: - Changes
@@ -837,8 +860,8 @@ public actor MCPServerRegistry {
         _ entry: MCPServerEntry, replacing name: String, in servers: [MCPServerEntry]
     ) throws(MCPServerRegistryError) {
         try check(entry)
-        if entry.name != name, servers.contains(where: { $0.name == entry.name }) {
-            throw .duplicateName(entry.name)
+        if entry.name != name {
+            try Self.refuseTakenName(of: entry, in: servers)
         }
     }
 

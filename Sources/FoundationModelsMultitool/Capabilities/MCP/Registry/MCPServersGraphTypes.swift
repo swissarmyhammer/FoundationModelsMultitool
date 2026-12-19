@@ -324,27 +324,14 @@ struct MCPServersGraphAddInput: Codable, Sendable {
     /// The tags of the new server.
     let tags: [String]?
 
-    /// The entry of this input.
+    /// The server of this input (``MCPServerEntry/requested(name:command:args:env:url:headers:enabled:tags:)``).
     ///
-    /// - Returns: The entry.
-    /// - Throws: ``MCPServerRegistryError/conflictingTransport(server:)``
-    ///   when the input gives both a command and a url, or neither.
+    /// - Returns: The server.
+    /// - Throws: What ``MCPServerEntry/requested(name:command:args:env:url:headers:enabled:tags:)`` throws.
     func entry() throws -> MCPServerEntry {
-        let tags = try MCPServerEntry.checkedTags(tags ?? [])
-        switch (command, url) {
-        case (let command?, nil):
-            return MCPServerEntry(
-                name: id,
-                transport: .stdio(
-                    command: command, args: args ?? [], env: MCPServersGraphSettingInput.map(env) ?? [:]),
-                enabled: enabled ?? true, tags: tags)
-        case (nil, let url?) where args == nil && env == nil:
-            return MCPServerEntry(
-                name: id, transport: .http(url: url, headers: MCPServersGraphSettingInput.map(headers) ?? [:]),
-                enabled: enabled ?? true, tags: tags)
-        default:
-            throw MCPServerRegistryError.conflictingTransport(server: id)
-        }
+        try MCPServerEntry.requested(
+            name: id, command: command, args: args, env: MCPServersGraphSettingInput.map(env), url: url,
+            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled, tags: tags)
     }
 }
 
@@ -390,9 +377,10 @@ struct MCPServersGraphUpdateInput: Codable, Sendable {
     /// The change of this input.
     var update: MCPServerUpdate {
         MCPServerUpdate(
-            name: newName, command: command, args: args, env: MCPServersGraphSettingInput.map(env), url: url,
-            headers: MCPServersGraphSettingInput.map(headers), enabled: enabled, addTags: addTags,
-            removeTags: removeTags)
+            name: FieldChange(newName), command: FieldChange(command), args: FieldChange(args),
+            env: FieldChange(MCPServersGraphSettingInput.map(env)), url: FieldChange(url),
+            headers: FieldChange(MCPServersGraphSettingInput.map(headers)), enabled: FieldChange(enabled),
+            addTags: addTags ?? [], removeTags: removeTags ?? [])
     }
 }
 
@@ -453,12 +441,16 @@ struct MCPServersRefusal: CodedError {
         /// The storage of the host has no Trash.
         case unavailable
 
+        /// The user did not approve an add, or a change of what a server runs.
+        case declined
+
         /// The code of the kind.
         var code: String {
             switch self {
             case .exists: "MCP_SERVER_EXISTS"
             case .invalid: "INVALID_MCP_SERVER"
             case .unavailable: Trash.unavailableCode(nouns: MCPServerNames.server.plural)
+            case .declined: "MCP_SERVER_CHANGE_DECLINED"
             }
         }
     }
@@ -479,6 +471,12 @@ struct MCPServersRefusal: CodedError {
     var code: String {
         kind.code
     }
+
+    /// The refusal of an add, or of a change of what a server runs, that the user did not approve.
+    static let declined = MCPServersRefusal(
+        kind: .declined,
+        message: "The user did not approve the change. Nothing changed. Do not try again unless the user asks.",
+        correction: nil)
 
     /// The coded error of a refusal of the registry.
     ///
@@ -509,7 +507,7 @@ extension MCPServerUpdate {
     ///
     /// - Returns: The kind of the notice.
     var noticeKind: PersonNotice.Kind {
-        guard let enabled, self == MCPServerUpdate(enabled: enabled) else {
+        guard case .set(let enabled) = enabled, self == MCPServerUpdate(enabled: .set(enabled)) else {
             return .changed
         }
         return enabled ? .turnedOn : .turnedOff

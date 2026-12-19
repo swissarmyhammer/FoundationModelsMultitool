@@ -324,13 +324,10 @@ extension AddMCPServer {
     /// - Returns: The new server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            var entry = try MCPServersToolText.entry(
-                name: id, command: command, args: args, env: env, url: url, headers: headers)
-            entry.enabled = enabled ?? true
-            entry.tags = try MCPServerEntry.checkedTags(tags ?? [])
-            try await context.registry.validate(entry)
-            try await context.requireApproval(MCPServersToolText.approval(adding: entry))
-            let added = try await context.registry.add(entry)
+            let entry = try MCPServerEntry.requested(
+                name: id, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
+                headers: try headers.map(MCPServersToolText.headerMap), enabled: enabled, tags: tags)
+            let added = try await context.add(entry, by: .agent)
             context.noteChange(of: added, as: .added)
             return "Added MCP server \(MCPServersToolText.line(added))\n\(MCPServersToolText.nextSession)"
         }
@@ -398,14 +395,11 @@ extension EditMCPServer {
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
             let update = MCPServerUpdate(
-                name: newName, command: command, args: args, env: try env.map(MCPServersToolText.envMap), url: url,
-                headers: try headers.map(MCPServersToolText.headerMap),
-                enabled: enabled, addTags: addTags, removeTags: removeTags)
-            let changed = try await context.registry.changed(named: id, with: update)
-            if update.changesWhatRuns {
-                try await context.requireApproval(MCPServersToolText.approval(changing: id, to: changed))
-            }
-            let saved = try await context.registry.edit(named: id, with: update)
+                name: FieldChange(newName), command: FieldChange(command), args: FieldChange(args),
+                env: FieldChange(try env.map(MCPServersToolText.envMap)), url: FieldChange(url),
+                headers: FieldChange(try headers.map(MCPServersToolText.headerMap)), enabled: FieldChange(enabled),
+                addTags: addTags ?? [], removeTags: removeTags ?? [])
+            let saved = try await context.edit(named: id, with: update, by: .agent)
             context.noteChange(of: saved.entry, as: update.noticeKind)
             let applies = MCPServersToolText.applies(
                 enabled: enabled, newSettings: saved.givesNewSettings, in: context.registry)
@@ -539,7 +533,7 @@ extension EnableMCPServer {
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: true))
+            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: .set(true)))
             context.noteChange(of: server, as: .turnedOn)
             return "Turned on MCP server \(MCPServersToolText.line(server))\n"
                 + MCPServersToolText.applies(enabled: true, in: context.registry)
@@ -569,7 +563,7 @@ extension DisableMCPServer {
     /// - Returns: The server, or a corrective.
     func execute(in context: MCPServersToolContext) async throws -> String {
         await context.answer {
-            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: false))
+            let server = try await context.registry.update(named: id, with: MCPServerUpdate(enabled: .set(false)))
             context.noteChange(of: server, as: .turnedOff)
             return "Turned off MCP server \(MCPServersToolText.line(server))\n"
                 + MCPServersToolText.applies(enabled: false, in: context.registry)
@@ -993,32 +987,6 @@ enum MCPServersToolText {
             "it runs the program \(([command] + args).joined(separator: " ")) on this Mac"
         case .http(let url, _):
             "it connects to \(url)"
-        }
-    }
-
-    /// The entry of the arguments of an add.
-    ///
-    /// - Parameters:
-    ///   - name: The name.
-    ///   - command: The stdio command.
-    ///   - args: The stdio arguments.
-    ///   - env: The plain env values, each as `NAME=value`.
-    ///   - url: The http url.
-    /// - Returns: The entry.
-    /// - Throws: ``MCPServerRegistryError/conflictingTransport(server:)``
-    ///   for both or neither of a command and a url, and
-    ///   ``MCPServersToolRefusal`` for an env value with no `=`.
-    static func entry(
-        name: String, command: String?, args: [String]?, env: [String]?, url: String?, headers: [String]? = nil
-    ) throws -> MCPServerEntry {
-        switch (command, url) {
-        case (let command?, nil) where headers == nil:
-            return MCPServerEntry(
-                name: name, transport: .stdio(command: command, args: args ?? [], env: try envMap(env ?? [])))
-        case (nil, let url?) where args == nil && env == nil:
-            return MCPServerEntry(name: name, transport: .http(url: url, headers: try headerMap(headers ?? [])))
-        default:
-            throw MCPServerRegistryError.conflictingTransport(server: name)
         }
     }
 

@@ -174,7 +174,7 @@ struct MCPServersAliasTests {
     func theEndpointRunsEachField(_ operation: OperationCase) async throws {
         let reply = try await GraphQLReply.run(
             "\(operation.documentKind) { \(operation.field)\(operation.arguments) { \(operation.selection) } }",
-            on: MCPServersGraph.endpoint(of: Self.makeRegistry()))
+            on: MCPServersGraph.endpoint(of: Self.makeRegistry()) { _ in true })
 
         #expect(reply.codes.isEmpty && reply.data?[operation.field] != nil, "\(operation.field): \(reply.messages)")
     }

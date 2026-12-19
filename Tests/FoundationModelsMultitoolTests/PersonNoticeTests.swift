@@ -122,7 +122,7 @@ struct PersonNoticeTests {
         _ entry: MCPServerEntry = server(enabled: true)
     ) -> (graph: MCPServersGraph, registry: MCPServerRegistry) {
         let registry = MCPServerRegistry(storage: InMemoryMCPServerStorage([entry]), now: { trashTime })
-        return (MCPServersGraph.endpoint(of: registry), registry)
+        return (MCPServersGraph.endpoint(of: registry) { _ in true }, registry)
     }
 
     /// Gives the stdio server of each MCP case.

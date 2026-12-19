@@ -82,9 +82,9 @@ public struct MCPServersTool: Tool, OperationDescribing {
     /// - Throws: The error of `OperationTool.init` when the schema of the
     ///   operations cannot be fused.
     public init(registry: MCPServerRegistry, approve: @escaping MCPServerApprover = askTheUser) throws {
-        endpoint = MCPServersGraph.endpoint(of: registry)
         operationTool = try Self.makeOperationTool(
             context: MCPServersToolContext(registry: registry, approve: approve))
+        endpoint = MCPServersGraph.endpoint(of: registry, approve: approve)
     }
 
     /// Makes the tool that resolves and dispatches each call of the
@@ -275,11 +275,10 @@ struct MCPServersToolContext: Sendable {
     /// Asks the user to approve a change, and throws when the user declines.
     ///
     /// - Parameter message: The change, in words that the user reads.
-    /// - Throws: ``MCPServersToolRefusal`` for a decline.
+    /// - Throws: The `MCP_SERVER_CHANGE_DECLINED` ``MCPServersRefusal`` for a decline.
     func requireApproval(_ message: String) async throws {
         guard await approve(message) else {
-            throw MCPServersToolRefusal(
-                text: "The user did not approve the change. Nothing changed. Do not try again unless the user asks.")
+            throw MCPServersRefusal.declined
         }
     }
 }
