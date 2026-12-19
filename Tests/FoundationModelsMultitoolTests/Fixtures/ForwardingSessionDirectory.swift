@@ -139,9 +139,9 @@ struct ForwardingSessionDirectory: SessionDirectory {
     /// ``startRequests``.
     ///
     /// - Parameter request: The start request.
-    /// - Returns: The summary of the new session.
+    /// - Returns: The new session, and how its first message reached it.
     /// - Throws: The error of the backing directory.
-    func start(_ request: SessionStartRequest) async throws -> SessionSummary {
+    func start(_ request: SessionStartRequest) async throws -> StartedSession {
         startRequests?.add(request)
         return try await backing.start(request)
     }

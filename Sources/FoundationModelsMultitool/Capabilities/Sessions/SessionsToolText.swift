@@ -390,6 +390,12 @@ enum SessionsToolText {
             return "This server cannot import a session. Start a new session instead."
         case .unknownMessage(let id):
             return "No message to this session has the id \(id.description). Nothing changed."
+        case .startRefused(let reason):
+            return singleLine(
+                """
+                \(reason) No session started. Do the work in this session, or send it to a session that exists. \
+                \(findSessionSentence)
+                """)
         }
     }
 

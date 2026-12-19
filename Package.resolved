@@ -52,7 +52,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsExtras.git",
       "state" : {
         "branch" : "main",
-        "revision" : "62aed1a0ed4137dd8e5f31daacb7c86b7d61704a"
+        "revision" : "a5644bee9cae06e967d52d47559d97504d50a9ea"
       }
     },
     {
@@ -97,7 +97,7 @@
       "location" : "git@github.com:swissarmyhammer/FoundationModelsRouter.git",
       "state" : {
         "branch" : "main",
-        "revision" : "7c4e5fcbdcf01e19eaca9f8bd9ec4f03a6d44c9b"
+        "revision" : "4763194079dbd8121c9f075462033f1f480e3a54"
       }
     },
     {
@@ -142,7 +142,7 @@
       "location" : "https://github.com/swissarmyhammer/mlx-swift",
       "state" : {
         "branch" : "stable",
-        "revision" : "6ba624b30bf0f555660fb08c0e35912f38d9d485"
+        "revision" : "5fb4a419cc6c31a7cb51376fd9002436f994d6dc"
       }
     },
     {
@@ -151,7 +151,7 @@
       "location" : "https://github.com/swissarmyhammer/mlx-swift-lm",
       "state" : {
         "branch" : "stable",
-        "revision" : "fe79df96933450714fbb41b4b191e81406cc19de"
+        "revision" : "45d112e5a1994d15aae8e93b43bd4006f2af0459"
       }
     },
     {

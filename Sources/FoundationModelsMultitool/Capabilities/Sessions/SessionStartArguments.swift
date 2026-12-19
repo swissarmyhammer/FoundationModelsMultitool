@@ -97,7 +97,8 @@ enum SessionTitle: Sendable, Equatable {
 }
 
 /// The arguments of a start, read from the text of a call: the agent, the
-/// folder, the first message, the tags and the title.
+/// folder, the first message, the tags and the title, and for a send to an
+/// agent address the source session and the reply of the message.
 struct SessionStartArguments: Sendable, Equatable {
     /// The agent of the session.
     let agent: AgentChoice
@@ -113,6 +114,13 @@ struct SessionStartArguments: Sendable, Equatable {
 
     /// The title that the session starts with.
     let title: SessionTitle
+
+    /// The session in which the user wrote the first message (D199 (f)).
+    /// The first mail of a root start names it in its header.
+    let source: SessionStartSource
+
+    /// The message that the first message answers.
+    let reply: SessionStartReply
 
     /// The start request of these arguments, for the session or the user
     /// that starts the session.
@@ -132,6 +140,8 @@ struct SessionStartArguments: Sendable, Equatable {
             tags: tags,
             title: title.requestTitle,
             parent: SessionParent(starter),
+            source: source,
+            reply: reply,
             origin: .tool)
         switch starter {
         case .session:
@@ -146,7 +156,8 @@ struct SessionStartArguments: Sendable, Equatable {
 
 extension SessionStartArguments {
     /// Reads the text arguments of a start: the arguments of `add session`
-    /// and of the `AddSessionInput` of the `addSession` mutation.
+    /// and of the `AddSessionInput` of the `addSession` mutation. The first
+    /// message of such a start has no source session and answers no message.
     ///
     /// - Parameters:
     ///   - agent: The agent id, with or without its `@`, or `nil` for the
@@ -166,7 +177,9 @@ extension SessionStartArguments {
             folder: StartFolder(try SessionsToolInput.folder(folder, parameter: SessionsToolText.folderParameter)),
             message: try SessionsToolInput.requiredText(message, parameter: SessionsToolText.messageParameter),
             tags: SessionsToolInput.tagSet(tags),
-            title: SessionTitle(title))
+            title: SessionTitle(title),
+            source: .user,
+            reply: .notAReply)
     }
 }
 
@@ -207,12 +220,14 @@ extension SessionsToolContext {
     /// - Parameters:
     ///   - arguments: The arguments of the start.
     ///   - starter: The session or the user that starts the session.
-    /// - Returns: The new session.
-    /// - Throws: Each error of `SessionDirectory.start(_:)`. A start that
-    ///   fails gives no notice.
-    func start(with arguments: SessionStartArguments, by starter: SessionMessageSender) async throws -> SessionSummary {
+    /// - Returns: The new session, and how its first message reached it.
+    /// - Throws: Each error of `SessionDirectory.start(_:)`, also
+    ///   `SessionDirectoryError.startRefused` for a start that the directory
+    ///   refuses, for example past the nesting bound of sub-agents. A start
+    ///   that fails gives no notice.
+    func start(with arguments: SessionStartArguments, by starter: SessionMessageSender) async throws -> StartedSession {
         let started = try await directory.start(arguments.request(by: starter))
-        noteStart(of: started, by: starter)
+        noteStart(of: started.summary, by: starter)
         return started
     }
 

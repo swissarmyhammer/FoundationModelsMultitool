@@ -1171,6 +1171,7 @@ for `NOT_FOUND`, `INVALID_SESSION`, `INVALID_QUERY` and `INVALID_CURSOR`.
 | `MISSING_CALLER` | The call acts for its own session, and it runs in no session. | The request is wrong: call it from a session. |
 | `UNKNOWN_AGENT` | The server has no agent with the name. | The request is wrong: give the address of a session or the id of an agent that exists. |
 | `MISSING_LAUNCHER` | The host cannot start a session. | A retry does not help: use a session that exists. |
+| `START_REFUSED` | The host refused the start of the session, for example a sub-agent deeper than the nesting bound. | A retry does not help: do the work in the session, or send it to a session that exists. |
 | `USER_MESSAGE` | A reply cannot answer a message of the user. | The request is wrong: answer in the turn, or send a message to a session. |
 | `MISSING_MESSAGE_SOURCE` | The host cannot give the transcript as messages. | A retry does not help: use the other read that the message names. |
 | `READ_FAILED` | The host failed to read the transcript. | A retry can help. |

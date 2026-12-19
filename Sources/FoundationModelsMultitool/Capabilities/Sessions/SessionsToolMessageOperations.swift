@@ -159,8 +159,10 @@ extension SessionsToolContext {
     ///
     /// The address of an agent comes from `@<name>` that names no session
     /// (D199 (e)). It starts a session of the agent through the one start
-    /// path, ``start(with:by:)``, with `text` as its first message, and gives
-    /// one `started` receipt for the new session. The launcher of the
+    /// path, ``start(with:by:)``, with `text` as its first message, and
+    /// `sourceSession` and `inReplyTo` as the source and the reply of that
+    /// message. It gives one `started` receipt for the new session, with the
+    /// id of the first mail of a root start. The launcher of the
     /// directory is the agent catalog: when no agent folder has the name, the
     /// send refuses with the corrective that no session and no agent has the
     /// name.
@@ -185,7 +187,10 @@ extension SessionsToolContext {
         do {
             switch address {
             case .agent(let agentID, let folder):
-                return [try await startedReceipt(of: agentID, in: folder, message: body, by: sender)]
+                let arguments = SessionStartArguments(
+                    agent: .agent(agentID), folder: StartFolder(folder), message: body, tags: [], title: .untitled,
+                    source: SessionStartSource(sourceSession), reply: SessionStartReply(inReplyTo))
+                return [try await startedReceipt(of: arguments, by: sender)]
             case .session, .tag:
                 return try await directory.send(
                     OutgoingSessionMessage(
@@ -203,21 +208,25 @@ extension SessionsToolContext {
     /// one start path, and gives the receipt of the start.
     ///
     /// - Parameters:
-    ///   - agentID: The agent of the address.
-    ///   - folder: The folder of the address, or `nil` for the folder of the
-    ///     sender.
-    ///   - message: The text of the message, which is the first message of
-    ///     the session.
+    ///   - arguments: The arguments of the start: the agent and the folder of
+    ///     the address, the text of the message as the first message, and the
+    ///     source session and the reply of the message.
     ///   - sender: The session or the user that sends the message.
-    /// - Returns: The `started` receipt, with the new session as its target.
+    /// - Returns: The `started` receipt, with the new session as its target,
+    ///   and the id of the first mail when the first message is mail (a root
+    ///   start). The first message of a sub-agent is the prompt of the host,
+    ///   which has no id.
     /// - Throws: Each error of ``start(with:by:)``.
     private func startedReceipt(
-        of agentID: String, in folder: URL?, message: String, by sender: SessionMessageSender
+        of arguments: SessionStartArguments, by sender: SessionMessageSender
     ) async throws -> SessionSendReceipt {
-        let arguments = SessionStartArguments(
-            agent: .agent(agentID), folder: StartFolder(folder), message: message, tags: [], title: .untitled)
         let started = try await start(with: arguments, by: sender)
-        return SessionSendReceipt(target: started.id, outcome: .started)
+        switch started.firstMessage {
+        case .mail(let id):
+            return SessionSendReceipt(messageID: id, target: started.summary.id, outcome: .started)
+        case .hostPrompt:
+            return SessionSendReceipt(target: started.summary.id, outcome: .started)
+        }
     }
 
     /// The message that a reply answers, and the session that sent it, for

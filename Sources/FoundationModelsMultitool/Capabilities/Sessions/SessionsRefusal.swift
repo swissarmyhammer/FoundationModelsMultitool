@@ -51,6 +51,10 @@ struct SessionsRefusal: CodedError {
         /// The server has no launcher, so it starts no session.
         case missingLauncher = "MISSING_LAUNCHER"
 
+        /// The directory refused a start: for example a sub-agent deeper
+        /// than the nesting bound, or more starts in one turn than the limit.
+        case startRefused = "START_REFUSED"
+
         /// The session is in the Trash: a trash of it, or another call that
         /// needs a session that is not in the Trash.
         case trashedSession = "TRASHED_SESSION"

@@ -76,6 +76,14 @@ struct SessionsGraphMutationTests {
     /// does not hold.
     private static let notFound = "NOT_FOUND"
 
+    /// The code of a start that the directory refuses, for example past the
+    /// nesting bound.
+    private static let startRefused = "START_REFUSED"
+
+    /// The deepest session of a tree in the case of the nesting bound: only a
+    /// root session, so each start by the agent is past the bound.
+    private static let rootOnlyDepth = 1
+
     /// The client of the cases.
     private static let clientViewer = GraphQLViewer(clientId: clientId)
 
@@ -526,6 +534,24 @@ struct SessionsGraphMutationTests {
         #expect(reply.codes == [refusal.code])
         #expect(reply.toolAnswers == [answer])
         #expect(try await Self.facts(of: directory, known: known) == staged)
+    }
+
+    /// A start by the agent past the nesting bound of the directory gives
+    /// `START_REFUSED` with the corrective of the tool.
+    @Test("a start past the nesting bound refuses with the corrective of its tool op")
+    func aStartPastTheNestingBoundRefuses() async throws {
+        let directory = Fixtures.directoryWithLauncher(maxSubagentDepth: Self.rootOnlyDepth)
+        let mutation = "mutation { addSession(input: {message: \"\(Self.firstMessage)\"}) { id } }"
+
+        let (answer, reply) = try await Self.inScenes([directory]) { _ in
+            let answer = try await Self.callTool(
+                Fixtures.payload("add session", [("message", Self.firstMessage)]), on: directory)
+            let reply = try await GraphQLReply.run(mutation, on: SessionsGraph.endpoint(of: directory))
+            return (answer, reply)
+        }
+
+        #expect(reply.codes == [Self.startRefused])
+        #expect(reply.toolAnswers == [answer])
     }
 
     /// The tool, with no caller session, gives the corrective of `MISSING_CALLER`. Nothing starts.

@@ -400,7 +400,8 @@ extension SessionsGraphResolver {
     ) async throws -> SessionsGraphSession {
         try await coding {
             let starter = try context.actor(of: mutation)
-            return SessionsGraphSession(try await context.actions.start(with: try input.arguments(), by: starter))
+            let started = try await context.actions.start(with: try input.arguments(), by: starter)
+            return SessionsGraphSession(started.summary)
         }
     }
 
@@ -628,7 +629,7 @@ extension SessionsGraphResolver {
         case .unknownMessage(let id):
             return GraphQLToolkitError.notFound(kind: messageKind, id: id.description)
         case .unknownAgent, .notADirectory, .invalidTag, .noLauncher, .trashedSession, .notInTrash, .liveSession,
-            .forkCutOutOfRange, .forkUnsupported, .importUnsupported:
+            .forkCutOutOfRange, .forkUnsupported, .importUnsupported, .startRefused:
             return SessionsRefusal(refusalKind(of: error) ?? .invalidSession, SessionsToolText.corrective(for: error))
         }
     }
@@ -658,6 +659,8 @@ extension SessionsGraphResolver {
             .forkUnsupported
         case .importUnsupported:
             .importUnsupported
+        case .startRefused:
+            .startRefused
         }
     }
 }

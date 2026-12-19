@@ -75,7 +75,7 @@ extension AddSession {
         await context.answer(asCallerOf: Self.opString) { callerID in
             let arguments = try SessionStartArguments(
                 agent: agent, folder: folder, message: message, tags: tags, title: title)
-            return SessionsToolText.started(try await context.start(with: arguments, by: .session(callerID)))
+            return SessionsToolText.started(try await context.start(with: arguments, by: .session(callerID)).summary)
         }
     }
 }

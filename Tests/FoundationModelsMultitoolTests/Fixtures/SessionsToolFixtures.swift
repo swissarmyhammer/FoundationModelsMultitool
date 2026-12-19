@@ -25,19 +25,26 @@ enum SessionsToolFixtures {
     /// The display name of the agent of each registered session.
     static let agentName = "Coder"
 
-    /// The folder that the launcher of ``directoryWithLauncher(agentIDs:)``
+    /// The folder that the launcher of ``directoryWithLauncher(agentIDs:maxSubagentDepth:)``
     /// gives a start with no folder and no starter.
     static let launcherFolder = URL(fileURLWithPath: "/work/agents")
 
     /// A directory whose launcher knows `agentIDs` and the default agent, with
     /// a fixed clock, so two directories stamp the same times.
     ///
-    /// - Parameter agentIDs: The agent ids that the launcher knows, each as it
-    ///   is written. ``agentID`` when not given.
+    /// - Parameters:
+    ///   - agentIDs: The agent ids that the launcher knows, each as it is
+    ///     written. ``agentID`` when not given.
+    ///   - maxSubagentDepth: The deepest session of a tree that a start
+    ///     makes, the root session counted. The default is the default bound
+    ///     of the directory.
     /// - Returns: The directory.
-    static func directoryWithLauncher(agentIDs: [String] = [agentID]) -> InMemorySessionDirectory {
+    static func directoryWithLauncher(
+        agentIDs: [String] = [agentID], maxSubagentDepth: Int = SessionParent.defaultMaxSubagentDepth
+    ) -> InMemorySessionDirectory {
         InMemorySessionDirectory(
             launcher: InMemorySessionDirectory.Launcher(agentIDs: agentIDs, defaultWorkingDirectory: launcherFolder),
+            maxSubagentDepth: maxSubagentDepth,
             now: { fixedDate })
     }
 
