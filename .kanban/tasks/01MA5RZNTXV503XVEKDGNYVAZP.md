@@ -102,9 +102,28 @@ comments:
     - evidence: swift test — 5367 tests in 416 suites passed, 0 failed, 0 skipped; only warning is the pre-existing mlx-swift_Cmlx.bundle "missing creator" message
     - next: review
   timestamp: 2026-12-19T02:39:08.997067+00:00
+- actor: claude-code
+  id: 01ma62w1b5vvz3wqf8xh4f244d
+  text: |-
+    ### review — clean
+    - evidence: review sha HEAD~1..HEAD (6a2294a2) — 0 findings, 0 confirmed, 1 refuted, 21 attempted; 12 files reviewed. All prior items checked.
+    - prior findings verified: (1) duplication — Enable/Disable/Tag/Untag go through MCPServersToolContext.change(named:with:reply:) / setEnabled(_:named:); the notice kind comes from MCPServerUpdate.noticeKind. (2) approval-scope — changesTransport = command|args|env|url|headers; what(_:) lists env NAME=value and header NAME=keychain:<item>. (3) approval-race — MCPServerRegistry.edit(named:with:after:) checks in the queue that the stored entry equals the one the preview was built from (current[index] == stored), and refuses with changedWhileDeciding / MCP_SERVER_CHANGED otherwise.
+    - secret check: the approval text uses the stored values only; it does not read the Keychain. Headers must be keychain:<item> (literalSecret refuses others). Env values are shown as stored. They go to the person through an elicitation (askTheUser), not into the model's tool result. Model-facing results still list env/header names only. A literal value in env is the person's or the agent's own text, and the person sees it in the approval.
+    - next: none
+  timestamp: 2026-12-19T02:42:36.005099+00:00
+- actor: claude-code
+  id: 01ma62wgwk4av23cr8ck38xrmn
+  text: |-
+    ### finish iteration 2 — clean
+    - implement: changed — env/headers ask; compare-and-set edit (MCP_SERVER_CHANGED); one change helper
+    - test: green — swift test 5367
+    - commit: 6a2294a2 (pushed with ed4d5c1d)
+    - review: clean — 0 findings
+    - open for the user: env values can hold a plain-text secret, shown to the person (never the model) in the approval prompt; requiring keychain refs for env like headers is a policy choice
+  timestamp: 2026-12-19T02:42:51.923511+00:00
 depends_on: []
-position_column: review
-position_ordinal: '80'
+position_column: done
+position_ordinal: ffffffffffffc980
 title: 'MCP server add/edit: one path with the same approval (D4 + N46)'
 ---
 From audit ^4zxajyy. Fix with TDD. No special cases: merge the paths (one shared path, other routes call it). Runtime structures: no nil-with-meaning; resolve config at the edge into enums with associated values.
